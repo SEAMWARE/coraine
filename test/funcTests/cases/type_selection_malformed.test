@@ -1,0 +1,394 @@
+#
+# FILE            type_selection_malformed.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+--NAME--
+Type selection - malformed expressions are 400, and a Query body's expression is expanded per type
+
+--TAGS--
+entity query subscription
+
+--INIT--
+corDbDrop
+coraineStart
+
+--RUN--
+
+#
+# The grammar (§ 7.2.2): OrEntityType = "(" EntityType *(";" EntityType) ")" / EntityType - one pair of
+# brackets around an AND group, opening and closing an OR element.
+# An EntitySelector's type is mandatory and a type selection (§ 5.2.6.6.3) - never empty.
+#
+# 01. Create E1 type=A, with an @context mapping A to urn:my:A
+# 02. Create E2 type=B
+# 03. GET ?type=(A;B - an unclosed '(' - see 400
+# 04. GET ?type=A;B) - a ')' without its '(' - see 400
+# 05. GET ?type=(A)B - see 400
+# 06. GET ?type=A(B) - see 400
+# 07. GET ?type=((A)) - superfluous outer brackets - see E1
+# 08. POST Query, entities=[{"type":""}] - see 400
+# 09. POST Query, entities=[{"type":"(A"}] - see 400
+# 10. POST Query, entities=[{"type":"(A;B)|B"}], the @context of 01 - see E2 (the AND group has no match)
+# 11. POST Query, entities=[{"type":"A|B"}], the @context of 01 - see E1 and E2
+# 12. POST Subscription, entities=[{"type":""}] - see 400
+# 13. POST Subscription, entities=[{"type":"(A;B"}] - see 400
+# 14. GET /subscriptions - see none
+#
+
+echo "01. Create E1 type=A, with an @context mapping A to urn:my:A"
+echo "============================================================"
+payload='{
+  "id": "urn:E1",
+  "type": "A",
+  "@context": [ { "A": "urn:my:A" }, "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context.jsonld" ]
+}'
+corCurl --url /ngsi-ld/v1/entities --in jsonld --payload "$payload"
+echo
+echo
+
+
+echo "02. Create E2 type=B"
+echo "===================="
+payload='{
+  "id": "urn:E2",
+  "type": "B"
+}'
+corCurl --url /ngsi-ld/v1/entities --payload "$payload"
+echo
+echo
+
+
+echo "03. GET ?type=(A;B - an unclosed '(' - see 400"
+echo "=============================================="
+corCurl --url '/ngsi-ld/v1/entities?type=(A;B'
+echo
+echo
+
+
+echo "04. GET ?type=A;B) - a ')' without its '(' - see 400"
+echo "===================================================="
+corCurl --url '/ngsi-ld/v1/entities?type=A;B)'
+echo
+echo
+
+
+echo "05. GET ?type=(A)B - see 400"
+echo "============================"
+corCurl --url '/ngsi-ld/v1/entities?type=(A)B'
+echo
+echo
+
+
+echo "06. GET ?type=A(B) - see 400"
+echo "============================"
+corCurl --url '/ngsi-ld/v1/entities?type=A(B)'
+echo
+echo
+
+
+echo "07. GET ?type=((urn:my:A)) - superfluous outer brackets - see E1"
+echo "================================================================"
+corCurl --url '/ngsi-ld/v1/entities?type=((urn:my:A))'
+echo
+echo
+
+
+echo "08. POST Query, entities=[{\"type\":\"\"}] - see 400"
+echo "================================================="
+payload='{
+  "type": "Query",
+  "entities": [ { "type": "" } ]
+}'
+corCurl --url /ngsi-ld/v1/entityOperations/query --payload "$payload"
+echo
+echo
+
+
+echo "09. POST Query, entities=[{\"type\":\"(A\"}] - see 400"
+echo "===================================================="
+payload='{
+  "type": "Query",
+  "entities": [ { "type": "(A" } ]
+}'
+corCurl --url /ngsi-ld/v1/entityOperations/query --payload "$payload"
+echo
+echo
+
+
+echo "10. POST Query, entities=[{\"type\":\"(A;B)|B\"}], the @context of 01 - see E2 (the AND group has no match)"
+echo "========================================================================================================"
+payload='{
+  "type": "Query",
+  "entities": [ { "type": "(A;B)|B" } ],
+  "@context": [ { "A": "urn:my:A" }, "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context.jsonld" ]
+}'
+corCurl --url /ngsi-ld/v1/entityOperations/query --in jsonld --payload "$payload"
+echo
+echo
+
+
+echo "11. POST Query, entities=[{\"type\":\"A|B\"}], the @context of 01 - see E1 and E2"
+echo "=============================================================================="
+payload='{
+  "type": "Query",
+  "entities": [ { "type": "A|B" } ],
+  "@context": [ { "A": "urn:my:A" }, "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context.jsonld" ]
+}'
+corCurl --url /ngsi-ld/v1/entityOperations/query --in jsonld --payload "$payload"
+echo
+echo
+
+
+echo "12. POST Subscription, entities=[{\"type\":\"\"}] - see 400"
+echo "========================================================"
+payload='{
+  "type": "Subscription",
+  "entities": [ { "type": "" } ],
+  "notification": { "endpoint": { "uri": "http://localhost:9997/notify" } }
+}'
+corCurl --url /ngsi-ld/v1/subscriptions --payload "$payload"
+echo
+echo
+
+
+echo "13. POST Subscription, entities=[{\"type\":\"(A;B\"}] - see 400"
+echo "============================================================="
+payload='{
+  "type": "Subscription",
+  "entities": [ { "type": "(A;B" } ],
+  "notification": { "endpoint": { "uri": "http://localhost:9997/notify" } }
+}'
+corCurl --url /ngsi-ld/v1/subscriptions --payload "$payload"
+echo
+echo
+
+
+echo "14. GET /subscriptions - see none"
+echo "================================="
+corCurl --url /ngsi-ld/v1/subscriptions
+echo
+echo
+
+
+--EXPECT--
+01. Create E1 type=A, with an @context mapping A to urn:my:A
+============================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/entities/urn:E1
+Content-Length: 0
+
+
+
+
+02. Create E2 type=B
+====================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/entities/urn:E2
+Content-Length: 0
+
+
+
+
+03. GET ?type=(A;B - an unclosed '(' - see 400
+==============================================
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 192
+
+{
+  "detail": "unclosed parenthesis in type selection expression: (A;B",
+  "status": 400,
+  "title": "Invalid type parameter",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+
+04. GET ?type=A;B) - a ')' without its '(' - see 400
+====================================================
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 193
+
+{
+  "detail": "misplaced parenthesis in type selection expression: A;B)",
+  "status": 400,
+  "title": "Invalid type parameter",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+
+05. GET ?type=(A)B - see 400
+============================
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 193
+
+{
+  "detail": "misplaced parenthesis in type selection expression: (A)B",
+  "status": 400,
+  "title": "Invalid type parameter",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+
+06. GET ?type=A(B) - see 400
+============================
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 193
+
+{
+  "detail": "misplaced parenthesis in type selection expression: A(B)",
+  "status": 400,
+  "title": "Invalid type parameter",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+
+07. GET ?type=((urn:my:A)) - superfluous outer brackets - see E1
+================================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 55
+
+[
+  {
+    "id": "urn:E1",
+    "type": "urn:my:A"
+  }
+]
+
+
+
+08. POST Query, entities=[{"type":""}] - see 400
+=================================================
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 163
+
+{
+  "detail": "'entities[].type' must not be empty",
+  "status": 400,
+  "title": "Invalid Query",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+
+09. POST Query, entities=[{"type":"(A"}] - see 400
+====================================================
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 190
+
+{
+  "detail": "unclosed parenthesis in type selection expression: (A",
+  "status": 400,
+  "title": "Invalid type parameter",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+
+10. POST Query, entities=[{"type":"(A;B)|B"}], the @context of 01 - see E2 (the AND group has no match)
+========================================================================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <http://localhost:1026/ngsi-ld/v1/jsonldContexts/REGEX(urn:ngsi-ld:Context:v[0-9a-f]+)>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 48
+
+[
+  {
+    "id": "urn:E2",
+    "type": "B"
+  }
+]
+
+
+
+11. POST Query, entities=[{"type":"A|B"}], the @context of 01 - see E1 and E2
+==============================================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <http://localhost:1026/ngsi-ld/v1/jsonldContexts/REGEX(urn:ngsi-ld:Context:v[0-9a-f]+)>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 93
+
+[
+  {
+    "id": "urn:E1",
+    "type": "A"
+  },
+  {
+    "id": "urn:E2",
+    "type": "B"
+  }
+]
+
+
+
+12. POST Subscription, entities=[{"type":""}] - see 400
+========================================================
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 170
+
+{
+  "detail": "'entities[].type' must not be empty",
+  "status": 400,
+  "title": "Invalid Subscription",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+
+13. POST Subscription, entities=[{"type":"(A;B"}] - see 400
+=============================================================
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 192
+
+{
+  "detail": "unclosed parenthesis in type selection expression: (A;B",
+  "status": 400,
+  "title": "Invalid type parameter",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+
+14. GET /subscriptions - see none
+=================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 3
+
+[]
+
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop
