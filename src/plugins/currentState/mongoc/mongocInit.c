@@ -19,6 +19,7 @@
 
 #include "db/Tenant.h"                               // tenantInit, tenantGetOrCreate, tenant0
 #include "shared/geoMatch.h"                                      // geoMatchInit
+#include "shared/mongocLog.h"                                     // mongocLogInit
 #include "currentState/mongoc/mongocGeoIndex.h"                   // mongocGeoIndexInit
 #include "currentState/mongoc/mongocGlobals.h"                    // mongocDbHost, mongocDbName, ...
 #include "currentState/mongoc/mongocStorageFormat.h"              // mongocStorageFormat
@@ -60,6 +61,7 @@ int mongocInit(void)
   }
 
   mongoc_init();
+  mongocLogInit();                                   // the driver's errors and warnings through corLog, nothing else
   geoMatchInit();
 
   //

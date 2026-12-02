@@ -38,6 +38,7 @@ SET(SOURCES
   mongocSnapshotDelete.c
   ${CMAKE_SOURCE_DIR}/src/plugins/shared/geoMatch.c
   ${CMAKE_SOURCE_DIR}/src/plugins/shared/dbPluginAbi.c
+  ${CMAKE_SOURCE_DIR}/src/plugins/shared/mongocLog.c
 )
 
 IF (COR_FEATURE_CONTEXT_HOSTING)
