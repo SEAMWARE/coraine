@@ -819,6 +819,40 @@ corTroeDbUnblock() {
   psql -h "$COR_TROE_HOST" -p "$COR_TROE_PORT" -U "$COR_TROE_USER" -d postgres -tA -q -c "ALTER DATABASE \"$COR_TROE_DB\" ALLOW_CONNECTIONS true" > /dev/null
 }
 
+# corTroeWriteLock <seconds> - every write to the history held up for <seconds>, in the background; returns once
+# it is (prints "locked: yes|no"). Timescale: troe_attrs locked (ACCESS EXCLUSIVE); mongoc: the proxy
+# (corTroeDownable, in INIT) forwards nothing - the history's connections only, not a current state on the same
+# server. corTroeWriteLockWait: until it is released.
+#
+corTroeWriteLock() {
+  local s="$1"
+  if [ "$COR_TROE_DB_TYPE" == "mongoc" ]; then
+    local pid; pid=$(cut -d' ' -f1 "$(corTroeProxyFile)")
+    kill -HUP $pid || { echo "locked: no"; return 1; }
+    ( sleep "$s"; kill -WINCH $pid ) > /dev/null 2>&1 &
+    echo $! > /tmp/corTroeWriteLock.$CB_PORT
+    sleep 0.1                                                  # the proxy has taken the signal
+    echo "locked: yes"
+    return 0
+  fi
+
+  psql -h "$COR_TROE_HOST" -p "$COR_TROE_PORT" -U "$COR_TROE_USER" -d "$COR_TROE_DB" -tA -c "BEGIN; LOCK TABLE troe_attrs IN ACCESS EXCLUSIVE MODE; SELECT pg_sleep($s); COMMIT;" > /dev/null &
+  echo $! > /tmp/corTroeWriteLock.$CB_PORT
+  for _ in $(seq 1 100); do
+    [ "$(corTroePsql "$COR_TROE_DB" "SELECT count(*) FROM pg_locks l JOIN pg_class c ON c.oid = l.relation WHERE c.relname = 'troe_attrs' AND l.mode = 'AccessExclusiveLock' AND l.granted")" == 1 ] && { echo "locked: yes"; return 0; }
+    sleep 0.02
+  done
+  echo "locked: no"
+}
+
+corTroeWriteLockWait() {
+  local f=/tmp/corTroeWriteLock.$CB_PORT
+  [ -f $f ] || return 0
+  local pid; pid=$(cat $f)
+  while kill -0 $pid 2>/dev/null; do sleep 0.1; done
+  \rm -f $f
+}
+
 corTroeBrokerArgs() {
   if [ "$COR_TROE_DB_TYPE" == "mongoc" ]; then
     local port; port=$(corTroeProxyPort)

@@ -12,6 +12,8 @@
 #
 #   SIGUSR1  down: every connection closed, the port closed - a client finds nothing there (refused)
 #   SIGUSR2  up:   the port open again
+#   SIGHUP   pause: nothing forwarded - every write and read through the proxy held up, the connections open
+#   SIGWINCH resume
 #   SIGTERM  exit
 #
 # Writes "ready" to stdout once it listens.
@@ -29,6 +31,8 @@ class Proxy:
         self.targetPort = targetPort
         self.server     = None
         self.writers    = set()
+        self.flowing    = asyncio.Event()
+        self.flowing.set()
 
     async def pipe(self, reader, writer):
         try:
@@ -36,6 +40,7 @@ class Proxy:
                 data = await reader.read(65536)
                 if not data:
                     break
+                await self.flowing.wait()
                 writer.write(data)
                 await writer.drain()
         except (ConnectionError, asyncio.CancelledError):
@@ -81,7 +86,9 @@ async def main():
 
     loop.add_signal_handler(signal.SIGUSR1, lambda: asyncio.ensure_future(proxy.down()))
     loop.add_signal_handler(signal.SIGUSR2, lambda: asyncio.ensure_future(proxy.up()))
-    loop.add_signal_handler(signal.SIGTERM, stop.set)
+    loop.add_signal_handler(signal.SIGHUP,   proxy.flowing.clear)
+    loop.add_signal_handler(signal.SIGWINCH, proxy.flowing.set)
+    loop.add_signal_handler(signal.SIGTERM,  stop.set)
 
     await proxy.up()
     print("ready", flush=True)
