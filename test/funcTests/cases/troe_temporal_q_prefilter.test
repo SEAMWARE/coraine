@@ -1,0 +1,159 @@
+#
+# FILE            troe_temporal_q_prefilter.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# Temporal q (TS 104-175 § 11.3.3, the terms § 7.2.3.3) over histories whose instances hold values of every kind -
+# a number, a string, an array, a boolean, a deletion. --troe mongoc reads only the instances that may satisfy a
+# term (a MongoDB filter, troeMongocRead.c termPrefilter) and evaluates q on them; corDB evaluates it on every
+# instance, timescale's SQL in the database: the same entities from all three.
+#   - a comparison matches a value of its own type only: s>40 does not take the string "50", s=="50" does not
+#     take the number 50
+#   - an array matches == by an element, an ordering never: [60,5] is s==5 and s==3,60 and s==4..6, not s>40
+#   - ~= takes a string, or an array with one that matches (as == takes an array by an element - KZ 2026-12-02)
+#   - two terms on one attribute (AND, OR) and terms on two
+#   - a deleted attribute's instance has no value for q (KZ 2026-12-02, the spec is silent): no comparison matches
+#     it - "urn:ngsi-ld:null" is only how it is rendered
+#
+# REQUIRE_TROEDB: timescale mongoc corDB
+#
+--NAME--
+TRoE - temporal q over values of every kind: the entities the MongoDB prefilter must not lose
+
+--TAGS--
+troe temporal q query
+
+--INIT--
+corDbDrop
+corTroeInit
+coraineStart --troe timescale --troeSync
+
+--RUN--
+#
+# ids <query string> - the ids of the entities a temporal query selects, sorted
+#
+ids() {
+  echo "$1: $(curl -s -g "http://localhost:$CB_PORT/ngsi-ld/v1/temporal/entities?type=T&timeproperty=modifiedAt&timerel=after&timeAt=2000-01-01T00:00:00Z&$1" | jq -r 'if type == "array" then [.[].id] | sort | join(" ") else tostring end')"
+}
+
+echo "01. urn:P1..urn:P3 through the Temporal API, urn:P4 created and its attribute s deleted"
+echo "======================================================================================="
+corCurl --url /ngsi-ld/v1/temporal/entities --payload '{
+  "id": "urn:P1", "type": "T",
+  "s": [
+    {"type": "Property", "value": 10,      "observedAt": "2020-07-01T10:00:00Z"},
+    {"type": "Property", "value": 50,      "observedAt": "2020-07-01T11:00:00Z"},
+    {"type": "Property", "value": [60, 5], "observedAt": "2020-07-01T12:00:00Z"},
+    {"type": "Property", "value": "fast",  "observedAt": "2020-07-01T13:00:00Z"}
+  ],
+  "flag": {"type": "Property", "value": true,  "observedAt": "2020-07-01T10:00:00Z"},
+  "name": {"type": "Property", "value": "abc", "observedAt": "2020-07-01T10:00:00Z"}
+}' | head -1
+corCurl --url /ngsi-ld/v1/temporal/entities --payload '{
+  "id": "urn:P2", "type": "T",
+  "s": [
+    {"type": "Property", "value": 3, "observedAt": "2020-07-01T10:00:00Z"},
+    {"type": "Property", "value": 4, "observedAt": "2020-07-01T11:00:00Z"}
+  ],
+  "flag": {"type": "Property", "value": false, "observedAt": "2020-07-01T10:00:00Z"},
+  "name": {"type": "Property", "value": "xyz", "observedAt": "2020-07-01T10:00:00Z"}
+}' | head -1
+corCurl --url /ngsi-ld/v1/temporal/entities --payload '{
+  "id": "urn:P3", "type": "T",
+  "s":    {"type": "Property", "value": "50",        "observedAt": "2020-07-01T10:00:00Z"},
+  "name": {"type": "Property", "value": ["ab", "q"], "observedAt": "2020-07-01T10:00:00Z"}
+}' | head -1
+corCurl --url /ngsi-ld/v1/entities --payload '{"id": "urn:P4", "type": "T", "s": {"type": "Property", "value": 70}}' | head -1
+corCurl --url /ngsi-ld/v1/entities/urn:P4/attrs/s -X DELETE | head -1
+echo
+echo
+
+
+echo "02. Numbers: a comparison takes its own type; an array matches == by an element, an ordering never"
+echo "=================================================================================================="
+ids 'q=s>40'
+ids 'q=s==5'
+ids 'q=s==4..6'
+ids 'q=s==3,60'
+ids 'q=s<=3'
+echo
+echo
+
+
+echo "03. Strings, booleans, patterns"
+echo "==============================="
+ids 'q=s=="50"'
+ids 'q=s>"e"'
+ids 'q=flag==true'
+ids 'q=name~=^a'
+ids 'q=name=="q"'
+echo
+echo
+
+
+echo "04. Two terms on one attribute, terms on two"
+echo "============================================"
+ids 'q=s>40;s<55'
+ids 'q=s==5|name=="xyz"'
+ids 'q=s>40;flag==true'
+ids 'q=(s==4|s=="50");name~=^x'
+echo
+echo
+
+
+echo "05. A deletion has no value for q; a negative term reads every instance"
+echo "======================================================================"
+ids 'q=s=="urn:ngsi-ld:null"'
+ids 'q=s!=10'
+echo
+echo
+
+
+--EXPECT--
+01. urn:P1..urn:P3 through the Temporal API, urn:P4 created and its attribute s deleted
+=======================================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 204 No Content
+
+
+02. Numbers: a comparison takes its own type; an array matches == by an element, an ordering never
+==================================================================================================
+q=s>40: urn:P1 urn:P4
+q=s==5: urn:P1
+q=s==4..6: urn:P1 urn:P2
+q=s==3,60: urn:P1 urn:P2
+q=s<=3: urn:P2
+
+
+03. Strings, booleans, patterns
+===============================
+q=s=="50": urn:P3
+q=s>"e": urn:P1
+q=flag==true: urn:P1
+q=name~=^a: urn:P1 urn:P3
+q=name=="q": urn:P3
+
+
+04. Two terms on one attribute, terms on two
+============================================
+q=s>40;s<55: urn:P1
+q=s==5|name=="xyz": urn:P1 urn:P2
+q=s>40;flag==true: urn:P1
+q=(s==4|s=="50");name~=^x: urn:P2
+
+
+05. A deletion has no value for q; a negative term reads every instance
+======================================================================
+q=s=="urn:ngsi-ld:null": 
+q=s!=10: urn:P1 urn:P2 urn:P3 urn:P4
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop
+corTroeDrop
