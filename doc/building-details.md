@@ -383,8 +383,9 @@ Size: -12 KiB. [Response size](installation.md#response-size).
 #### `TIMEPOINT`
 
 The timepoint resources: an entity, and a query, as they were at `timeAt` (`/ngsi-ld/v1/temporal/timepoint/...`,
-read from the TRoE's history - [Timepoint](timepoint.md)). Off: the three routes are not built. Size: about
-2.4 KB.
+read from the TRoE's history - [Timepoint](timepoint.md)). Off: the three routes are not built, nor the
+MongoDB history's timepoint read. Size: about 2.4 KB of the broker, and 3,954 bytes of `mongoc.so` (the TRoE
+plugin, release build).
 
 #### `TEMPORAL_ENTITY_MAP`
 

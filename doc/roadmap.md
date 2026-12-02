@@ -102,7 +102,7 @@ Recently built, and documented where it lives:
     declared indexes of its values (`--troeValueIndexes`), and aggregated values computed by MongoDB
     ([MongoDB history](installation.md#mongodb-history---troe-mongoc), [Performance](performance.md#the-q-pre-filter-and-declared-indexes-of-the-mongodb-history)).
 -   **Timepoint (NGSI-LD v2.1)** - an entity, or a query's entities, as they were at a point in time, from
-    the history inside corDB ([Timepoint](timepoint.md)).
+    the history inside corDB; the entity, from the MongoDB history ([Timepoint](timepoint.md)).
 -   **The stored trees in less RAM** - the tree heap and 32-byte scalar nodes: broker RSS -14.5 % at
     100 000 entities; a plugin built for another node layout is refused at start, with a message
     ([Performance](performance.md)).
@@ -186,8 +186,8 @@ settles on.
 
 ## Short term
 
--   **The MongoDB history, the rest** - `--troe mongoc`: Timepoint on it, the size of its `meta_1_t_1`
-    index, and the ETSI temporal test cases run against it.
+-   **The MongoDB history, the rest** - `--troe mongoc`: the timepoint query on it, the size of its
+    `meta_1_t_1` index, and the ETSI temporal test cases run against it.
 
 ## Medium term
 

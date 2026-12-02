@@ -37,10 +37,22 @@ request is not served from a Snapshot (`NGSILD-Snapshot`: 400), and creates no a
 
 ## Where the history comes from
 
-From the TRoE: `--troe corDB` (the history inside the corDB store, `--database corDB`). A TRoE without the
-timepoint reads (`--troe none`, `--troe ramDB`, `--troe timescale` today) answers as for any temporal
-operation it lacks. The entity's types are its current ones - a change of types is not kept in the history.
-A timepoint request is local: no registration's source is asked.
+From the TRoE. A TRoE without the timepoint read a resource needs answers as for any temporal operation it
+lacks (422 OperationNotSupported). A timepoint request is local: no registration's source is asked.
+
+| TRoE | Retrieve (`/temporal/timepoint/entities/{id}`) | Query (`GET /temporal/timepoint/entities`, `POST .../entityOperations/query`) |
+|---|---|---|
+| `--troe corDB` (the history inside the corDB store, `--database corDB`) | yes | yes |
+| `--troe mongoc` (the MongoDB history, any `--database`) | yes | no |
+| `--troe timescale`, `--troe ramDB`, `--troe none` | no | no |
+
+What the two histories keep differs in three ways:
+- **The entity's types.** corDB: its current ones, because the history does not keep a change of types.
+  mongoc: those of its last event at or before `timeAt` (every event keeps them).
+- **Its Scope.** corDB: as it was at `timeAt`. mongoc: none, because the MongoDB history does not keep it.
+- **The order of an attribute's instances** (a default instance and those of datasetIds). corDB: the order they
+  were written in. mongoc: the default instance first, then by datasetId. An entity's attributes are rendered
+  by name by both.
 
 ## Build
 
