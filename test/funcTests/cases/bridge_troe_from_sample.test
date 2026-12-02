@@ -22,8 +22,8 @@
 # timescale cases carry none - each starts its own broker with --troe timescale
 # and brings its own database up with corTroeInit.
 #
-# Reads timescale's own tables (psql) - not a store-independent check:
-# REQUIRE_TROEDB: timescale
+# Reads the history store itself (corTroeInstances, corTroeEvents) - every store the same answer:
+# REQUIRE_TROEDB: timescale mongoc
 #
 --NAME--
 Bridges: a sample reaches the history database, not only current state
@@ -57,18 +57,17 @@ echo
 # as a row it sorted into a lastN page ahead of the real values. Its entity-created event
 # carries the entity alone (step 03); the attribute's history starts with the sample.
 #
-echo "02. troe_attrs - the sample's own row, and ONLY that: the placeholder is not history"
-echo "===================================================================================="
+echo "02. The attribute instances - the sample's own row, and ONLY that: the placeholder is not history"
+echo "================================================================================================="
 sleep 0.5
 corTroeSettle
-psql -h "$COR_TROE_HOST" -p "$COR_TROE_PORT" -U postgres -d "$COR_TROE_DB" -tA -F'|' \
-  -c "SELECT regexp_replace(attr_name, '.*/', ''), op, v_number FROM troe_attrs ORDER BY modified_at"
+corTroeInstances | jq -r '[.a, .op, (.value | tostring)] | join("|")'
 echo
 echo
 
 
-echo "03. troe_entities - and whether the entity itself is in history"
-echo "==============================================================="
+echo "03. The entity events - and whether the entity itself is in history"
+echo "==================================================================="
 #
 # channelPrePopulate creates the entity from the configuration alone, and
 # deliberately notifies nobody - it is the broker writing down what it is about
@@ -77,14 +76,13 @@ echo "==============================================================="
 # the entity's alive window, so an entity with attribute rows and no entity row
 # is a timeline nobody can retrieve.
 #
-psql -h "$COR_TROE_HOST" -p "$COR_TROE_PORT" -U postgres -d "$COR_TROE_DB" -tA -F'|' \
-  -c "SELECT entity_id, op FROM troe_entities ORDER BY modified_at"
+corTroeEvents | jq -r '[.e, .op] | join("|")'
 echo
 echo
 
 
 echo "04. Read back on observedAt - the default, and EMPTY here on purpose"
-echo "====================================================================="
+echo "===================================================================="
 #
 # § 5.7.3's default timeproperty is observedAt, and these rows have none: the
 # loopback hands over publishTime 0, because a test transport has no clock of
@@ -134,18 +132,18 @@ Content-Length: 121
 
 
 
-02. troe_attrs - the sample's own row, and ONLY that: the placeholder is not history
-====================================================================================
+02. The attribute instances - the sample's own row, and ONLY that: the placeholder is not history
+=================================================================================================
 temperature|replaced|41
 
 
-03. troe_entities - and whether the entity itself is in history
-===============================================================
+03. The entity events - and whether the entity itself is in history
+===================================================================
 urn:ngsi-ld:Machine:1|created
 
 
 04. Read back on observedAt - the default, and EMPTY here on purpose
-=====================================================================
+====================================================================
 HTTP/1.1 200 OK
 Date: REGEX(.*)
 Content-Type: application/json

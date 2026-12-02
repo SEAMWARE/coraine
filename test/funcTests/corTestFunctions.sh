@@ -602,6 +602,132 @@ corTroeMongoDrop() {
   fi
 }
 
+# -----------------------------------------------------------------------------
+#
+# The TRoE store, read by a test - the same answer from every store (-troeDb), so that one test checks them all
+#
+# corTroeInstances [-db <database>]   the attribute instances, one JSON object a line, in the order they were
+#                                     written (modifiedAt), then attribute and datasetId:
+#                                       {"e": <entity id>, "a": <attribute, short>, "op": "created|modified|replaced|deleted",
+#                                        "datasetId": <id or null>, "value": <the value, JSON; null: none>,
+#                                        "subAttrs": {<short name>: <the sub-attribute>} or null}
+# corTroeEvents [-db <database>]      the entity events, one JSON object a line, in time order:
+#                                       {"e": <entity id>, "op": "created|replaced|deleted", "types": [<short names>]}
+# corTroeCount instances|events [-db <database>] [-e <entity id>] [-ePrefix <prefix>]
+# corTroeChildDbs [-db <database>]    the databases of the tenants and snapshots of the history, by their suffix
+#                                     (timescale <db>_<suffix>, mongoc <db>-<suffix>), sorted
+#
+# <database>: the history database of the default tenant, $COR_TROE_DB unless given; a child's is
+# "$(corTroeChildDb <suffix>)".
+#
+corTroeChildDb() {
+  if [ "$COR_TROE_DB_TYPE" == "mongoc" ]; then echo "${COR_TROE_DB}-$1"; else echo "${COR_TROE_DB}_$1"; fi
+}
+
+corTroeArgs() {   # sets db, entityId, entityPrefix from the arguments
+  db="$COR_TROE_DB"; entityId=""; entityPrefix=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      -db)      db="$2"; shift ;;
+      -e)       entityId="$2"; shift ;;
+      -ePrefix) entityPrefix="$2"; shift ;;
+    esac
+    shift
+  done
+}
+
+corTroeMongosh() {   # <database> <script>
+  mongosh --host $COR_MONGO_HOST --port $COR_MONGO_PORT --quiet "$1" --eval "$2"
+}
+
+corTroePsql() {      # <database> <sql>
+  psql -h "$COR_TROE_HOST" -p "$COR_TROE_PORT" -U "$COR_TROE_USER" -d "$1" -X -q -tA -c "$2"
+}
+
+#
+# The JS that renders a mongoc document: a short name (the IRI's last part, the escaped '.' back), a value
+# as JSON - an Int64 as a number
+#
+COR_TROE_JS_HELPERS='
+const short = (k) => k.replace(/．/g, ".").replace(/.*[\/#]/, "");
+const plain = (v) => {
+  if (v === null || v === undefined) return v;
+  if (typeof v === "object" && v._bsontype === "Long") return Number(v);
+  if (Array.isArray(v)) return v.map(plain);
+  if (typeof v === "object" && !(v instanceof Date)) { const o = {}; for (const k of Object.keys(v)) o[k.replace(/．/g, ".")] = plain(v[k]); return o; }
+  return v;
+};
+'
+
+corTroeInstances() {
+  local db entityId entityPrefix
+  corTroeArgs "$@"
+
+  if [ "$COR_TROE_DB_TYPE" == "mongoc" ]; then
+    corTroeMongosh "$db" "$COR_TROE_JS_HELPERS"'
+      db.attrs.find().toArray()
+        .sort((x, y) => (Number(x.m) - Number(y.m)) || (x.meta.a < y.meta.a ? -1 : x.meta.a > y.meta.a ? 1 : 0) || ((x.d || "") < (y.d || "") ? -1 : (x.d || "") > (y.d || "") ? 1 : 0))
+        .forEach(d => {
+          let s = null;
+          if (d.s) { s = {}; for (const k of Object.keys(d.s)) s[short(k)] = plain(d.s[k]); }
+          print(JSON.stringify({ e: d.meta.e, a: short(d.meta.a), op: d.op, datasetId: d.d || null, value: (d.v === undefined) ? null : plain(d.v), subAttrs: s }));
+        })'
+  else
+    corTroePsql "$db" "SELECT json_build_object('e', entity_id, 'a', regexp_replace(attr_name, '.*[/#]', ''), 'op', op,
+                         'datasetId', NULLIF(dataset_id, ''),
+                         'value', COALESCE(to_jsonb(v_text), to_jsonb(v_number), to_jsonb(v_bool), v_compound),
+                         'subAttrs', (SELECT jsonb_object_agg(regexp_replace(k, '.*[/#]', ''), v) FROM jsonb_each(sub_attrs) AS x(k, v)))
+                       FROM troe_attrs ORDER BY modified_at, attr_name, dataset_id"
+  fi
+}
+
+corTroeEvents() {
+  local db entityId entityPrefix
+  corTroeArgs "$@"
+
+  if [ "$COR_TROE_DB_TYPE" == "mongoc" ]; then
+    corTroeMongosh "$db" "$COR_TROE_JS_HELPERS"'
+      db.entities.find().sort({ at: 1, _id: 1 }).forEach(d => print(JSON.stringify({ e: d.e, op: d.op, types: (d.types || []).map(short) })))'
+  else
+    corTroePsql "$db" "SELECT json_build_object('e', entity_id, 'op', op,
+                         'types', ARRAY(SELECT regexp_replace(t, '.*[/#]', '') FROM unnest(entity_type) AS t))
+                       FROM troe_entities ORDER BY modified_at"
+  fi
+}
+
+corTroeCount() {
+  local what="$1"; shift
+  local db entityId entityPrefix
+  corTroeArgs "$@"
+
+  if [ "$COR_TROE_DB_TYPE" == "mongoc" ]; then
+    local coll="attrs" key="meta.e" filter="{}"
+    [ "$what" == "events" ] && coll="entities" && key="e"
+    [ -n "$entityId" ]     && filter="{ \"$key\": \"$entityId\" }"
+    [ -n "$entityPrefix" ] && filter="{ \"$key\": { \$regex: \"^$entityPrefix\" } }"
+    corTroeMongosh "$db" "print(db.$coll.countDocuments($filter))"
+  else
+    local table="troe_attrs" where=""
+    [ "$what" == "events" ] && table="troe_entities"
+    [ -n "$entityId" ]     && where="WHERE entity_id = '$entityId'"
+    [ -n "$entityPrefix" ] && where="WHERE entity_id LIKE '$entityPrefix%'"
+    corTroePsql "$db" "SELECT count(*) FROM $table $where"
+  fi
+}
+
+corTroeChildDbs() {
+  local db entityId entityPrefix
+  corTroeArgs "$@"
+
+  if [ "$COR_TROE_DB_TYPE" == "mongoc" ]; then
+    corTroeMongosh admin "db.adminCommand('listDatabases').databases.map(d => d.name).filter(n => n.startsWith('$db-')).map(n => n.substring('$db-'.length)).sort().forEach(n => print(n))"
+  else
+    corTroePsql postgres "SELECT substring(datname from length('${db}_') + 1) FROM pg_database WHERE datname LIKE '${db}\_%' ORDER BY datname"
+  fi
+}
+
+
+
 corTroeInit() {
   local role="CB" db=""
   while [ $# -gt 0 ]; do
