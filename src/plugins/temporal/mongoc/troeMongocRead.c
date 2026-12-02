@@ -460,6 +460,69 @@ static CorNode* typeNode(CorNode* typesP)
 
 // -----------------------------------------------------------------------------
 //
+// EventsAcc - an entity's events as they are read: the last event's time and op
+//
+typedef struct EventsAcc
+{
+  int64_t      lastAt;
+  const char*  lastOp;
+} EventsAcc;
+
+
+
+// -----------------------------------------------------------------------------
+//
+// eventApply - one event of the entity (its document as a tree) into *heP: known, the first creation, the last
+// event's types
+//
+static void eventApply(HistEntity* heP, EventsAcc* accP, CorNode* treeP)
+{
+  int64_t     at     = 0;
+  const char* op     = NULL;
+  CorNode*    typesP = NULL;
+
+  for (CorNode* fP = treeP->value.head; fP != NULL; fP = fP->next)
+  {
+    if      ((strcmp(fP->name, "at") == 0) && (fP->type == CorInt))       at     = fP->value.i;
+    else if ((strcmp(fP->name, "op") == 0) && (fP->type == CorString))    op     = fP->value.s;
+    else if (strcmp(fP->name, "types") == 0)                               typesP = fP;
+  }
+
+  heP->known = true;
+
+  if ((op != NULL) && (strcmp(op, "created") == 0) && ((heP->createdAtNs == 0) || (at < heP->createdAtNs)))
+    heP->createdAtNs = at;
+
+  if (at >= accP->lastAt)
+  {
+    accP->lastAt = at;
+    accP->lastOp = op;
+    heP->typeP   = typesP;
+  }
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// eventsFinish - all of the entity's events applied: its modifiedAt, deletedAt (the last event its deletion),
+// its "type"
+//
+static void eventsFinish(HistEntity* heP, EventsAcc* accP)
+{
+  if (accP->lastAt > heP->modifiedAtNs)
+    heP->modifiedAtNs = accP->lastAt;
+
+  if ((accP->lastOp != NULL) && (strcmp(accP->lastOp, "deleted") == 0))
+    heP->deletedAtNs = accP->lastAt;
+
+  heP->typeP = typeNode(heP->typeP);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // entityEventsRead - the entity's events: its types (the last event's), createdAt (its first creation),
 // its last event's time, and deletedAt when the last event is its deletion
 //
@@ -473,36 +536,11 @@ static bool entityEventsRead(TroeMongocConn* cP, HistEntity* heP)
   mongoc_cursor_t* cursorP = mongoc_collection_find_with_opts(cP->entitiesP, &filter, NULL, NULL);
   const bson_t*    docP;
   bson_error_t     error;
-  int64_t          lastAt  = -1;
-  const char*      lastOp  = NULL;
+  EventsAcc        acc     = { -1, NULL };
   bool             ok      = true;
 
   while (mongoc_cursor_next(cursorP, &docP))
-  {
-    CorNode* treeP = mongocBsonToTree(corRest.kallocP, docP);
-    int64_t  at    = 0;
-    const char* op = NULL;
-    CorNode* typesP = NULL;
-
-    for (CorNode* fP = treeP->value.head; fP != NULL; fP = fP->next)
-    {
-      if      ((strcmp(fP->name, "at") == 0) && (fP->type == CorInt))       at     = fP->value.i;
-      else if ((strcmp(fP->name, "op") == 0) && (fP->type == CorString))    op     = fP->value.s;
-      else if (strcmp(fP->name, "types") == 0)                               typesP = fP;
-    }
-
-    heP->known = true;
-
-    if ((op != NULL) && (strcmp(op, "created") == 0) && ((heP->createdAtNs == 0) || (at < heP->createdAtNs)))
-      heP->createdAtNs = at;
-
-    if (at >= lastAt)
-    {
-      lastAt     = at;
-      lastOp     = op;
-      heP->typeP = typesP;
-    }
-  }
+    eventApply(heP, &acc, mongocBsonToTree(corRest.kallocP, docP));
 
   if (mongoc_cursor_error(cursorP, &error))
   {
@@ -513,13 +551,7 @@ static bool entityEventsRead(TroeMongocConn* cP, HistEntity* heP)
   mongoc_cursor_destroy(cursorP);
   bson_destroy(&filter);
 
-  if (lastAt > heP->modifiedAtNs)
-    heP->modifiedAtNs = lastAt;
-
-  if ((lastOp != NULL) && (strcmp(lastOp, "deleted") == 0))
-    heP->deletedAtNs = lastAt;
-
-  heP->typeP = typeNode(heP->typeP);
+  eventsFinish(heP, &acc);
   return ok;
 }
 
@@ -2535,6 +2567,133 @@ static CorNode* aggrAttribute(AggrRow* rowV, int r0, int r1, TroeQueryFilter* fP
 
 // -----------------------------------------------------------------------------
 //
+// HistIx - an entity of a page by its id, for bsearch
+//
+typedef struct HistIx
+{
+  const char*  id;
+  int          ix;
+} HistIx;
+
+static int histIxCompare(const void* a, const void* b)
+{
+  return strcmp(((const HistIx*) a)->id, ((const HistIx*) b)->id);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// pageHistRead - entityEventsRead and lastModifiedRead for the entities of a page at once: one find of their
+// events, one $group of their last writes - instead of two round trips per entity. heV[ix] for idV[ix].
+//
+static bool pageHistRead(TroeMongocConn* cP, const char** idV, int idN, HistEntity* heV)
+{
+  HistIx*    sortV = (HistIx*)    corAlloc(&corRest.kalloc, idN * sizeof(HistIx));
+  EventsAcc* accV  = (EventsAcc*) corAlloc(&corRest.kalloc, idN * sizeof(EventsAcc));
+  bool       ok    = true;
+
+  for (int ix = 0; ix < idN; ix++)
+  {
+    memset(&heV[ix], 0, sizeof(HistEntity));
+    heV[ix].id = idV[ix];
+    sortV[ix]  = (HistIx) { idV[ix], ix };
+    accV[ix]   = (EventsAcc) { -1, NULL };
+  }
+
+  qsort(sortV, idN, sizeof(HistIx), histIxCompare);
+
+  //
+  // The events
+  //
+  bson_t           filter;
+  const bson_t*    docP;
+  bson_error_t     error;
+  mongoc_cursor_t* cursorP;
+
+  bson_init(&filter);
+  stringsInAppend(&filter, "e", idV, idN);
+  cursorP = mongoc_collection_find_with_opts(cP->entitiesP, &filter, NULL, NULL);
+
+  while (mongoc_cursor_next(cursorP, &docP))
+  {
+    bson_iter_t iter;
+
+    if (!bson_iter_init_find(&iter, docP, "e") || !BSON_ITER_HOLDS_UTF8(&iter))
+      continue;
+
+    HistIx  key = { bson_iter_utf8(&iter, NULL), 0 };
+    HistIx* hP  = (HistIx*) bsearch(&key, sortV, idN, sizeof(HistIx), histIxCompare);
+
+    if (hP != NULL)
+      eventApply(&heV[hP->ix], &accV[hP->ix], mongocBsonToTree(corRest.kallocP, docP));
+  }
+
+  if (mongoc_cursor_error(cursorP, &error))
+  {
+    COR_E("mongoc TRoE: reading the events of a page of %d entities: %s", idN, error.message);
+    ok = false;
+  }
+
+  mongoc_cursor_destroy(cursorP);
+  bson_destroy(&filter);
+
+  for (int ix = 0; ix < idN; ix++)
+    eventsFinish(&heV[ix], &accV[ix]);
+
+  if (ok == false)
+    return false;
+
+  //
+  // The last writes
+  //
+  bson_t match;
+
+  bson_init(&match);
+  stringsInAppend(&match, "meta.e", idV, idN);
+
+  bson_t* pipelineP = BCON_NEW("pipeline", "[",
+                                 "{", "$match", BCON_DOCUMENT(&match), "}",
+                                 "{", "$group", "{", "_id", BCON_UTF8("$meta.e"), "m", "{", "$max", BCON_UTF8("$m"), "}", "}", "}",
+                               "]");
+
+  cursorP = mongoc_collection_aggregate(cP->attrsP, MONGOC_QUERY_NONE, pipelineP, NULL, NULL);
+
+  while (mongoc_cursor_next(cursorP, &docP))
+  {
+    bson_iter_t idIter;
+    bson_iter_t mIter;
+
+    if (!bson_iter_init_find(&idIter, docP, "_id") || !BSON_ITER_HOLDS_UTF8(&idIter))
+      continue;
+    if (!bson_iter_init_find(&mIter, docP, "m") || !BSON_ITER_HOLDS_INT64(&mIter))
+      continue;
+
+    HistIx  key = { bson_iter_utf8(&idIter, NULL), 0 };
+    HistIx* hP  = (HistIx*) bsearch(&key, sortV, idN, sizeof(HistIx), histIxCompare);
+    int64_t m   = bson_iter_int64(&mIter);
+
+    if ((hP != NULL) && (m > heV[hP->ix].modifiedAtNs))
+      heV[hP->ix].modifiedAtNs = m;
+  }
+
+  if (mongoc_cursor_error(cursorP, &error))
+  {
+    COR_E("mongoc TRoE: the last writes of a page of %d entities: %s", idN, error.message);
+    ok = false;
+  }
+
+  mongoc_cursor_destroy(cursorP);
+  bson_destroy(pipelineP);
+  bson_destroy(&match);
+
+  return ok;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // aggregatedDocs - the page's entities, aggregated by MongoDB (§ 4.5.20)
 //
 // One aggregation for the whole page, where the instances' answer reads every instance of every entity and
@@ -2597,11 +2756,31 @@ static int aggregatedDocs(TroeMongocConn* cP, Candidate* candV, int from, int to
   }
 
   //
-  // The page's entities in their order (the ids'): those without an attribute in the window are left out,
-  // as from the instances' answer
+  // The events and last writes of the entities with a bucket - those without an attribute in the window are
+  // left out, as from the instances' answer
   //
-  int r = 0;
-  int rc = TROE_OK;
+  const char** withV = (const char**) corAlloc(&corRest.kalloc, idN * sizeof(char*));
+  int          withN = 0;
+
+  for (int r = 0; r < rowN; r++)
+  {
+    if ((r == 0) || (strcmp(rowV[r].entityId, rowV[r - 1].entityId) != 0))
+      withV[withN++] = rowV[r].entityId;
+  }
+
+  HistEntity* heV = (HistEntity*) corAlloc(&corRest.kalloc, (withN + 1) * sizeof(HistEntity));
+
+  if ((withN > 0) && (pageHistRead(cP, withV, withN, heV) == false))
+  {
+    free(rowV);
+    return TROE_ERR;
+  }
+
+  //
+  // The page's entities in their order (the ids')
+  //
+  int r  = 0;
+  int w  = 0;
 
   for (int ix = 0; ix < idN; ix++)
   {
@@ -2613,16 +2792,13 @@ static int aggregatedDocs(TroeMongocConn* cP, Candidate* candV, int from, int to
     if ((r >= rowN) || (strcmp(rowV[r].entityId, id) != 0))
       continue;
 
-    HistEntity he;
+    while ((w < withN) && (strcmp(withV[w], id) != 0))
+      ++w;
 
-    memset(&he, 0, sizeof(he));
-    he.id = id;
+    if (w >= withN)
+      continue;
 
-    if ((entityEventsRead(cP, &he) == false) || (lastModifiedRead(cP, &he) == false))
-    {
-      rc = TROE_ERR;
-      break;
-    }
+    HistEntity he = heV[w];
 
     CorAlloc* kaP     = corRest.kallocP;
     CorNode*  entityP = corTreeObject(kaP, NULL);
@@ -2653,10 +2829,10 @@ static int aggregatedDocs(TroeMongocConn* cP, Candidate* candV, int from, int to
 
   free(rowV);
 
-  if ((rc == TROE_OK) && (rangeOut->size == 0))
+  if (rangeOut->size == 0)
     rangeOut->size = cap;
 
-  return rc;
+  return TROE_OK;
 }
 
 

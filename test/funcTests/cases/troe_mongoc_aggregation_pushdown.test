@@ -24,6 +24,8 @@
 #   - datasetId=urn:ds:gps: MongoDB, only those instances
 #   - q on speed: the answer carries the speed instances that meet q - the broker
 #   - a calendar period (P1M): no constant width - the broker
+#   - options=sysAttrs: MongoDB, each entity's createdAt and modifiedAt as the broker's answer has them
+#     (read for the page at once) - the two answers compared here, their timestamps being the run's
 #
 --NAME--
 TRoE mongoc - aggregatedValues aggregated by MongoDB when the answer is the broker's
@@ -115,6 +117,21 @@ echo "06. A calendar period (P1M) - the broker"
 echo "========================================"
 corCurl --url "/ngsi-ld/v1/temporal/entities?$W&aggrMethods=totalCount&aggrPeriodDuration=P1M&attrs=speed"
 pushdowns
+echo
+echo
+
+
+echo "07. options=sysAttrs - MongoDB; the broker's answer the same, createdAt and modifiedAt included"
+echo "=============================================================================================="
+corCurl --url "/ngsi-ld/v1/temporal/entities?$W&aggrMethods=sum&aggrPeriodDuration=PT1H&options=sysAttrs" > /tmp/aggrPushdown.store
+pushdowns
+corCurl --url "/ngsi-ld/v1/temporal/entities?$W&aggrMethods=sum&aggrPeriodDuration=PT1H&options=sysAttrs&firstN=1000000" > /tmp/aggrPushdown.broker
+pushdowns
+sed -n '/^\[/,$p' /tmp/aggrPushdown.store > /tmp/aggrPushdown.store.body
+sed -n '/^\[/,$p' /tmp/aggrPushdown.broker > /tmp/aggrPushdown.broker.body
+echo "createdAt members: $(grep -c '"createdAt"' /tmp/aggrPushdown.store.body), modifiedAt members: $(grep -c '"modifiedAt"' /tmp/aggrPushdown.store.body)"
+if cmp -s /tmp/aggrPushdown.store.body /tmp/aggrPushdown.broker.body; then echo "the two answers: identical"; else diff /tmp/aggrPushdown.store.body /tmp/aggrPushdown.broker.body; fi
+rm -f /tmp/aggrPushdown.*
 echo
 echo
 
@@ -704,6 +721,14 @@ Content-Length: REGEX(\d+)
 ]
 
 pushdowns: 3
+
+
+07. options=sysAttrs - MongoDB; the broker's answer the same, createdAt and modifiedAt included
+==============================================================================================
+pushdowns: 4
+pushdowns: 4
+createdAt members: 2, modifiedAt members: 2
+the two answers: identical
 
 
 --TEARDOWN--
