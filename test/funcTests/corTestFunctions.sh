@@ -117,7 +117,7 @@ corStoreArgs() {
   # --troe ramDB) is left as it is.
   #
   case "$COR_TROE_DB_TYPE" in
-    NONE|"") ;;  # compiled-in default or unset
+    timescale|NONE|"") ;;  # the default: a test's --troe timescale as it is
     corDB)   local i
              for i in "${!extraParams[@]}"; do
                if [ "${extraParams[$i]}" == "timescale" ] && [ "$i" -gt 0 ] && [[ "${extraParams[$((i-1))]}" =~ ^-?-troe$ ]]; then
