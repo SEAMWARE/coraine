@@ -921,7 +921,8 @@ A query of several entities with `format=aggregatedValues` (§ 4.5.20) is aggreg
 per entity, attribute and bucket for the page. The rules are timescale's
 ([Aggregated values](#aggregated-values)), and one more: `q` must not name an attribute of the answer. The
 answer holds only those instances of such an attribute that meet `q` (§ 11.3.3), and MongoDB is given no
-condition per instance.
+condition per instance. A page of 1 000 entities takes 142 ms instead of 703
+([Performance](performance.md#aggregated-values-computed-by-mongodb)).
 
 ### Environment variables
 
