@@ -16,6 +16,9 @@
 #include "troe/TroeDriver.h"                              // TroeDriver
 #include "shared/dbPluginAbi.h"                           // dbPluginAbiBrokerCheck
 
+#if COR_FEATURE_DB_INDEXES
+#include "temporal/mongoc/troeMongocValueIndexes.h"      // troeMongocValueIndexList, troeMongocValueIndexAdd, troeMongocValueIndexDelete
+#endif
 #include "temporal/mongoc/troeMongocGlobals.h"            // troeMongocArgV
 #include "temporal/mongoc/troeMongocInit.h"               // troeMongocInit, troeMongocClose, troeMongocTenantDrop, troeMongocPing
 #include "temporal/mongoc/troeMongocWrite.h"              // troeMongocEventList
@@ -59,6 +62,11 @@ void troeRegister(TroeDriver* driverP)
   driverP->versionInfo                  = NULL;
   driverP->dumpInfo                     = NULL;
   driverP->historyStatus                = troeMongocHistoryStatus;  // the health report: recording, held, lost
+#if COR_FEATURE_DB_INDEXES
+  driverP->indexList                    = troeMongocValueIndexList;     // /admin/troeIndexes
+  driverP->indexAdd                     = troeMongocValueIndexAdd;
+  driverP->indexDelete                  = troeMongocValueIndexDelete;
+#endif
 #if COR_FEATURE_HEALTH
   driverP->ping                         = troeMongocPing;   // the health port's pinger
 #endif

@@ -37,6 +37,9 @@
 
 #include "temporal/mongoc/troeMongocGlobals.h"            // troeMongoc*
 #include "temporal/mongoc/troeMongocWriter.h"             // troeMongocWriterStart, troeMongocWriterStop, troeMongocWriterBarrier
+#if COR_FEATURE_DB_INDEXES
+#include "temporal/mongoc/troeMongocValueIndexes.h"      // troeMongocValueIndexesInit, troeMongocValueIndexesApply, troeMongocValueIndexesClose
+#endif
 #include "temporal/mongoc/troeMongocInit.h"               // Own interface
 
 
@@ -207,6 +210,9 @@ TroeMongocTenant* troeMongocTenantGet(Tenant* tenantP)
 
     if (tenantDbSetup(dbName) == true)
     {
+#if COR_FEATURE_DB_INDEXES
+      troeMongocValueIndexesApply(tenantP, dbName);     // its declared indexes; an index that would refuse arrays reported
+#endif
       mtP = (TroeMongocTenant*) calloc(1, sizeof(TroeMongocTenant));
       if (mtP != NULL)
       {
@@ -415,6 +421,11 @@ int troeMongocInit(void)
     return TROE_ERR;
   }
 
+#if COR_FEATURE_DB_INDEXES
+  if (troeMongocValueIndexesInit() != 0)              // --troeValueIndexes, the admin API's: before the default tenant applies them
+    return TROE_ERR;
+#endif
+
   if (troeMongocTenantGet(&tenant0) == NULL)
   {
     COR_E("mongoc TRoE: the default tenant's history database cannot be set up");
@@ -517,6 +528,10 @@ void troeMongocClose(void)
   }
 
   pthread_mutex_unlock(&tenantMutex);
+
+#if COR_FEATURE_DB_INDEXES
+  troeMongocValueIndexesClose();
+#endif
 
   if (troeMongocPoolP != NULL)
   {

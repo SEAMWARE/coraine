@@ -23,6 +23,10 @@ SET(TROE_MONGOC_SOURCES
   ${CMAKE_SOURCE_DIR}/src/plugins/shared/mongocLog.c
 )
 
+IF (COR_FEATURE_DB_INDEXES)
+  LIST(APPEND TROE_MONGOC_SOURCES troeMongocValueIndexes.c)    # --troeValueIndexes, /admin/troeIndexes
+ENDIF()
+
 ADD_LIBRARY(troeMongoc SHARED ${TROE_MONGOC_SOURCES})
 ADD_DEPENDENCIES(troeMongoc dbAbiStamp)             # dbAbiStamp.h - dbPluginAbi
 TARGET_INCLUDE_DIRECTORIES(troeMongoc PRIVATE ${MONGOC2_INCLUDE_DIRS})
