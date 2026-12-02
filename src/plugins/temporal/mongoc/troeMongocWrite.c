@@ -22,6 +22,7 @@
 #include "corLog/corLog.h"                                // COR_E
 #include "corTree/CorNode.h"                              // CorNode
 #include "corTree/corTreeLookup.h"                        // corTreeLookup
+#include "corAlloc/corAllocStrdup.h"                      // corAllocStrdup
 
 #include "corRest/CorRestState.h"                         // corRest
 #include "corNgsild/ldAttrTypeDetect.h"                   // ldAttrTypeDetect
@@ -32,6 +33,7 @@
 #include "currentState/mongoc/mongocArrayBegin.h"         // mongocArrayBegin
 #include "temporal/mongoc/troeMongocDoc.h"                // TroeMongocInst, troeMongocInst*
 #include "temporal/mongoc/troeMongocInit.h"               // troeMongocConnGet, troeMongocConnRelease
+#include "temporal/mongoc/troeMongocWriter.h"             // troeMongocUnitNew, troeMongocWriterSubmit, troeMongocHistoryLost
 #include "temporal/mongoc/troeMongocWrite.h"              // Own interface
 
 
@@ -372,6 +374,36 @@ static void attrsOfCreatedEntity(TroeMongocDocs* dP, const TroeEvent* evP)
 
 // -----------------------------------------------------------------------------
 //
+// eventDocs - the documents of an event list
+//
+static void eventDocs(const TroeEvent* listHead, TroeMongocDocs* dP)
+{
+  memset(dP, 0, sizeof(*dP));
+
+  for (const TroeEvent* evP = listHead; evP != NULL; evP = evP->next)
+  {
+    if (evP->op >= TroeOpAttrCreated)
+      attrInstancesAdd(dP, evP);
+    else
+    {
+      CorNode* typeP = (evP->entitySnapshot != NULL) ? corTreeLookup(evP->entitySnapshot, "type") : NULL;
+
+      troeMongocDocsEntityAdd(dP, evP->entityId, typeP, evP->entityType, (int64_t) evP->modifiedAtNs, opName(evP->op));
+
+      //
+      // A created entity's attributes, as instances. Not a replaced one's: a replace defers an event
+      // of its own per attribute of its body (and a deletion per instance it removed)
+      //
+      if (evP->op == TroeOpEntityCreated)
+        attrsOfCreatedEntity(dP, evP);
+    }
+  }
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // troeMongocEventList -
 //
 // Every event of a list is of one request, so of one tenant.
@@ -384,37 +416,182 @@ int troeMongocEventList(const TroeEvent* listHead, int count)
     return TROE_ERR;
 
   TroeMongocDocs docs;
-  memset(&docs, 0, sizeof(docs));
+  eventDocs(listHead, &docs);
 
-  for (const TroeEvent* evP = listHead; evP != NULL; evP = evP->next)
+  TroeMongocTenant* mtP  = troeMongocTenantGet(listHead->tenantP);
+  int               docN = docs.attrN + docs.entityN;
+
+  if (mtP == NULL)
   {
-    if (evP->op >= TroeOpAttrCreated)
-      attrInstancesAdd(&docs, evP);
-    else
-    {
-      CorNode* typeP = (evP->entitySnapshot != NULL) ? corTreeLookup(evP->entitySnapshot, "type") : NULL;
-
-      troeMongocDocsEntityAdd(&docs, evP->entityId, typeP, evP->entityType, (int64_t) evP->modifiedAtNs, opName(evP->op));
-
-      //
-      // A created entity's attributes, as instances. Not a replaced one's: a replace defers an event
-      // of its own per attribute of its body (and a deletion per instance it removed)
-      //
-      if (evP->op == TroeOpEntityCreated)
-        attrsOfCreatedEntity(&docs, evP);
-    }
+    troeMongocDocsFree(&docs);
+    troeMongocHistoryLost("?", docN, "the tenant's history database cannot be set up");
+    return TROE_ERR;
   }
+
+  //
+  // To the tenant's writers - after the response, or before it with --troeSync: either way not waited for
+  //
+  if (mtP->writerP != NULL)
+  {
+    TroeMongocUnit* uP = troeMongocUnitNew(&docs);
+
+    if (uP == NULL)
+    {
+      troeMongocHistoryLost(mtP->dbName, docN, "out of memory");
+      return TROE_ERR;
+    }
+
+    if (troeMongocWriterSubmit(mtP, uP) == true)
+      return TROE_OK;
+
+    docs = uP->docs;                                  // stopping - written here
+    free(uP);
+  }
+
+  TroeMongocConn conn;
+
+  troeMongocConnOpen(mtP, &conn);
+
+  int rc = troeMongocDocsWrite(&conn, &docs);
+
+  troeMongocConnRelease(&conn);
+
+  if (rc != TROE_OK)
+    troeMongocHistoryLost(mtP->dbName, docN, "the write failed (--troeWriters 0: nothing is held)");
+
+  return rc;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// instanceAlreadyThere - the first instance of the batch whose instanceId the history has already, NULL
+// if none (an import's instances carry theirs). *errP: the history could not be read.
+//
+// An instanceId is one instance (§ 4.5.7): an import run twice must not write its history twice. A
+// time-series collection takes no unique index, so the batch is checked before it is written.
+//
+static char* instanceAlreadyThere(TroeMongocConn* cP, TroeMongocDocs* dP, bool* errP)
+{
+  bson_t filter;
+  bson_t in;
+  bson_t eIn;
+  int    n = 0;
+
+  bson_init(&filter);
+  BSON_APPEND_DOCUMENT_BEGIN(&filter, "meta.e", &eIn);
+  {
+    bson_t arr;
+    mongocArrayBegin(&eIn, "$in", -1, &arr);
+    for (int ix = 0; ix < dP->attrN; ix++)
+    {
+      bson_iter_t it;
+      bson_iter_t eIt;
+      char        key[16];
+      const char* keyP;
+
+      if ((bson_iter_init(&it, dP->attrV[ix]) == false) || (bson_iter_find_descendant(&it, "meta.e", &eIt) == false) || (BSON_ITER_HOLDS_UTF8(&eIt) == false))
+        continue;
+
+      bson_uint32_to_string(n++, &keyP, key, sizeof(key));
+      bson_append_utf8(&arr, keyP, -1, bson_iter_utf8(&eIt, NULL), -1);
+    }
+    bson_append_array_end(&eIn, &arr);
+  }
+  bson_append_document_end(&filter, &eIn);
+
+  BSON_APPEND_DOCUMENT_BEGIN(&filter, "i", &in);
+  {
+    bson_t arr;
+    int    k = 0;
+    mongocArrayBegin(&in, "$in", -1, &arr);
+    for (int ix = 0; ix < dP->attrN; ix++)
+    {
+      bson_iter_t it;
+      char        key[16];
+      const char* keyP;
+
+      if ((bson_iter_init_find(&it, dP->attrV[ix], "i") == false) || (BSON_ITER_HOLDS_UTF8(&it) == false))
+        continue;
+
+      bson_uint32_to_string(k++, &keyP, key, sizeof(key));
+      bson_append_utf8(&arr, keyP, -1, bson_iter_utf8(&it, NULL), -1);
+    }
+    bson_append_array_end(&in, &arr);
+  }
+  bson_append_document_end(&filter, &in);
+
+  bson_t opts;
+  bson_init(&opts);
+  BSON_APPEND_INT64(&opts, "limit", 1);
+
+  mongoc_cursor_t* cursorP = mongoc_collection_find_with_opts(cP->attrsP, &filter, &opts, NULL);
+  const bson_t*    docP;
+  bson_error_t     error;
+  char*            idP     = NULL;
+
+  if (mongoc_cursor_next(cursorP, &docP))
+  {
+    bson_iter_t it;
+
+    if (bson_iter_init_find(&it, docP, "i") && BSON_ITER_HOLDS_UTF8(&it))
+      idP = corAllocStrdup(&corRest.kalloc, bson_iter_utf8(&it, NULL));
+  }
+
+  if (mongoc_cursor_error(cursorP, &error))
+  {
+    COR_E("mongoc TRoE: looking for the import's instances in the history: %s", error.message);
+    *errP = true;
+  }
+
+  mongoc_cursor_destroy(cursorP);
+  bson_destroy(&opts);
+  bson_destroy(&filter);
+  return idP;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// troeMongocHistoryImport -
+//
+// A batch with an instance the history has already is refused whole - nothing of it written - as
+// timescale's transaction is: the import reports the batch, and its events, as refused.
+//
+int troeMongocHistoryImport(const TroeEvent* listHead, int count)
+{
+  (void) count;
+
+  if (listHead == NULL)
+    return TROE_ERR;
+
+  TroeMongocDocs docs;
+  eventDocs(listHead, &docs);
 
   TroeMongocConn conn;
 
   if (troeMongocConnGet(listHead->tenantP, &conn) == false)
   {
-    COR_E("mongoc TRoE: the history database cannot be reached - %d instances and %d entity events lost", docs.attrN, docs.entityN);
+    COR_E("mongoc TRoE: the history database cannot be reached - the import's batch not written");
     troeMongocDocsFree(&docs);
     return TROE_ERR;
   }
 
-  int rc = troeMongocDocsWrite(&conn, &docs);
+  bool  err = false;
+  char* idP = (docs.attrN > 0) ? instanceAlreadyThere(&conn, &docs, &err) : NULL;
+  int   rc;
+
+  if ((err == true) || (idP != NULL))
+  {
+    if (idP != NULL)
+      COR_E("mongoc TRoE: the import's batch has instance '%s', which the history has already - the batch is not written", idP);
+    troeMongocDocsFree(&docs);
+    rc = TROE_ERR;
+  }
+  else
+    rc = troeMongocDocsWrite(&conn, &docs);
 
   troeMongocConnRelease(&conn);
   return rc;

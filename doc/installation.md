@@ -678,9 +678,10 @@ queue holds at most 8 MiB; past that a request waits for room.
 
 #### The database down
 
-The database is down when a write of the history finds no connection to it, or a server that cannot
-take writes: shutting down, a standby (read-only), out of disk, out of connections (SQLSTATE classes
-08, 53, 57, 58, and 25006). A write that fails for its rows - a value the database refuses - is not
+`--troe timescale` and `--troe mongoc`. The database is down when a write of the history finds no
+connection to it, or a server that cannot take writes: timescale's shutting down, a standby (read-only), out
+of disk, out of connections (SQLSTATE classes 08, 53, 57, 58, and 25006); MongoDB's not reached within 2 s,
+shutting down, or no primary. A write that fails for its rows - a value the database refuses - is not
 that: it loses only that request's rows, and is logged.
 
 **The current state and its subscriptions are served as before.** The history is held in memory
@@ -886,15 +887,18 @@ of `--database mongoc` - its own databases, by `--troeName` - or another one.
 | `--troeURI` | none | the whole connection string (a replica set, TLS, `mongodb+srv://`); replaces the four above |
 | `--troeName` | `corh` | the database of the default tenant, and the prefix of the others |
 | `--troeConnectTimeout` | 30 | seconds a start waits for the server; past it the broker does not start |
+| `--troeWriters` | 8 | writer threads per tenant; 0: every request writes its own history, nothing held |
+| `--troeDownExit` | 0 | seconds the server may be down before the broker exits (code 1); 0: never - see [The database down](#the-database-down) |
 | `--troeInstanceCap` / `-troeCap` | 1000000 | instances per attribute a temporal query returns without `firstN` / `lastN` |
 
     coraine --troe mongoc --troeSync                                  # state and history on localhost:27017
     coraine --database corDB --troe mongoc --troeURI "mongodb+srv://coraine:pw@cluster0.example.net/"
 
-A request's history is written before the request returns - after its response, or before it with
-`--troeSync`, so that a temporal read that follows the response sees it. There are no writer threads and
-nothing is held in memory: while the server is down a write's history is lost, and logged. Options and
-the document layout: [Plugin: mongoc-troe](options.md#plugin-mongoc-troe-loaded-by-troe-mongoc).
+A request's history goes to the tenant's writer threads - after its response, or before it with
+`--troeSync`; a temporal read waits for what is queued before it. While the server is down the history is
+held and retried as timescale's is ([The database down](#the-database-down)), with one difference: a batch cut
+off by the server going down in the middle of its insert may be written twice once it is back - never lost (a
+time-series collection takes no transaction). Options and the document layout: [Plugin: mongoc-troe](options.md#plugin-mongoc-troe-loaded-by-troe-mongoc).
 
 ### Environment variables
 
@@ -1714,7 +1718,7 @@ the report:
 | `status` | `starting` (the store loading), `ok`, `degraded` (the temporal store unreachable or not recording, or over 90% of the memory budget), `down` (the store unreachable, or stuck), `paused` (the store [paused](#a-store-that-cannot-write-its-log)), `stopping` |
 | `uptime` | seconds since the health port opened |
 | `store`, `troe` | the current-state and the temporal plugin. `mongoc` and `timescale` are pinged once a second, on a connection of their own, with a 1 s timeout: `reachable` is an answer within the last 5 s, `lastPingAgoMs` and `pingLatencyUs` are the last ping's. `corDB` and `none` are in the broker's process: reachable once loaded |
-| `troe.history` | `--troe timescale` only: `recording` (false: the database is down - [The database down](#the-database-down)), `notRecordingForMs`, `heldBytes` (history taken and not written yet) and `lostRows` (since the start) |
+| `troe.history` | `--troe timescale` and `--troe mongoc`: `recording` (false: the database is down - [The database down](#the-database-down)), `notRecordingForMs`, `heldBytes` (history taken and not written yet) and `lostRows` (since the start) |
 | `memory` | the [memory budget](#memory-budget) in bytes (0: none), what counts against it, the whole resident set, `level` (`ok`, `soft` - writes refused, `hard` - everything but deletes and monitoring refused) and the requests refused for it |
 | `paused` | only while the store is [paused](#a-store-that-cannot-write-its-log): `forS` (seconds since the pause began), `reason` and `refused` (the requests refused for pauses since the start) |
 | `requests` | the requests in flight, how many have finished, and how long ago the last one did (`null`: none yet) |

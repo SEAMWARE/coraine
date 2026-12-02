@@ -23,6 +23,7 @@
 #include <string.h>                                       // strcmp
 #include <pthread.h>                                      // pthread_mutex_*
 #include <unistd.h>                                       // sleep
+#include <time.h>                                         // time
 #include <mongoc/mongoc.h>                                // mongoc_*
 
 #include "corLog/corLog.h"                                // COR_E, COR_I, COR_W
@@ -35,18 +36,11 @@
 #include "shared/mongocLog.h"                             // mongocLogInit
 
 #include "temporal/mongoc/troeMongocGlobals.h"            // troeMongoc*
+#include "temporal/mongoc/troeMongocWriter.h"             // troeMongocWriterStart, troeMongocWriterStop, troeMongocWriterBarrier
 #include "temporal/mongoc/troeMongocInit.h"               // Own interface
 
 
 
-// -----------------------------------------------------------------------------
-//
-// TroeMongocTenant - what Tenant.troePoolP holds once the tenant's database is set up
-//
-typedef struct TroeMongocTenant
-{
-  char  dbName[128];
-} TroeMongocTenant;
 
 static pthread_mutex_t  tenantMutex = PTHREAD_MUTEX_INITIALIZER;
 static char             uriString[1024];
@@ -56,8 +50,9 @@ static char             uriString[1024];
 // -----------------------------------------------------------------------------
 //
 // dbNameFor - a tenant's history database: --troeName, and for a tenant other than the default
-// <troeName>-<tenant>, every character MongoDB does not take in a database name ('/', '\', '.', ' ',
-// '"', '$' ...) a '_'
+// <troeName>-<tenant>, the tenant's name as timescale's (timescalePool.c): every run of characters outside
+// a-z 0-9 one '_', none at either end - a snapshot's tenant "-_snap_3" is <troeName>-snap_3. A name with
+// nothing left is "_": never the default tenant's database.
 //
 static void dbNameFor(Tenant* tenantP, char* buf, int bufSize)
 {
@@ -69,17 +64,31 @@ static void dbNameFor(Tenant* tenantP, char* buf, int bufSize)
     return;
   }
 
-  int n = snprintf(buf, bufSize, "%s-", base);
+  char suffix[sizeof(((Tenant*) 0)->name)];
+  int  q       = 0;
+  bool lastSep = true;                                 // leading separators dropped
 
-  for (const char* s = tenantP->name; (*s != 0) && (n < bufSize - 1); s++)
+  for (const char* s = tenantP->name; (*s != 0) && (q < (int) sizeof(suffix) - 1); s++)
   {
-    char c  = *s;
-    bool ok = ((c >= 'a') && (c <= 'z')) || ((c >= 'A') && (c <= 'Z')) || ((c >= '0') && (c <= '9')) || (c == '-') || (c == '_');
+    char c = *s;
 
-    buf[n++] = ok ? c : '_';
+    if (((c >= 'a') && (c <= 'z')) || ((c >= '0') && (c <= '9')))
+    {
+      suffix[q++] = c;
+      lastSep     = false;
+    }
+    else if (lastSep == false)
+    {
+      suffix[q++] = '_';
+      lastSep     = true;
+    }
   }
 
-  buf[n] = 0;
+  while ((q > 0) && (suffix[q - 1] == '_'))
+    --q;
+  suffix[q] = 0;
+
+  snprintf(buf, bufSize, "%s-%s", base, (q > 0) ? suffix : "_");
 }
 
 
@@ -175,9 +184,9 @@ static bool tenantDbSetup(const char* dbName)
 
 // -----------------------------------------------------------------------------
 //
-// tenantEnsure - the tenant's history database, set up on its first use
+// troeMongocTenantGet -
 //
-static TroeMongocTenant* tenantEnsure(Tenant* tenantP)
+TroeMongocTenant* troeMongocTenantGet(Tenant* tenantP)
 {
   if (tenantP == NULL)
     tenantP = &tenant0;
@@ -198,11 +207,18 @@ static TroeMongocTenant* tenantEnsure(Tenant* tenantP)
 
     if (tenantDbSetup(dbName) == true)
     {
-      mtP = (TroeMongocTenant*) malloc(sizeof(TroeMongocTenant));
+      mtP = (TroeMongocTenant*) calloc(1, sizeof(TroeMongocTenant));
       if (mtP != NULL)
       {
         snprintf(mtP->dbName, sizeof(mtP->dbName), "%s", dbName);
-        tenantP->troePoolP = mtP;
+
+        if (troeMongocWriterStart(mtP) == TROE_OK)
+          tenantP->troePoolP = mtP;
+        else
+        {
+          free(mtP);
+          mtP = NULL;
+        }
       }
     }
   }
@@ -219,11 +235,23 @@ static TroeMongocTenant* tenantEnsure(Tenant* tenantP)
 //
 bool troeMongocConnGet(Tenant* tenantP, TroeMongocConn* cP)
 {
-  TroeMongocTenant* mtP = tenantEnsure(tenantP);
+  TroeMongocTenant* mtP = troeMongocTenantGet(tenantP);
 
   if (mtP == NULL)
     return false;
 
+  troeMongocWriterBarrier(mtP);
+  return troeMongocConnOpen(mtP, cP);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// troeMongocConnOpen -
+//
+bool troeMongocConnOpen(TroeMongocTenant* mtP, TroeMongocConn* cP)
+{
   cP->clientP   = mongoc_client_pool_pop(troeMongocPoolP);
   cP->attrsP    = mongoc_client_get_collection(cP->clientP, mtP->dbName, TROE_MONGOC_ATTRS);
   cP->entitiesP = mongoc_client_get_collection(cP->clientP, mtP->dbName, TROE_MONGOC_ENTITIES);
@@ -270,6 +298,7 @@ int troeMongocTenantDrop(Tenant* tenantP)
 
   if (tenantP->troePoolP != NULL)
   {
+    troeMongocWriterStop((TroeMongocTenant*) tenantP->troePoolP);
     free(tenantP->troePoolP);
     tenantP->troePoolP = NULL;
   }
@@ -345,10 +374,10 @@ int troeMongocInit(void)
   }
 
   //
-  // A server that is not there yet - started with the broker, restarting - is waited for: server
-  // selection's timeout is --troeConnectTimeout
+  // An operation waits 2 s for a server it cannot reach: a writer finds the server down in that time, and
+  // holds the history while it tries again; a read fails. A start waits longer - --troeConnectTimeout, below
   //
-  mongoc_uri_set_option_as_int32(uriP, MONGOC_URI_SERVERSELECTIONTIMEOUTMS, troeMongocConnectTimeout * 1000);
+  mongoc_uri_set_option_as_int32(uriP, MONGOC_URI_SERVERSELECTIONTIMEOUTMS, 2000);
   mongoc_uri_set_appname(uriP, "coraine-troe");
 
   troeMongocPoolP = mongoc_client_pool_new(uriP);
@@ -360,18 +389,33 @@ int troeMongocInit(void)
     return TROE_ERR;
   }
 
+  //
+  // A server that is not there yet - started with the broker, restarting - is waited for, --troeConnectTimeout
+  //
   mongoc_client_t* clientP = mongoc_client_pool_pop(troeMongocPoolP);
-  bool             ok      = serverPing(clientP, &error);
+  time_t           endAt   = time(NULL) + troeMongocConnectTimeout;
+  bool             ok;
+
+  bool             told    = false;
+
+  while (((ok = serverPing(clientP, &error)) == false) && (time(NULL) < endAt))
+  {
+    if (told == false)                                // each try waits 2 s for the server
+    {
+      COR_W("mongoc TRoE: the history database cannot be reached - trying again every 2 s, for %d s (--troeConnectTimeout)", troeMongocConnectTimeout);
+      told = true;
+    }
+  }
 
   mongoc_client_pool_push(troeMongocPoolP, clientP);
 
   if (ok == false)
   {
-    COR_E("mongoc TRoE: %s cannot be reached (%d s, --troeConnectTimeout): %s", uriShown, troeMongocConnectTimeout, error.message);
+    COR_E("mongoc TRoE: failed to initialise the default-tenant database (%d s, --troeConnectTimeout) - %s cannot be reached: %s", troeMongocConnectTimeout, uriShown, error.message);
     return TROE_ERR;
   }
 
-  if (tenantEnsure(&tenant0) == NULL)
+  if (troeMongocTenantGet(&tenant0) == NULL)
   {
     COR_E("mongoc TRoE: the default tenant's history database cannot be set up");
     return TROE_ERR;
@@ -452,8 +496,12 @@ void troeMongocClose(void)
 
   pthread_mutex_lock(&tenantMutex);
 
+  //
+  // The writers first write what they hold
+  //
   if (tenant0.troePoolP != NULL)
   {
+    troeMongocWriterStop((TroeMongocTenant*) tenant0.troePoolP);
     free(tenant0.troePoolP);
     tenant0.troePoolP = NULL;
   }
@@ -462,6 +510,7 @@ void troeMongocClose(void)
   {
     if (tP->troePoolP != NULL)
     {
+      troeMongocWriterStop((TroeMongocTenant*) tP->troePoolP);
       free(tP->troePoolP);
       tP->troePoolP = NULL;
     }

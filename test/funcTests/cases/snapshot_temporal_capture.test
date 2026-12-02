@@ -13,8 +13,8 @@
 #
 # Requires postgres + the timescale TRoE plugin.
 #
-# Reads timescale's own tables (psql) - not a store-independent check:
-# REQUIRE_TROEDB: timescale
+# Reads the history store itself (corTroeCount, corTroeChildDbs) - every store the same answer:
+# REQUIRE_TROEDB: timescale mongoc
 #
 --NAME--
 Snapshot temporal capture (§ 5.16.1.4 / Phase #146b)
@@ -81,9 +81,9 @@ echo "==========================================================================
 # own "${COR_TROE_DB}_snap_<seq>" database.
 sleep 0.2
 corTroeSettle
-echo "$(psql -h "$COR_TROE_HOST" -p "$COR_TROE_PORT" -U postgres -d "$COR_TROE_DB" -tAc "SELECT count(*) FROM troe_attrs")|live"
-snapDb=$(psql -h "$COR_TROE_HOST" -p "$COR_TROE_PORT" -U postgres -tAc "SELECT datname FROM pg_database WHERE datname LIKE '${COR_TROE_DB}_snap_%' ORDER BY datname LIMIT 1")
-echo "$(psql -h "$COR_TROE_HOST" -p "$COR_TROE_PORT" -U postgres -d "$snapDb" -tAc "SELECT count(*) FROM troe_attrs")|snap"
+echo "$(corTroeCount instances)|live"
+snapDb=$(corTroeChildDb "$(corTroeChildDbs | grep '^snap_' | head -1)")
+echo "$(corTroeCount instances -db "$snapDb")|snap"
 echo
 echo
 

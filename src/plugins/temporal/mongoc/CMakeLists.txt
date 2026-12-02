@@ -11,6 +11,7 @@ SET(TROE_MONGOC_SOURCES
   troeMongocInit.c
   troeMongocDoc.c
   troeMongocWrite.c
+  troeMongocWriter.c
   troeMongocRead.c
   troeMongocHistoryWrite.c
   troeMongocRegister.c

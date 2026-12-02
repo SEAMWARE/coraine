@@ -3,8 +3,8 @@
 `troe/temporal/mongoc.so`, loaded by `--troe mongoc` - not the current-state plugin of the same name
 (`db/currentState/mongoc.so`). The temporal history in MongoDB: the attribute instances in a time-series
 collection (`attrs`, meta field `{e, a}`), the entity events in a plain one (`entities`), a database per
-tenant: `<--troeName>` and `<--troeName>-<tenant>`. A request's history is written before it returns, after
-its response or before it with `--troeSync`. Works with any `--database`. Built with
+tenant: `<--troeName>` and `<--troeName>-<tenant>`. A request's history goes to the tenant's writer threads (`--troeWriters`),
+after its response or before it with `--troeSync`; while the server is down it is held, up to 8 MiB. Works with any `--database`. Built with
 `COR_FEATURE_TROE_MONGOC` (on by default).
 
 Also documented in: [Command-line options](../../../../doc/options.md#plugin-mongoc-troe-loaded-by-troe-mongoc)
@@ -77,11 +77,36 @@ name.
 `-troeConnectTimeout` · `CORAINE_TROECONNECTTIMEOUT` · Int · default: `30`
 · values: 1-3600 (seconds) · plugin: mongoc-troe
 
-How long a start waits for the server (the driver's `serverSelectionTimeoutMS`). Past it the broker does
-not start (exit code 1):
+How long a start waits for the server - it is tried every 2 s, the time a request waits for a server it cannot
+reach. Past it the broker does not start (exit code 1):
 
-    $ coraine --database corDB --troe mongoc --troePort 19999 --troeConnectTimeout 1
-    E: ... troeMongocInit: mongoc TRoE: mongodb://localhost:19999 cannot be reached (1 s, --troeConnectTimeout): No suitable servers found: ...
+    $ coraine --database corDB --troe mongoc --troePort 19999 --troeConnectTimeout 3
+    W: ... troeMongocInit: mongoc TRoE: the history database cannot be reached - trying again every 2 s, for 3 s (--troeConnectTimeout)
+    E: ... troeMongocInit: mongoc TRoE: failed to initialise the default-tenant database (3 s, --troeConnectTimeout) - mongodb://localhost:19999 cannot be reached: No suitable servers found: ...
+
+### `--troeWriters`
+
+`-troeWriters` · `CORAINE_TROEWRITERS` · Int · default: `8`
+· values: 0-64 · plugin: mongoc-troe
+
+The writer threads per tenant, each with a client of the pool while it writes - what they do: the plugin's
+section above. `0`: no writers - every request writes its own history, after its response (before it with
+`--troeSync`), and nothing is held while the server is down: a request whose history does not go in loses
+it, counted.
+
+### `--troeDownExit`
+
+`-troeDownExit` · `CORAINE_TROEDOWNEXIT` · Int · default: `0`
+· values: 0-86400 (seconds) · plugin: mongoc-troe
+
+What the broker does when the history's server goes down while it serves. `0`: it keeps serving the current
+state and its subscriptions; the history is held in memory, up to 8 MiB, retried, and written when the
+server is back - past 8 MiB it is lost, and counted. With `<s>` the broker exits (code 1, at once, no clean
+stop) after `<s>` seconds of the server down while history is held, or at the first document of history that
+would be lost, whichever comes first. The history held is lost at the exit. With `--troeWriters 0` it exits
+at the first history lost.
+
+    coraine --database corDB --troe mongoc --troeDownExit 30
 
 ### `--troeInstanceCap`
 

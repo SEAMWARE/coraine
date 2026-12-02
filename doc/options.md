@@ -46,7 +46,7 @@ options, and its options are also documented with the plugin.
 - [Plugin: mongoc - loaded by `--database mongoc` (the default)](#plugin-mongoc-loaded-by-database-mongoc-the-default) - 9
 - [Plugin: corDB - loaded by `--database corDB`](#plugin-cordb-loaded-by-database-cordb) - 8
 - [Plugin: timescale - loaded by `--troe timescale`](#plugin-timescale-loaded-by-troe-timescale) - 12
-- [Plugin: mongoc-troe - loaded by `--troe mongoc`](#plugin-mongoc-troe-loaded-by-troe-mongoc) - 8
+- [Plugin: mongoc-troe - loaded by `--troe mongoc`](#plugin-mongoc-troe-loaded-by-troe-mongoc) - 10
 - [Plugin: oidc - loaded by `--auth oidc`](#plugin-oidc-loaded-by-auth-oidc) - 13
 - [Plugin: fdsc - loaded by `--auth fdsc`](#plugin-fdsc-loaded-by-auth-fdsc) - 13
 
@@ -1859,8 +1859,9 @@ bound, not a page size.
 
 The temporal history in MongoDB, through the MongoDB C driver (libmongoc v2) - `troe/temporal/mongoc.so`,
 not the current-state plugin of the same name. A database per tenant: `<--troeName>` for the default
-tenant, `<--troeName>-<tenant>` for each other one (every character outside `A-Z a-z 0-9 - _` in the
-tenant's name becomes `_`), created the first time it is used. In each:
+tenant, `<--troeName>-<tenant>` for each other one (every run of characters outside `a-z 0-9` in the
+tenant's name becomes one `_`, as timescale's - a snapshot's history is `<--troeName>-snap_<n>`), created the
+first time it is used. In each:
 
 - `attrs` - a time-series collection, one document per attribute instance: time field `t` (the instance's
   observedAt, else its modifiedAt), meta field `{e, a}` (entity id, attribute name) - one series per
@@ -1868,9 +1869,22 @@ tenant's name becomes `_`), created the first time it is used. In each:
 - `entities` - one document per entity event (created, replaced, deleted) with the entity's types; index
   `e_at`.
 
-A request's history is written before it returns - after its response, or before it with `--troeSync` -
-one unordered `insertMany` per collection. There are no writer threads and nothing is held: a write the
-server refuses or cannot take loses that request's history, and is logged. The query filters MongoDB
+A request's history goes to the tenant's writer threads (`--troeWriters`) - after its response, or before it
+with `--troeSync`; neither waits for the write. A writer takes everything queued - up to 512 requests, 1 MiB -
+and writes it with one unordered `insertMany` per collection; a second one starts when none is writing, or
+when 8 requests wait. The queue holds 8 MiB; past it a request waits for room. A temporal read and a Temporal
+API write wait for the history queued before them, so they find every write answered before them.
+
+The server down - it cannot be reached within 2 s, or it shuts down, or it is no primary: the history is
+held in memory, up to 8 MiB, and tried again (100 ms, twice as late each try, up to 5 s) until the server is
+back; past 8 MiB it is lost, and counted - the health port's `troe.history`, and the log at most every 10 s.
+With [`--troeDownExit`](#--troedownexit-1) the broker exits instead. A temporal read meanwhile is a `500`,
+after 2 s: it does not wait for what is held. A document the server refuses for itself is lost alone, and
+logged. A time-series collection takes no transaction: a batch cut off by the server going down in the
+middle of its insert is written again once the server is back, and its instances already in are there twice
+(its entity events are not written again) - written twice, never lost.
+
+The query filters MongoDB
 evaluates are the entity, the attributes, the time window and the operation; `q`, the geo-query, the
 per-attribute pages (`lastN`, `firstN`, `offsetN`) and the response's byte budget are evaluated by the
 broker on what it reads. A temporal aggregation is computed by the broker. Modifying an instance
@@ -1947,11 +1961,36 @@ name.
 `-troeConnectTimeout` · `CORAINE_TROECONNECTTIMEOUT` · Int · default: `30`
 · values: 1-3600 (seconds) · plugin: mongoc-troe
 
-How long a start waits for the server (the driver's `serverSelectionTimeoutMS`). Past it the broker does
-not start (exit code 1):
+How long a start waits for the server - it is tried every 2 s, the time a request waits for a server it cannot
+reach. Past it the broker does not start (exit code 1):
 
-    $ coraine --database corDB --troe mongoc --troePort 19999 --troeConnectTimeout 1
-    E: ... troeMongocInit: mongoc TRoE: mongodb://localhost:19999 cannot be reached (1 s, --troeConnectTimeout): No suitable servers found: ...
+    $ coraine --database corDB --troe mongoc --troePort 19999 --troeConnectTimeout 3
+    W: ... troeMongocInit: mongoc TRoE: the history database cannot be reached - trying again every 2 s, for 3 s (--troeConnectTimeout)
+    E: ... troeMongocInit: mongoc TRoE: failed to initialise the default-tenant database (3 s, --troeConnectTimeout) - mongodb://localhost:19999 cannot be reached: No suitable servers found: ...
+
+### `--troeWriters`
+
+`-troeWriters` · `CORAINE_TROEWRITERS` · Int · default: `8`
+· values: 0-64 · plugin: mongoc-troe
+
+The writer threads per tenant, each with a client of the pool while it writes - what they do: the plugin's
+section above. `0`: no writers - every request writes its own history, after its response (before it with
+`--troeSync`), and nothing is held while the server is down: a request whose history does not go in loses
+it, counted.
+
+### `--troeDownExit`
+
+`-troeDownExit` · `CORAINE_TROEDOWNEXIT` · Int · default: `0`
+· values: 0-86400 (seconds) · plugin: mongoc-troe
+
+What the broker does when the history's server goes down while it serves. `0`: it keeps serving the current
+state and its subscriptions; the history is held in memory, up to 8 MiB, retried, and written when the
+server is back - past 8 MiB it is lost, and counted. With `<s>` the broker exits (code 1, at once, no clean
+stop) after `<s>` seconds of the server down while history is held, or at the first document of history that
+would be lost, whichever comes first. The history held is lost at the exit. With `--troeWriters 0` it exits
+at the first history lost.
+
+    coraine --database corDB --troe mongoc --troeDownExit 30
 
 ### `--troeInstanceCap`
 

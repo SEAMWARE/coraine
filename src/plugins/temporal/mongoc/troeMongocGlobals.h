@@ -27,6 +27,8 @@ extern char*                  troeMongocPwd;
 extern char*                  troeMongocURI;
 extern int                    troeMongocConnectTimeout;    // seconds
 extern int                    troeMongocInstanceCap;       // § 6.4.7.3 default per-attribute page
+extern int                    troeMongocWriters;           // per-tenant writer threads; 0: a request writes its own history
+extern int                    troeMongocDownExit;          // seconds the server may be down before the broker exits; 0: never
 extern CorArg                 troeMongocArgV[];
 
 
