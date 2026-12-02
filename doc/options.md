@@ -46,7 +46,7 @@ options, and its options are also documented with the plugin.
 - [Plugin: mongoc - loaded by `--database mongoc` (the default)](#plugin-mongoc-loaded-by-database-mongoc-the-default) - 9
 - [Plugin: corDB - loaded by `--database corDB`](#plugin-cordb-loaded-by-database-cordb) - 8
 - [Plugin: timescale - loaded by `--troe timescale`](#plugin-timescale-loaded-by-troe-timescale) - 12
-- [Plugin: mongoc-troe - loaded by `--troe mongoc`](#plugin-mongoc-troe-loaded-by-troe-mongoc) - 10
+- [Plugin: mongoc-troe - loaded by `--troe mongoc`](#plugin-mongoc-troe-loaded-by-troe-mongoc) - 11
 - [Plugin: oidc - loaded by `--auth oidc`](#plugin-oidc-loaded-by-auth-oidc) - 13
 - [Plugin: fdsc - loaded by `--auth fdsc`](#plugin-fdsc-loaded-by-auth-fdsc) - 13
 
@@ -1866,7 +1866,13 @@ first time it is used. In each:
 
 - `attrs` - a time-series collection, one document per attribute instance: time field `t` (the instance's
   observedAt, else its modifiedAt), meta field `{e, a}` (entity id, attribute name) - one series per
-  attribute of an entity - granularity `minutes`; index `e_a_t` on `meta.e`, `meta.a`, `t`.
+  attribute of an entity - granularity `minutes`; index `e_a_t` on `meta.e`, `meta.a`, `t`. The value is
+  kept by its kind: a number in `vn`, a string in `vs`, anything else in `v`, an array also marked `va: true`.
+  MongoDB refuses to index a field of a time-series collection that holds an array, and once such an index is
+  there it refuses every array written to that field - that instance is lost. `vn` and `vs` never hold one, so
+  they can be indexed ([`--troeValueIndexes`](#--troevalueindexes-1)); an index made in the database on a
+  field that may hold an array (`v`, a sub-attribute's) is reported in the log when a tenant's history is
+  opened. A value may change its kind at every update: each instance is kept by its own.
 - `entities` - one document per entity event (created, replaced, deleted) with the entity's types; index
   `e_at`.
 
@@ -1886,9 +1892,11 @@ middle of its insert is written again once the server is back, and its instances
 (its entity events are not written again) - written twice, never lost.
 
 The query filters MongoDB
-evaluates are the entity, the attributes, the time window and the operation; `q`, the geo-query, the
-per-attribute pages (`lastN`, `firstN`, `offsetN`) and the response's byte budget are evaluated by the
-broker on what it reads. A temporal aggregation is computed by the broker. Modifying an instance
+evaluates are the entity, the attributes, the time window and the operation, and of `q` what can be told by
+one instance: for each attribute of a term `==`, `<`, `<=`, `>`, `>=` (a number, a string; `==` of a boolean,
+a range, a list) or `~=`, MongoDB reads only the instances that may satisfy one - each term its own branch of
+an `$or`, so an index of the attribute's values serves it. `q` itself, the geo-query, the per-attribute pages
+(`lastN`, `firstN`, `offsetN`) and the response's byte budget are evaluated by the broker on what it reads. A temporal aggregation is computed by the broker. Modifying an instance
 (`PATCH .../attrs/{attr}/{instanceId}`) writes it anew and deletes the old document after it - a time-series
 collection does not update a document by a field outside its meta field; a failure in between leaves the
 instance twice, never lost.
@@ -2001,6 +2009,29 @@ at the first history lost.
 The most instances per Attribute a temporal retrieve or query returns when it has no `lastN` or `firstN`
 (§ 6.4.7.3); more there: a `200` with the first page and a `Link: <...?offsetN=<cap>>; rel="intervalafter"`
 header for the next - as [`--troeInstanceCap`](#--troeinstancecap) of `--troe corDB`.
+
+### `--troeValueIndexes`
+
+`-troeValueIndexes` · `CORAINE_TROEVALUEINDEXES` · String · no default - no declared indexes (the admin API can add some)
+· values: attribute IRIs, comma-separated, or a JSON array of `{ "attribute", "tenant"? }`; at most 20 · plugin: mongoc-troe
+
+The attributes whose `q` value terms an index of the history serves, for temporal queries. Each declaration
+is three partial indexes of `attrs`, partial on the attribute (`meta.a`): `cor_n_<id>` on `{meta.a, vn}` (a
+number), `cor_t_<id>` on `{meta.a, vs}` (a string), `cor_a_<id>` on `{meta.a, va}` (an array - an array
+matches `==`, a range and a list by an element, so those read the attribute's arrays too). In the history
+database of every tenant it covers, applied when a tenant's history is opened; an index `cor_n_*` /
+`cor_t_*` / `cor_a_*` that no declaration names is dropped then. No entity type: a history document holds
+none - a declaration with one is refused (`409` from the admin API, the start stops for the option). Each
+costs the writes of its attribute's history. The format and the other rules are those of
+[`--dbValueIndexes`](#--dbvalueindexes); `/admin/troeIndexes` as for timescale
+([TimescaleDB (the history)](installation.md#timescaledb-the-history)), its declarations kept in the default
+tenant's history database (`metadata`, `_id: "troeIndexes"`). Needs `COR_FEATURE_DB_INDEXES` (on by default).
+
+Measured 2026-12-02 (MongoDB 8.2.12, 20 000 instances of one attribute, one an array): `vn == 5` reads 10
+buckets with the index, 10 000 without; a range 30; the array instances 1. The indexes take 248 KiB
+(`cor_n_`) and 20 KiB (`cor_a_`).
+
+    coraine --database corDB --troe mongoc --troeValueIndexes https://example.org/speed
 
 ## Plugin: oidc - loaded by `--auth oidc`
 

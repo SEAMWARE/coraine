@@ -890,6 +890,7 @@ of `--database mongoc` - its own databases, by `--troeName` - or another one.
 | `--troeWriters` | 8 | writer threads per tenant; 0: every request writes its own history, nothing held |
 | `--troeDownExit` | 0 | seconds the server may be down before the broker exits (code 1); 0: never - see [The database down](#the-database-down) |
 | `--troeInstanceCap` / `-troeCap` | 1000000 | instances per attribute a temporal query returns without `firstN` / `lastN` |
+| `--troeValueIndexes` | none | the attributes whose `q` value terms an index of the history serves; `/admin/troeIndexes` adds and takes them away, as for timescale ([TimescaleDB (the history)](#timescaledb-the-history)) - no entity type: a history document holds none |
 
     coraine --troe mongoc --troeSync                                  # state and history on localhost:27017
     coraine --database corDB --troe mongoc --troeURI "mongodb+srv://coraine:pw@cluster0.example.net/"

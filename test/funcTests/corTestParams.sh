@@ -10,7 +10,7 @@
 export COR_BROKER="${COR_BROKER:-coraine}"
 
 corCliParamAdd "-db"     "COR_DB_TYPE"      "mongoc" "Current-state DB: corDB|mongoc|ramDB"    "DB"
-corCliParamAdd "-troeDb" "COR_TROE_DB_TYPE" "NONE" "TRoE store: corDB, mongoc (the --troe timescale tests on --troe corDB / --troe mongoc)"       "TROEDB"
+corCliParamAdd "-troeDb" "COR_TROE_DB_TYPE" "timescale" "TRoE store: timescale (the default), corDB, mongoc (the --troe timescale tests on --troe corDB / --troe mongoc); a test's REQUIRE_TROEDB names the stores it runs on"       "TROEDB"
 
 #
 # -ha: does this environment support the HA cache sync (--ha mongo)?

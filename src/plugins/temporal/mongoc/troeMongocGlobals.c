@@ -25,6 +25,7 @@ int                    troeMongocConnectTimeout = 30;
 int                    troeMongocInstanceCap    = 1000000;
 int                    troeMongocWriters        = 8;
 int                    troeMongocDownExit       = 0;
+char*                  troeMongocValueIndexes   = NULL;   // the declared indexes (--troeValueIndexes) - troeMongocValueIndexes.c
 mongoc_client_pool_t*  troeMongocPoolP          = NULL;
 
 
@@ -45,5 +46,8 @@ CorArg troeMongocArgV[] =
   { "--troeInstanceCap",    "-troeCap",            CorArgInt,    _vp &troeMongocInstanceCap,    CorArgOpt, _vp 1000000,     _vp 1,  _vp 1000000, "Default per-attribute temporal page limit when ?firstN/?lastN absent (§ 6.4.7.3)"                                             },
   { "--troeWriters",        "-troeWriters",        CorArgInt,    _vp &troeMongocWriters,        CorArgOpt, _vp 8,           _vp 0,  _vp 64,      "TRoE per-tenant writer threads - they write the history of concurrent requests in shared bulk inserts; 0: every request writes its own" },
   { "--troeDownExit",       "-troeDownExit",       CorArgInt,    _vp &troeMongocDownExit,       CorArgOpt, _vp 0,           _vp 0,  _vp 86400,   "Exit (code 1) once the TRoE server has been unreachable this many seconds, or at the first document of history that would be lost; 0: keep serving the current state and its subscriptions, the history held in memory (up to 8 MiB) and retried, past that lost" },
+#if COR_FEATURE_DB_INDEXES
+  { "--troeValueIndexes",   "-troeValueIndexes",   CorArgString, _vp &troeMongocValueIndexes,   CorArgOpt, _vp NULL,        NULL,   NULL,        "TRoE declared indexes: the attributes whose q value terms an index of the history serves, expanded (IRIs) - comma-separated, or a JSON array of { attribute, tenant? }. Each costs the writes of its attribute's history" },
+#endif
   CORARGS_END
 };

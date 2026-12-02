@@ -117,4 +117,27 @@ The most instances per Attribute a temporal retrieve or query returns when it ha
 (§ 6.4.7.3); more there: a `200` with the first page and a `Link: <...?offsetN=<cap>>; rel="intervalafter"`
 header for the next - as [`--troeInstanceCap`](../../../../doc/options.md#--troeinstancecap) of `--troe corDB`.
 
+### `--troeValueIndexes`
+
+`-troeValueIndexes` · `CORAINE_TROEVALUEINDEXES` · String · no default - no declared indexes (the admin API can add some)
+· values: attribute IRIs, comma-separated, or a JSON array of `{ "attribute", "tenant"? }`; at most 20 · plugin: mongoc-troe
+
+The attributes whose `q` value terms an index of the history serves, for temporal queries. Each declaration
+is three partial indexes of `attrs`, partial on the attribute (`meta.a`): `cor_n_<id>` on `{meta.a, vn}` (a
+number), `cor_t_<id>` on `{meta.a, vs}` (a string), `cor_a_<id>` on `{meta.a, va}` (an array - an array
+matches `==`, a range and a list by an element, so those read the attribute's arrays too). In the history
+database of every tenant it covers, applied when a tenant's history is opened; an index `cor_n_*` /
+`cor_t_*` / `cor_a_*` that no declaration names is dropped then. No entity type: a history document holds
+none - a declaration with one is refused (`409` from the admin API, the start stops for the option). Each
+costs the writes of its attribute's history. The format and the other rules are those of
+[`--dbValueIndexes`](../../../../doc/options.md#--dbvalueindexes); `/admin/troeIndexes` as for timescale
+([TimescaleDB (the history)](../../../../doc/installation.md#timescaledb-the-history)), its declarations kept in the default
+tenant's history database (`metadata`, `_id: "troeIndexes"`). Needs `COR_FEATURE_DB_INDEXES` (on by default).
+
+Measured 2026-12-02 (MongoDB 8.2.12, 20 000 instances of one attribute, one an array): `vn == 5` reads 10
+buckets with the index, 10 000 without; a range 30; the array instances 1. The indexes take 248 KiB
+(`cor_n_`) and 20 KiB (`cor_a_`).
+
+    coraine --database corDB --troe mongoc --troeValueIndexes https://example.org/speed
+
 <!-- end of the options of the mongoc-troe plugin -->

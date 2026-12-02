@@ -162,8 +162,25 @@ void troeMongocInstToDoc(const TroeMongocInst* iP, bson_t* docP)
   if (iP->observedAtNs != 0)
     BSON_APPEND_INT64(docP, "o", iP->observedAtNs);
 
+  //
+  // The value, by its kind: a number in vn, a string in vs, anything else in v - an array also va: true.
+  // A value index is on vn, vs and va (troeMongocValueIndexes.c): MongoDB refuses to index a measurement
+  // field that holds an array, and once such an index exists it refuses every array written to it - so an
+  // array never goes to an indexed field. Chosen per instance: a PATCH may change a value's kind any time.
+  //
   if (iP->valueP != NULL)
-    mongocNodeAppend(docP, "v", iP->valueP);
+  {
+    CorValueType t = iP->valueP->type;
+
+    if      ((t == CorInt) || (t == CorFloat))  mongocNodeAppend(docP, "vn", iP->valueP);
+    else if (t == CorString)                    mongocNodeAppend(docP, "vs", iP->valueP);
+    else
+    {
+      mongocNodeAppend(docP, "v", iP->valueP);
+      if (t == CorArray)
+        BSON_APPEND_BOOL(docP, "va", true);
+    }
+  }
 
   if (iP->subAttrsP != NULL)
   {
@@ -243,6 +260,8 @@ bool troeMongocInstFromDoc(CorAlloc* kaP, const bson_t* docP, TroeMongocInst* iP
     }
     else if ((n[0] == 'o') && (n[1] == 'p') && (n[2] == 0) && (fP->type == CorString))
       iP->op = fP->value.s;
+    else if ((n[0] == 'v') && ((n[1] == 'n') || (n[1] == 's')) && (n[2] == 0))     // vn, vs: the value, a number, a string
+      iP->valueP = fP;
   }
 
   if ((iP->entityId == NULL) || (iP->attrName == NULL) || (iP->instanceId == NULL))

@@ -117,7 +117,7 @@ corStoreArgs() {
   # --troe ramDB) is left as it is.
   #
   case "$COR_TROE_DB_TYPE" in
-    NONE|"") ;;  # compiled-in default or unset
+    timescale|NONE|"") ;;  # the default: a test's --troe timescale as it is
     corDB)   local i
              for i in "${!extraParams[@]}"; do
                if [ "${extraParams[$i]}" == "timescale" ] && [ "$i" -gt 0 ] && [[ "${extraParams[$((i-1))]}" =~ ^-?-troe$ ]]; then
@@ -675,7 +675,7 @@ corTroeInstances() {
         .forEach(d => {
           let s = null;
           if (d.s) { s = {}; for (const k of Object.keys(d.s)) s[short(k)] = plain(d.s[k]); }
-          print(JSON.stringify({ e: d.meta.e, a: short(d.meta.a), op: d.op, datasetId: d.d || null, value: (d.v === undefined) ? null : plain(d.v), subAttrs: s }));
+          print(JSON.stringify({ e: d.meta.e, a: short(d.meta.a), op: d.op, datasetId: d.d || null, value: (d.vn !== undefined) ? plain(d.vn) : (d.vs !== undefined) ? plain(d.vs) : (d.v === undefined) ? null : plain(d.v), subAttrs: s }));
         })'
   else
     corTroePsql "$db" "SELECT json_build_object('e', entity_id, 'a', regexp_replace(attr_name, '.*[/#]', ''), 'op', op,
