@@ -19,6 +19,7 @@
 #include "temporal/mongoc/troeMongocGlobals.h"            // troeMongocArgV
 #include "temporal/mongoc/troeMongocInit.h"               // troeMongocInit, troeMongocClose, troeMongocTenantDrop, troeMongocPing
 #include "temporal/mongoc/troeMongocWrite.h"              // troeMongocEventList
+#include "temporal/mongoc/troeMongocWriter.h"             // troeMongocHistoryStatus
 #include "temporal/mongoc/troeMongocRead.h"               // troeMongocEntityTemporalRetrieve, troeMongocEntityTemporalQuery
 #include "temporal/mongoc/troeMongocHistoryWrite.h"       // troeMongocEntityTemporal*
 
@@ -28,8 +29,8 @@
 //
 // troeRegister -
 //
-// The events of a request are recorded by eventList before it returns - after the response (or before
-// it, --troeSync). An import's batch by historyImport: refused whole when an instance is there already.
+// The events of a request go to the tenant's writers (eventList - after the response, or before it,
+// --troeSync); every read and Temporal API write waits for what they hold first. An import's batch by historyImport: refused whole when an instance is there already.
 //
 void troeRegister(TroeDriver* driverP)
 {
@@ -57,6 +58,7 @@ void troeRegister(TroeDriver* driverP)
   driverP->entityTemporalInstanceDelete = troeMongocEntityTemporalInstanceDelete;
   driverP->versionInfo                  = NULL;
   driverP->dumpInfo                     = NULL;
+  driverP->historyStatus                = troeMongocHistoryStatus;  // the health report: recording, held, lost
 #if COR_FEATURE_HEALTH
   driverP->ping                         = troeMongocPing;   // the health port's pinger
 #endif

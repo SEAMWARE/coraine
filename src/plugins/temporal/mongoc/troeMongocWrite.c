@@ -33,6 +33,7 @@
 #include "currentState/mongoc/mongocArrayBegin.h"         // mongocArrayBegin
 #include "temporal/mongoc/troeMongocDoc.h"                // TroeMongocInst, troeMongocInst*
 #include "temporal/mongoc/troeMongocInit.h"               // troeMongocConnGet, troeMongocConnRelease
+#include "temporal/mongoc/troeMongocWriter.h"             // troeMongocUnitNew, troeMongocWriterSubmit, troeMongocHistoryLost
 #include "temporal/mongoc/troeMongocWrite.h"              // Own interface
 
 
@@ -417,18 +418,47 @@ int troeMongocEventList(const TroeEvent* listHead, int count)
   TroeMongocDocs docs;
   eventDocs(listHead, &docs);
 
-  TroeMongocConn conn;
+  TroeMongocTenant* mtP  = troeMongocTenantGet(listHead->tenantP);
+  int               docN = docs.attrN + docs.entityN;
 
-  if (troeMongocConnGet(listHead->tenantP, &conn) == false)
+  if (mtP == NULL)
   {
-    COR_E("mongoc TRoE: the history database cannot be reached - %d instances and %d entity events lost", docs.attrN, docs.entityN);
     troeMongocDocsFree(&docs);
+    troeMongocHistoryLost("?", docN, "the tenant's history database cannot be set up");
     return TROE_ERR;
   }
+
+  //
+  // To the tenant's writers - after the response, or before it with --troeSync: either way not waited for
+  //
+  if (mtP->writerP != NULL)
+  {
+    TroeMongocUnit* uP = troeMongocUnitNew(&docs);
+
+    if (uP == NULL)
+    {
+      troeMongocHistoryLost(mtP->dbName, docN, "out of memory");
+      return TROE_ERR;
+    }
+
+    if (troeMongocWriterSubmit(mtP, uP) == true)
+      return TROE_OK;
+
+    docs = uP->docs;                                  // stopping - written here
+    free(uP);
+  }
+
+  TroeMongocConn conn;
+
+  troeMongocConnOpen(mtP, &conn);
 
   int rc = troeMongocDocsWrite(&conn, &docs);
 
   troeMongocConnRelease(&conn);
+
+  if (rc != TROE_OK)
+    troeMongocHistoryLost(mtP->dbName, docN, "the write failed (--troeWriters 0: nothing is held)");
+
   return rc;
 }
 

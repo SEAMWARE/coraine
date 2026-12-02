@@ -34,6 +34,27 @@ extern void troeMongocClose(void);
 
 // -----------------------------------------------------------------------------
 //
+// TroeMongocTenant - what Tenant.troePoolP holds once the tenant's database is set up
+//
+typedef struct TroeMongocTenant
+{
+  char   dbName[128];
+  void*  writerP;                      // its writers (troeMongocWriter.c), NULL: --troeWriters 0
+} TroeMongocTenant;
+
+
+
+// -----------------------------------------------------------------------------
+//
+// troeMongocTenantGet - the tenant's database set up on its first use, and its writers started; NULL: it could
+// not be (the log says why)
+//
+extern TroeMongocTenant* troeMongocTenantGet(Tenant* tenantP);
+
+
+
+// -----------------------------------------------------------------------------
+//
 // TroeMongocConn - a client of the pool and the tenant's two collections, for the length of one call
 //
 typedef struct TroeMongocConn
@@ -48,10 +69,19 @@ typedef struct TroeMongocConn
 
 // -----------------------------------------------------------------------------
 //
-// troeMongocConnGet - a client and the tenant's collections, its database set up on its first use;
-// false: the database could not be set up (the log says why)
+// troeMongocConnGet - a client and the tenant's collections, its database set up on its first use, once the
+// history its writers hold is written (a read finds every write answered before it); false: the database could
+// not be set up (the log says why)
 //
 extern bool troeMongocConnGet(Tenant* tenantP, TroeMongocConn* cP);
+
+
+
+// -----------------------------------------------------------------------------
+//
+// troeMongocConnOpen - a client and the tenant's collections - the writers' own, no waiting
+//
+extern bool troeMongocConnOpen(TroeMongocTenant* mtP, TroeMongocConn* cP);
 
 
 
