@@ -45,7 +45,7 @@ coraine/
 | Beyond NGSI-LD | `SERVICE_EXECUTION`, `DATA_CHANNELS`, `ASSET_CHANNELS`, `ASSET_CHANNEL_SERVICES`, `CHANNEL_STATUS_IN`, `CHANNEL_CHECKS`, `ADMIN_CONFIG`, `BRIDGE_INVENTORY`, `CHANNEL_WRITE_BACK`, `BRIDGE_HTTP_LISTEN` |
 | Protocols | `COR_PROTOCOL`, `TRANSPORTS`, `HA_RUNS`, `SSE` |
 | Operations | `ADMIN_API`, `METRICS`, `HEALTH` |
-| Stores and tools | `MONGOC`, `CORDB`, `TROE_CORDB`, `TROE_TIMESCALE`, `Q_PREFILTER`, `DB_INDEXES`, `MIGRATE` |
+| Stores and tools | `MONGOC`, `CORDB`, `TROE_CORDB`, `TROE_TIMESCALE`, `TROE_MONGOC`, `Q_PREFILTER`, `DB_INDEXES`, `MIGRATE` |
 
 All default ON except `ICU_COLLATION`. Twelve are turned off
 by what they need - `coraine-build --list-features --json` gives them as `requires` (each one is needed) and,
@@ -290,7 +290,15 @@ Size: **2.3 MiB** - `timescale.so` 137 KiB, the broker 4 KiB, and the libraries 
 0.37 MiB, and Kerberos and LDAP behind it (libkrb5, libgssapi_krb5, libldap, libk5crypto, liblber,
 libkrb5support, libkeyutils) 1.81 MiB; what turning it off saves. Measured 2026-11-23, release builds.
 
-With neither, the broker keeps no history of its own (`--troe none`, its default): a subscription carries it
+#### Temporal: MongoDB
+
+`--features TROE_MONGOC=ON`, the default. The TRoE `mongoc.so`: the temporal history in MongoDB, the attribute
+instances in a time-series collection (`--troe mongoc`), through libmongoc. Off: not built, the broker does not
+offer `--troe mongoc`. Size: **92 KiB** - the plugin 94,336 bytes stripped, the broker the same either way; it
+loads no library the current-state `mongoc.so` does not (libmongoc, libbson). Measured 2026-12-02, release
+builds.
+
+With none of them, the broker keeps no history of its own (`--troe none`, its default): a subscription carries it
 to wherever it is kept - QuantumLeap, Cygnus, Kafnus.
 
 #### Bridge: MQTT
@@ -630,6 +638,7 @@ at a time and comparing the result against a full build.
 | `COR_FEATURE_CHANNEL_CHECKS=OFF` | 5,821 bytes (release build, AssetChannels on) | no payload check - a bridge's `payloadCheck` is never called, every client write to a mapped attribute goes on to the transport and the store as before ([the payload check](bridge-channels.md#the-payload-check)) |
 | `COR_FEATURE_TROE_CORDB=OFF` | 20,664 bytes - 16,568 from `corDB.so`, built without its TRoE part (`COR_WITH_TROE_CORDB=0`), 4,096 from the broker (release build) | no `--troe corDB` - corDB keeps no history ([Temporal: corDB](#temporal-cordb)) |
 | `COR_FEATURE_TROE_TIMESCALE=OFF` | 143,832 bytes, and the 2.18 MiB of libraries only `timescale.so` loads (libpq, Kerberos, LDAP) | `timescale.so` is not built: no `--troe timescale` ([Temporal: TimescaleDB](#temporal-timescaledb)) |
+| `COR_FEATURE_TROE_MONGOC=OFF` | 94,336 bytes (release build, stripped), no library | the TRoE `mongoc.so` is not built: no `--troe mongoc` ([Temporal: MongoDB](#temporal-mongodb)) |
 
 **These drop a plugin**, which is nearly the whole of their effect — the broker is a plugin loader and it
 simply has fewer to load; a store left out also changes the broker's `--database` default and what it
