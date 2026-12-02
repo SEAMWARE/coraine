@@ -9,11 +9,12 @@
 #
 # Declared indexes of the history, timescale (COR_FEATURE_DB_INDEXES): an attribute whose q value terms an
 # index of troe_attrs serves - declared at start (--troeValueIndexes) or through the admin API
-# (/admin/troeIndexes). Each declaration is two partial indexes of troe_attrs in the database of every
-# tenant it covers: cor_n_<id> (v_number) and cor_t_<id> (v_text), WHERE attr_name = <attr> (and the type,
-# if one is declared). The indexes made in the database that serve a q value term are found too.
+# (/admin/troeIndexes). Each declaration is three partial indexes of troe_attrs in the database of every
+# tenant it covers: cor_n_<id> (v_number), cor_t_<id> (v_text) and cor_a_<id> (entity_id, the rows whose
+# value is an array), WHERE attr_name = <attr> (and the type, if one is declared). The indexes made in the
+# database that serve a q value term are found too.
 #
-#   - --troeValueIndexes speed: its two indexes; GET /admin/troeIndexes lists it, by "troeValueIndexes"
+#   - --troeValueIndexes speed: its three indexes; GET /admin/troeIndexes lists it, by "troeValueIndexes"
 #   - a temporal query with a q on speed takes its entities from the index - "candidates", the probe
 #     timescale.entitySelector (GET /admin/probes), and the index's scans counted - the same entities as q: an AND with a term
 #     on another attribute, an OR of two served terms; an OR with a term no index serves: every entity
@@ -21,7 +22,10 @@
 #     indexes narrowed to the type
 #   - a tenant whose history is opened later gets the indexes of the declarations that cover it
 #   - an index made in the database (psql) on one attribute's v_text: listed, by "database", in
-#     /admin/metrics too, and used by a q on that attribute
+#     /admin/metrics too, and used by an ordering on that attribute - not by an ==: an array value matches
+#     == by an element (TS 104-175 § 7.2.3.4) and is in no v_text index; with the attribute's array rows
+#     indexed too (psql), an == uses both - urn:VA, its name ["n1717", "x"], among the candidates of
+#     name=="n1717", never of an ordering
 #   - DELETE: one of --troeValueIndexes 409, an unknown 404, the admin API's 204 - its indexes dropped in
 #     every tenant
 #   - a restart without --troeValueIndexes: the admin API's declaration is still there, speed's indexes are
@@ -50,7 +54,7 @@ PSQL="psql -h $COR_TROE_HOST -p $COR_TROE_PORT -U $COR_TROE_USER -X -q -tA"
 # idx <db> - the indexes of troe_attrs that are not the broker's basic ones, their ids as <id>
 #
 idx() {
-  $PSQL -d "$1" -c "SELECT indexdef FROM pg_indexes WHERE tablename = 'troe_attrs' AND indexname NOT LIKE 'troe_attrs%' ORDER BY indexname" | sed -e 's/cor_\([nt]\)_[0-9a-f]\{8\}/cor_\1_<id>/' -e 's/https:\/\/uri.etsi.org\/ngsi-ld\/default-context\///g'
+  $PSQL -d "$1" -c "SELECT indexdef FROM pg_indexes WHERE tablename = 'troe_attrs' AND indexname NOT LIKE 'troe_attrs%' ORDER BY indexname" | sed -e 's/cor_\([nta]\)_[0-9a-f]\{8\}/cor_\1_<id>/' -e 's/https:\/\/uri.etsi.org\/ngsi-ld\/default-context\///g'
 }
 
 #
@@ -104,8 +108,8 @@ tq() {
 code() { curl -s -o /dev/null -w "%{http_code}\n" -H 'Content-Type: application/json' "$@"; }
 
 
-echo "01. --troeValueIndexes speed: its two indexes, listed by GET /admin/troeIndexes"
-echo "============================================================================"
+echo "01. --troeValueIndexes speed: its three indexes, listed by GET /admin/troeIndexes"
+echo "=============================================================================="
 idx $COR_TROE_DB
 decls
 echo
@@ -167,11 +171,20 @@ echo
 echo
 
 
-echo "05. An index made in the database on name's v_text: listed, by \"database\", in /admin/metrics too, used by a q on name"
-echo "======================================================================================================================"
+echo "05. An index made in the database on name's v_text: listed, by \"database\", in /admin/metrics too, used by an ordering on name;"
+echo "    an == needs the array rows of name indexed too"
+echo "=============================================================================================================================="
 $PSQL -d $COR_TROE_DB -c "CREATE INDEX by_hand ON troe_attrs (v_text) WHERE attr_name = 'https://uri.etsi.org/ngsi-ld/default-context/name'; ANALYZE troe_attrs"
+code "$B/ngsi-ld/v1/temporal/entities" -d '{"id": "urn:VA", "type": "V", "name": {"type": "Property", "value": ["n1717", "x"], "observedAt": "2020-07-01T10:00:00Z"}}'
 decls
 curl -s "$B/admin/metrics" | grep -aE '^ngsild_troe_index_built' | sed 's/id="[0-9a-f]\{8\}"/id="<id>"/'
+before=$(accesses name)
+tq 'name>"n1716";name<"n1718"'
+sleep 1.1
+tq 'name>"n1717";name<"n1719"'
+used name $before
+tq 'name=="n1717"'
+$PSQL -d $COR_TROE_DB -c "CREATE INDEX by_hand_a ON troe_attrs (entity_id) WHERE attr_name = 'https://uri.etsi.org/ngsi-ld/default-context/name' AND jsonb_typeof(v_compound) = 'array'; ANALYZE troe_attrs"
 before=$(accesses name)
 tq 'name=="n1717"'
 sleep 1.1
@@ -220,8 +233,9 @@ echo
 
 
 --EXPECT--
-01. --troeValueIndexes speed: its two indexes, listed by GET /admin/troeIndexes
-============================================================================
+01. --troeValueIndexes speed: its three indexes, listed by GET /admin/troeIndexes
+==============================================================================
+CREATE INDEX cor_a_<id> ON public.troe_attrs USING btree (entity_id) WHERE ((attr_name = 'speed'::text) AND (jsonb_typeof(v_compound) = 'array'::text))
 CREATE INDEX cor_n_<id> ON public.troe_attrs USING btree (v_number) WHERE (attr_name = 'speed'::text)
 CREATE INDEX cor_t_<id> ON public.troe_attrs USING btree (v_text) WHERE (attr_name = 'speed'::text)
 speed type=- tenant=- by troeValueIndexes: [] built=true
@@ -255,6 +269,8 @@ Location: /admin/troeIndexes/<id>
 
 409
 400
+CREATE INDEX cor_a_<id> ON public.troe_attrs USING btree (entity_id) WHERE ((attr_name = 'temp'::text) AND (entity_type && ARRAY['Room'::text]) AND (jsonb_typeof(v_compound) = 'array'::text))
+CREATE INDEX cor_a_<id> ON public.troe_attrs USING btree (entity_id) WHERE ((attr_name = 'speed'::text) AND (jsonb_typeof(v_compound) = 'array'::text))
 CREATE INDEX cor_n_<id> ON public.troe_attrs USING btree (v_number) WHERE ((attr_name = 'temp'::text) AND (entity_type && ARRAY['Room'::text]))
 CREATE INDEX cor_n_<id> ON public.troe_attrs USING btree (v_number) WHERE (attr_name = 'speed'::text)
 CREATE INDEX cor_t_<id> ON public.troe_attrs USING btree (v_text) WHERE ((attr_name = 'temp'::text) AND (entity_type && ARRAY['Room'::text]))
@@ -264,6 +280,8 @@ CREATE INDEX cor_t_<id> ON public.troe_attrs USING btree (v_text) WHERE (attr_na
 04. A tenant whose history is opened now: the indexes of both declarations
 ==========================================================================
 201
+CREATE INDEX cor_a_<id> ON public.troe_attrs USING btree (entity_id) WHERE ((attr_name = 'temp'::text) AND (entity_type && ARRAY['Room'::text]) AND (jsonb_typeof(v_compound) = 'array'::text))
+CREATE INDEX cor_a_<id> ON public.troe_attrs USING btree (entity_id) WHERE ((attr_name = 'speed'::text) AND (jsonb_typeof(v_compound) = 'array'::text))
 CREATE INDEX cor_n_<id> ON public.troe_attrs USING btree (v_number) WHERE ((attr_name = 'temp'::text) AND (entity_type && ARRAY['Room'::text]))
 CREATE INDEX cor_n_<id> ON public.troe_attrs USING btree (v_number) WHERE (attr_name = 'speed'::text)
 CREATE INDEX cor_t_<id> ON public.troe_attrs USING btree (v_text) WHERE ((attr_name = 'temp'::text) AND (entity_type && ARRAY['Room'::text]))
@@ -272,8 +290,10 @@ speed type=- tenant=- by troeValueIndexes: [] built=true [t1] built=true
 temp type=Room tenant=- by api: [] built=true [t1] built=true
 
 
-05. An index made in the database on name's v_text: listed, by "database", in /admin/metrics too, used by a q on name
-======================================================================================================================
+05. An index made in the database on name's v_text: listed, by "database", in /admin/metrics too, used by an ordering on name;
+    an == needs the array rows of name indexed too
+==============================================================================================================================
+201
 speed type=- tenant=- by troeValueIndexes: [] built=true [t1] built=true
 temp type=Room tenant=- by api: [] built=true [t1] built=true
 name type=- tenant= by database: [] built=true
@@ -282,7 +302,11 @@ ngsild_troe_index_built{id="<id>",attribute="speed",tenant="t1"} 1
 ngsild_troe_index_built{id="<id>",attribute="temp",type="Room",tenant=""} 1
 ngsild_troe_index_built{id="<id>",attribute="temp",type="Room",tenant="t1"} 1
 ngsild_troe_index_built{id="by_hand",attribute="name",tenant=""} 1
-q=name=="n1717" (candidates): urn:V1717
+q=name>"n1716";name<"n1718" (candidates): urn:V1717
+q=name>"n1717";name<"n1719" (candidates): urn:V1718
+name: used
+q=name=="n1717" (every entity): urn:V1717 urn:VA
+q=name=="n1717" (candidates): urn:V1717 urn:VA
 q=name=="n1718" (candidates): urn:V1718
 name: used
 
@@ -293,8 +317,11 @@ name: used
 404
 204
 CREATE INDEX by_hand ON public.troe_attrs USING btree (v_text) WHERE (attr_name = 'name'::text)
+CREATE INDEX by_hand_a ON public.troe_attrs USING btree (entity_id) WHERE ((attr_name = 'name'::text) AND (jsonb_typeof(v_compound) = 'array'::text))
+CREATE INDEX cor_a_<id> ON public.troe_attrs USING btree (entity_id) WHERE ((attr_name = 'speed'::text) AND (jsonb_typeof(v_compound) = 'array'::text))
 CREATE INDEX cor_n_<id> ON public.troe_attrs USING btree (v_number) WHERE (attr_name = 'speed'::text)
 CREATE INDEX cor_t_<id> ON public.troe_attrs USING btree (v_text) WHERE (attr_name = 'speed'::text)
+CREATE INDEX cor_a_<id> ON public.troe_attrs USING btree (entity_id) WHERE ((attr_name = 'speed'::text) AND (jsonb_typeof(v_compound) = 'array'::text))
 CREATE INDEX cor_n_<id> ON public.troe_attrs USING btree (v_number) WHERE (attr_name = 'speed'::text)
 CREATE INDEX cor_t_<id> ON public.troe_attrs USING btree (v_text) WHERE (attr_name = 'speed'::text)
 
@@ -304,7 +331,10 @@ CREATE INDEX cor_t_<id> ON public.troe_attrs USING btree (v_text) WHERE (attr_na
 201
 temp type=- tenant=- by api: [] built=true
 name type=- tenant= by database: [] built=true
+name type=- tenant= by database: [] built=true
 CREATE INDEX by_hand ON public.troe_attrs USING btree (v_text) WHERE (attr_name = 'name'::text)
+CREATE INDEX by_hand_a ON public.troe_attrs USING btree (entity_id) WHERE ((attr_name = 'name'::text) AND (jsonb_typeof(v_compound) = 'array'::text))
+CREATE INDEX cor_a_<id> ON public.troe_attrs USING btree (entity_id) WHERE ((attr_name = 'temp'::text) AND (jsonb_typeof(v_compound) = 'array'::text))
 CREATE INDEX cor_n_<id> ON public.troe_attrs USING btree (v_number) WHERE (attr_name = 'temp'::text)
 CREATE INDEX cor_t_<id> ON public.troe_attrs USING btree (v_text) WHERE (attr_name = 'temp'::text)
 

@@ -1097,13 +1097,22 @@ More: corDB's [README](https://github.com/SEAMWARE-cor/corDB#queries-by-value---
 #### TimescaleDB (the history)
 
 The history has declarations of its own: `--troeValueIndexes`, and `/admin/troeIndexes`, which works the same way
-as `/admin/indexes`. Each declaration is two partial indexes of `troe_attrs`, in the database of every tenant it
+as `/admin/indexes`. Each declaration is three partial indexes of `troe_attrs`, in the database of every tenant it
 covers:
 
 | index | column | partial |
 |---|---|---|
 | `cor_n_<id>` | `v_number` | `attr_name = '<attr>'`, and `entity_type && ARRAY['<type>']` when a type is declared |
 | `cor_t_<id>` | `v_text` | the same |
+| `cor_a_<id>` | `entity_id` | the same, and `jsonb_typeof(v_compound) = 'array'`: the rows whose value is an array |
+
+An array value matches `==` by an element (TS 104-175 § 7.2.3.4: `q=speed==5` takes `[60, 5]`, and so do
+`speed==4..6` and `speed==3,5`), and an array is in neither `v_number` nor `v_text`. An `==` (a value, a range, a
+list) therefore takes as candidates the entities that the column's index finds, together with the entities that
+have an array value of the attribute (`cor_a_<id>`), and `q` checks each candidate. An ordering (`<`, `<=`, `>`,
+`>=`) never matches an array, so the column's index alone serves it. `cor_a_<id>` holds the array rows only: with
+1 000 arrays among 1 001 000 rows of one attribute it takes 56 KB, against 21.5 MB for `cor_n_<id>` and
+6.6 MB for `cor_t_<id>` (PostgreSQL 16, 2026-12-02).
 
 ```
 --troeValueIndexes https://example.org/ontology/speed,https://example.org/ontology/temperature
@@ -1115,11 +1124,11 @@ The option has the same format and rules as `--dbValueIndexes`. The admin API:
 | request | answer |
 |---|---|
 | `GET /admin/troeIndexes` | every declaration (`declaredBy`: `troeValueIndexes` or `api`), then every index made in a tenant's database that serves a `q` value term (`declaredBy`: `database`, `id`: the index's name, `definition`: its `CREATE INDEX`). `tenants`: per tenant, `built`, `bytes` and `accesses` (scans since PostgreSQL's statistics were reset); a hypertable's chunk indexes are added up |
-| `POST /admin/troeIndexes` `{ "attribute", "type"?, "tenant"? }` | 201, `Location: /admin/troeIndexes/<id>`: its two indexes created in every tenant whose history is open, over every row of the history. 409 if declared already, 400 for another body. An index that cannot be created: none of them kept, 500 |
+| `POST /admin/troeIndexes` `{ "attribute", "type"?, "tenant"? }` | 201, `Location: /admin/troeIndexes/<id>`: its three indexes created in every tenant whose history is open, over every row of the history. 409 if declared already, 400 for another body. An index that cannot be created: none of them kept, 500 |
 | `DELETE /admin/troeIndexes/{id}` | 204: its indexes dropped in every tenant. 409 for a declaration of `--troeValueIndexes`, 404 for none |
 
 A tenant's declared indexes are applied when its history is opened: the ones its declarations need are created,
-and an index named `cor_n_*` / `cor_t_*` that no declaration names is dropped. **Declare the indexes at start**:
+and an index named `cor_n_*` / `cor_t_*` / `cor_a_*` that no declaration names is dropped. **Declare the indexes at start**:
 `POST` creates them over the whole history, in every tenant, and on a large history that takes a while. The admin
 API's declarations are kept in the default tenant's database (table `troe_db_indexes`).
 
@@ -1130,7 +1139,12 @@ made it, and the broker reads `pg_indexes` to know which attributes have one. Th
 CREATE INDEX ... ON troe_attrs (v_number) WHERE attr_name = '<attribute IRI>'                       -- or v_text
 CREATE INDEX ... ON troe_attrs (v_number) WHERE attr_name = '<IRI>' AND entity_type && ARRAY['<type IRI>']
 CREATE INDEX ... ON troe_attrs (attr_name, v_number)                                               -- every attribute
+CREATE INDEX ... ON troe_attrs (entity_id) WHERE attr_name = '<IRI>' [AND entity_type && ARRAY['<type IRI>']]
+                                           AND jsonb_typeof(v_compound) = 'array'                  -- the array rows
 ```
+
+An index on `v_number` or `v_text` serves the orderings of its attribute. An `==` also needs the attribute's
+array rows indexed, as in the last form; without it, the term is checked on every entity.
 
 The indexes are read when a tenant's history is opened, at every `GET /admin/troeIndexes` and `/admin/metrics`,
 and by a query once the last read is 60 s old. An index made in the database is therefore used within a minute,

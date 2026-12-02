@@ -12,6 +12,7 @@
 #include <time.h>                                      // gmtime_r, struct tm
 #include <string.h>                                   // strlen, memcpy, strchr, strrchr
 #include <stdbool.h>                                  // bool
+#include <stdlib.h>                                   // strtod
 
 #include "corAlloc/corAlloc.h"                       // corAlloc
 
@@ -55,6 +56,285 @@ static int escapeSqlLit(const char* s, char* dst, int max)
   }
   dst[n] = 0;
   return n;
+}
+
+
+// -----------------------------------------------------------------------------
+//
+// QItem - one value a term compares with: the term's own, or one item of its list
+//
+typedef struct QItem
+{
+  LdQValueType  type;
+  double        n;
+  const char*   s;        // a string - or, LdQDateTime of a list, its ISO text
+  bool          b;
+  long long     ns;       // LdQDateTime of the term itself
+} QItem;
+
+
+
+// -----------------------------------------------------------------------------
+//
+// jsonStringLit - s as a JSON string inside an SQL literal: a quote and a backslash escaped for JSON, a single
+// quote doubled for SQL
+//
+static int jsonStringLit(const char* s, char* dst, int max)
+{
+  int n = 0;
+
+  dst[n++] = '"';
+  for (const char* p = s; (*p != 0) && (n < max - 4); p++)
+  {
+    if ((*p == '"') || (*p == '\\'))   dst[n++] = '\\';
+    if (*p == '\'')                    dst[n++] = '\'';
+    dst[n++] = *p;
+  }
+  dst[n++] = '"';
+  dst[n]   = 0;
+  return n;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// isoLit - nanoseconds as an SQL timestamptz literal
+//
+static void isoLit(long long ns, char* dst, int max)
+{
+  time_t     secs = (time_t) (ns / 1000000000LL);
+  long       rest = (long) (ns % 1000000000LL);
+  struct tm  tmv;
+
+  gmtime_r(&secs, &tmv);
+  snprintf(dst, max, "'%04d-%02d-%02dT%02d:%02d:%02d.%06ldZ'::timestamptz",
+           tmv.tm_year + 1900, tmv.tm_mon + 1, tmv.tm_mday, tmv.tm_hour, tmv.tm_min, tmv.tm_sec, rest / 1000);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// arrayElementsSql - "EXISTS (SELECT 1 FROM jsonb_array_elements(<arr>) x WHERE <cond on x>)"
+//
+static int arrayElementsSql(char* dst, int max, const char* arr, const char* xCond)
+{
+  return snprintf(dst, max, "EXISTS (SELECT 1 FROM jsonb_array_elements(%s) x WHERE %s)", arr, xCond);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// equalItemSql - the target value equal to one item (§ 7.2.3.4 condition 1): identical, or included in the
+// target value, an array. path NULL: the attribute's own value (v_number, v_text, v_bool, v_datetime; an array
+// in v_compound); else the JSONB at path. superset: the array part is "an array" - the candidates of an index,
+// which q then checks (an array of the attribute is in no v_number / v_text index).
+//
+static int equalItemSql(char* dst, int max, const char* path, QItem* iP, bool superset)
+{
+  bool        plain = (path == NULL);
+  const char* arr   = plain ? "v_compound" : path;
+  char        lit[600];
+  char        json[600];
+  const char* col   = NULL;
+  const char* jType = NULL;
+  const char* cast  = "";
+
+  switch (iP->type)
+  {
+  case LdQNumber:
+    snprintf(lit,  sizeof(lit),  "%.17g", iP->n);
+    snprintf(json, sizeof(json), "%.17g", iP->n);
+    col = "v_number"; jType = "number"; cast = "::double precision";
+    break;
+
+  case LdQString:
+  {
+    char esc[512];
+    escapeSqlLit(iP->s, esc, sizeof(esc));
+    snprintf(lit, sizeof(lit), "'%s'", esc);
+    jsonStringLit(iP->s, json, sizeof(json));
+    col = "v_text"; jType = "string";
+    break;
+  }
+
+  case LdQBool:
+    snprintf(lit,  sizeof(lit),  "%s", iP->b ? "TRUE" : "FALSE");
+    snprintf(json, sizeof(json), "%s", iP->b ? "true" : "false");
+    col = "v_bool"; jType = "boolean"; cast = "::boolean";
+    break;
+
+  case LdQDateTime:                                         // a time: an array of times is not compared
+    if (iP->s != NULL)
+    {
+      char esc[256];
+      escapeSqlLit(iP->s, esc, sizeof(esc));
+      snprintf(lit, sizeof(lit), "'%s'::timestamptz", esc);
+    }
+    else
+      isoLit(iP->ns, lit, sizeof(lit));
+
+    if (plain)
+      return snprintf(dst, max, "v_datetime = %s", lit);
+    return snprintf(dst, max, "(jsonb_typeof(%s) = 'string' AND (%s #>> '{}')::timestamptz = %s)", path, path, lit);
+
+  default:
+    return -1;
+  }
+
+  char arrPart[1400];
+
+  if (superset)
+    snprintf(arrPart, sizeof(arrPart), "jsonb_typeof(%s) = 'array'", arr);
+  else
+    snprintf(arrPart, sizeof(arrPart), "jsonb_typeof(%s) = 'array' AND %s @> '[%s]'", arr, arr, json);
+
+  if (plain)
+    return snprintf(dst, max, "(%s = %s OR (%s))", col, lit, arrPart);
+
+  return snprintf(dst, max, "((jsonb_typeof(%s) = '%s' AND (%s #>> '{}')%s = %s) OR (%s))", path, jType, path, cast, lit, arrPart);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// equalSql - the target value equal to the term (§ 7.2.3.4): its value, its range (a number in it, or an array
+// with one in it), any item of its list (the items of any types). NULL: not expressible.
+//
+static char* equalSql(LdQTerm* tP, const char* path, bool superset, CorAlloc* allocP)
+{
+  int         max   = 8192;
+  char*       buf   = (char*) corAlloc(allocP, max);
+  bool        plain = (path == NULL);
+  const char* arr   = plain ? "v_compound" : path;
+
+  if (tP->valueType == LdQRange)
+  {
+    char scalar[1200];
+    char arrPart[2400];
+
+    if (plain)
+      snprintf(scalar, sizeof(scalar), "v_number BETWEEN %.17g AND %.17g", tP->value.numRange.lo, tP->value.numRange.hi);
+    else
+      snprintf(scalar, sizeof(scalar), "(jsonb_typeof(%s) = 'number' AND (%s #>> '{}')::double precision BETWEEN %.17g AND %.17g)",
+               path, path, tP->value.numRange.lo, tP->value.numRange.hi);
+
+    if (superset)
+      snprintf(arrPart, sizeof(arrPart), "jsonb_typeof(%s) = 'array'", arr);
+    else
+    {
+      char xCond[400];
+      char elems[1200];
+
+      snprintf(xCond, sizeof(xCond), "jsonb_typeof(x) = 'number' AND (x #>> '{}')::double precision BETWEEN %.17g AND %.17g",
+               tP->value.numRange.lo, tP->value.numRange.hi);
+      arrayElementsSql(elems, sizeof(elems), arr, xCond);
+      snprintf(arrPart, sizeof(arrPart), "jsonb_typeof(%s) = 'array' AND %s", arr, elems);
+    }
+
+    snprintf(buf, max, "(%s OR (%s))", scalar, arrPart);
+    return buf;
+  }
+
+  if (tP->valueType == LdQDateRange)
+  {
+    char lo[256];
+    char hi[256];
+
+    escapeSqlLit(tP->value.dateRange.lo, lo, sizeof(lo));
+    escapeSqlLit(tP->value.dateRange.hi, hi, sizeof(hi));
+    if (plain)
+      snprintf(buf, max, "v_datetime BETWEEN '%s'::timestamptz AND '%s'::timestamptz", lo, hi);
+    else
+      snprintf(buf, max, "(jsonb_typeof(%s) = 'string' AND (%s #>> '{}')::timestamptz BETWEEN '%s'::timestamptz AND '%s'::timestamptz)",
+               path, path, lo, hi);
+    return buf;
+  }
+
+  if (tP->valueType == LdQValueList)
+  {
+    int p = snprintf(buf, max, "(");
+
+    for (int i = 0; i < tP->value.list.count; i++)
+    {
+      QItem item;
+
+      memset(&item, 0, sizeof(item));
+      item.type = tP->value.list.itemTypeV[i];
+      item.s    = tP->value.list.values[i];
+      item.n    = strtod(tP->value.list.values[i], NULL);
+      item.b    = (strcmp(tP->value.list.values[i], "true") == 0);
+
+      if (i > 0)
+        p += snprintf(buf + p, max - p, " OR ");
+
+      int n = equalItemSql(buf + p, max - p, path, &item, superset);
+      if ((n < 0) || (p + n >= max - 4))
+        return NULL;
+      p += n;
+    }
+
+    snprintf(buf + p, max - p, ")");
+    return buf;
+  }
+
+  QItem item;
+
+  memset(&item, 0, sizeof(item));
+  item.type = tP->valueType;
+  item.n    = (tP->valueType == LdQNumber)   ? tP->value.n  : 0;
+  item.b    = (tP->valueType == LdQBool)     ? tP->value.b  : false;
+  item.ns   = (tP->valueType == LdQDateTime) ? tP->value.ns : 0;
+  item.s    = (tP->valueType == LdQString)   ? tP->value.s  : NULL;   // a union: .s of a DateTime is not a string
+
+  if (equalItemSql(buf, max, path, &item, superset) < 0)
+    return NULL;
+
+  return buf;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// patternSql - ~= / !~= (§ 7.2.3.3): a string target; an array by its strings - ~= any of them matches, !~=
+// none does and it has one (KZ 2026-12-02: as == takes an array by an element). Anything else matches neither.
+//
+static char* patternSql(LdQTerm* tP, const char* path, CorAlloc* allocP)
+{
+  int         max   = 8192;
+  char*       buf   = (char*) corAlloc(allocP, max);
+  bool        plain = (path == NULL);
+  const char* arr   = plain ? "v_compound" : path;
+  bool        pos   = (tP->op == LdQPattern);
+  char        re[1024];
+  char        scalar[2400];
+  char        anyStr[1400];
+  char        anyMatch[2400];
+  char        xCond[1400];
+
+  escapeSqlLit(tP->value.s, re, sizeof(re));
+
+  if (plain)
+    snprintf(scalar, sizeof(scalar), "v_text %s '%s'", pos ? "~" : "!~", re);
+  else
+    snprintf(scalar, sizeof(scalar), "(jsonb_typeof(%s) = 'string' AND (%s #>> '{}') %s '%s')", path, path, pos ? "~" : "!~", re);
+
+  snprintf(xCond, sizeof(xCond), "jsonb_typeof(x) = 'string' AND (x #>> '{}') ~ '%s'", re);
+  arrayElementsSql(anyMatch, sizeof(anyMatch), arr, xCond);
+
+  if (pos)
+    snprintf(buf, max, "(%s OR (jsonb_typeof(%s) = 'array' AND %s))", scalar, arr, anyMatch);
+  else
+  {
+    arrayElementsSql(anyStr, sizeof(anyStr), arr, "jsonb_typeof(x) = 'string'");
+    snprintf(buf, max, "(%s OR (jsonb_typeof(%s) = 'array' AND %s AND NOT %s))", scalar, arr, anyStr, anyMatch);
+  }
+
+  return buf;
 }
 
 
@@ -184,6 +464,30 @@ static const char* termToSql(LdQTerm* tP, int mode, TroeServedFunc servedF, void
 
     if ((column == NULL) || (servedF == NULL) || ((extra = servedF(tP->attr, column, servedData)) == NULL))
       return NULL;
+
+    //
+    // ==, a range, a list: the indexed column, or an array of the attribute (an array matches by an element,
+    // § 7.2.3.4, and is in no v_number / v_text index - the declaration's array-rows index serves it)
+    //
+    if (tP->op == LdQEqual)
+    {
+      const char* arrExtra = servedF(tP->attr, "v_compound", servedData);   // the array rows of the attribute
+      const char* eq;
+
+      if (arrExtra == NULL)                              // no index of them: the term walks
+        return NULL;
+      if (arrExtra[0] != 0)                              // narrowed to the query's type: the subquery is too
+        extra = arrExtra;
+
+      if ((eq = equalSql(tP, NULL, true, allocP)) == NULL)
+        return NULL;
+
+      int   sz  = (int) strlen(attrEsc) + (int) strlen(extra) + (int) strlen(eq) + 128;
+      char* buf = (char*) corAlloc(allocP, sz);
+
+      snprintf(buf, sz, "entity_id IN (SELECT entity_id FROM troe_attrs WHERE attr_name = '%s'%s AND %s/*W*/)", attrEsc, extra, eq);
+      return buf;
+    }
   }
 
   //
@@ -230,6 +534,72 @@ static const char* termToSql(LdQTerm* tP, int mode, TroeServedFunc servedF, void
       snprintf(buf, sz,
                "%sEXISTS (SELECT 1 FROM troe_attrs WHERE entity_id = $1 AND attr_name = '%s'/*W*/)",
                (tP->op == LdQNotExists) ? "NOT " : "", attrEsc);
+    return buf;
+  }
+
+  //
+  // ==, != (§ 7.2.3.3, § 7.2.3.4) and the patterns: an array matches by its elements; != holds when the target is
+  // there and meets none of the conditions of == - a value of another type is unequal. A deletion has no value:
+  // it meets no comparison (KZ 2026-12-02). The orderings below compare a value of the term's own type only.
+  //
+  if ((observedAtPath == false) && ((tP->op == LdQEqual) || (tP->op == LdQUnequal) || (tP->op == LdQPattern) || (tP->op == LdQNotPattern)))
+  {
+    char        pathBuf[1024];
+    const char* path = NULL;
+    const char* c    = NULL;
+
+    if (deep)
+    {
+      if (jsonbPath(tP, pathBuf, sizeof(pathBuf)) < 0)
+        return NULL;
+      path = pathBuf;
+    }
+
+    if ((tP->op == LdQPattern) || (tP->op == LdQNotPattern))
+    {
+      if (tP->valueType != LdQString)
+        return NULL;
+
+      c = patternSql(tP, path, allocP);
+
+      if (deep == false)                                 // a Relationship's object answers == and != only (§ 7.2.3.3)
+      {
+        int   sz = (int) strlen(c) + 64;
+        char* g  = (char*) corAlloc(allocP, sz);
+
+        snprintf(g, sz, "(attr_kind NOT IN (2, 7) AND %s)", c);
+        c = g;
+      }
+    }
+    else
+    {
+      const char* eq = equalSql(tP, path, false, allocP);
+
+      if (eq == NULL)
+        return NULL;
+
+      if (tP->op == LdQEqual)
+        c = eq;
+      else
+      {
+        int   sz = (int) strlen(eq) + 1200;
+        char* u  = (char*) corAlloc(allocP, sz);
+
+        if (deep)
+          snprintf(u, sz, "(%s IS NOT NULL AND NOT COALESCE(%s, false))", path, eq);
+        else
+          snprintf(u, sz, "(op <> 'deleted' AND NOT COALESCE(%s, false))", eq);
+        c = u;
+      }
+    }
+
+    int   sz  = (int) strlen(attrEsc) + (int) strlen(c) + 192;
+    char* buf = (char*) corAlloc(allocP, sz);
+
+    if (row)
+      snprintf(buf, sz, "(attr_name <> '%s' OR %s)", attrEsc, c);
+    else
+      snprintf(buf, sz, "EXISTS (SELECT 1 FROM troe_attrs WHERE entity_id = $1 AND attr_name = '%s' AND %s/*W*/)", attrEsc, c);
     return buf;
   }
 
@@ -427,6 +797,9 @@ static const char* termToSql(LdQTerm* tP, int mode, TroeServedFunc servedF, void
 
     snprintf(cond, sizeof(cond), "%s %s %s", lhs, opSym, lit);
   }
+
+  if ((deep == false) && (observedAtPath == false))      // a Relationship's object answers == and != only (§ 7.2.3.3)
+    snprintf(guard, sizeof(guard), "attr_kind NOT IN (2, 7) AND ");   // a candidate is a superset: q checks it
 
   int   sz  = (int) strlen(attrEsc) + (int) strlen(guard) + (int) strlen(cond) + ((extra != NULL)? (int) strlen(extra) : 0) + 128;
   char* buf = (char*) corAlloc(allocP, sz);

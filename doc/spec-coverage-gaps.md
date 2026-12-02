@@ -1185,7 +1185,7 @@ Legend: `[ ]` no test asserts it, `[~]` partially asserted. Tick as covered.
 - [~] **[11.3.3]** q with relational operators (>, <, >=, <=) — Only > is tested in the temporal context; <, >=, <= over interval instances are untested.
 - [ ] **[11.3.3]** q with range operator — No temporal q range (min..max).
 - [ ] **[11.3.3]** q with value-list operator — No temporal q comma value-list.
-- [ ] **[11.3.3]** q with pattern-match operator (~=) — No temporal q ~= / !~= over interval instances.
+- [x] **[11.3.3]** q with pattern-match operator (~=) — troe_temporal_q_prefilter step 03: `name~=^a` over a string and an array of strings, on every TRoE store.
 - [ ] **[11.3.3]** q with existence/non-existence check — No temporal q attribute existence/non-existence check.
 - [ ] **[11.3.3]** q with logical AND / OR — No temporal q compound ; (AND) / | (OR) expression.
 - [ ] **[11.3.3]** geoquery georel=within — georel=within (polygon) is not exercised on the temporal query (only near).

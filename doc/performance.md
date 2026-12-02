@@ -2417,7 +2417,9 @@ then `POST /admin/indexes {"attribute": "temp"}` and its `DELETE`. Times are the
 ### Declared indexes of the TimescaleDB history
 
 A declared attribute of the history (`--troeValueIndexes`, `/admin/troeIndexes` -
-[TimescaleDB (the history)](installation.md#timescaledb-the-history)) is two partial indexes of `troe_attrs`. A
+[TimescaleDB (the history)](installation.md#timescaledb-the-history)) is three partial indexes of `troe_attrs`
+(the third, since 2026-12-02, holds the rows whose value is an array: an `==` takes those entities as
+candidates as well). A
 temporal query with a `q` term on it selects its entities from the index ("candidates"):
 `FROM troe_entities WHERE entity_id IN (SELECT entity_id FROM troe_attrs WHERE <the term> AND <the window>)`
 inside the selector's `DISTINCT ON (entity_id)`. Without such a term, it selects as before: the latest row of

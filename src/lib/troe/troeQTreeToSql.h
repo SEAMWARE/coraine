@@ -12,16 +12,15 @@
 // Compile an LdQNode tree (NGSI-LD ?q= expression, § 4.9) into a
 // postgres-compatible WHERE-clause fragment for the troe_attrs table.
 //
-// v1 (small slice):
-//   - LdQTermNode with comparison ops: == != > < >= <=
-//   - Value types: number, string, bool
-//   - Recursive AND / OR composition
+// The terms (TS 104-175 § 7.2.3.3, § 7.2.3.4), as the broker's own matcher (corNgsild ldEntityMatch.c):
+//   - == != > < >= <= ~= !~= and existence; a number, a string, a boolean, a DateTime, a range, a list
+//   - a comparison takes a value of its own type: != holds for a value of another type
+//   - an array matches == (a value, a range, a list) by an element, ~= by a string element; an ordering never
+//   - a Relationship's object answers == and != only
+//   - a deletion has no value: no comparison matches it (KZ 2026-12-02)
+//   - sub-attribute and value paths (a.b, a[x.y]) through the JSONB columns; AND / OR, nested
 //
-// Not yet supported (return NULL → caller surfaces 501 / falls through):
-//   - LdQPattern / LdQNotPattern (~=)
-//   - LdQRange / LdQValueList / LdQDateTime
-//   - LdQLinkedNode (sub-q over linked entities)
-//   - Sub-attribute paths in attr (e.g. q=a.b>10)
+// Not supported (NULL - the caller refuses the query): LdQLinkedNode (a q over linked entities).
 //
 // Output shape: EXISTS-correlated subqueries against troe_attrs
 // keyed on the outer entity_id parameter ($1):
@@ -61,9 +60,9 @@ extern const char* troeQTreeToRowSql(LdQNode* qTree, CorAlloc* allocP);
 
 
 //
-// TroeServedFunc - does an index of the store serve a value term on attr (an expanded IRI) in column
-// (v_number, v_text)? NULL: no; else what the term's subquery adds to be the index's (its partial
-// condition beyond the attribute - "" for none)
+// TroeServedFunc - does an index of the store serve a value term on attr (an expanded IRI) in column (v_number,
+// v_text; v_compound: the attribute's array rows, which an == needs as well)? NULL: no; else what the term's
+// subquery adds to be the index's (its partial condition beyond the attribute - "" for none)
 //
 typedef const char* (*TroeServedFunc)(const char* attr, const char* column, void* servedData);
 

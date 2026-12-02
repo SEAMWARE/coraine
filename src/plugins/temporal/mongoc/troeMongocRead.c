@@ -18,7 +18,7 @@
 //
 #include <stdbool.h>                                      // bool
 #include <stdint.h>                                       // int64_t
-#include <stdlib.h>                                       // malloc, realloc, free, qsort
+#include <stdlib.h>                                       // malloc, realloc, free, qsort, strtod
 #include <string.h>                                       // strcmp, memset
 #include <math.h>                                         // fabs
 #include <mongoc/mongoc.h>                                // mongoc_*
@@ -584,7 +584,8 @@ static int instAttrCompare(const void* a, const void* b)
 //
 // miniEntity - one instance as the current-state store holds an attribute: { attr: { datasetId: instance } }
 // - the form ldEntityMatchQ and the geo matcher read: the value under "value", observedAt in ns. Cloned:
-// the instance's own nodes are the answer's.
+// the instance's own nodes are the answer's. A deletion has no value for q (KZ 2026-12-02; the spec is
+// silent): an existence term matches it, no comparison does - "urn:ngsi-ld:null" is only how it is rendered.
 //
 static CorNode* miniEntity(TroeMongocInst* iP, CorAlloc* kaP)
 {
@@ -604,9 +605,7 @@ static CorNode* miniEntity(TroeMongocInst* iP, CorAlloc* kaP)
   default:                     corTreeChildAdd(instP, corTreeString(kaP, "type", "Property"));         break;
   }
 
-  if (troeMongocOpDeleted(iP))
-    corTreeChildAdd(instP, corTreeString(kaP, "value", "urn:ngsi-ld:null"));
-  else if (iP->valueP != NULL)
+  if ((troeMongocOpDeleted(iP) == false) && (iP->valueP != NULL))
   {
     CorNode* vP = corTreeClone(kaP, iP->valueP);
     ldNodeRename(vP, "value");
@@ -1737,8 +1736,223 @@ static int instEntityCompare(const void* a, const void* b)
 
 // -----------------------------------------------------------------------------
 //
+// termValueAppend - the value of a term (or a list item) as BSON: a number, a string, a boolean
+//
+static bool termValueAppend(bson_t* docP, const char* key, LdQValueType type, LdQValue* vP, const char* listItem)
+{
+  switch (type)
+  {
+  case LdQNumber:  BSON_APPEND_DOUBLE(docP, key, (listItem != NULL) ? strtod(listItem, NULL) : vP->n);        return true;
+  case LdQString:  BSON_APPEND_UTF8(docP,   key, (listItem != NULL) ? listItem : vP->s);                      return true;
+  case LdQBool:    BSON_APPEND_BOOL(docP,   key, (listItem != NULL) ? (strcmp(listItem, "true") == 0) : vP->b); return true;
+  default:         return false;
+  }
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// termPrefilter - what MongoDB can keep of a term's attribute: { v: <cond> }, appended to condP
+//
+// Only what the broker's matcher (ldEntityMatchQ, § 7.2.3.3) can accept passes the condition, so the
+// instances it drops cannot satisfy the term; the broker still evaluates the term exactly on what is read.
+// A comparison matches a value of its own type only, an array by an element (== any element; an ordering
+// never) - and MongoDB's own comparison is type-bracketed, an array matching by any element: a superset.
+// Pushed: ==, <, <=, >, >= of a number or a string, == of a boolean, == of a number range, == of a list,
+// ~= as "a string or an array". Not pushed (every instance of the attribute read): the negative operators
+// and the existence ones, a DateTime, a quoted DateTime (it matches a stored time, an integer), a path into
+// the attribute or its value.
+//
+static bool termPrefilter(LdQTerm* tP, bson_t* condP)
+{
+  if ((tP->subPathN > 0) || (tP->valuePathN > 0) || (tP->memberLeaf == true) || (tP->quotedTime == true))
+    return false;
+
+  bson_t cmp;
+
+  if ((tP->op == LdQPattern) && (tP->valueType == LdQString))
+  {
+    bson_t types;
+
+    BSON_APPEND_DOCUMENT_BEGIN(condP, "v", &cmp);
+    mongocArrayBegin(&cmp, "$type", -1, &types);
+    BSON_APPEND_UTF8(&types, "0", "string");
+    BSON_APPEND_UTF8(&types, "1", "array");
+    bson_append_array_end(&cmp, &types);
+    bson_append_document_end(condP, &cmp);
+    return true;
+  }
+
+  if (tP->valueType == LdQRange)
+  {
+    if (tP->op != LdQEqual)
+      return false;
+
+    BSON_APPEND_DOCUMENT_BEGIN(condP, "v", &cmp);
+    BSON_APPEND_DOUBLE(&cmp, "$gte", tP->value.numRange.lo);
+    BSON_APPEND_DOUBLE(&cmp, "$lte", tP->value.numRange.hi);
+    bson_append_document_end(condP, &cmp);
+    return true;
+  }
+
+  if (tP->valueType == LdQValueList)
+  {
+    if ((tP->op != LdQEqual) || (tP->value.list.count <= 0))
+      return false;
+
+    for (int ix = 0; ix < tP->value.list.count; ix++)
+    {
+      LdQValueType t = tP->value.list.itemTypeV[ix];
+
+      if ((t != LdQNumber) && (t != LdQString) && (t != LdQBool))
+        return false;
+    }
+
+    bson_t in;
+
+    BSON_APPEND_DOCUMENT_BEGIN(condP, "v", &cmp);
+    mongocArrayBegin(&cmp, "$in", -1, &in);
+    for (int ix = 0; ix < tP->value.list.count; ix++)
+    {
+      char        key[16];
+      const char* keyP;
+
+      bson_uint32_to_string(ix, &keyP, key, sizeof(key));
+      termValueAppend(&in, keyP, tP->value.list.itemTypeV[ix], NULL, tP->value.list.values[ix]);
+    }
+    bson_append_array_end(&cmp, &in);
+    bson_append_document_end(condP, &cmp);
+    return true;
+  }
+
+  const char* opName = NULL;
+
+  switch (tP->op)
+  {
+  case LdQEqual:     opName = "$eq";  break;
+  case LdQGreater:   opName = "$gt";  break;
+  case LdQLess:      opName = "$lt";  break;
+  case LdQGreaterEq: opName = "$gte"; break;
+  case LdQLessEq:    opName = "$lte"; break;
+  default:           return false;
+  }
+
+  if ((tP->valueType != LdQNumber) && (tP->valueType != LdQString) && ((tP->valueType != LdQBool) || (tP->op != LdQEqual)))
+    return false;
+
+  BSON_APPEND_DOCUMENT_BEGIN(condP, "v", &cmp);
+  termValueAppend(&cmp, opName, tP->valueType, &tP->value, NULL);
+  bson_append_document_end(condP, &cmp);
+  return true;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// termsCollect - the terms of the q tree, in a vector
+//
+static void termsCollect(LdQNode* nodeP, LdQTerm** vP, int* nP, int max)
+{
+  if (nodeP == NULL)
+    return;
+
+  if (nodeP->type == LdQTermNode)
+  {
+    if (*nP < max)
+      vP[(*nP)++] = &nodeP->term;
+    return;
+  }
+
+  if ((nodeP->type == LdQAndNode) || (nodeP->type == LdQOrNode))
+  {
+    for (int ix = 0; ix < nodeP->group.count; ix++)
+      termsCollect(nodeP->group.childV[ix], vP, nP, max);
+  }
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// selectorAttrsAppend - the instances a selector reads: of each attribute q and the geo-query look at, those
+// that may satisfy a term naming it - { $or: [ { meta.a: <a>, v: <cond> }, ... ] } (a deletion has no value
+// for q, miniEntity). An attribute with a term not pushed (termPrefilter), or the GeoProperty, has every
+// instance read. Returns the pushed terms.
+//
+static int selectorAttrsAppend(bson_t* filterP, TroeQueryFilter* fP, const char** attrV, int attrN)
+{
+  LdQTerm* termV[64];
+  int      termN  = 0;
+  int      pushed = 0;
+  bson_t   orArr;
+  int      branchN = 0;
+
+  termsCollect((LdQNode*) fP->qTree, termV, &termN, 64);
+
+  mongocArrayBegin(filterP, "$or", -1, &orArr);
+
+  for (int ax = 0; ax < attrN; ax++)
+  {
+    const char* attr = attrV[ax];
+    bool        all  = (geoOn(fP) && (strcmp(attr, geoProperty(fP)) == 0)) || (termN >= 64);   // a tree past 64 terms: as before
+    bson_t      condV[64];
+    int         condN = 0;
+
+    for (int tx = 0; (tx < termN) && (all == false); tx++)
+    {
+      if (strcmp(termV[tx]->attr, attr) != 0)
+        continue;
+
+      bson_init(&condV[condN]);
+      if (termPrefilter(termV[tx], &condV[condN]) == true)
+        ++condN;
+      else
+      {
+        bson_destroy(&condV[condN]);
+        all = true;
+      }
+    }
+
+    char        key[16];
+    const char* keyP;
+    bson_t      branch;
+
+    if (all == true)
+    {
+      bson_uint32_to_string(branchN++, &keyP, key, sizeof(key));
+      BSON_APPEND_DOCUMENT_BEGIN(&orArr, keyP, &branch);
+      BSON_APPEND_UTF8(&branch, "meta.a", attr);
+      bson_append_document_end(&orArr, &branch);
+    }
+    else
+    {
+      for (int cx = 0; cx < condN; cx++)
+      {
+        bson_uint32_to_string(branchN++, &keyP, key, sizeof(key));
+        BSON_APPEND_DOCUMENT_BEGIN(&orArr, keyP, &branch);
+        BSON_APPEND_UTF8(&branch, "meta.a", attr);
+        bson_concat(&branch, &condV[cx]);                     // { v: <cond> }
+        bson_append_document_end(&orArr, &branch);
+        ++pushed;
+      }
+    }
+
+    for (int cx = 0; cx < condN; cx++)
+      bson_destroy(&condV[cx]);
+  }
+
+  bson_append_array_end(filterP, &orArr);
+  return pushed;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // selectorRead - the instances q and the geo-query look at, in the window, of every entity (?id narrows
-// it), sorted by entity then attribute
+// it) - those that may satisfy a term (selectorAttrsAppend) - sorted by entity then attribute
 //
 static bool selectorRead(TroeMongocConn* cP, TroeQueryFilter* fP, InstVec* vP)
 {
@@ -1757,7 +1971,10 @@ static bool selectorRead(TroeMongocConn* cP, TroeQueryFilter* fP, InstVec* vP)
   if (idN > 0)
     stringsInAppend(&filter, "meta.e", (const char**) fP->idV, idN);
 
-  stringsInAppend(&filter, "meta.a", attrV, attrN);
+  if (attrN > 0)
+    selectorAttrsAppend(&filter, fP, attrV, attrN);
+  else
+    stringsInAppend(&filter, "meta.a", attrV, attrN);
   windowFilterAppend(&filter, fP);
 
   bool ok = instancesRead(cP->attrsP, &filter, vP);
