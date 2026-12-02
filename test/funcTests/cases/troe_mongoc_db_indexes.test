@@ -140,12 +140,12 @@ echo
 
 echo "06. An index made in the database on v: reported when its history is opened (a restart) - it would refuse arrays"
 echo "==============================================================================================================="
-corTroeMongosh $(corTroeChildDb t1) 'db.attrs.createIndex({"meta.a": 1, v: 1}, {name: "by_hand_v"})'
+corTroeMongosh $(corTroeChildDb t1) 'print(db.attrs.createIndex({"meta.a": 1, v: 1}, {name: "by_hand_v"}))'
 coraineStop
 coraineStart --apiPlugins admin --troe timescale --troeValueIndexes https://uri.etsi.org/ngsi-ld/default-context/speed
 code -H 'NGSILD-Tenant: t1' -G --data-urlencode 'type=Room' $B/ngsi-ld/v1/temporal/entities -d 'timerel=after' -d 'timeAt=2000-01-01T00:00:00Z'
 grep -o "the index 'by_hand_v' is on 'v', which may hold an array.*is LOST" /tmp/coraine.CB.log | head -1
-corTroeMongosh $(corTroeChildDb t1) 'db.attrs.dropIndex("by_hand_v")'
+corTroeMongosh $(corTroeChildDb t1) 'print("dropped:", db.attrs.dropIndex("by_hand_v").ok)'
 echo
 echo
 
@@ -237,7 +237,7 @@ temp tenant=- by api: [] built=true [t1] built=true
 by_hand_v
 200
 the index 'by_hand_v' is on 'v', which may hold an array - MongoDB refuses every array value written to an indexed field of a time-series collection: that history is LOST
-{ nIndexesWas: 9, ok: 1 }
+dropped: 1
 
 
 07. DELETE: one of --troeValueIndexes 409, an unknown 404, the admin API's 204 - its indexes dropped in every tenant
