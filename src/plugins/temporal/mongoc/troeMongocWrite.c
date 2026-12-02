@@ -453,7 +453,7 @@ static char* instanceAlreadyThere(TroeMongocConn* cP, TroeMongocDocs* dP, bool* 
   BSON_APPEND_DOCUMENT_BEGIN(&filter, "meta.e", &eIn);
   {
     bson_t arr;
-    BSON_APPEND_ARRAY_BEGIN(&eIn, "$in", &arr);
+    mongocArrayBegin(&eIn, "$in", -1, &arr);
     for (int ix = 0; ix < dP->attrN; ix++)
     {
       bson_iter_t it;
@@ -475,7 +475,7 @@ static char* instanceAlreadyThere(TroeMongocConn* cP, TroeMongocDocs* dP, bool* 
   {
     bson_t arr;
     int    k = 0;
-    BSON_APPEND_ARRAY_BEGIN(&in, "$in", &arr);
+    mongocArrayBegin(&in, "$in", -1, &arr);
     for (int ix = 0; ix < dP->attrN; ix++)
     {
       bson_iter_t it;
