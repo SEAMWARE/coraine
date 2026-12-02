@@ -772,7 +772,7 @@ static bool statsIn(Tenant* tenantP, const char* dbName, mongoc_collection_t* co
 
   if (mongoc_cursor_next(cursorP, &docP))
   {
-    char path[64];
+    char path[128];                                    // "storageStats.indexSizes." and a name of nameV
 
     for (int ix = 0; ix < 3; ix++)
     {
