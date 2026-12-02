@@ -2030,6 +2030,10 @@ tenant's history database (`metadata`, `_id: "troeIndexes"`). Needs `COR_FEATURE
 Measured 2026-12-02 (MongoDB 8.2.12, 20 000 instances of one attribute, one an array): `vn == 5` reads 10
 buckets with the index, 10 000 without; a range 30; the array instances 1. The indexes take 248 KiB
 (`cor_n_`) and 20 KiB (`cor_a_`).
+An index holds a bucket's lowest and highest value, so it skips the buckets whose range misses the value:
+with each entity's values in a narrow range the pre-filter takes 1.9 ms instead of 5.7 (5 000 entities); with
+each spread over the whole range it skips none and costs 6-8 % of the request
+([Performance](performance.md#the-q-pre-filter-and-declared-indexes-of-the-mongodb-history)).
 
     coraine --database corDB --troe mongoc --troeValueIndexes https://example.org/speed
 
