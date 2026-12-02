@@ -250,8 +250,7 @@ nine libraries, 7.29 MiB. [Choosing the HTTP server](#choosing-the-http-server).
 #### HTTP server: corHttp
 
 `--http-server builtin`. The broker's own epoll server, no external library. Size: **-7.3 MiB** - nine
-libraries less than libmicrohttpd, for 12 KiB of [corHttp](https://github.com/SEAMWARE-cor/corHttp). One listener: `POLICY_API` (a port of its own) is not built. Not with
-Profile-guided or Tuned yet. [Choosing the HTTP server](#choosing-the-http-server).
+libraries less than libmicrohttpd, for 12 KiB of [corHttp](https://github.com/SEAMWARE-cor/corHttp). One listener: `POLICY_API` (a port of its own) is not built. [Choosing the HTTP server](#choosing-the-http-server).
 
 #### Store: corDB only
 
@@ -685,8 +684,8 @@ cmake -DCOR_HTTP_SERVER=builtin    # corHttp, no external HTTP dependency
 cmake -DCOR_HTTP_SERVER=both       # the two, the broker running one: --httpServer mhd|builtin
 ```
 
-From a package: `coraine-build --http-server builtin|both` (`--pgo` / `--tune` with `mhd` only: their
-training runs libmicrohttpd). With `builtin`, `POLICY_API` is off: its port is a second listener, and
+From a package: `coraine-build --http-server builtin|both` (`--pgo` / `--tune` not with `both`: their
+training runs one server). With `builtin`, `POLICY_API` is off: its port is a second listener, and
 corHttp has one.
 
 **Both** (`COR_HTTP_SERVER=both`): the broker carries the two and runs the one `--httpServer` names

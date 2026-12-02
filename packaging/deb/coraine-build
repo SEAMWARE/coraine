@@ -24,8 +24,8 @@
 #                      builtin the switches that need libmicrohttpd are off (POLICY_API - --list-features
 #                      --json says so: "requires": ["HTTP_SERVER=mhd"]; both carries libmicrohttpd, so has them,
 #                      and the broker refuses to start one of them on the built-in server); --pgo / --tune
-#                      with mhd only: their training runs libmicrohttpd, and a both build's built-in server
-#                      would be compiled as code never run
+#                      not with both: their training runs the broker on its default server, so a both build's
+#                      other server would be compiled as code never run
 #   --list-http-servers  print the --http-server values this source can build, and exit; with --json a JSON
 #                      array - ["mhd", "builtin", "both"]
 #   --optimize <o>     speed (the default) or size: what the broker's defaults spend RAM on - size runs one
@@ -479,8 +479,8 @@ fi
 if [ "$CORDB" = 0 ] && { [ "$MODE" = pgo ] || [ "$MODE" = tune ]; }; then
   die "--features CORDB=OFF: not with --$MODE (its training runs the broker on corDB)"
 fi
-if [ "$HTTP_SERVER" != mhd ] && { [ "$MODE" = pgo ] || [ "$MODE" = tune ]; }; then
-  die "--http-server $HTTP_SERVER: not with --$MODE yet (its training runs libmicrohttpd only - a both build's built-in server would be compiled as code never run)"
+if [ "$HTTP_SERVER" = both ] && { [ "$MODE" = pgo ] || [ "$MODE" = tune ]; }; then
+  die "--http-server both: not with --$MODE yet (its training runs one server - the other would be compiled as code never run)"
 fi
 
 if [ "$MODE" = pgo ] || [ "$MODE" = tune ]; then
