@@ -29,7 +29,7 @@
 // troeRegister -
 //
 // The events of a request are recorded by eventList before it returns - after the response (or before
-// it, --troeSync) - and an import's the same way: no historyImport of its own.
+// it, --troeSync). An import's batch by historyImport: refused whole when an instance is there already.
 //
 void troeRegister(TroeDriver* driverP)
 {
@@ -46,7 +46,7 @@ void troeRegister(TroeDriver* driverP)
   driverP->entityEvent                  = NULL;
   driverP->attrEvent                    = NULL;
   driverP->eventList                    = troeMongocEventList;
-  driverP->historyImport                = NULL;
+  driverP->historyImport                = troeMongocHistoryImport;   // an instance already there refuses the batch
   driverP->entityTemporalQuery          = troeMongocEntityTemporalQuery;
   driverP->entityTemporalRetrieve       = troeMongocEntityTemporalRetrieve;
   driverP->entityTemporalDelete         = troeMongocEntityTemporalDelete;

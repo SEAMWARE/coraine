@@ -68,4 +68,13 @@ extern void troeMongocDocsFree(TroeMongocDocs* dP);
 //
 extern int troeMongocEventList(const TroeEvent* listHead, int count);
 
+
+
+// -----------------------------------------------------------------------------
+//
+// troeMongocHistoryImport - TroeDriver.historyImport: an import's batch (coraine-import), written whole or,
+// when the history has one of its instances already, not at all (TROE_ERR)
+//
+extern int troeMongocHistoryImport(const TroeEvent* listHead, int count);
+
 #endif  // TEMPORAL_MONGOC_TROEMONGOCWRITE_H_

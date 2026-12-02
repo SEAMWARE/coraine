@@ -23,7 +23,7 @@
 # And an import into a store that already holds the data: everything refused, nothing overwritten.
 #
 # REQUIRE_DB: mongoc corDB
-# REQUIRE_TROEDB: timescale
+# REQUIRE_TROEDB: timescale mongoc
 #
 # REQUIRE_FEATURE: GEOQ
 #
@@ -740,8 +740,8 @@ Content-Length: 189
 /tmp/corTest-migrate/orionld-stream.ndjson:5: entity: 'urn:ngsi-ld:Parking:P1' already exists in the target
 /tmp/corTest-migrate/orionld-stream.ndjson:6: subscription: 'urn:ngsi-ld:Subscription:S3': subscription 'urn:ngsi-ld:Subscription:S3' already exists
 /tmp/corTest-migrate/orionld-stream.ndjson:7: entity: 'urn:ngsi-ld:Room:R1' already exists in the target
-/tmp/corTest-migrate/orionld-stream.ndjson:8-18: history: the batch of 10 events was not written by the TRoE plugin 'timescale' (see its log)
-/tmp/corTest-migrate/orionld-stream.ndjson:18-19: history: the batch of 2 events was not written by the TRoE plugin 'timescale' (see its log)
+REGEX(/tmp/corTest-migrate/orionld-stream.ndjson:8-18: history: the batch of 10 events was not written by the TRoE plugin '(timescale|mongoc)' \(see its log\))
+REGEX(/tmp/corTest-migrate/orionld-stream.ndjson:18-19: history: the batch of 2 events was not written by the TRoE plugin '(timescale|mongoc)' \(see its log\))
 import of /tmp/corTest-migrate/orionld-stream.ndjson:
   entities                        0 imported,      3 refused
   subscriptions                   0 imported,      3 refused
