@@ -135,7 +135,12 @@ corStoreArgs() {
                if [ "${extraParams[$i]}" == "timescale" ] && [ "$i" -gt 0 ] && [[ "${extraParams[$((i-1))]}" =~ ^-?-troe$ ]]; then
                  extraParams[$i]="mongoc"
                  if ! printf '%s\n' "${extraParams[@]}" | grep -qx -- '--troeName'; then
-                   extraParams+=(--troeName "$(corTroeDbName "$role")" --troeHost "$COR_MONGO_HOST" --troePort "$COR_MONGO_PORT")
+                   local proxyPort; proxyPort=$(corTroeProxyPort)              # corTroeDownable: through the proxy
+                   if [ -n "$proxyPort" ]; then
+                     extraParams+=(--troeName "$(corTroeDbName "$role")" --troeHost 127.0.0.1 --troePort "$proxyPort")
+                   else
+                     extraParams+=(--troeName "$(corTroeDbName "$role")" --troeHost "$COR_MONGO_HOST" --troePort "$COR_MONGO_PORT")
+                   fi
                  fi
                fi
              done
@@ -728,6 +733,104 @@ corTroeChildDbs() {
 
 
 
+
+# -----------------------------------------------------------------------------
+#
+# The history store taken away and given back - one test for every store
+#
+#   corTroeDownable        in INIT, before the broker starts: -troeDb mongoc puts a TCP proxy
+#                          (tools/ftTcpProxy.py) between the broker and mongod, so that the server can be taken
+#                          away; the broker's --troe arguments (corStoreArgs, corTroeBrokerArgs) name the proxy.
+#                          Timescale: nothing - the database itself is taken away
+#   corTroeDbBlock         taken away: timescale's database refuses connections and has every one of them
+#                          terminated; the proxy closes every connection and its port
+#   corTroeDbUnblock       given back
+#   corTroeBrokerArgs      the --troe arguments of a broker a test starts itself ($COR_BROKER ...)
+#   corTroeDownableStop    the proxy stopped - corTroeDrop does it too
+#
+# The proxy's pid and port: a file, as INIT, RUN and TEARDOWN are processes of their own.
+#
+corTroeProxyFile() {
+  echo "/tmp/corTroeProxy.$CB_PORT"
+}
+
+corTroeDownable() {
+  [ "$COR_TROE_DB_TYPE" != "mongoc" ] && return 0
+  corTroeDownableStop
+
+  local port=$((CB_PORT + 4000))
+  local log=/tmp/corTroeProxy.$CB_PORT.log
+  python3 "$(dirname "${BASH_SOURCE[0]}")/tools/ftTcpProxy.py" --port $port --target "$COR_MONGO_HOST:$COR_MONGO_PORT" > $log 2>&1 &
+  local pid=$!
+  for _ in $(seq 1 50); do
+    grep -q ready $log 2>/dev/null && break
+    sleep 0.1
+  done
+  echo "$pid $port" > "$(corTroeProxyFile)"
+}
+
+corTroeDownableStop() {
+  local f; f="$(corTroeProxyFile)"
+  [ -f "$f" ] || return 0
+  local pid; pid=$(cut -d' ' -f1 "$f")
+  kill $pid 2>/dev/null
+  for _ in $(seq 1 50); do
+    kill -0 $pid 2>/dev/null || break
+    sleep 0.1
+  done
+  \rm -f "$f" /tmp/corTroeProxy.$CB_PORT.log
+}
+
+# corTroeProxyPort - the proxy's port, nothing when there is none
+corTroeProxyPort() {
+  local f; f="$(corTroeProxyFile)"
+  [ -f "$f" ] && cut -d' ' -f2 "$f"
+}
+
+corTroeDbBlock() {
+  if [ "$COR_TROE_DB_TYPE" == "mongoc" ]; then
+    kill -USR1 "$(cut -d' ' -f1 "$(corTroeProxyFile)")"
+    for _ in $(seq 1 50); do                                   # until the port is closed
+      (exec 3<>/dev/tcp/127.0.0.1/"$(corTroeProxyPort)") 2>/dev/null || return 0
+      sleep 0.05
+    done
+    return 0
+  fi
+
+  #
+  # client_min_messages: a connection that ends between pg_stat_activity and pg_terminate_backend gets
+  # "WARNING: PID N is not a PostgreSQL backend process" on stderr - and a step's stderr fails the test
+  #
+  psql -h "$COR_TROE_HOST" -p "$COR_TROE_PORT" -U "$COR_TROE_USER" -d postgres -tA -q -c "SET client_min_messages = error" \
+    -c "ALTER DATABASE \"$COR_TROE_DB\" ALLOW_CONNECTIONS false" \
+    -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '$COR_TROE_DB'" > /dev/null
+}
+
+corTroeDbUnblock() {
+  if [ "$COR_TROE_DB_TYPE" == "mongoc" ]; then
+    kill -USR2 "$(cut -d' ' -f1 "$(corTroeProxyFile)")"
+    for _ in $(seq 1 50); do                                   # until the port is open
+      (exec 3<>/dev/tcp/127.0.0.1/"$(corTroeProxyPort)") 2>/dev/null && return 0
+      sleep 0.05
+    done
+    return 0
+  fi
+
+  psql -h "$COR_TROE_HOST" -p "$COR_TROE_PORT" -U "$COR_TROE_USER" -d postgres -tA -q -c "ALTER DATABASE \"$COR_TROE_DB\" ALLOW_CONNECTIONS true" > /dev/null
+}
+
+corTroeBrokerArgs() {
+  if [ "$COR_TROE_DB_TYPE" == "mongoc" ]; then
+    local port; port=$(corTroeProxyPort)
+    if [ -n "$port" ]; then echo "--troe mongoc --troeHost 127.0.0.1 --troePort $port --troeName $COR_TROE_DB"
+    else                    echo "--troe mongoc --troeHost $COR_MONGO_HOST --troePort $COR_MONGO_PORT --troeName $COR_TROE_DB"
+    fi
+  else
+    echo "--troe timescale --troeHost $COR_TROE_HOST --troePort $COR_TROE_PORT --troeName $COR_TROE_DB"
+  fi
+}
+
+
 corTroeInit() {
   local role="CB" db=""
   while [ $# -gt 0 ]; do
@@ -763,6 +866,7 @@ corTroeDrop() {
   done
   [ -z "$db" ] && db="$(corTroeDbName "$role")"
 
+  corTroeDownableStop
   if [ "$COR_TROE_DB_TYPE" == "mongoc" ]; then corTroeMongoDrop "$db"; return 0; fi
 
   # Drop per-tenant / per-snapshot child TRoE DBs first ("<db>_<suffix>", e.g.

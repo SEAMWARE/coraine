@@ -396,14 +396,22 @@ int troeMongocInit(void)
   time_t           endAt   = time(NULL) + troeMongocConnectTimeout;
   bool             ok;
 
+  bool             told    = false;
+
   while (((ok = serverPing(clientP, &error)) == false) && (time(NULL) < endAt))
-    ;                                                 // each try waits 2 s for the server
+  {
+    if (told == false)                                // each try waits 2 s for the server
+    {
+      COR_W("mongoc TRoE: the history database cannot be reached - trying again every 2 s, for %d s (--troeConnectTimeout)", troeMongocConnectTimeout);
+      told = true;
+    }
+  }
 
   mongoc_client_pool_push(troeMongocPoolP, clientP);
 
   if (ok == false)
   {
-    COR_E("mongoc TRoE: %s cannot be reached (%d s, --troeConnectTimeout): %s", uriShown, troeMongocConnectTimeout, error.message);
+    COR_E("mongoc TRoE: failed to initialise the default-tenant database (%d s, --troeConnectTimeout) - %s cannot be reached: %s", troeMongocConnectTimeout, uriShown, error.message);
     return TROE_ERR;
   }
 
