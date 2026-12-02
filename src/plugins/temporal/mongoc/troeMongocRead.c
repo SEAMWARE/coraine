@@ -1753,77 +1753,163 @@ static bool termValueAppend(bson_t* docP, const char* key, LdQValueType type, Ld
 
 // -----------------------------------------------------------------------------
 //
-// termPrefilter - what MongoDB can keep of a term's attribute: { v: <cond> }, appended to condP
+// altNew - one more alternative of a term's condition: an empty document in altV, NULL past altMax
 //
-// Only what the broker's matcher (ldEntityMatchQ, § 7.2.3.3) can accept passes the condition, so the
-// instances it drops cannot satisfy the term; the broker still evaluates the term exactly on what is read.
-// A comparison matches a value of its own type only, an array by an element (== any element; an ordering
-// never) - and MongoDB's own comparison is type-bracketed, an array matching by any element: a superset.
-// Pushed: ==, <, <=, >, >= of a number or a string, == of a boolean, == of a number range, == of a list,
-// ~= as "a string or an array". Not pushed (every instance of the attribute read): the negative operators
-// and the existence ones, a DateTime, a quoted DateTime (it matches a stored time, an integer), a path into
-// the attribute or its value.
-//
-static bool termPrefilter(LdQTerm* tP, bson_t* condP)
+static bson_t* altNew(bson_t* altV, int* altNP, int altMax)
 {
-  if ((tP->subPathN > 0) || (tP->valuePathN > 0) || (tP->memberLeaf == true) || (tP->quotedTime == true))
+  if (*altNP >= altMax)
+    return NULL;
+
+  bson_t* aP = &altV[(*altNP)++];
+
+  bson_init(aP);
+  return aP;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// altCmp - { <field>: { <op>: <value> } } appended to a new alternative; false past altMax
+//
+static bool altCmp(bson_t* altV, int* altNP, int altMax, const char* field, const char* op, LdQValueType type, LdQValue* vP, const char* item, bool array)
+{
+  bson_t* aP = altNew(altV, altNP, altMax);
+  bson_t  cmp;
+
+  if (aP == NULL)
     return false;
 
-  bson_t cmp;
+  if (array == true)
+    BSON_APPEND_BOOL(aP, "va", true);
+
+  BSON_APPEND_DOCUMENT_BEGIN(aP, field, &cmp);
+  termValueAppend(&cmp, op, type, vP, item);
+  bson_append_document_end(aP, &cmp);
+  return true;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// termPrefilter - what MongoDB can keep of a term's attribute: the alternatives of its condition, each a
+// document of the value fields (troeMongocInstToDoc: a number in vn, a string in vs, anything else in v,
+// an array also va: true) - written to altV, their number returned; 0: not pushed, every instance read.
+//
+// Only what the broker's matcher (ldEntityMatchQ, § 7.2.3.3) can accept passes, so the instances dropped
+// cannot satisfy the term; the broker still evaluates the term exactly on what is read. A comparison
+// matches a value of its own type only - a number is in vn, a string in vs; an array by an element (==,
+// a range, a list: the arrays with such an element - { va: true, v: <cond> }, MongoDB's own comparison
+// takes an array by any element; an ordering never). Pushed: ==, <, <=, >, >= of a number or a string,
+// == of a boolean, == of a number range, == of a list, ~= as "a string or an array". Not pushed: the
+// negative operators and the existence ones, a DateTime, a quoted DateTime (it matches a stored time, an
+// integer), a path into the attribute or its value.
+//
+// Each alternative is a branch of its own beside the attribute ({ meta.a, <alternative> } in a top-level
+// $or): so MongoDB serves each by its index - vn, vs, va (troeMongocValueIndexes.c) - an $or nested
+// under meta.a it does not.
+//
+static int termPrefilter(LdQTerm* tP, bson_t* altV, int altMax)
+{
+  int altN = 0;
+
+  if ((tP->subPathN > 0) || (tP->valuePathN > 0) || (tP->memberLeaf == true) || (tP->quotedTime == true))
+    return 0;
 
   if ((tP->op == LdQPattern) && (tP->valueType == LdQString))
   {
-    bson_t types;
+    bson_t* sP = altNew(altV, &altN, altMax);
+    bson_t* aP = altNew(altV, &altN, altMax);
+    bson_t  cmp;
 
-    BSON_APPEND_DOCUMENT_BEGIN(condP, "v", &cmp);
-    mongocArrayBegin(&cmp, "$type", -1, &types);
-    BSON_APPEND_UTF8(&types, "0", "string");
-    BSON_APPEND_UTF8(&types, "1", "array");
-    bson_append_array_end(&cmp, &types);
-    bson_append_document_end(condP, &cmp);
-    return true;
+    if (aP == NULL)
+      goto refused;
+
+    BSON_APPEND_DOCUMENT_BEGIN(sP, "vs", &cmp);
+    BSON_APPEND_BOOL(&cmp, "$exists", true);
+    bson_append_document_end(sP, &cmp);
+    BSON_APPEND_BOOL(aP, "va", true);
+    return altN;
   }
 
   if (tP->valueType == LdQRange)
   {
     if (tP->op != LdQEqual)
-      return false;
+      return 0;
 
-    BSON_APPEND_DOCUMENT_BEGIN(condP, "v", &cmp);
-    BSON_APPEND_DOUBLE(&cmp, "$gte", tP->value.numRange.lo);
-    BSON_APPEND_DOUBLE(&cmp, "$lte", tP->value.numRange.hi);
-    bson_append_document_end(condP, &cmp);
-    return true;
+    for (int ix = 0; ix < 2; ix++)
+    {
+      bson_t* aP = altNew(altV, &altN, altMax);
+      bson_t  cmp;
+
+      if (aP == NULL)
+        goto refused;
+      if (ix == 1)
+        BSON_APPEND_BOOL(aP, "va", true);
+      BSON_APPEND_DOCUMENT_BEGIN(aP, (ix == 0) ? "vn" : "v", &cmp);
+      BSON_APPEND_DOUBLE(&cmp, "$gte", tP->value.numRange.lo);
+      BSON_APPEND_DOUBLE(&cmp, "$lte", tP->value.numRange.hi);
+      bson_append_document_end(aP, &cmp);
+    }
+    return altN;
   }
 
   if (tP->valueType == LdQValueList)
   {
     if ((tP->op != LdQEqual) || (tP->value.list.count <= 0))
-      return false;
+      return 0;
 
     for (int ix = 0; ix < tP->value.list.count; ix++)
     {
       LdQValueType t = tP->value.list.itemTypeV[ix];
 
       if ((t != LdQNumber) && (t != LdQString) && (t != LdQBool))
-        return false;
+        return 0;
     }
 
-    bson_t in;
+    //
+    // The items by the field of their kind (vn, vs, v for a boolean), then the arrays holding any of them
+    //
+    static const LdQValueType typeV[3]  = { LdQNumber, LdQString, LdQBool };
+    static const char*        fieldV[4] = { "vn", "vs", "v", "v" };
 
-    BSON_APPEND_DOCUMENT_BEGIN(condP, "v", &cmp);
-    mongocArrayBegin(&cmp, "$in", -1, &in);
-    for (int ix = 0; ix < tP->value.list.count; ix++)
+    for (int fx = 0; fx < 4; fx++)
     {
-      char        key[16];
-      const char* keyP;
+      bson_t* aP = NULL;
+      bson_t  cmp;
+      bson_t  in;
+      int     inN = 0;
 
-      bson_uint32_to_string(ix, &keyP, key, sizeof(key));
-      termValueAppend(&in, keyP, tP->value.list.itemTypeV[ix], NULL, tP->value.list.values[ix]);
+      for (int ix = 0; ix < tP->value.list.count; ix++)
+      {
+        if ((fx < 3) && (tP->value.list.itemTypeV[ix] != typeV[fx]))
+          continue;
+
+        if (aP == NULL)
+        {
+          if ((aP = altNew(altV, &altN, altMax)) == NULL)
+            goto refused;
+          if (fx == 3)
+            BSON_APPEND_BOOL(aP, "va", true);
+          BSON_APPEND_DOCUMENT_BEGIN(aP, fieldV[fx], &cmp);
+          mongocArrayBegin(&cmp, "$in", -1, &in);
+        }
+
+        char        key[16];
+        const char* keyP;
+
+        bson_uint32_to_string(inN++, &keyP, key, sizeof(key));
+        termValueAppend(&in, keyP, tP->value.list.itemTypeV[ix], NULL, tP->value.list.values[ix]);
+      }
+
+      if (aP != NULL)
+      {
+        bson_append_array_end(&cmp, &in);
+        bson_append_document_end(aP, &cmp);
+      }
     }
-    bson_append_array_end(&cmp, &in);
-    bson_append_document_end(condP, &cmp);
-    return true;
+    return altN;
   }
 
   const char* opName = NULL;
@@ -1835,16 +1921,28 @@ static bool termPrefilter(LdQTerm* tP, bson_t* condP)
   case LdQLess:      opName = "$lt";  break;
   case LdQGreaterEq: opName = "$gte"; break;
   case LdQLessEq:    opName = "$lte"; break;
-  default:           return false;
+  default:           return 0;
   }
 
-  if ((tP->valueType != LdQNumber) && (tP->valueType != LdQString) && ((tP->valueType != LdQBool) || (tP->op != LdQEqual)))
-    return false;
+  const char* field;
 
-  BSON_APPEND_DOCUMENT_BEGIN(condP, "v", &cmp);
-  termValueAppend(&cmp, opName, tP->valueType, &tP->value, NULL);
-  bson_append_document_end(condP, &cmp);
-  return true;
+  if      (tP->valueType == LdQNumber)                              field = "vn";
+  else if (tP->valueType == LdQString)                              field = "vs";
+  else if ((tP->valueType == LdQBool) && (tP->op == LdQEqual))      field = "v";
+  else                                                              return 0;
+
+  if (altCmp(altV, &altN, altMax, field, opName, tP->valueType, &tP->value, NULL, false) == false)
+    goto refused;
+
+  if ((tP->op == LdQEqual) && (altCmp(altV, &altN, altMax, "v", opName, tP->valueType, &tP->value, NULL, true) == false))
+    goto refused;
+
+  return altN;
+
+ refused:                                           // past altMax: not pushed
+  for (int ix = 0; ix < altN; ix++)
+    bson_destroy(&altV[ix]);
+  return 0;
 }
 
 
@@ -1877,7 +1975,7 @@ static void termsCollect(LdQNode* nodeP, LdQTerm** vP, int* nP, int max)
 // -----------------------------------------------------------------------------
 //
 // selectorAttrsAppend - the instances a selector reads: of each attribute q and the geo-query look at, those
-// that may satisfy a term naming it - { $or: [ { meta.a: <a>, v: <cond> }, ... ] } (a deletion has no value
+// that may satisfy a term naming it - { $or: [ { meta.a: <a>, <alternative> }, ... ] } (a deletion has no value
 // for q, miniEntity). An attribute with a term not pushed (termPrefilter), or the GeoProperty, has every
 // instance read. Returns the pushed terms.
 //
@@ -1897,7 +1995,7 @@ static int selectorAttrsAppend(bson_t* filterP, TroeQueryFilter* fP, const char*
   {
     const char* attr = attrV[ax];
     bool        all  = (geoOn(fP) && (strcmp(attr, geoProperty(fP)) == 0)) || (termN >= 64);   // a tree past 64 terms: as before
-    bson_t      condV[64];
+    bson_t      condV[128];
     int         condN = 0;
 
     for (int tx = 0; (tx < termN) && (all == false); tx++)
@@ -1905,14 +2003,12 @@ static int selectorAttrsAppend(bson_t* filterP, TroeQueryFilter* fP, const char*
       if (strcmp(termV[tx]->attr, attr) != 0)
         continue;
 
-      bson_init(&condV[condN]);
-      if (termPrefilter(termV[tx], &condV[condN]) == true)
-        ++condN;
+      int n = termPrefilter(termV[tx], &condV[condN], 128 - condN);
+
+      if (n > 0)
+        condN += n;
       else
-      {
-        bson_destroy(&condV[condN]);
         all = true;
-      }
     }
 
     char        key[16];
@@ -1933,7 +2029,7 @@ static int selectorAttrsAppend(bson_t* filterP, TroeQueryFilter* fP, const char*
         bson_uint32_to_string(branchN++, &keyP, key, sizeof(key));
         BSON_APPEND_DOCUMENT_BEGIN(&orArr, keyP, &branch);
         BSON_APPEND_UTF8(&branch, "meta.a", attr);
-        bson_concat(&branch, &condV[cx]);                     // { v: <cond> }
+        bson_concat(&branch, &condV[cx]);                     // { vn: <cond> }, { va: true, v: <cond> }, ...
         bson_append_document_end(&orArr, &branch);
         ++pushed;
       }
