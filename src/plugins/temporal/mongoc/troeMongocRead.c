@@ -1,0 +1,1981 @@
+//
+// FILE            troeMongocRead.c
+//
+// AUTHOR          Ken Zangelin
+//
+// Copyright 2026 Seamware
+// SPDX-License-Identifier: Apache-2.0
+//
+// The read path: an entity's temporal representation (§ 5.7.3) and a query of them (§ 5.7.4).
+//
+// MongoDB selects - an entity's instances, in the window of the query, of the attributes it asks for
+// (and of those q and the geo-query look at); the entities of a type, an id, an id pattern; the entities
+// with an instance in the window - and the broker does the rest, on what it was given: q and the
+// geo-query (ldEntityMatchQ, the current-state stores' geo matcher), the temporal page of every attribute
+// (§ 6.4.7.3: lastN, firstN, offsetN, the instance cap), the byte budget, the order. The rules are
+// corDB's history (corDbTroe.c) and the answer timescale's (timescaleQuery.c): the same functional tests
+// check all three.
+//
+#include <stdbool.h>                                      // bool
+#include <stdint.h>                                       // int64_t
+#include <stdlib.h>                                       // malloc, realloc, free, qsort
+#include <string.h>                                       // strcmp, memset
+#include <math.h>                                         // fabs
+#include <mongoc/mongoc.h>                                // mongoc_*
+
+#include "corLog/corLog.h"                                // COR_E
+#include "corAlloc/corAlloc.h"                            // corAlloc
+#include "corAlloc/corAllocStrdup.h"                      // corAllocStrdup
+#include "corTree/CorNode.h"                              // CorNode
+#include "corTree/corTreeBuilder.h"                       // corTreeObject, corTreeArray, corTreeString, corTreeChildAdd
+#include "corTree/corTreeClone.h"                         // corTreeClone
+
+#include "corRest/CorRestState.h"                         // corRest
+#include "corNgsild/LdAttrType.h"                         // LdAttr*
+#include "corNgsild/LdGeoRel.h"                           // LdGeoRel, LdGeoNone
+#include "corNgsild/LdQ.h"                                // LdQNode
+#include "corNgsild/ldCheckDateTime.h"                    // ldIsoToNanoseconds
+#include "corNgsild/ldEntityMatch.h"                      // ldEntityMatchQ
+#include "corNgsild/ldSysTimestamp.h"                     // ldSysTimestampToIso
+#include "corNgsild/ldTermId.h"                           // ldNodeRename
+
+#include "db/DbQueryFilter.h"                             // DbQueryFilter
+#include "troe/TroeDriver.h"                              // TroeQueryFilter, TroeRangeInfo, TROE_*
+#include "shared/geoMatch.h"                              // geoMatch
+#include "currentState/mongoc/mongocBsonToTree.h"         // mongocBsonToTree
+
+#include "temporal/mongoc/troeMongocGlobals.h"            // troeMongocInstanceCap
+#include "temporal/mongoc/troeMongocDoc.h"                // TroeMongocInst, troeMongocInstFromDoc
+#include "temporal/mongoc/troeMongocInit.h"               // TroeMongocConn, troeMongocConnGet
+#include "temporal/mongoc/troeMongocRead.h"               // Own interface
+
+
+
+// -----------------------------------------------------------------------------
+//
+// Axis - the timestamp ?timeproperty filters and orders on (§ 4.11, default observedAt)
+//
+// createdAt: the instances that CREATED their attribute, deletedAt: the deletions - timescale's op
+// restriction; modifiedAt and observedAt: every instance.
+//
+typedef enum { AxisObservedAt, AxisModifiedAt, AxisCreatedAt, AxisDeletedAt } Axis;
+
+static Axis axisOf(TroeQueryFilter* fP)
+{
+  const char* tp = (fP != NULL) ? fP->timeproperty : NULL;
+
+  if (tp == NULL)                      return AxisObservedAt;
+  if (strcmp(tp, "modifiedAt") == 0)   return AxisModifiedAt;
+  if (strcmp(tp, "createdAt") == 0)    return AxisCreatedAt;
+  if (strcmp(tp, "deletedAt") == 0)    return AxisDeletedAt;
+  return AxisObservedAt;
+}
+
+static bool onAxis(const TroeMongocInst* iP, Axis axis)
+{
+  if (axis == AxisCreatedAt)  return (iP->op != NULL) && (strcmp(iP->op, "created") == 0);
+  if (axis == AxisDeletedAt)  return troeMongocOpDeleted(iP);
+  return true;
+}
+
+static int64_t axisNs(const TroeMongocInst* iP, Axis axis)
+{
+  return (axis == AxisObservedAt) ? iP->observedAtNs : iP->modifiedAtNs;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// Window - ?timerel on the axis (§ 4.11.4): before is exclusive, after inclusive, between [timeAt, endTimeAt)
+//
+// An instance without the axis' timestamp is in no window - and, with no window, after every instance
+// that has one, in either direction.
+//
+typedef struct Window
+{
+  int       rel;                                       // 0 none, 1 before, 2 after, 3 between
+  int64_t   fromNs;
+  int64_t   toNs;
+} Window;
+
+static int64_t isoNs(const char* iso)
+{
+  int64_t ns = (iso != NULL) ? ldIsoToNanoseconds(iso) : 0;
+  return (ns > 0) ? ns : 0;
+}
+
+static void windowOf(TroeQueryFilter* fP, Window* wP)
+{
+  memset(wP, 0, sizeof(*wP));
+
+  if ((fP == NULL) || (fP->timerel == NULL))
+    return;
+
+  wP->fromNs = (fP->timeAtNs != 0) ? (int64_t) fP->timeAtNs : isoNs(fP->timeAtIso);
+
+  if (strcmp(fP->timerel, "before") == 0)        wP->rel = 1;
+  else if (strcmp(fP->timerel, "after") == 0)    wP->rel = 2;
+  else if (strcmp(fP->timerel, "between") == 0)
+  {
+    wP->rel  = 3;
+    wP->toNs = (fP->endTimeAtNs != 0) ? (int64_t) fP->endTimeAtNs : isoNs(fP->endTimeAtIso);
+  }
+}
+
+static bool inWindow(Window* wP, int64_t ns)
+{
+  switch (wP->rel)
+  {
+  case 0:  return true;
+  case 1:  return (ns != 0) && (ns < wP->fromNs);
+  case 2:  return (ns != 0) && (ns >= wP->fromNs);
+  default: return (ns != 0) && (ns >= wP->fromNs) && (ns < wP->toNs);
+  }
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// attrWanted - is the attribute in ?attrs (none given: all are)
+//
+static bool attrWanted(TroeQueryFilter* fP, const char* attrName)
+{
+  if ((fP == NULL) || (fP->attrV == NULL) || (fP->attrV[0] == NULL))
+    return true;
+
+  for (char** aP = fP->attrV; *aP != NULL; aP++)
+  {
+    if (strcmp(*aP, attrName) == 0)
+      return true;
+  }
+
+  return false;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// datasetWanted - is the instance's datasetId in ?datasetId ("@none": the default instance)
+//
+static bool datasetWanted(TroeQueryFilter* fP, const char* datasetId)
+{
+  if ((fP == NULL) || (fP->datasetIdV == NULL) || (fP->datasetIdV[0] == NULL))
+    return true;
+
+  for (char** dP = fP->datasetIdV; *dP != NULL; dP++)
+  {
+    if (strcmp(*dP, "@none") == 0)
+    {
+      if (datasetId == NULL)
+        return true;
+    }
+    else if ((datasetId != NULL) && (strcmp(*dP, datasetId) == 0))
+      return true;
+  }
+
+  return false;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// InstVec - instances read, a vector that grows (malloc - freed by its reader)
+//
+typedef struct InstVec
+{
+  TroeMongocInst*  v;
+  int              n;
+  int              max;
+} InstVec;
+
+static bool instVecPush(InstVec* vP, TroeMongocInst* iP)
+{
+  if (vP->n == vP->max)
+  {
+    int              max  = (vP->max == 0) ? 64 : vP->max * 2;
+    TroeMongocInst*  newV = (TroeMongocInst*) realloc(vP->v, max * sizeof(TroeMongocInst));
+
+    if (newV == NULL)
+      return false;
+
+    vP->v   = newV;
+    vP->max = max;
+  }
+
+  iP->ix        = vP->n;
+  vP->v[vP->n++] = *iP;
+  return true;
+}
+
+static void instVecFree(InstVec* vP)
+{
+  if (vP->v != NULL)
+    free(vP->v);
+  memset(vP, 0, sizeof(*vP));
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// instancesRead - the instances a find gives, decoded into the request's arena
+//
+static bool instancesRead(mongoc_collection_t* collP, const bson_t* filterP, InstVec* vP)
+{
+  mongoc_cursor_t* cursorP = mongoc_collection_find_with_opts(collP, filterP, NULL, NULL);
+  const bson_t*    docP;
+  bson_error_t     error;
+  bool             ok      = true;
+
+  while (mongoc_cursor_next(cursorP, &docP))
+  {
+    TroeMongocInst inst;
+
+    if (troeMongocInstFromDoc(corRest.kallocP, docP, &inst) == false)
+      continue;
+
+    if (instVecPush(vP, &inst) == false)
+    {
+      COR_E("mongoc TRoE: out of memory reading the history");
+      ok = false;
+      break;
+    }
+  }
+
+  if (mongoc_cursor_error(cursorP, &error))
+  {
+    COR_E("mongoc TRoE: reading the history: %s", error.message);
+    ok = false;
+  }
+
+  mongoc_cursor_destroy(cursorP);
+  return ok;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// qAttrsCollect - the attributes the terms of q name, appended to vP (no duplicates)
+//
+static void qAttrsCollect(LdQNode* nodeP, const char** vP, int* nP, int max)
+{
+  if (nodeP == NULL)
+    return;
+
+  if (nodeP->type == LdQTermNode)
+  {
+    for (int ix = 0; ix < *nP; ix++)
+    {
+      if (strcmp(vP[ix], nodeP->term.attr) == 0)
+        return;
+    }
+
+    if (*nP < max)
+      vP[(*nP)++] = nodeP->term.attr;
+    return;
+  }
+
+  if ((nodeP->type == LdQAndNode) || (nodeP->type == LdQOrNode))
+  {
+    for (int ix = 0; ix < nodeP->group.count; ix++)
+      qAttrsCollect(nodeP->group.childV[ix], vP, nP, max);
+  }
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// geoOn - the query has a geo-query; geoProperty: its GeoProperty
+//
+static bool geoOn(TroeQueryFilter* fP)
+{
+  return (fP != NULL) && (fP->geoRelType != LdGeoNone) && (fP->geoGeometry != NULL) && (fP->geoCoordinates != NULL);
+}
+
+static const char* geoProperty(TroeQueryFilter* fP)
+{
+  return (fP->geoProperty != NULL) ? fP->geoProperty : "location";
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// windowFilterAppend - the window of the query on its axis, and the createdAt / deletedAt op restriction
+//
+static void windowFilterAppend(bson_t* filterP, TroeQueryFilter* fP)
+{
+  Axis   axis = axisOf(fP);
+  Window window;
+
+  windowOf(fP, &window);
+
+  if (window.rel != 0)
+  {
+    bson_t range;
+
+    BSON_APPEND_DOCUMENT_BEGIN(filterP, (axis == AxisObservedAt) ? "o" : "m", &range);
+
+    if (window.rel == 1)
+      BSON_APPEND_INT64(&range, "$lt", window.fromNs);
+    else
+      BSON_APPEND_INT64(&range, "$gte", window.fromNs);
+
+    if (window.rel == 3)
+      BSON_APPEND_INT64(&range, "$lt", window.toNs);
+
+    bson_append_document_end(filterP, &range);
+  }
+
+  if (axis == AxisCreatedAt)
+    BSON_APPEND_UTF8(filterP, "op", "created");
+  else if (axis == AxisDeletedAt)
+    BSON_APPEND_UTF8(filterP, "op", "deleted");
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// stringsInAppend - { key: { $in: [ ... ] } }
+//
+static void stringsInAppend(bson_t* filterP, const char* key, const char** vP, int n)
+{
+  bson_t in;
+  bson_t arr;
+
+  BSON_APPEND_DOCUMENT_BEGIN(filterP, key, &in);
+  BSON_APPEND_ARRAY_BEGIN(&in, "$in", &arr);
+
+  for (int ix = 0; ix < n; ix++)
+  {
+    char        keyBuf[16];
+    const char* keyP;
+
+    bson_uint32_to_string(ix, &keyP, keyBuf, sizeof(keyBuf));
+    bson_append_utf8(&arr, keyP, -1, vP[ix], -1);
+  }
+
+  bson_append_array_end(&in, &arr);
+  bson_append_document_end(filterP, &in);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// vectorLength - of a NULL-terminated vector
+//
+static int vectorLength(char** v)
+{
+  int n = 0;
+
+  while ((v != NULL) && (v[n] != NULL))
+    ++n;
+
+  return n;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// readAttrsFilterAppend - the attributes a read needs: ?attrs, and those q and the geo-query look at
+// (nothing appended: every attribute)
+//
+static void readAttrsFilterAppend(bson_t* filterP, TroeQueryFilter* fP)
+{
+  int attrN = vectorLength((fP != NULL) ? fP->attrV : NULL);
+
+  if (attrN == 0)
+    return;
+
+  const char** vP = (const char**) corAlloc(&corRest.kalloc, (attrN + 66) * sizeof(char*));
+  int          n  = 0;
+
+  for (int ix = 0; ix < attrN; ix++)
+    vP[n++] = fP->attrV[ix];
+
+  qAttrsCollect((LdQNode*) fP->qTree, vP, &n, attrN + 64);
+
+  if (geoOn(fP))
+    vP[n++] = geoProperty(fP);
+
+  stringsInAppend(filterP, "meta.a", vP, n);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// HistEntity - an entity's history, as read for one answer
+//
+typedef struct HistEntity
+{
+  const char*      id;
+  CorNode*         typeP;          // the "type" member of the answer; NULL: none
+  bool             known;          // it has entity events
+  int64_t          createdAtNs;
+  int64_t          modifiedAtNs;
+  int64_t          deletedAtNs;    // its last event is its deletion
+  TroeMongocInst*  instV;          // sorted by attribute
+  int              instN;
+} HistEntity;
+
+
+
+// -----------------------------------------------------------------------------
+//
+// typeNode - the answer's "type": one type a string, several an array (§ 5.2.6.4.2), none nothing
+//
+static CorNode* typeNode(CorNode* typesP)
+{
+  if ((typesP == NULL) || (typesP->type != CorArray) || (typesP->value.head == NULL))
+    return NULL;
+
+  if (typesP->value.head->next == NULL)
+  {
+    CorNode* firstP = typesP->value.head;
+
+    if ((firstP->type != CorString) || (firstP->value.s[0] == 0))
+      return NULL;
+
+    return corTreeString(corRest.kallocP, "type", firstP->value.s);
+  }
+
+  ldNodeRename(typesP, "type");
+  return typesP;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// entityEventsRead - the entity's events: its types (the last event's), createdAt (its first creation),
+// its last event's time, and deletedAt when the last event is its deletion
+//
+static bool entityEventsRead(TroeMongocConn* cP, HistEntity* heP)
+{
+  bson_t filter;
+
+  bson_init(&filter);
+  BSON_APPEND_UTF8(&filter, "e", heP->id);
+
+  mongoc_cursor_t* cursorP = mongoc_collection_find_with_opts(cP->entitiesP, &filter, NULL, NULL);
+  const bson_t*    docP;
+  bson_error_t     error;
+  int64_t          lastAt  = -1;
+  const char*      lastOp  = NULL;
+  bool             ok      = true;
+
+  while (mongoc_cursor_next(cursorP, &docP))
+  {
+    CorNode* treeP = mongocBsonToTree(corRest.kallocP, docP);
+    int64_t  at    = 0;
+    const char* op = NULL;
+    CorNode* typesP = NULL;
+
+    for (CorNode* fP = treeP->value.head; fP != NULL; fP = fP->next)
+    {
+      if      ((strcmp(fP->name, "at") == 0) && (fP->type == CorInt))       at     = fP->value.i;
+      else if ((strcmp(fP->name, "op") == 0) && (fP->type == CorString))    op     = fP->value.s;
+      else if (strcmp(fP->name, "types") == 0)                               typesP = fP;
+    }
+
+    heP->known = true;
+
+    if ((op != NULL) && (strcmp(op, "created") == 0) && ((heP->createdAtNs == 0) || (at < heP->createdAtNs)))
+      heP->createdAtNs = at;
+
+    if (at >= lastAt)
+    {
+      lastAt     = at;
+      lastOp     = op;
+      heP->typeP = typesP;
+    }
+  }
+
+  if (mongoc_cursor_error(cursorP, &error))
+  {
+    COR_E("mongoc TRoE: reading the events of '%s': %s", heP->id, error.message);
+    ok = false;
+  }
+
+  mongoc_cursor_destroy(cursorP);
+  bson_destroy(&filter);
+
+  if (lastAt > heP->modifiedAtNs)
+    heP->modifiedAtNs = lastAt;
+
+  if ((lastOp != NULL) && (strcmp(lastOp, "deleted") == 0))
+    heP->deletedAtNs = lastAt;
+
+  heP->typeP = typeNode(heP->typeP);
+  return ok;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// lastModifiedRead - the entity's last write to any of its attributes (its modifiedAt, with its events)
+//
+static bool lastModifiedRead(TroeMongocConn* cP, HistEntity* heP)
+{
+  bson_t* pipelineP = BCON_NEW("pipeline", "[",
+                                 "{", "$match", "{", "meta.e", BCON_UTF8(heP->id), "}", "}",
+                                 "{", "$group", "{", "_id", BCON_NULL, "m", "{", "$max", BCON_UTF8("$m"), "}", "}", "}",
+                               "]");
+
+  mongoc_cursor_t* cursorP = mongoc_collection_aggregate(cP->attrsP, MONGOC_QUERY_NONE, pipelineP, NULL, NULL);
+  const bson_t*    docP;
+  bson_error_t     error;
+  bool             ok      = true;
+
+  while (mongoc_cursor_next(cursorP, &docP))
+  {
+    bson_iter_t iter;
+
+    if (bson_iter_init_find(&iter, docP, "m") && BSON_ITER_HOLDS_INT64(&iter))
+    {
+      int64_t m = bson_iter_int64(&iter);
+
+      if (m > heP->modifiedAtNs)
+        heP->modifiedAtNs = m;
+    }
+  }
+
+  if (mongoc_cursor_error(cursorP, &error))
+  {
+    COR_E("mongoc TRoE: the last write of '%s': %s", heP->id, error.message);
+    ok = false;
+  }
+
+  mongoc_cursor_destroy(cursorP);
+  bson_destroy(pipelineP);
+  return ok;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// instAttrCompare - by attribute name, then the order read
+//
+static int instAttrCompare(const void* a, const void* b)
+{
+  const TroeMongocInst* aP = (const TroeMongocInst*) a;
+  const TroeMongocInst* bP = (const TroeMongocInst*) b;
+  int                   c  = strcmp(aP->attrName, bP->attrName);
+
+  return (c != 0) ? c : (aP->ix - bP->ix);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// miniEntity - one instance as the current-state store holds an attribute: { attr: { datasetId: instance } }
+// - the form ldEntityMatchQ and the geo matcher read: the value under "value", observedAt in ns. Cloned:
+// the instance's own nodes are the answer's.
+//
+static CorNode* miniEntity(TroeMongocInst* iP, CorAlloc* kaP)
+{
+  CorNode* entityP = corTreeObject(kaP, NULL);
+  CorNode* attrP   = corTreeObject(kaP, iP->attrName);
+  CorNode* instP   = corTreeObject(kaP, (iP->datasetId != NULL) ? iP->datasetId : "@none");
+
+  switch (iP->kind)
+  {
+  case LdAttrRelationship:     corTreeChildAdd(instP, corTreeString(kaP, "type", "Relationship"));     break;
+  case LdAttrGeoProperty:      corTreeChildAdd(instP, corTreeString(kaP, "type", "GeoProperty"));      break;
+  case LdAttrLanguageProperty: corTreeChildAdd(instP, corTreeString(kaP, "type", "LanguageProperty")); break;
+  case LdAttrVocabProperty:    corTreeChildAdd(instP, corTreeString(kaP, "type", "VocabProperty"));    break;
+  case LdAttrListProperty:     corTreeChildAdd(instP, corTreeString(kaP, "type", "ListProperty"));     break;
+  case LdAttrListRelationship: corTreeChildAdd(instP, corTreeString(kaP, "type", "ListRelationship")); break;
+  case LdAttrJsonProperty:     corTreeChildAdd(instP, corTreeString(kaP, "type", "JsonProperty"));     break;
+  default:                     corTreeChildAdd(instP, corTreeString(kaP, "type", "Property"));         break;
+  }
+
+  if (troeMongocOpDeleted(iP))
+    corTreeChildAdd(instP, corTreeString(kaP, "value", "urn:ngsi-ld:null"));
+  else if (iP->valueP != NULL)
+  {
+    CorNode* vP = corTreeClone(kaP, iP->valueP);
+    ldNodeRename(vP, "value");
+    corTreeChildAdd(instP, vP);
+  }
+
+  if (iP->observedAtNs != 0)
+    corTreeChildAdd(instP, corTreeInteger(kaP, "observedAt", iP->observedAtNs));
+  corTreeChildAdd(instP, corTreeInteger(kaP, "createdAt",  iP->createdAtNs));
+  corTreeChildAdd(instP, corTreeInteger(kaP, "modifiedAt", iP->modifiedAtNs));
+
+  if (iP->subAttrsP != NULL)
+  {
+    for (CorNode* sP = iP->subAttrsP->value.head; sP != NULL; sP = sP->next)
+      corTreeChildAdd(instP, corTreeClone(kaP, sP));
+  }
+
+  corTreeChildAdd(attrP, instP);
+  corTreeChildAdd(entityP, attrP);
+
+  return entityP;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// attrRun - the instances of one attribute in heP->instV (sorted by attribute): [*fromP, *toP)
+//
+static bool attrRun(HistEntity* heP, const char* attrName, int* fromP, int* toP)
+{
+  int lo = 0;
+  int hi = heP->instN;
+
+  while (lo < hi)                                      // the first instance with a name >= attrName
+  {
+    int mid = (lo + hi) / 2;
+
+    if (strcmp(heP->instV[mid].attrName, attrName) < 0)
+      lo = mid + 1;
+    else
+      hi = mid;
+  }
+
+  int to = lo;
+
+  while ((to < heP->instN) && (strcmp(heP->instV[to].attrName, attrName) == 0))
+    ++to;
+
+  *fromP = lo;
+  *toP   = to;
+
+  return to > lo;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// qTermHolds - does an instance of the term's attribute, in the window, satisfy it
+//
+// § 11.3.3: the query is checked against the instances the temporal query lets through (timeproperty,
+// timerel) - timescale's EXISTS with the window in it; "!attr" holds when no instance in the window has it.
+//
+static bool qTermHolds(HistEntity* heP, LdQNode* nodeP, TroeQueryFilter* fP)
+{
+  LdQTerm* tP = &nodeP->term;
+
+  if ((tP->op == LdQNotExists) && (tP->valueType == LdQNoValue))
+  {
+    LdQNode positive = *nodeP;
+
+    positive.term.op = LdQExists;
+    return !qTermHolds(heP, &positive, fP);
+  }
+
+  int from;
+  int to;
+
+  if (attrRun(heP, tP->attr, &from, &to) == false)
+    return false;
+
+  Axis   axis = axisOf(fP);
+  Window window;
+
+  windowOf(fP, &window);
+
+  for (int ix = from; ix < to; ix++)
+  {
+    TroeMongocInst* iP = &heP->instV[ix];
+
+    if ((onAxis(iP, axis) == false) || (inWindow(&window, axisNs(iP, axis)) == false))
+      continue;
+
+    if (ldEntityMatchQ(miniEntity(iP, corRest.kallocP), nodeP))
+      return true;
+  }
+
+  return false;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// qHolds - the q tree over the entity's history: AND and OR of its terms (a linked one never gets here -
+// the broker refuses what it cannot compile for a temporal store)
+//
+static bool qHolds(HistEntity* heP, LdQNode* nodeP, TroeQueryFilter* fP)
+{
+  switch (nodeP->type)
+  {
+  case LdQTermNode:
+    return qTermHolds(heP, nodeP, fP);
+
+  case LdQAndNode:
+    for (int ix = 0; ix < nodeP->group.count; ix++)
+    {
+      if (qHolds(heP, nodeP->group.childV[ix], fP) == false)
+        return false;
+    }
+    return true;
+
+  case LdQOrNode:
+    for (int ix = 0; ix < nodeP->group.count; ix++)
+    {
+      if (qHolds(heP, nodeP->group.childV[ix], fP) == true)
+        return true;
+    }
+    return false;
+
+  default:
+    return false;
+  }
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// qNamesAttr - does a term of the q tree name the attribute
+//
+static bool qNamesAttr(LdQNode* nodeP, const char* attrName)
+{
+  if (nodeP->type == LdQTermNode)
+    return (strcmp(nodeP->term.attr, attrName) == 0);
+
+  if ((nodeP->type == LdQAndNode) || (nodeP->type == LdQOrNode))
+  {
+    for (int ix = 0; ix < nodeP->group.count; ix++)
+    {
+      if (qNamesAttr(nodeP->group.childV[ix], attrName))
+        return true;
+    }
+  }
+
+  return false;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// qInstanceHolds - does one instance of an attribute meet the q tree (§ 11.3.3, the last step: an entity's
+// temporal representation holds only the instances that meet the query restrictions)
+//
+// A term on the instance's attribute is evaluated on the instance; a term on another attribute does not
+// restrict it, and holds.
+//
+static bool qInstanceHolds(LdQNode* nodeP, const char* attrName, CorNode* miniEntityP)
+{
+  switch (nodeP->type)
+  {
+  case LdQTermNode:
+    if (strcmp(nodeP->term.attr, attrName) != 0)
+      return true;
+    return ldEntityMatchQ(miniEntityP, nodeP);
+
+  case LdQAndNode:
+    for (int ix = 0; ix < nodeP->group.count; ix++)
+    {
+      if (qInstanceHolds(nodeP->group.childV[ix], attrName, miniEntityP) == false)
+        return false;
+    }
+    return true;
+
+  case LdQOrNode:
+    for (int ix = 0; ix < nodeP->group.count; ix++)
+    {
+      if (qInstanceHolds(nodeP->group.childV[ix], attrName, miniEntityP) == true)
+        return true;
+    }
+    return false;
+
+  default:
+    return true;
+  }
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// geoHolds - does an instance of the GeoProperty, in the window, satisfy the georel (§ 11.3.3: any
+// in-window instance keeps the entity) - the current-state stores' GEOS matcher
+//
+static bool geoHolds(HistEntity* heP, TroeQueryFilter* fP)
+{
+  int from;
+  int to;
+
+  if (attrRun(heP, geoProperty(fP), &from, &to) == false)
+    return false;
+
+  LdGeoRel      rel = { (LdGeoRelType) fP->geoRelType, fP->geoMaxDistance, fP->geoMinDistance };
+  DbQueryFilter filter;
+
+  memset(&filter, 0, sizeof(filter));
+  filter.geoRel      = &rel;
+  filter.geometry    = (char*) fP->geoGeometry;
+  filter.coordinates = (char*) fP->geoCoordinates;
+  filter.geoproperty = (char*) heP->instV[from].attrName;
+
+  Axis   axis = axisOf(fP);
+  Window window;
+
+  windowOf(fP, &window);
+
+  for (int ix = from; ix < to; ix++)
+  {
+    TroeMongocInst* iP = &heP->instV[ix];
+
+    if (troeMongocOpDeleted(iP) || (onAxis(iP, axis) == false) || (inWindow(&window, axisNs(iP, axis)) == false))
+      continue;
+
+    if (geoMatch(miniEntity(iP, corRest.kallocP), &filter, NULL))
+      return true;
+  }
+
+  return false;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// isoString - ns as the API's ISO text, as the core API renders it (ldSysTimestampToIso)
+//
+static const char* isoString(int64_t ns)
+{
+  char* buf = (char*) corAlloc(&corRest.kalloc, 32);
+
+  if (buf != NULL)
+    ldSysTimestampToIso((long long) ns, buf, 32);
+
+  return buf;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// kindToTypeString / kindValueFieldName - an instance's type, and the member its value is in
+//
+static const char* kindToTypeString(int kind)
+{
+  switch (kind)
+  {
+  case LdAttrRelationship:     return "Relationship";
+  case LdAttrGeoProperty:      return "GeoProperty";
+  case LdAttrLanguageProperty: return "LanguageProperty";
+  case LdAttrVocabProperty:    return "VocabProperty";
+  case LdAttrListProperty:     return "ListProperty";
+  case LdAttrListRelationship: return "ListRelationship";
+  case LdAttrJsonProperty:     return "JsonProperty";
+  default:                     return "Property";
+  }
+}
+
+static const char* kindValueFieldName(int kind)
+{
+  switch (kind)
+  {
+  case LdAttrRelationship:     return "object";
+  case LdAttrLanguageProperty: return "languageMap";
+  case LdAttrVocabProperty:    return "vocab";
+  case LdAttrListProperty:     return "valueList";
+  case LdAttrListRelationship: return "objectList";
+  case LdAttrJsonProperty:     return "json";
+  default:                     return "value";
+  }
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// instanceRender - an instance as the temporal API gives it (timescaleQuery.c's member order): type, its
+// value (a deletion's the NGSI-LD Null, § 5.3.2.5), createdAt, modifiedAt, deletedAt, observedAt,
+// datasetId, instanceId, the sub-attributes
+//
+// A number without a fraction is an integer, as timescale's column of numbers gives it. The instance's
+// own nodes go into the answer: it is rendered once.
+//
+static CorNode* instanceRender(TroeMongocInst* iP)
+{
+  CorAlloc*   kaP  = corRest.kallocP;
+  CorNode*    outP = corTreeObject(kaP, NULL);
+  const char* vfn  = kindValueFieldName(iP->kind);
+  bool        del  = troeMongocOpDeleted(iP);
+
+  corTreeChildAdd(outP, corTreeString(kaP, "type", kindToTypeString(iP->kind)));
+
+  if (del)
+  {
+    if (iP->kind == LdAttrLanguageProperty)
+    {
+      CorNode* lmP = corTreeObject(kaP, vfn);
+      corTreeChildAdd(lmP, corTreeString(kaP, "@none", "urn:ngsi-ld:null"));
+      corTreeChildAdd(outP, lmP);
+    }
+    else
+      corTreeChildAdd(outP, corTreeString(kaP, vfn, "urn:ngsi-ld:null"));
+  }
+  else if (iP->valueP != NULL)
+  {
+    CorNode* vP = iP->valueP;
+
+    if ((vP->type == CorFloat) && (fabs(vP->value.f) < 9007199254740992.0) && ((double) (long long) vP->value.f == vP->value.f))
+    {
+      long long i = (long long) vP->value.f;
+      vP->type    = CorInt;
+      vP->value.i = i;
+    }
+
+    ldNodeRename(vP, (char*) vfn);
+    corTreeChildAdd(outP, vP);
+  }
+
+  corTreeChildAdd(outP, corTreeString(kaP, "createdAt",  isoString(iP->createdAtNs)));
+  corTreeChildAdd(outP, corTreeString(kaP, "modifiedAt", isoString(iP->modifiedAtNs)));
+  if (del)
+    corTreeChildAdd(outP, corTreeString(kaP, "deletedAt", isoString(iP->modifiedAtNs)));
+  if (iP->observedAtNs != 0)
+    corTreeChildAdd(outP, corTreeString(kaP, "observedAt", isoString(iP->observedAtNs)));
+  if (iP->datasetId != NULL)
+    corTreeChildAdd(outP, corTreeString(kaP, "datasetId", iP->datasetId));
+  corTreeChildAdd(outP, corTreeString(kaP, "instanceId", iP->instanceId));
+
+  if (iP->subAttrsP != NULL)
+  {
+    CorNode* sP = iP->subAttrsP->value.head;
+
+    while (sP != NULL)                                 // corTreeChildAdd sets ->next: the next one taken first
+    {
+      CorNode* nextP = sP->next;
+      corTreeChildAdd(outP, sP);
+      sP = nextP;
+    }
+  }
+
+  return outP;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// Pick - an instance that passed the filters, with what orders it
+//
+// Order: the default instance first, then by datasetId; within one, by the axis - ascending, or
+// descending for ?lastN - an instance without the timestamp last either way; equal times in the order
+// they were written (modifiedAt), descending: the reverse.
+//
+typedef struct Pick
+{
+  TroeMongocInst*  iP;
+  int64_t          ns;
+  bool             backward;
+} Pick;
+
+static int pickCompare(const void* a, const void* b)
+{
+  const Pick* pA = (const Pick*) a;
+  const Pick* pB = (const Pick*) b;
+  const char* dA = pA->iP->datasetId;
+  const char* dB = pB->iP->datasetId;
+
+  if ((dA == NULL) != (dB == NULL))
+    return (dA == NULL) ? -1 : 1;
+
+  if (dA != NULL)
+  {
+    int c = strcmp(dA, dB);
+    if (c != 0)
+      return c;
+  }
+
+  if ((pA->ns == 0) != (pB->ns == 0))
+    return (pA->ns == 0) ? 1 : -1;
+
+  if (pA->ns != pB->ns)
+    return ((pA->ns < pB->ns) != pA->backward) ? -1 : 1;
+
+  int64_t mA = pA->iP->modifiedAtNs;
+  int64_t mB = pB->iP->modifiedAtNs;
+
+  if (mA != mB)
+    return ((mA < mB) != pA->backward) ? -1 : 1;
+
+  return ((pA->iP->ix < pB->iP->ix) != pA->backward) ? -1 : 1;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// groupEnd - the end of the datasetId group that starts at p0 (the picks are sorted by datasetId first)
+//
+static int groupEnd(Pick* pickV, int picks, int p0)
+{
+  const char* d0 = pickV[p0].iP->datasetId;
+  int         p1 = p0 + 1;
+
+  while (p1 < picks)
+  {
+    const char* d1 = pickV[p1].iP->datasetId;
+
+    if ((d0 == NULL) != (d1 == NULL))
+      break;
+    if ((d0 != NULL) && (strcmp(d0, d1) != 0))
+      break;
+    ++p1;
+  }
+
+  return p1;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// AttrPicks - one attribute's instances that passed the filters, in the page's order
+//
+typedef struct AttrPicks
+{
+  const char*  attrName;
+  Pick*        pickV;
+  int          picks;
+} AttrPicks;
+
+
+
+// -----------------------------------------------------------------------------
+//
+// entityDoc outcomes - the entity whole, its instances cut to the byte budget, or not built (it does not fit)
+//
+#define DOC_FITS    0
+#define DOC_CUT     1
+#define DOC_NO_FIT  2
+
+
+
+// -----------------------------------------------------------------------------
+//
+// entityDoc - the entity's temporal representation
+//
+// budget (bytes, 0 = none; TroeQueryFilter.maxBytes): the entity whole when it fits (*bytesP its size,
+// its instances' documents); else, with cutAllowed, its instances cut to the K per attribute that fit
+// (DOC_CUT); else - or when not even K = 1 fits - NULL (DOC_NO_FIT).
+//
+static CorNode* entityDoc(HistEntity* heP, TroeQueryFilter* fP, TroeRangeInfo* rangeP, int64_t budget, bool cutAllowed, int* outcomeP, int64_t* bytesP)
+{
+  CorAlloc* kaP = corRest.kallocP;
+
+  *outcomeP = DOC_FITS;
+  if (bytesP != NULL)
+    *bytesP = 0;
+
+  int      lastN    = (fP != NULL) ? fP->lastN   : 0;
+  int      firstN   = (fP != NULL) ? fP->firstN  : 0;
+  int      offsetN  = (fP != NULL) ? fP->offsetN : 0;
+  int      cap      = ((fP != NULL) && (fP->instanceCap > 0)) ? fP->instanceCap : troeMongocInstanceCap;
+  int      page     = (lastN > 0) ? lastN : ((firstN > 0) ? firstN : cap);
+  bool     backward = (lastN > 0);
+  Axis     axis     = axisOf(fP);
+  LdQNode* qTreeP   = (fP != NULL) ? (LdQNode*) fP->qTree : NULL;
+  Window   window;
+
+  windowOf(fP, &window);
+
+  //
+  // Pass 1 - per attribute, the instances that pass the filters, in the page's order
+  //
+  AttrPicks* apV     = (AttrPicks*) corAlloc(&corRest.kalloc, (heP->instN + 1) * sizeof(AttrPicks));
+  int        apN     = 0;
+  int        deepest = 0;                              // the most instances any (attribute, datasetId) has on the page
+  bool       more    = false;                          // instances after the page (§ 6.4.7.3)
+
+  for (int from = 0; (from < heP->instN) && (apV != NULL); )
+  {
+    const char* attrName = heP->instV[from].attrName;
+    int         to       = from + 1;
+
+    while ((to < heP->instN) && (strcmp(heP->instV[to].attrName, attrName) == 0))
+      ++to;
+
+    if (attrWanted(fP, attrName) == false)
+    {
+      from = to;
+      continue;
+    }
+
+    Pick*    pickV = (Pick*) corAlloc(&corRest.kalloc, (to - from) * sizeof(Pick));
+    int      picks = 0;
+    LdQNode* qP    = ((qTreeP != NULL) && qNamesAttr(qTreeP, attrName)) ? qTreeP : NULL;
+
+    for (int ix = from; (ix < to) && (pickV != NULL); ix++)
+    {
+      TroeMongocInst* iP = &heP->instV[ix];
+
+      if ((datasetWanted(fP, iP->datasetId) == false) || (onAxis(iP, axis) == false))
+        continue;
+
+      int64_t ns = axisNs(iP, axis);
+
+      if (inWindow(&window, ns) == false)
+        continue;
+
+      if ((qP != NULL) && (qInstanceHolds(qP, attrName, miniEntity(iP, kaP)) == false))   // the instances that meet q (§ 11.3.3)
+        continue;
+
+      pickV[picks++] = (Pick) { iP, ns, backward };
+    }
+
+    from = to;
+
+    if (picks == 0)
+      continue;
+
+    qsort(pickV, picks, sizeof(Pick), pickCompare);
+    apV[apN++] = (AttrPicks) { attrName, pickV, picks };
+
+    //
+    // The page is per datasetId (§ 6.4.7.3): offsetN skipped, then at most `page`, in each
+    //
+    for (int p0 = 0; p0 < picks; )
+    {
+      int p1 = groupEnd(pickV, picks, p0);
+
+      if (p1 - p0 > offsetN + page)
+        more = true;
+
+      int on = p1 - (p0 + offsetN);
+      if (on > page)
+        on = page;
+      if (on > deepest)
+        deepest = on;
+
+      p0 = p1;
+    }
+  }
+
+  //
+  // The byte budget: each instance counted as its document, summed per rank - the k-th instance of the
+  // page of every (attribute, datasetId). The largest K whose ranks 1..K fit is the cut: the same K for
+  // every attribute, a smaller instance limit, so offsetN + K is where the next temporal page starts
+  // (§ 6.4.7.3).
+  //
+  if ((budget > 0) && (deepest > 0))
+  {
+    int64_t* rankV = (int64_t*) corAlloc(&corRest.kalloc, deepest * sizeof(int64_t));
+    int64_t  total = (int64_t) strlen(heP->id) + 64;   // + id, type, timestamps
+
+    if (rankV != NULL)
+    {
+      memset(rankV, 0, deepest * sizeof(int64_t));
+
+      for (int a = 0; a < apN; a++)
+      {
+        for (int p0 = 0; p0 < apV[a].picks; )
+        {
+          int p1   = groupEnd(apV[a].pickV, apV[a].picks, p0);
+          int from = p0 + offsetN;
+
+          for (int r = 0; (r < deepest) && (from + r < p1); r++)
+            rankV[r] += apV[a].pickV[from + r].iP->bytes;
+
+          p0 = p1;
+        }
+      }
+
+      int     k    = 0;
+      int64_t sum  = total;
+      bool    full = false;
+
+      for (int r = 0; r < deepest; r++)
+      {
+        total += rankV[r];
+
+        if ((full == false) && (sum + rankV[r] <= budget))
+        {
+          sum += rankV[r];
+          k    = r + 1;
+        }
+        else
+          full = true;
+      }
+
+      if (total > budget)
+      {
+        if ((cutAllowed == false) || (k == 0))
+        {
+          *outcomeP = DOC_NO_FIT;
+          return NULL;
+        }
+
+        page      = k;
+        *outcomeP = DOC_CUT;
+        more      = true;
+        if (bytesP != NULL)
+          *bytesP = budget;
+      }
+      else if (bytesP != NULL)
+        *bytesP = total;
+    }
+  }
+
+  //
+  // Pass 2 - the answer: id, type, the entity's createdAt and modifiedAt (sysAttrs - the broker strips them
+  // unless asked), its deletedAt when its last event is its deletion (not stripped: it says the entity is
+  // gone), then the page's instances of each attribute
+  //
+  CorNode* entityP = corTreeObject(kaP, NULL);
+
+  corTreeChildAdd(entityP, corTreeString(kaP, "id", heP->id));
+  if (heP->typeP != NULL)
+    corTreeChildAdd(entityP, heP->typeP);
+  if (heP->createdAtNs != 0)
+    corTreeChildAdd(entityP, corTreeString(kaP, "createdAt", isoString(heP->createdAtNs)));
+  if (heP->modifiedAtNs != 0)
+    corTreeChildAdd(entityP, corTreeString(kaP, "modifiedAt", isoString(heP->modifiedAtNs)));
+  if (heP->deletedAtNs != 0)
+    corTreeChildAdd(entityP, corTreeString(kaP, "deletedAt", isoString(heP->deletedAtNs)));
+
+  int64_t minNs = 0;
+  int64_t maxNs = 0;
+
+  for (int a = 0; a < apN; a++)
+  {
+    Pick*    pickV  = apV[a].pickV;
+    int      picks  = apV[a].picks;
+    CorNode* arrayP = corTreeArray(kaP, apV[a].attrName);
+
+    for (int p0 = 0; p0 < picks; )
+    {
+      int p1   = groupEnd(pickV, picks, p0);
+      int from = p0 + offsetN;
+      int to   = (from + page < p1) ? from + page : p1;
+
+      for (int p = from; p < to; p++)
+      {
+        corTreeChildAdd(arrayP, instanceRender(pickV[p].iP));
+
+        if (pickV[p].ns != 0)
+        {
+          if ((minNs == 0) || (pickV[p].ns < minNs))  minNs = pickV[p].ns;
+          if (pickV[p].ns > maxNs)                    maxNs = pickV[p].ns;
+        }
+      }
+
+      p0 = p1;
+    }
+
+    if (arrayP->value.head != NULL)
+      corTreeChildAdd(entityP, arrayP);
+  }
+
+  if (rangeP != NULL)
+  {
+    if (more)
+      rangeP->hasMore = true;
+
+    if (minNs != 0)
+    {
+      const char* minIso = isoString(minNs);
+      if ((rangeP->rangeStartIso == NULL) || (strcmp(minIso, rangeP->rangeStartIso) < 0))
+        rangeP->rangeStartIso = minIso;
+    }
+    if (maxNs != 0)
+    {
+      const char* maxIso = isoString(maxNs);
+      if ((rangeP->rangeEndIso == NULL) || (strcmp(maxIso, rangeP->rangeEndIso) > 0))
+        rangeP->rangeEndIso = maxIso;
+    }
+    if ((rangeP->size == 0) || (*outcomeP == DOC_CUT))
+      rangeP->size = page;
+  }
+
+  return entityP;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// entityRead - an entity's history, for its answer: its events, its last write, and its instances in the
+// window of the query (of the attributes it asks for, and those q and the geo-query look at)
+//
+// typesP: the entity's types as the query found them (NULL: read with its events). *instVP holds the
+// instances (the caller frees it).
+//
+static bool entityRead(TroeMongocConn* cP, const char* entityId, TroeQueryFilter* fP, HistEntity* heP, InstVec* instVP)
+{
+  memset(heP, 0, sizeof(*heP));
+  heP->id = entityId;
+
+  if (entityEventsRead(cP, heP) == false)
+    return false;
+
+  if (lastModifiedRead(cP, heP) == false)
+    return false;
+
+  bson_t filter;
+
+  bson_init(&filter);
+  BSON_APPEND_UTF8(&filter, "meta.e", entityId);
+  readAttrsFilterAppend(&filter, fP);
+  windowFilterAppend(&filter, fP);
+
+  bool ok = instancesRead(cP->attrsP, &filter, instVP);
+
+  bson_destroy(&filter);
+
+  if (ok == false)
+    return false;
+
+  qsort(instVP->v, instVP->n, sizeof(TroeMongocInst), instAttrCompare);
+  heP->instV = instVP->v;
+  heP->instN = instVP->n;
+
+  return true;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// troeMongocEntityTemporalRetrieve -
+//
+// TROE_NOT_FOUND: no history of the entity - no event and no instance in the window - or q does not hold.
+// The byte budget: the entity's instances cut to what fits (fewer per attribute, the temporal pagination
+// Link to the rest), or - not even one per attribute fits - nothing and budgetHit.
+//
+int troeMongocEntityTemporalRetrieve(Tenant* tenantP, const char* entityId, TroeQueryFilter* fP, CorNode** resultPP, TroeRangeInfo* rangeOut)
+{
+  if ((entityId == NULL) || (resultPP == NULL))
+    return TROE_ERR;
+
+  *resultPP = NULL;
+
+  TroeMongocConn conn;
+
+  if (troeMongocConnGet(tenantP, &conn) == false)
+    return TROE_ERR;
+
+  HistEntity he;
+  InstVec    instV;
+  int        rc = TROE_OK;
+
+  memset(&instV, 0, sizeof(instV));
+
+  if (entityRead(&conn, entityId, fP, &he, &instV) == false)
+    rc = TROE_ERR;
+  else if ((he.known == false) && (he.instN == 0))
+    rc = TROE_NOT_FOUND;
+  else if ((fP != NULL) && (fP->qTree != NULL) && (qHolds(&he, (LdQNode*) fP->qTree, fP) == false))
+    rc = TROE_NOT_FOUND;
+  else if ((fP != NULL) && geoOn(fP) && (geoHolds(&he, fP) == false))
+    rc = TROE_NOT_FOUND;
+  else
+  {
+    int     outcome = DOC_FITS;
+    int64_t budget  = (fP != NULL) ? fP->maxBytes : 0;
+
+    *resultPP = entityDoc(&he, fP, rangeOut, budget, true, &outcome, NULL);
+
+    if (outcome != DOC_FITS)
+      fP->budgetHit = true;                            // NO_FIT: *resultPP NULL - the caller refuses it
+  }
+
+  instVecFree(&instV);
+  troeMongocConnRelease(&conn);
+  return rc;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// Candidate - an entity a query selects by its last event (id, type, id pattern)
+//
+typedef struct Candidate
+{
+  const char*  id;
+  CorNode*     typesP;
+} Candidate;
+
+
+
+// -----------------------------------------------------------------------------
+//
+// candidatesRead - the entities by their last event: ?id, ?idPattern, ?type (any of the entity's types
+// among them), in the order of their ids
+//
+static Candidate* candidatesRead(TroeMongocConn* cP, TroeQueryFilter* fP, int* nP)
+{
+  bson_t pipeline;
+  bson_t stages;
+  bson_t stage;
+  bson_t body;
+  int    stageNo = 0;
+  char   key[16];
+  const char* keyP;
+
+  bson_init(&pipeline);
+  BSON_APPEND_ARRAY_BEGIN(&pipeline, "pipeline", &stages);
+
+  int idN = vectorLength(fP->idV);
+
+  if ((idN > 0) || ((fP->idPattern != NULL) && (fP->idPattern[0] != 0)))
+  {
+    bson_uint32_to_string(stageNo++, &keyP, key, sizeof(key));
+    BSON_APPEND_DOCUMENT_BEGIN(&stages, keyP, &stage);
+    BSON_APPEND_DOCUMENT_BEGIN(&stage, "$match", &body);
+
+    if ((idN > 0) && (fP->idPattern != NULL) && (fP->idPattern[0] != 0))
+    {
+      bson_t andArr;
+      bson_t one;
+
+      BSON_APPEND_ARRAY_BEGIN(&body, "$and", &andArr);
+      BSON_APPEND_DOCUMENT_BEGIN(&andArr, "0", &one);
+      stringsInAppend(&one, "e", (const char**) fP->idV, idN);
+      bson_append_document_end(&andArr, &one);
+      BSON_APPEND_DOCUMENT_BEGIN(&andArr, "1", &one);
+      BSON_APPEND_REGEX(&one, "e", fP->idPattern, "");
+      bson_append_document_end(&andArr, &one);
+      bson_append_array_end(&body, &andArr);
+    }
+    else if (idN > 0)
+      stringsInAppend(&body, "e", (const char**) fP->idV, idN);
+    else
+      BSON_APPEND_REGEX(&body, "e", fP->idPattern, "");
+
+    bson_append_document_end(&stage, &body);
+    bson_append_document_end(&stages, &stage);
+  }
+
+  // The last event of each entity: its types
+  bson_uint32_to_string(stageNo++, &keyP, key, sizeof(key));
+  BSON_APPEND_DOCUMENT_BEGIN(&stages, keyP, &stage);
+  BSON_APPEND_DOCUMENT_BEGIN(&stage, "$sort", &body);
+  BSON_APPEND_INT32(&body, "e",  1);
+  BSON_APPEND_INT32(&body, "at", -1);
+  bson_append_document_end(&stage, &body);
+  bson_append_document_end(&stages, &stage);
+
+  bson_uint32_to_string(stageNo++, &keyP, key, sizeof(key));
+  BSON_APPEND_DOCUMENT_BEGIN(&stages, keyP, &stage);
+  BSON_APPEND_DOCUMENT_BEGIN(&stage, "$group", &body);
+  BSON_APPEND_UTF8(&body, "_id", "$e");
+  {
+    bson_t first;
+    BSON_APPEND_DOCUMENT_BEGIN(&body, "types", &first);
+    BSON_APPEND_UTF8(&first, "$first", "$types");
+    bson_append_document_end(&body, &first);
+  }
+  bson_append_document_end(&stage, &body);
+  bson_append_document_end(&stages, &stage);
+
+  int typeN = vectorLength(fP->typeV);
+
+  if (typeN > 0)
+  {
+    bson_uint32_to_string(stageNo++, &keyP, key, sizeof(key));
+    BSON_APPEND_DOCUMENT_BEGIN(&stages, keyP, &stage);
+    BSON_APPEND_DOCUMENT_BEGIN(&stage, "$match", &body);
+    stringsInAppend(&body, "types", (const char**) fP->typeV, typeN);
+    bson_append_document_end(&stage, &body);
+    bson_append_document_end(&stages, &stage);
+  }
+
+  bson_uint32_to_string(stageNo++, &keyP, key, sizeof(key));
+  BSON_APPEND_DOCUMENT_BEGIN(&stages, keyP, &stage);
+  BSON_APPEND_DOCUMENT_BEGIN(&stage, "$sort", &body);
+  BSON_APPEND_INT32(&body, "_id", 1);
+  bson_append_document_end(&stage, &body);
+  bson_append_document_end(&stages, &stage);
+
+  bson_append_array_end(&pipeline, &stages);
+
+  bson_t opts;
+  bson_init(&opts);
+  BSON_APPEND_BOOL(&opts, "allowDiskUse", true);
+
+  mongoc_cursor_t* cursorP = mongoc_collection_aggregate(cP->entitiesP, MONGOC_QUERY_NONE, &pipeline, &opts, NULL);
+  const bson_t*    docP;
+  bson_error_t     error;
+  Candidate*       candV   = NULL;
+  int              candN   = 0;
+  int              candMax = 0;
+  bool             ok      = true;
+
+  while (mongoc_cursor_next(cursorP, &docP))
+  {
+    CorNode* treeP  = mongocBsonToTree(corRest.kallocP, docP);
+    CorNode* idP    = NULL;
+    CorNode* typesP = NULL;
+
+    for (CorNode* nP = treeP->value.head; nP != NULL; nP = nP->next)
+    {
+      if      ((strcmp(nP->name, "id") == 0) && (nP->type == CorString))  idP    = nP;
+      else if (strcmp(nP->name, "types") == 0)                            typesP = nP;
+    }
+
+    if (idP == NULL)
+      continue;
+
+    if (candN == candMax)
+    {
+      int        max  = (candMax == 0) ? 64 : candMax * 2;
+      Candidate* newV = (Candidate*) realloc(candV, max * sizeof(Candidate));
+
+      if (newV == NULL)
+      {
+        COR_E("mongoc TRoE: out of memory selecting the entities");
+        ok = false;
+        break;
+      }
+
+      candV   = newV;
+      candMax = max;
+    }
+
+    candV[candN++] = (Candidate) { idP->value.s, typesP };
+  }
+
+  if (mongoc_cursor_error(cursorP, &error))
+  {
+    COR_E("mongoc TRoE: selecting the entities: %s", error.message);
+    ok = false;
+  }
+
+  mongoc_cursor_destroy(cursorP);
+  bson_destroy(&opts);
+  bson_destroy(&pipeline);
+
+  if (ok == false)
+  {
+    if (candV != NULL)
+      free(candV);
+    *nP = -1;
+    return NULL;
+  }
+
+  *nP = candN;
+  return candV;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// stringCompare - for qsort / bsearch of a vector of strings
+//
+static int stringCompare(const void* a, const void* b)
+{
+  return strcmp(*(const char* const*) a, *(const char* const*) b);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// withInstanceRead - the ids of the entities with an instance the query lets through (?attrs, ?datasetId,
+// the window on its axis), sorted - timescale's EXISTS
+//
+static const char** withInstanceRead(TroeMongocConn* cP, TroeQueryFilter* fP, int* nP)
+{
+  bson_t match;
+
+  bson_init(&match);
+
+  int idN = vectorLength(fP->idV);
+  if (idN > 0)
+    stringsInAppend(&match, "meta.e", (const char**) fP->idV, idN);
+
+  int attrN = vectorLength(fP->attrV);
+  if (attrN > 0)
+    stringsInAppend(&match, "meta.a", (const char**) fP->attrV, attrN);
+
+  windowFilterAppend(&match, fP);
+
+  int dsN = vectorLength(fP->datasetIdV);
+  if (dsN > 0)
+  {
+    //
+    // "@none": the default instance - no "d"
+    //
+    const char** dsV  = (const char**) corAlloc(&corRest.kalloc, (dsN + 1) * sizeof(char*));
+    int          n    = 0;
+    bool         none = false;
+
+    for (int ix = 0; ix < dsN; ix++)
+    {
+      if (strcmp(fP->datasetIdV[ix], "@none") == 0)
+        none = true;
+      else
+        dsV[n++] = fP->datasetIdV[ix];
+    }
+
+    bson_t orArr;
+    bson_t one;
+
+    BSON_APPEND_ARRAY_BEGIN(&match, "$or", &orArr);
+    BSON_APPEND_DOCUMENT_BEGIN(&orArr, "0", &one);
+    stringsInAppend(&one, "d", dsV, n);
+    bson_append_document_end(&orArr, &one);
+    if (none)
+    {
+      bson_t exists;
+
+      BSON_APPEND_DOCUMENT_BEGIN(&orArr, "1", &one);
+      BSON_APPEND_DOCUMENT_BEGIN(&one, "d", &exists);
+      BSON_APPEND_BOOL(&exists, "$exists", false);
+      bson_append_document_end(&one, &exists);
+      bson_append_document_end(&orArr, &one);
+    }
+    bson_append_array_end(&match, &orArr);
+  }
+
+  bson_t* pipelineP = BCON_NEW("pipeline", "[",
+                                 "{", "$match", BCON_DOCUMENT(&match), "}",
+                                 "{", "$group", "{", "_id", BCON_UTF8("$meta.e"), "}", "}",
+                               "]");
+  bson_t  opts;
+
+  bson_init(&opts);
+  BSON_APPEND_BOOL(&opts, "allowDiskUse", true);
+
+  mongoc_cursor_t* cursorP = mongoc_collection_aggregate(cP->attrsP, MONGOC_QUERY_NONE, pipelineP, &opts, NULL);
+  const bson_t*    docP;
+  bson_error_t     error;
+  const char**     idV     = NULL;
+  int              idCount = 0;
+  int              idMax   = 0;
+  bool             ok      = true;
+
+  while (mongoc_cursor_next(cursorP, &docP))
+  {
+    bson_iter_t iter;
+
+    if ((bson_iter_init_find(&iter, docP, "_id") == false) || (BSON_ITER_HOLDS_UTF8(&iter) == false))
+      continue;
+
+    if (idCount == idMax)
+    {
+      int          max  = (idMax == 0) ? 64 : idMax * 2;
+      const char** newV = (const char**) realloc(idV, max * sizeof(char*));
+
+      if (newV == NULL)
+      {
+        COR_E("mongoc TRoE: out of memory selecting the entities");
+        ok = false;
+        break;
+      }
+
+      idV   = newV;
+      idMax = max;
+    }
+
+    idV[idCount++] = corAllocStrdup(&corRest.kalloc, bson_iter_utf8(&iter, NULL));
+  }
+
+  if (mongoc_cursor_error(cursorP, &error))
+  {
+    COR_E("mongoc TRoE: the entities with an instance in the window: %s", error.message);
+    ok = false;
+  }
+
+  mongoc_cursor_destroy(cursorP);
+  bson_destroy(&opts);
+  bson_destroy(pipelineP);
+  bson_destroy(&match);
+
+  if (ok == false)
+  {
+    if (idV != NULL)
+      free(idV);
+    *nP = -1;
+    return NULL;
+  }
+
+  if (idCount > 1)
+    qsort(idV, idCount, sizeof(char*), stringCompare);
+
+  *nP = idCount;
+  return idV;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// instEntityCompare - by entity, then attribute, then the order read
+//
+static int instEntityCompare(const void* a, const void* b)
+{
+  const TroeMongocInst* aP = (const TroeMongocInst*) a;
+  const TroeMongocInst* bP = (const TroeMongocInst*) b;
+  int                   c  = strcmp(aP->entityId, bP->entityId);
+
+  return (c != 0) ? c : instAttrCompare(a, b);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// selectorRead - the instances q and the geo-query look at, in the window, of every entity (?id narrows
+// it), sorted by entity then attribute
+//
+static bool selectorRead(TroeMongocConn* cP, TroeQueryFilter* fP, InstVec* vP)
+{
+  const char* attrV[66];
+  int         attrN = 0;
+
+  qAttrsCollect((LdQNode*) fP->qTree, attrV, &attrN, 64);
+  if (geoOn(fP))
+    attrV[attrN++] = geoProperty(fP);
+
+  bson_t filter;
+
+  bson_init(&filter);
+
+  int idN = vectorLength(fP->idV);
+  if (idN > 0)
+    stringsInAppend(&filter, "meta.e", (const char**) fP->idV, idN);
+
+  stringsInAppend(&filter, "meta.a", attrV, attrN);
+  windowFilterAppend(&filter, fP);
+
+  bool ok = instancesRead(cP->attrsP, &filter, vP);
+
+  bson_destroy(&filter);
+
+  if (ok && (vP->n > 1))
+    qsort(vP->v, vP->n, sizeof(TroeMongocInst), instEntityCompare);
+
+  return ok;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// entityInstances - the run of an entity's instances in a vector sorted by entity
+//
+static void entityInstances(InstVec* vP, const char* entityId, HistEntity* heP)
+{
+  int lo = 0;
+  int hi = vP->n;
+
+  while (lo < hi)
+  {
+    int mid = (lo + hi) / 2;
+
+    if (strcmp(vP->v[mid].entityId, entityId) < 0)
+      lo = mid + 1;
+    else
+      hi = mid;
+  }
+
+  int to = lo;
+  while ((to < vP->n) && (strcmp(vP->v[to].entityId, entityId) == 0))
+    ++to;
+
+  heP->instV = &vP->v[lo];
+  heP->instN = to - lo;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// hasAttributes - an answer with an attribute in it (a large offsetN can page out every instance)
+//
+static bool hasAttributes(CorNode* docP)
+{
+  for (CorNode* cP = docP->value.head; cP != NULL; cP = cP->next)
+  {
+    if (cP->type == CorArray)
+      return true;
+  }
+
+  return false;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// troeMongocEntityTemporalQuery -
+//
+// The entities: those the selector picks by their last event (id, type, id pattern), with an instance in
+// the window (?attrs, ?datasetId, the time property) - then q and the geo-query, over their instances in
+// the window. In the order of their ids, paginated (offset, limit - an explicit limit=0 builds nothing);
+// ?count counts them all. The page's entities' temporal representation, as a retrieve's; the byte budget:
+// each entity whole or not at all, the first of the page cut if it alone does not fit.
+//
+// The aggregation (TroeQueryFilter.aggrPushdown) is declined - the broker aggregates the instances.
+//
+int troeMongocEntityTemporalQuery(Tenant* tenantP, TroeQueryFilter* fP, CorNode** resultPP, TroeRangeInfo* rangeOut)
+{
+  if ((fP == NULL) || (resultPP == NULL))
+    return TROE_ERR;
+
+  *resultPP             = NULL;
+  rangeOut->entityCount = -1;
+
+  TroeMongocConn conn;
+
+  if (troeMongocConnGet(tenantP, &conn) == false)
+    return TROE_ERR;
+
+  int        candN = 0;
+  int        withN = 0;
+  Candidate* candV = candidatesRead(&conn, fP, &candN);
+  const char** withV = (candN > 0) ? withInstanceRead(&conn, fP, &withN) : NULL;
+
+  if ((candN < 0) || (withN < 0))
+  {
+    if (candV != NULL) free(candV);
+    if (withV != NULL) free(withV);
+    troeMongocConnRelease(&conn);
+    return TROE_ERR;
+  }
+
+  InstVec selV;
+  bool    selector = (fP->qTree != NULL) || geoOn(fP);
+
+  memset(&selV, 0, sizeof(selV));
+
+  if (selector && (withN > 0) && (selectorRead(&conn, fP, &selV) == false))
+  {
+    if (candV != NULL) free(candV);
+    if (withV != NULL) free(withV);
+    troeMongocConnRelease(&conn);
+    return TROE_ERR;
+  }
+
+  //
+  // The entities that match, in the order of their ids (the candidates' order)
+  //
+  int matchN = 0;
+
+  for (int ix = 0; ix < candN; ix++)
+  {
+    const char* id = candV[ix].id;
+
+    if ((withN == 0) || (bsearch(&id, withV, withN, sizeof(char*), stringCompare) == NULL))
+      continue;
+
+    if (selector)
+    {
+      HistEntity he;
+
+      memset(&he, 0, sizeof(he));
+      he.id = id;
+      entityInstances(&selV, id, &he);
+
+      if ((fP->qTree != NULL) && (qHolds(&he, (LdQNode*) fP->qTree, fP) == false))
+        continue;
+      if (geoOn(fP) && (geoHolds(&he, fP) == false))
+        continue;
+    }
+
+    candV[matchN++] = candV[ix];
+  }
+
+  instVecFree(&selV);
+  if (withV != NULL)
+    free(withV);
+
+  if (fP->count)
+    rangeOut->entityCount = matchN;
+
+  int limit  = fP->limitGiven ? fP->limit : 1000;
+  int offset = (fP->offset > 0) ? fP->offset : 0;
+  int end    = (offset + limit < matchN) ? offset + limit : matchN;
+
+  rangeOut->moreEntities = (matchN > offset + limit);
+
+  CorNode* arrP      = corTreeArray(corRest.kallocP, NULL);
+  int64_t  budget    = fP->maxBytes;
+  int64_t  budgetSum = 0;
+  int      rc        = TROE_OK;
+
+  for (int ix = offset; ix < end; ix++)
+  {
+    if (fP->idsOnly)                                   // an EntityMap's ids - the selector chose the entity, its history is not read
+    {
+      CorNode* docP = corTreeObject(corRest.kallocP, NULL);
+      corTreeChildAdd(docP, corTreeString(corRest.kallocP, "id", candV[ix].id));
+      corTreeChildAdd(arrP, docP);
+      continue;
+    }
+
+    HistEntity he;
+    InstVec    instV;
+
+    memset(&instV, 0, sizeof(instV));
+
+    if (entityRead(&conn, candV[ix].id, fP, &he, &instV) == false)
+    {
+      instVecFree(&instV);
+      rc = TROE_ERR;
+      break;
+    }
+
+    int      outcome   = DOC_FITS;
+    int64_t  docBytes  = 0;
+    bool     first     = (arrP->value.head == NULL);
+    int64_t  remaining = (budget > 0) ? ((budget > budgetSum) ? budget - budgetSum : 1) : 0;
+    CorNode* docP      = entityDoc(&he, fP, rangeOut, remaining, first, &outcome, &docBytes);
+
+    instVecFree(&instV);
+
+    if (outcome == DOC_NO_FIT)                         // the page ends before this entity
+    {
+      fP->budgetHit          = true;
+      fP->budgetFetched      = ix - offset;
+      rangeOut->moreEntities = true;
+      break;
+    }
+
+    if (outcome == DOC_CUT)                            // the first entity, cut - and the page ends with it
+    {
+      fP->budgetHit     = true;
+      fP->budgetFetched = ix - offset + 1;
+      if (ix + 1 < matchN)
+        rangeOut->moreEntities = true;
+      corTreeChildAdd(arrP, docP);
+      break;
+    }
+
+    budgetSum += docBytes;
+
+    if ((docP != NULL) && hasAttributes(docP))
+      corTreeChildAdd(arrP, docP);
+  }
+
+  if (candV != NULL)
+    free(candV);
+
+  troeMongocConnRelease(&conn);
+
+  if (rc == TROE_OK)
+    *resultPP = arrP;
+
+  return rc;
+}

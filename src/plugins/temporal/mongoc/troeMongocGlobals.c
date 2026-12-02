@@ -1,0 +1,45 @@
+//
+// FILE            troeMongocGlobals.c
+//
+// AUTHOR          Ken Zangelin
+//
+// Copyright 2026 Seamware
+// SPDX-License-Identifier: Apache-2.0
+//
+#include <stddef.h>                                       // NULL
+
+#include "corArgs/corArgs.h"                              // CORARGS_END
+#include "corArgs/CorArg.h"                               // CorArg, _vp
+
+#include "temporal/mongoc/troeMongocGlobals.h"            // Own interface
+
+
+
+char*                  troeMongocHost           = NULL;
+unsigned short         troeMongocPort           = 27017;
+char*                  troeMongocName           = NULL;
+char*                  troeMongocUser           = NULL;
+char*                  troeMongocPwd            = NULL;
+char*                  troeMongocURI            = NULL;
+int                    troeMongocConnectTimeout = 30;
+int                    troeMongocInstanceCap    = 1000000;
+mongoc_client_pool_t*  troeMongocPoolP          = NULL;
+
+
+
+// -----------------------------------------------------------------------------
+//
+// troeMongocArgV - the plugin's options
+//
+CorArg troeMongocArgV[] =
+{
+  { "--troeHost",           "-troeHost",           CorArgString, _vp &troeMongocHost,           CorArgOpt, _vp "localhost", NULL,   NULL,        "TRoE MongoDB host"                                                                                                          },
+  { "--troePort",           "-troePort",           CorArgUShort, _vp &troeMongocPort,           CorArgOpt, _vp 27017,       _vp 1,  _vp 65535,   "TRoE MongoDB port"                                                                                                          },
+  { "--troeName",           "-troeName",           CorArgString, _vp &troeMongocName,           CorArgOpt, _vp "corh",      NULL,   NULL,        "TRoE database of the default tenant, and the prefix of the others' (<troeName>-<tenant>)"                                   },
+  { "--troeUser",           "-troeUser",           CorArgString, _vp &troeMongocUser,           CorArgOpt, NULL,            NULL,   NULL,        "TRoE MongoDB user - percent-encoded; used only with --troePwd"                                                              },
+  { "--troePwd",            "-troePwd",            CorArgString, _vp &troeMongocPwd,            CorArgOpt, NULL,            NULL,   NULL,        "TRoE MongoDB password - percent-encoded; used only with --troeUser"                                                         },
+  { "--troeURI",            "-troeURI",            CorArgString, _vp &troeMongocURI,            CorArgOpt, NULL,            NULL,   NULL,        "TRoE full MongoDB URI - replaces --troeHost, --troePort, --troeUser, --troePwd; the database names still come from --troeName" },
+  { "--troeConnectTimeout", "-troeConnectTimeout", CorArgInt,    _vp &troeMongocConnectTimeout, CorArgOpt, _vp 30,          _vp 1,  _vp 3600,    "Seconds a start waits for the TRoE MongoDB server"                                                                          },
+  { "--troeInstanceCap",    "-troeCap",            CorArgInt,    _vp &troeMongocInstanceCap,    CorArgOpt, _vp 1000000,     _vp 1,  _vp 1000000, "Default per-attribute temporal page limit when ?firstN/?lastN absent (§ 6.4.7.3)"                                             },
+  CORARGS_END
+};

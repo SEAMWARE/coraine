@@ -126,6 +126,20 @@ corStoreArgs() {
                fi
              done
              ;;
+    #
+    # -troeDb mongoc: a test's "--troe timescale" runs as "--troe mongoc" - the history in MongoDB, on the
+    # tests' mongod, in the database corTroeInit/corTroeDrop empty (corTroeDbName) unless the test names one
+    #
+    mongoc)  local i
+             for i in "${!extraParams[@]}"; do
+               if [ "${extraParams[$i]}" == "timescale" ] && [ "$i" -gt 0 ] && [[ "${extraParams[$((i-1))]}" =~ ^-?-troe$ ]]; then
+                 extraParams[$i]="mongoc"
+                 if ! printf '%s\n' "${extraParams[@]}" | grep -qx -- '--troeName'; then
+                   extraParams+=(--troeName "$(corTroeDbName "$role")" --troeHost "$COR_MONGO_HOST" --troePort "$COR_MONGO_PORT")
+                 fi
+               fi
+             done
+             ;;
     *)       echo "corStoreArgs: unknown -troeDb type: $COR_TROE_DB_TYPE"; return 1 ;;
   esac
 
@@ -576,6 +590,18 @@ corTroeDbName() {
   echo "corh_${role,,}"
 }
 
+# corTroeMongoDrop <db> - -troeDb mongoc: the history database and its tenants' (<db>-<tenant>) dropped -
+# --troe mongoc creates them on their first use
+#
+corTroeMongoDrop() {
+  if [ -x "$COR_MONGO_DROP" ]; then
+    "$COR_MONGO_DROP" --host $COR_MONGO_HOST --port $COR_MONGO_PORT --prefix "$1" > /dev/null 2>&1
+  else
+    mongosh --host $COR_MONGO_HOST --port $COR_MONGO_PORT --quiet --eval \
+      "db.adminCommand('listDatabases').databases.map(d=>d.name).filter(n=>n===\"$1\"||n.startsWith(\"$1-\")).forEach(n=>db.getSiblingDB(n).dropDatabase())" > /dev/null 2>&1
+  fi
+}
+
 corTroeInit() {
   local role="CB" db=""
   while [ $# -gt 0 ]; do
@@ -585,6 +611,8 @@ corTroeInit() {
     shift
   done
   [ -z "$db" ] && db="$(corTroeDbName "$role")"
+
+  if [ "$COR_TROE_DB_TYPE" == "mongoc" ]; then corTroeMongoDrop "$db"; return 0; fi
 
   # Drop any per-tenant / per-snapshot child databases ("<db>_<suffix>") left
   # by a previous run before recreating the base — each tenant now owns its own
@@ -608,6 +636,8 @@ corTroeDrop() {
     shift
   done
   [ -z "$db" ] && db="$(corTroeDbName "$role")"
+
+  if [ "$COR_TROE_DB_TYPE" == "mongoc" ]; then corTroeMongoDrop "$db"; return 0; fi
 
   # Drop per-tenant / per-snapshot child TRoE DBs first ("<db>_<suffix>", e.g.
   # "<db>_t1" or "<db>_snap_<hex>"), then the base. Each tenant now owns its own

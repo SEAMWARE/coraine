@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: Apache-2.0
+FIND_PACKAGE(PkgConfig REQUIRED)
+PKG_CHECK_MODULES(MONGOC2 REQUIRED mongoc2)
+
+#
+# The current-state plugin's tree <-> BSON conversion, and the geo matcher, compiled in: the two plugins
+# are loaded side by side, each with its own copy (dlopen without RTLD_GLOBAL)
+#
+SET(TROE_MONGOC_SOURCES
+  troeMongocGlobals.c
+  troeMongocInit.c
+  troeMongocDoc.c
+  troeMongocWrite.c
+  troeMongocRead.c
+  troeMongocHistoryWrite.c
+  troeMongocRegister.c
+  ${CMAKE_SOURCE_DIR}/src/plugins/currentState/mongoc/mongocTreeToBson.c
+  ${CMAKE_SOURCE_DIR}/src/plugins/currentState/mongoc/mongocBsonToTree.c
+  ${CMAKE_SOURCE_DIR}/src/plugins/currentState/mongoc/mongocDotEscape.c
+  ${CMAKE_SOURCE_DIR}/src/plugins/shared/geoMatch.c
+  ${CMAKE_SOURCE_DIR}/src/plugins/shared/dbPluginAbi.c
+  ${CMAKE_SOURCE_DIR}/src/plugins/shared/mongocLog.c
+)
+
+ADD_LIBRARY(troeMongoc SHARED ${TROE_MONGOC_SOURCES})
+ADD_DEPENDENCIES(troeMongoc dbAbiStamp)             # dbAbiStamp.h - dbPluginAbi
+TARGET_INCLUDE_DIRECTORIES(troeMongoc PRIVATE ${MONGOC2_INCLUDE_DIRS})
+
+# The plugin .so resolves the NGSI-LD and lib symbols from the (rdynamic) broker at dlopen
+IF (COR_FEATURE_GEOQ)
+  TARGET_LINK_LIBRARIES(troeMongoc ${MONGOC2_LIBRARIES} geos_c m)
+ELSE()
+  TARGET_LINK_LIBRARIES(troeMongoc ${MONGOC2_LIBRARIES} m)  # no geo-queries: shared/geoMatch.c without GEOS
+ENDIF()
+
+SET_TARGET_PROPERTIES(troeMongoc PROPERTIES OUTPUT_NAME "mongoc" PREFIX "")

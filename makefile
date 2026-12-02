@@ -437,6 +437,7 @@ define install_from
 	if [ -f $(1)/src/plugins/currentState/mongoc/mongoc.so ]; then $(call installFile,$(1)/src/plugins/currentState/mongoc/mongoc.so,$(PLUGIN_DIR)/db/currentState/mongoc.so); fi   # COR_FEATURE_MONGOC
 	$(call installFile,$(1)/src/plugins/temporal/none/none.so,$(PLUGIN_DIR)/troe/temporal/none.so)
 	if [ -f $(1)/src/plugins/temporal/timescale/timescale.so ]; then $(call installFile,$(1)/src/plugins/temporal/timescale/timescale.so,$(PLUGIN_DIR)/troe/temporal/timescale.so); fi   # COR_FEATURE_TROE_TIMESCALE
+	if [ -f $(1)/src/plugins/temporal/mongoc/mongoc.so ]; then $(call installFile,$(1)/src/plugins/temporal/mongoc/mongoc.so,$(PLUGIN_DIR)/troe/temporal/mongoc.so); fi   # COR_FEATURE_TROE_MONGOC
 	if [ -f $(1)/src/plugins/api/admin/admin.so ]; then $(call installFile,$(1)/src/plugins/api/admin/admin.so,$(PLUGIN_DIR)/api/admin.so); fi   # COR_FEATURE_ADMIN_API
 	$(call installFile,$(1)/src/plugins/bridge/loopback/loopback.so,$(PLUGIN_DIR)/bridge/loopback.so)
 	if [ -f $(1)/src/plugins/transport/ws/ws.so ]; then $(call installFile,$(1)/src/plugins/transport/ws/ws.so,$(PLUGIN_DIR)/transport/ws.so); fi   # COR_FEATURE_TRANSPORTS
@@ -671,6 +672,7 @@ coverage-etsi:
 	      -f '$(CURDIR)/src/lib/' -f '$(CURDIR)/src/app/' \
 	      -f '$(CURDIR)/src/plugins/currentState/mongoc/' \
 	      -f '$(CURDIR)/src/plugins/temporal/timescale/' \
+	      -f '$(CURDIR)/src/plugins/temporal/mongoc/' \
 	      -f '$(CURDIR)/src/plugins/shared/' \
 	      -f '$(SIBLING_DIR)/corRest/' -f '$(SIBLING_DIR)/corNgsild/' -f '$(SIBLING_DIR)/corJsonld/' \
 	      --html-details $(COV_ETSI_DIR)/index.html --html-title "coraine ETSI Coverage" \

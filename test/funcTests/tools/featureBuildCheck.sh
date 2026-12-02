@@ -72,6 +72,7 @@ CONFIGS=(
   "LOG_TRIM=OFF|-DCOR_FEATURE_LOG_TRIM=OFF"
   "TROE_CORDB=OFF|-DCOR_FEATURE_TROE_CORDB=OFF"
   "TROE_TIMESCALE=OFF|-DCOR_FEATURE_TROE_TIMESCALE=OFF"
+  "TROE_MONGOC=OFF|-DCOR_FEATURE_TROE_MONGOC=OFF"
 )
 
 rc=0
@@ -125,6 +126,7 @@ for cfg in "${CONFIGS[@]}"; do
   cp -p "$d/src/plugins/currentState/mongoc/mongoc.so" "$P/db/currentState/" 2>/dev/null   # not built: MONGOC=OFF
   cp -p "$d/src/plugins/temporal/none/none.so"       "$P/troe/temporal/"   2>/dev/null
   cp -p "$d/src/plugins/temporal/timescale/timescale.so" "$P/troe/temporal/" 2>/dev/null   # not built: TROE_TIMESCALE=OFF
+  cp -p "$d/src/plugins/temporal/mongoc/mongoc.so"   "$P/troe/temporal/"   2>/dev/null   # not built: TROE_MONGOC=OFF
 
   #
   # MONGOC=OFF and CORDB=OFF start with no --database: the default is the one store built. CORDB=OFF's is

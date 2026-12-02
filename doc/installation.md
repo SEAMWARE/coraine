@@ -873,6 +873,29 @@ Without its index, a query of the last three kinds reads every row of the histor
 the indexed one does not.
 What they cost a write: [Performance](performance.md), "TimescaleDB: the write path".
 
+### MongoDB history (`--troe mongoc`)
+
+The temporal history in MongoDB, a database per tenant (`corh`, `corh-<tenant>`): the attribute instances
+in a time-series collection (`attrs`), the entity events in a plain one (`entities`). It may be the server
+of `--database mongoc` - its own databases, by `--troeName` - or another one.
+
+| Option | Default | Meaning |
+|--------|---------|---------|
+| `--troeHost` / `--troePort` | `localhost` / 27017 | the MongoDB server |
+| `--troeUser` / `--troePwd` | none / none | its user and password, percent-encoded (`--troePwd` is a secret: `GET /admin/config` shows `***`) |
+| `--troeURI` | none | the whole connection string (a replica set, TLS, `mongodb+srv://`); replaces the four above |
+| `--troeName` | `corh` | the database of the default tenant, and the prefix of the others |
+| `--troeConnectTimeout` | 30 | seconds a start waits for the server; past it the broker does not start |
+| `--troeInstanceCap` / `-troeCap` | 1000000 | instances per attribute a temporal query returns without `firstN` / `lastN` |
+
+    coraine --troe mongoc --troeSync                                  # state and history on localhost:27017
+    coraine --database corDB --troe mongoc --troeURI "mongodb+srv://coraine:pw@cluster0.example.net/"
+
+A request's history is written before the request returns - after its response, or before it with
+`--troeSync`, so that a temporal read that follows the response sees it. There are no writer threads and
+nothing is held in memory: while the server is down a write's history is lost, and logged. Options and
+the document layout: [Plugin: mongoc-troe](options.md#plugin-mongoc-troe-loaded-by-troe-mongoc).
+
 ### Environment variables
 
 **Every** command-line option can also be given as an environment variable, named

@@ -58,8 +58,8 @@ echo
 REGISTRATIONS=OFF: build ok, start ok, REGISTRATIONS=false SUBSCRIPTIONS=true
 SUBSCRIPTIONS=OFF: build ok, start ok, REGISTRATIONS=true SUBSCRIPTIONS=false
 REGISTRATIONS+SUBSCRIPTIONS=OFF: build ok, start ok, REGISTRATIONS=false SUBSCRIPTIONS=false
-MONGOC=OFF: build ok, start ok, REGISTRATIONS=true SUBSCRIPTIONS=true default=corDB database=corDB|ramDB troe=corDB|none|ramDB|timescale, refused: --database mongoc: yes
-CORDB=OFF: build ok, start ok, REGISTRATIONS=true SUBSCRIPTIONS=true default=mongoc database=mongoc troe=none|timescale, refused: --database corDB: yes, --database ramDB: yes, --troe ramDB: yes
+MONGOC=OFF: build ok, start ok, REGISTRATIONS=true SUBSCRIPTIONS=true default=corDB database=corDB|ramDB troe=corDB|mongoc|none|ramDB|timescale, refused: --database mongoc: yes
+CORDB=OFF: build ok, start ok, REGISTRATIONS=true SUBSCRIPTIONS=true default=mongoc database=mongoc troe=mongoc|none|timescale, refused: --database corDB: yes, --database ramDB: yes, --troe ramDB: yes
 ADMIN_API=OFF: build ok, start ok, REGISTRATIONS=true SUBSCRIPTIONS=true
 METRICS=OFF: build ok, start ok, REGISTRATIONS=true SUBSCRIPTIONS=true
 TRANSPORTS=OFF: build ok, start ok, REGISTRATIONS=true SUBSCRIPTIONS=true
@@ -84,8 +84,9 @@ DB_INDEXES=OFF: build ok, start ok, REGISTRATIONS=true SUBSCRIPTIONS=true
 PROBES=OFF: build ok, start ok, REGISTRATIONS=true SUBSCRIPTIONS=true
 LOG_LINES=OFF: build ok, start ok, REGISTRATIONS=true SUBSCRIPTIONS=true
 LOG_TRIM=OFF: build ok, start ok, REGISTRATIONS=true SUBSCRIPTIONS=true
-TROE_CORDB=OFF: build ok, start ok, REGISTRATIONS=true SUBSCRIPTIONS=true troe=none|timescale corDB-refused=1
-TROE_TIMESCALE=OFF: build ok, start ok, REGISTRATIONS=true SUBSCRIPTIONS=true troe=corDB|none
+TROE_CORDB=OFF: build ok, start ok, REGISTRATIONS=true SUBSCRIPTIONS=true troe=mongoc|none|timescale corDB-refused=1
+TROE_TIMESCALE=OFF: build ok, start ok, REGISTRATIONS=true SUBSCRIPTIONS=true troe=corDB|mongoc|none
+TROE_MONGOC=OFF: build ok, start ok, REGISTRATIONS=true SUBSCRIPTIONS=true troe=corDB|none|timescale
 
 
 --TEARDOWN--
