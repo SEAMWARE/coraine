@@ -1865,7 +1865,7 @@ tenant's name becomes one `_`, as timescale's - a snapshot's history is `<--troe
 first time it is used. In each:
 
 - `attrs` - a time-series collection, one document per attribute instance: time field `t` (the instance's
-  observedAt, else its modifiedAt), meta field `{e, a}` (entity id, attribute name) - one series per
+  modifiedAt: when it was written), meta field `{e, a}` (entity id, attribute name) - one series per
   attribute of an entity - granularity `minutes`; index `e_a_t` on `meta.e`, `meta.a`, `t`. The value is
   kept by its kind: a number in `vn`, a string in `vs`, anything else in `v`, an array also marked `va: true`.
   MongoDB refuses to index a field of a time-series collection that holds an array, and once such an index is
