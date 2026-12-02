@@ -44,6 +44,7 @@
 #include "shared/geoMatch.h"                              // geoMatch
 #include "currentState/mongoc/mongocBsonToTree.h"         // mongocBsonToTree
 
+#include "currentState/mongoc/mongocArrayBegin.h"         // mongocArrayBegin
 #include "temporal/mongoc/troeMongocGlobals.h"            // troeMongocInstanceCap
 #include "temporal/mongoc/troeMongocDoc.h"                // TroeMongocInst, troeMongocInstFromDoc
 #include "temporal/mongoc/troeMongocInit.h"               // TroeMongocConn, troeMongocConnGet
@@ -351,7 +352,7 @@ static void stringsInAppend(bson_t* filterP, const char* key, const char** vP, i
   bson_t arr;
 
   BSON_APPEND_DOCUMENT_BEGIN(filterP, key, &in);
-  BSON_APPEND_ARRAY_BEGIN(&in, "$in", &arr);
+  mongocArrayBegin(&in, "$in", -1, &arr);
 
   for (int ix = 0; ix < n; ix++)
   {
@@ -1432,7 +1433,7 @@ static Candidate* candidatesRead(TroeMongocConn* cP, TroeQueryFilter* fP, int* n
   const char* keyP;
 
   bson_init(&pipeline);
-  BSON_APPEND_ARRAY_BEGIN(&pipeline, "pipeline", &stages);
+  mongocArrayBegin(&pipeline, "pipeline", -1, &stages);
 
   int idN = vectorLength(fP->idV);
 
@@ -1447,7 +1448,7 @@ static Candidate* candidatesRead(TroeMongocConn* cP, TroeQueryFilter* fP, int* n
       bson_t andArr;
       bson_t one;
 
-      BSON_APPEND_ARRAY_BEGIN(&body, "$and", &andArr);
+      mongocArrayBegin(&body, "$and", -1, &andArr);
       BSON_APPEND_DOCUMENT_BEGIN(&andArr, "0", &one);
       stringsInAppend(&one, "e", (const char**) fP->idV, idN);
       bson_append_document_end(&andArr, &one);
@@ -1631,7 +1632,7 @@ static const char** withInstanceRead(TroeMongocConn* cP, TroeQueryFilter* fP, in
     bson_t orArr;
     bson_t one;
 
-    BSON_APPEND_ARRAY_BEGIN(&match, "$or", &orArr);
+    mongocArrayBegin(&match, "$or", -1, &orArr);
     BSON_APPEND_DOCUMENT_BEGIN(&orArr, "0", &one);
     stringsInAppend(&one, "d", dsV, n);
     bson_append_document_end(&orArr, &one);
