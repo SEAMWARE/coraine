@@ -1,0 +1,268 @@
+#
+# FILE            troe_mongoc_db_indexes.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# REQUIRE_FEATURE: DB_INDEXES
+#
+# Declared indexes of the history, --troe mongoc (COR_FEATURE_DB_INDEXES): an attribute whose q value terms an
+# index of the time-series collection attrs serves - declared at start (--troeValueIndexes) or through the
+# admin API (/admin/troeIndexes). Each declaration is three partial indexes of attrs, partial on the
+# attribute, in the history database of every tenant it covers - one per field a value is kept in: cor_n_<id>
+# { meta.a, vn } (a number), cor_t_<id> { meta.a, vs } (a string), cor_a_<id> { meta.a, va } (an array,
+# va: true). MongoDB refuses to index a time-series field that holds an array, and refuses every array later
+# written to an indexed one - so an array is kept in v, never indexed.
+#
+#   - --troeValueIndexes speed: its three indexes; GET /admin/troeIndexes lists it, by "troeValueIndexes"
+#   - the values by kind: a number in vn, a string in vs, an array in v with va: true
+#   - temporal queries with a q on speed: the indexes used (accesses), the entities as q says - an array by an
+#     element for ==, a range, a list; never for an ordering
+#   - POST a declaration: 201, Location; the same again 409; one narrowed to a type 409 (a history document
+#     holds no entity type); a bad body 400
+#   - a tenant whose history is opened now: the indexes of both declarations
+#   - an index made in the database on v: reported when its history is opened - it would refuse arrays
+#   - DELETE: one of --troeValueIndexes 409, an unknown 404, the admin API's 204 - its indexes dropped in
+#     every tenant
+#   - a restart without --troeValueIndexes: the admin API's declaration is still there, speed's indexes dropped
+#
+# REQUIRE_TROEDB: mongoc
+#
+--NAME--
+TRoE mongoc - declared indexes: --troeValueIndexes and /admin/troeIndexes, three per declaration, used by q
+
+--TAGS--
+troe mongoc admin cli q
+
+--INIT--
+corDbDrop
+corTroeInit
+coraineStart --apiPlugins admin --troe timescale --troeValueIndexes https://uri.etsi.org/ngsi-ld/default-context/speed
+
+--RUN--
+B=http://localhost:$CB_PORT
+D=https://uri.etsi.org/ngsi-ld/default-context/
+
+#
+# idx <db> - the declared indexes of attrs: name (the id as <id>), keys, partial filter
+#
+idx() {
+  corTroeMongosh "$1" 'db.attrs.getIndexes().filter(i => i.name.startsWith("cor_")).sort((x, y) => x.name < y.name ? -1 : 1).forEach(i => print(i.name, JSON.stringify(i.key), JSON.stringify(i.partialFilterExpression)))' | sed -e 's/cor_\([nta]\)_[0-9a-f]\{8\}/cor_\1_<id>/' -e "s|$D||g"
+}
+
+#
+# decls - GET /admin/troeIndexes, one line per declaration
+#
+decls() {
+  curl -s "$B/admin/troeIndexes" | jq -r '.[] | "\(.attribute // "-") tenant=\(.tenant // "-") by \(.declaredBy): " + ([.tenants[] | "[\(.tenant)] built=\(.built)"] | join(" "))'
+}
+
+#
+# accesses <attribute> - the times GET /admin/troeIndexes says the attribute's indexes were used, default tenant
+#
+accesses() {
+  curl -s "$B/admin/troeIndexes" | jq -r --arg a "$1" '[.[] | select(.attribute == $a) | .tenants[] | select(.tenant == "") | .accesses] | add // 0'
+}
+
+#
+# tq <q> - the ids of a temporal query with q, over the whole history
+#
+tq() {
+  echo "q=$1: $(curl -s -G "$B/ngsi-ld/v1/temporal/entities" --data-urlencode 'type=V' --data-urlencode "q=$1" --data-urlencode 'timerel=after' --data-urlencode 'timeAt=2000-01-01T00:00:00Z' --data-urlencode 'timeproperty=modifiedAt' --data-urlencode 'limit=100' --data-urlencode 'lastN=1' | jq -r '.[].id' | sort -V | paste -sd ' ')"
+}
+
+code() { curl -s -o /dev/null -w "%{http_code}\n" -H 'Content-Type: application/json' "$@"; }
+
+
+echo "01. --troeValueIndexes speed: its three indexes, listed by GET /admin/troeIndexes"
+echo "=============================================================================="
+idx $COR_TROE_DB
+decls
+echo
+echo
+
+
+echo "02. The values by kind: a number in vn, a string in vs, an array in v with va: true"
+echo "==================================================================================="
+for i in $(seq 1 200); do echo "{\"id\":\"urn:V$i\",\"type\":\"V\",\"speed\":{\"type\":\"Property\",\"value\":$i}}"; done | jq -s '. + [{"id":"urn:VA","type":"V","speed":{"type":"Property","value":[17,500]}}, {"id":"urn:VS","type":"V","speed":{"type":"Property","value":"fast"}}]' > /tmp/troeMongocIndexes.$$
+code -d @/tmp/troeMongocIndexes.$$ $B/ngsi-ld/v1/entityOperations/create
+rm -f /tmp/troeMongocIndexes.$$
+# The history is written after the response (the writers): its 202 instances of speed waited for, 60 s at most
+for i in $(seq 1 600); do
+  [ "$(corTroeMongosh $COR_TROE_DB "db.attrs.countDocuments({'meta.a': '${D}speed'})")" -ge 202 ] && break
+  sleep 0.1
+done
+corTroeMongosh $COR_TROE_DB 'db.attrs.find({"meta.e": {$in: ["urn:V17", "urn:VA", "urn:VS"]}}, {_id: 0, "meta.e": 1, vn: 1, vs: 1, v: 1, va: 1}).sort({"meta.e": 1}).forEach(d => print(EJSON.stringify(d, {relaxed: true})))'
+echo
+echo
+
+
+echo "03. q on speed: the indexes used; an array matches ==, a range, a list by an element, never an ordering"
+echo "======================================================================================================"
+before=$(accesses speed)
+tq 'speed==17'
+tq 'speed==16..18'
+tq 'speed==17,"fast"'
+tq 'speed>197'
+tq 'speed=="fast"'
+tq 'speed<2'
+after=$(accesses speed)
+[ "$after" -gt "$before" ] && echo "speed: used" || echo "speed: NOT used ($before -> $after)"
+echo
+echo
+
+
+echo "04. POST a declaration: 201, Location; the same again 409; one narrowed to a type 409; a bad body 400"
+echo "====================================================================================================="
+curl -s -i "$B/admin/troeIndexes" -H 'Content-Type: application/json' -d '{"attribute": "temp"}' | tr -d '\r' | sed -n '1p;s/^Location: \/admin\/troeIndexes\/[0-9a-f]\{8\}$/Location: \/admin\/troeIndexes\/<id>/p'
+code -d '{"attribute": "temp"}' $B/admin/troeIndexes
+curl -s "$B/admin/troeIndexes" -H 'Content-Type: application/json' -d '{"attribute": "temp", "type": "Room"}' | jq -r '"\(.status) \(.detail)"' | sed "s|$D||g"
+code -d '{"attr": "temp"}' $B/admin/troeIndexes
+idx $COR_TROE_DB
+decls
+echo
+echo
+
+
+echo "05. A tenant whose history is opened now: the indexes of both declarations"
+echo "=========================================================================="
+code -H 'NGSILD-Tenant: t1' -d '{"id":"urn:R1","type":"Room","temp":{"type":"Property","value":21}}' $B/ngsi-ld/v1/entities
+for i in $(seq 1 100); do
+  [ "$(idx $(corTroeChildDb t1) 2> /dev/null | grep -c '^cor_')" -ge 6 ] && break
+  sleep 0.1
+done
+idx $(corTroeChildDb t1)
+decls
+echo
+echo
+
+
+echo "06. An index made in the database on v: reported when its history is opened (a restart) - it would refuse arrays"
+echo "==============================================================================================================="
+corTroeMongosh $(corTroeChildDb t1) 'db.attrs.createIndex({"meta.a": 1, v: 1}, {name: "by_hand_v"})'
+coraineStop
+coraineStart --apiPlugins admin --troe timescale --troeValueIndexes https://uri.etsi.org/ngsi-ld/default-context/speed
+code -H 'NGSILD-Tenant: t1' -G --data-urlencode 'type=Room' $B/ngsi-ld/v1/temporal/entities -d 'timerel=after' -d 'timeAt=2000-01-01T00:00:00Z'
+grep -o "the index 'by_hand_v' is on 'v', which may hold an array.*is LOST" /tmp/coraine.CB.log | head -1
+corTroeMongosh $(corTroeChildDb t1) 'db.attrs.dropIndex("by_hand_v")'
+echo
+echo
+
+
+echo "07. DELETE: one of --troeValueIndexes 409, an unknown 404, the admin API's 204 - its indexes dropped in every tenant"
+echo "================================================================================================================"
+SPEED=$(curl -s "$B/admin/troeIndexes" | jq -r '.[] | select(.attribute == "speed") | .id')
+TEMP=$(curl -s "$B/admin/troeIndexes" | jq -r '.[] | select(.attribute == "temp") | .id')
+code -X DELETE $B/admin/troeIndexes/$SPEED
+code -X DELETE $B/admin/troeIndexes/00000000
+code -X DELETE $B/admin/troeIndexes/$TEMP
+idx $COR_TROE_DB
+idx $(corTroeChildDb t1)
+echo
+echo
+
+
+echo "08. A restart without --troeValueIndexes: the admin API's declaration is still there, speed's indexes dropped"
+echo "============================================================================================================="
+code -d '{"attribute": "temp"}' $B/admin/troeIndexes
+coraineStop
+coraineStart --apiPlugins admin --troe timescale
+decls
+idx $COR_TROE_DB
+echo
+echo
+
+
+--EXPECT--
+01. --troeValueIndexes speed: its three indexes, listed by GET /admin/troeIndexes
+==============================================================================
+cor_a_<id> {"meta.a":1,"va":1} {"meta.a":"speed","va":true}
+cor_n_<id> {"meta.a":1,"vn":1} {"meta.a":"speed"}
+cor_t_<id> {"meta.a":1,"vs":1} {"meta.a":"speed"}
+speed tenant=- by troeValueIndexes: [] built=true
+
+
+02. The values by kind: a number in vn, a string in vs, an array in v with va: true
+===================================================================================
+201
+{"meta":{"e":"urn:V17"},"vn":17}
+{"meta":{"e":"urn:VA"},"va":true,"v":[17,500]}
+{"meta":{"e":"urn:VS"},"vs":"fast"}
+
+
+03. q on speed: the indexes used; an array matches ==, a range, a list by an element, never an ordering
+======================================================================================================
+q=speed==17: urn:V17 urn:VA
+q=speed==16..18: urn:V16 urn:V17 urn:V18 urn:VA
+q=speed==17,"fast": urn:V17 urn:VA urn:VS
+q=speed>197: urn:V198 urn:V199 urn:V200
+q=speed=="fast": urn:VS
+q=speed<2: urn:V1
+speed: used
+
+
+04. POST a declaration: 201, Location; the same again 409; one narrowed to a type 409; a bad body 400
+=====================================================================================================
+HTTP/1.1 201 Created
+Location: /admin/troeIndexes/<id>
+409
+409 'temp': --troe mongoc's declared indexes take no entity type - the history documents hold none (the index covers the attribute of every type)
+400
+cor_a_<id> {"meta.a":1,"va":1} {"meta.a":"speed","va":true}
+cor_a_<id> {"meta.a":1,"va":1} {"meta.a":"temp","va":true}
+cor_n_<id> {"meta.a":1,"vn":1} {"meta.a":"speed"}
+cor_n_<id> {"meta.a":1,"vn":1} {"meta.a":"temp"}
+cor_t_<id> {"meta.a":1,"vs":1} {"meta.a":"speed"}
+cor_t_<id> {"meta.a":1,"vs":1} {"meta.a":"temp"}
+speed tenant=- by troeValueIndexes: [] built=true
+temp tenant=- by api: [] built=true
+
+
+05. A tenant whose history is opened now: the indexes of both declarations
+==========================================================================
+201
+cor_a_<id> {"meta.a":1,"va":1} {"meta.a":"speed","va":true}
+cor_a_<id> {"meta.a":1,"va":1} {"meta.a":"temp","va":true}
+cor_n_<id> {"meta.a":1,"vn":1} {"meta.a":"speed"}
+cor_n_<id> {"meta.a":1,"vn":1} {"meta.a":"temp"}
+cor_t_<id> {"meta.a":1,"vs":1} {"meta.a":"speed"}
+cor_t_<id> {"meta.a":1,"vs":1} {"meta.a":"temp"}
+speed tenant=- by troeValueIndexes: [] built=true [t1] built=true
+temp tenant=- by api: [] built=true [t1] built=true
+
+
+06. An index made in the database on v: reported when its history is opened (a restart) - it would refuse arrays
+===============================================================================================================
+by_hand_v
+200
+the index 'by_hand_v' is on 'v', which may hold an array - MongoDB refuses every array value written to an indexed field of a time-series collection: that history is LOST
+{ nIndexesWas: 9, ok: 1 }
+
+
+07. DELETE: one of --troeValueIndexes 409, an unknown 404, the admin API's 204 - its indexes dropped in every tenant
+================================================================================================================
+409
+404
+204
+cor_a_<id> {"meta.a":1,"va":1} {"meta.a":"speed","va":true}
+cor_n_<id> {"meta.a":1,"vn":1} {"meta.a":"speed"}
+cor_t_<id> {"meta.a":1,"vs":1} {"meta.a":"speed"}
+cor_a_<id> {"meta.a":1,"va":1} {"meta.a":"speed","va":true}
+cor_n_<id> {"meta.a":1,"vn":1} {"meta.a":"speed"}
+cor_t_<id> {"meta.a":1,"vs":1} {"meta.a":"speed"}
+
+
+08. A restart without --troeValueIndexes: the admin API's declaration is still there, speed's indexes dropped
+=============================================================================================================
+201
+temp tenant=- by api: [] built=true
+cor_a_<id> {"meta.a":1,"va":1} {"meta.a":"temp","va":true}
+cor_n_<id> {"meta.a":1,"vn":1} {"meta.a":"temp"}
+cor_t_<id> {"meta.a":1,"vs":1} {"meta.a":"temp"}
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop
+corTroeDrop
