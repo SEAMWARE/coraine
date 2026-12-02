@@ -1586,7 +1586,8 @@ ahead (a full disk, a file-size limit), a record that cannot be put in the log, 
 The flusher keeps 8 MiB of the log allocated ahead of its records, so a full disk is found before a write
 needs the room - unless more than 8 MiB is written between two of its runs. While paused, every write is
 refused before it is parsed: 503 `PersistenceUnavailable`, `Retry-After: 5`, detail `writes are refused
-until the broker can write its log again (paused for <N> s): <why>`; reads are served
+until the broker can write its log again (paused for <N> s): <why>` - a write that reaches the store as
+the pause begins is answered the same; reads are served
 ([A store that cannot write its log](installation.md#a-store-that-cannot-write-its-log)). A write already applied when the
 log failed is answered 503 as well: `the write is in the broker's memory but not in its log ...` or `a sync
 of the log to the disk failed, for this write's record or one before it ...` - with `request`, also the
@@ -1598,7 +1599,7 @@ once a second backing off to once every 16 s; a snapshot rolls the log and drops
 Once one succeeds for every such tenant the writes are served again - the writes answered 503 after
 they were applied are in that snapshot. A failure of the history log (`--troe corDB`) is repaired too:
 the history of each tenant whose history log failed is written anew from memory, as new segments that
-replace the old ones.
+replace the old ones ([corDB's persistence](https://github.com/SEAMWARE-cor/corDB/blob/main/doc/persistence.md) § 5).
 
 Given without `--dbDir` it stops the start: `corDB: --dbSync without --dbDir - the store is in RAM only, there is no disk for it to act on`.
 
