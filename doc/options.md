@@ -1132,8 +1132,8 @@ with each bridge: [DDS and ROS 2](dds.md), [The MQTT bridge](mqtt-bridge.md),
 `-br` · `CORAINE_BRIDGES` · String · no default - no bridge is loaded
 · values: a comma-separated list of bridge plugins, at most 8 - short names resolve to `/opt/seamware/plugins/bridge/<name>.so` (`$SEAMWARE_PLUGIN_DIR/bridge/<name>.so`), a name with a `/` is a path · plugin: core
 
-Loads the bridge plugins. `coraine -u` lists the ones installed (`cep`, `ckan`, `dds`, `loopback`, `modbus`,
-`mqtt`; `loopback` has no transport and serves the tests; `cep` neither - it is corCep's rule engine, in process:
+Loads the bridge plugins. `coraine -u` lists the ones installed (the image: `aas`, `cep`, `ckan`, `dds`,
+`loopback`, `modbus`, `mqtt`, and `opcua` when built with `OPCUA=on`; `loopback` has no transport and serves the tests; `cep` neither - it is corCep's rule engine, in process:
 [The rule engine in the broker](cep-plugin.md)). A plugin's own options are added to the
 command line and to `coraine -u` under `Bridge (<name>) plugin options:`. The transports are opened last
 in the startup, once everything else is up. `GET /version` lists the loaded bridges under `bridges`.
@@ -2030,6 +2030,10 @@ tenant's history database (`metadata`, `_id: "troeIndexes"`). Needs `COR_FEATURE
 Measured 2026-12-02 (MongoDB 8.2.12, 20 000 instances of one attribute, one an array): `vn == 5` reads 10
 buckets with the index, 10 000 without; a range 30; the array instances 1. The indexes take 248 KiB
 (`cor_n_`) and 20 KiB (`cor_a_`).
+An index holds a bucket's lowest and highest value, so it skips the buckets whose range misses the value:
+with each entity's values in a narrow range the pre-filter takes 1.9 ms instead of 5.7 (5 000 entities); with
+each spread over the whole range it skips none and costs 6-8 % of the request
+([Performance](performance.md#the-q-pre-filter-and-declared-indexes-of-the-mongodb-history)).
 
     coraine --database corDB --troe mongoc --troeValueIndexes https://example.org/speed
 
@@ -2680,8 +2684,9 @@ Profile-guided release: built instrumented, trained here on the measured request
 profile - what the coraine package and the image hold. A few minutes more than `--release`; needs `curl`,
 `wrk` and `python3` (`coraine-build: --pgo needs wrk`). The training's tools (corTestClient, corRequest) are
 built into `<dir>` first, and its output is kept in `<dir>/pgo.log`; a part of the training that fails
-stops the build (the profile would lack it). Not with `--http-server builtin`
-([Performance](performance.md)).
+stops the build (the profile would lack it). With `--http-server mhd` or `builtin`, not `both`: the training
+runs one server, so the other would be compiled as code never run
+([Performance](performance.md#profile-guided-make-pgo)).
 
     coraine-build --pgo --source ~/git /tmp/cb
 
@@ -2693,7 +2698,7 @@ no short form · no environment variable · String · default: no default - not 
 `--pgo` trained on your workload instead of the measured request shapes, and the knobs measured on it - the
 best kept in `<dir>/install/etc/tune.env` (`TUNE_DBLOCKPREFER`, `TUNE_ALLOCATOR`: the `--dbLockPrefer` and
 the allocator to preload). Needs what `--pgo` needs; a file that is not there:
-`coraine-build: --tune: no workload file '<file>'`. Not with `--http-server builtin`
+`coraine-build: --tune: no workload file '<file>'`. Not with `--http-server both`
 ([Extreme performance](extreme-performance.md#the-workload-file)).
 
     coraine-build --tune workload.json --source ~/git /tmp/cb
@@ -2726,9 +2731,9 @@ running one: `--httpServer`); `--http-server=<s>` too · tool: coraine-build
 The broker's HTTP server, or both. With `builtin` the switches that need libmicrohttpd are off -
 `POLICY_API`, so the broker built has no `--policyApiPort`. With `both` they are in, and the broker refuses
 to start one of them on the built-in server ([`--httpServer`](#--httpserver)). `--pgo` and `--tune` take
-`mhd` only: their training runs libmicrohttpd, and a `both` build's built-in server would be compiled as code
-never run (`coraine-build: --http-server both: not with --pgo yet (its training runs libmicrohttpd only - a
-both build's built-in server would be compiled as code never run)`). Another value:
+`mhd` or `builtin`: their training runs one server, so a `both` build's other one would be compiled as code
+never run (`coraine-build: --http-server both: not with --pgo yet (its training runs one server - the other
+would be compiled as code never run)`). Another value:
 `coraine-build: --http-server: '<s>' - mhd, builtin or both`; `both` from a source without it:
 `coraine-build: --http-server both: this source has no such build (coraine-build --list-http-servers)`
 ([Choosing the HTTP server](building-details.md#choosing-the-http-server)).
@@ -2748,8 +2753,8 @@ set, still decides. Another value: `coraine-build: --optimize: '<o>' - speed or 
 
 ### `--bridges`
 
-no short form · no environment variable · String · default: `mqtt,modbus`
-· values: comma-separated `mqtt`, `modbus`, `dds`, `ckan`, `opcua`, or `none`; `--bridges=<list>` too · tool: coraine-build
+no short form · no environment variable · String · default: `mqtt,modbus,cep`
+· values: comma-separated `mqtt`, `modbus`, `dds`, `ckan`, `opcua`, `aas`, `cep`, or `none`; `--bridges=<list>` too · tool: coraine-build
 
 The bridge plugins to build beside the broker, each from its own repository in the source, into
 `<dir>/install/plugins/bridge/` (the broker's own `loopback.so` is always built). A name that is not a bridge

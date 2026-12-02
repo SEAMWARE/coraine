@@ -2489,6 +2489,57 @@ Each run, off / on / on / off, history rows/s: `PATCH` of `speed` 97 444 / 95 37
 the fastest in all three scenarios, and the `PATCH` of `temp`, whose rows the indexes do not hold, loses more than
 the `PATCH` of `speed`: a difference of this size is within what the runs vary.
 
+### The q pre-filter and declared indexes of the MongoDB history
+
+`--troe mongoc` hands a temporal query's `q` value terms to MongoDB as a pre-filter: the entities whose history
+of the attribute holds a matching value, by the value fields `vn` (a number), `vs` (a string) and `va` / `v`
+(an array, by an element), one `$or` branch each. `q` then checks the entities the pre-filter returned. A
+declared attribute (`--troeValueIndexes`, [the option](options.md#--troevalueindexes-1)) adds three partial
+indexes on those fields. MongoDB keeps a time-series collection in buckets of an entity's instances of one
+attribute, and an index on a measurement field holds each bucket's lowest and highest value. So the index
+skips a bucket only when the value lies outside the bucket's range.
+
+2026-12-02, MongoDB 8.2.12 (container `mongo:8.2`, host network), the release build of coraine, `--database
+corDB --troe mongoc`; 5 000 entities of type `V`, 40 instances of `speed` each (one bucket an entity), written
+through `POST /ngsi-ld/v1/temporal/entities`. Each variant uses its own database, loaded with the same data
+(seeded random). The request: `GET /ngsi-ld/v1/temporal/entities?type=V&q=<q>&timerel=after&timeAt=
+2000-01-01T00:00:00Z&lastN=1&limit=100`, one kept-alive connection, 5 requests to warm and then 50 timed, the
+median in ms. The runs in the order A B C C B A, each the mean of its two runs (they differ by less than 3 %).
+A: main before the pre-filter (`4ca66e00`); B: with it (#654, `9510b605`); C: B and `--troeValueIndexes` on
+`speed`.
+
+**Each entity's values spread over the whole range**: 40 random integers 0..999. Every bucket's range covers
+any value, so the index narrows nothing.
+
+| `q` | A: no pre-filter | B: pre-filter | C: pre-filter + index | B / A | C / B |
+|---|---:|---:|---:|---:|---:|
+| `speed==517` (100 of 204 entities) | 442.4 | 212.4 | 228.9 | x0.48 | +7.8 % |
+| `speed==500..504` (100) | 421.1 | 220.9 | 235.1 | x0.52 | +6.4 % |
+| `speed>900` (100) | 364.7 | 205.8 | 218.2 | x0.56 | +6.0 % |
+
+**Each entity's values steady**: `e % 1000 ± 3` for entity `e`, so a bucket's range is 7 wide. B and C only,
+in the order B C C B.
+
+| `q` | B: pre-filter | C: pre-filter + index | C / B |
+|---|---:|---:|---:|
+| `speed==517` (35 entities) | 61.9 | 59.2 | -4.4 % |
+| `speed==500..504` (55) | 76.8 | 74.1 | -3.5 % |
+| `speed>900` (100) | 128.3 | 129.2 | +0.7 % |
+
+**The pre-filter alone** (`distinct("meta.e", <its $or>)` in mongosh, 50 times after 5, `speed==517`):
+
+| values | B: no index | C: the index |
+|---|---|---|
+| spread | 47.0 ms, 5 000 buckets read | 48.5 ms, 5 000 buckets and 5 000 index keys |
+| steady | 5.7 ms, 5 000 buckets | 1.9 ms, 35 buckets, 550 index keys |
+
+- **The pre-filter halves the request** (x0.48-x0.56) for each `q`. Before it, the broker read the history of
+  every entity of the type and checked `q` on it.
+- **The index's gain is in the pre-filter, 5.7 -> 1.9 ms**, when each entity's values stay in a narrow
+  range. The rest of the request (the history of the 100 entities on the page, 55-125 ms here) does not change.
+- **When each bucket's range covers the value, the index costs** an index key per bucket: 6-8 % of the request.
+- Its cost on the writes is not measured here.
+
 ### mongo-c-driver 2.5.7 against 2.2.2
 
 The same release build of coraine (`4ac22e50`), the driver swapped under the mongoc plugin (`LD_LIBRARY_PATH`;

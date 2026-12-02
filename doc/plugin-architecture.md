@@ -135,8 +135,9 @@ the **`SEAMWARE_PLUGIN_DIR`** environment variable
     ├── dds.so             # DDS, from corDdsBridge (not built by default)
     ├── modbus.so          # Modbus TCP, from corModbusBridge
     ├── mqtt.so            # MQTT, from corMqttBridge
-    ├── ckan.so            # CKAN, from corCkanBridge (coraine-build --bridges ckan)
-    ├── opcua.so           # OPC UA, from corOpcuaBridge (coraine-build --bridges opcua)
+    ├── ckan.so            # CKAN, from corCkanBridge
+    ├── aas.so             # Asset Administration Shell, from corAasBridge
+    ├── opcua.so           # OPC UA, from corOpcuaBridge (an image built with OPCUA=on, or coraine-build --bridges opcua)
     └── cep.so             # corCep's rule engine, in process (inproc://), from corCep
 ```
 
@@ -359,9 +360,10 @@ the headers — read these before writing a plugin:
 | **modbus** | Bridge | Modbus TCP registers and coils ↔ entity attributes: polled in, attribute writes out. Lives in [`corModbusBridge`](https://github.com/SEAMWARE-cor/corModbusBridge), libc only, ships in the ordinary image, loaded only on `--bridges modbus`. See [The Modbus bridge](modbus-bridge.md). |
 | **mqtt** | Bridge | MQTT, through libmosquitto. Delivers Subscription notifications to `mqtt://` and `mqtts://` endpoints (TS 104 243), which therefore need `--bridges mqtt` - without it such a Subscription is refused. Its Channels map MQTT topics to attributes, both ways. See [The MQTT bridge](mqtt-bridge.md). Lives in [`corMqttBridge`](https://github.com/SEAMWARE-cor/corMqttBridge); the broker itself does not link libmosquitto. |
 | **dds** | Bridge | DDS topics ↔ entity attributes, via eProsima's DDS Enabler. Lives in [`corDdsBridge`](https://github.com/SEAMWARE-cor/corDdsBridge) and ships in the ordinary image, loaded only on `--bridges dds`. It links 21.4 MiB over nine libraries against the broker's own 4.28 MiB over three; an image that carries it and never loads it costs that disk space and nothing else. |
-| **ckan** | Bridge | An open data portal's datasets (CKAN's API), discovered and read into entities through DataChannels. Lives in [`corCkanBridge`](https://github.com/SEAMWARE-cor/corCkanBridge), no library, built by `coraine-build --bridges ckan`. |
+| **ckan** | Bridge | An open data portal's datasets (CKAN's API), discovered and read into entities through DataChannels. Lives in [`corCkanBridge`](https://github.com/SEAMWARE-cor/corCkanBridge), no library, ships in the image, loaded only on `--bridges ckan`. |
+| **aas** | Bridge | An Asset Administration Shell server's shells and submodels as AssetChannels, its Operations as services. Lives in [`corAasBridge`](https://github.com/SEAMWARE-cor/corAasBridge), OpenSSL, ships in the image, loaded only on `--bridges aas`. See [AAS](aas.md). |
 | **cep** | Bridge | Not a transport: [corCep](https://github.com/SEAMWARE/corCep)'s rule engine, in process. It claims the notification scheme `inproc`; its subscriptions name `inproc://cep/notify/<secret>/<n>`, the broker matches every write against them as against any subscription and hands the notification over after the response - no HTTP. Its reads and actions are NGSI-LD requests to the broker (HTTP on 127.0.0.1 today). Built against the very cor-libs of the broker it is loaded into, by the corLibs umbrella; ships in the image, loaded only on `--bridges cep`. See [The rule engine in the broker](cep-plugin.md). |
-| **opcua** | Bridge | An OPC UA server, through open62541: its Variables as Channels (monitored in, Writes out), its Objects as AssetChannels - a model browsed into a graph of entities. Sign / SignAndEncrypt with certificates and a trust list, a user and password. Lives in [`corOpcuaBridge`](https://github.com/SEAMWARE-cor/corOpcuaBridge), built by `coraine-build --bridges opcua`. |
+| **opcua** | Bridge | An OPC UA server, through open62541: its Variables as Channels (monitored in, Writes out), its Objects as AssetChannels - a model browsed into a graph of entities. Sign / SignAndEncrypt with certificates and a trust list, a user and password. Lives in [`corOpcuaBridge`](https://github.com/SEAMWARE-cor/corOpcuaBridge), in an image built with `OPCUA=on` (it adds open62541), or `coraine-build --bridges opcua`. |
 
 ## Writing a new plugin (sketch)
 

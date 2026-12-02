@@ -93,7 +93,7 @@ for i in $(seq 1 600); do
   [ "$(corTroeMongosh $COR_TROE_DB "db.attrs.countDocuments({'meta.a': '${D}speed'})")" -ge 202 ] && break
   sleep 0.1
 done
-corTroeMongosh $COR_TROE_DB 'db.attrs.find({"meta.e": {$in: ["urn:V17", "urn:VA", "urn:VS"]}}, {_id: 0, "meta.e": 1, vn: 1, vs: 1, v: 1, va: 1}).sort({"meta.e": 1}).forEach(d => print(EJSON.stringify(d, {relaxed: true})))'
+corTroeMongosh $COR_TROE_DB 'db.attrs.find({"meta.e": {$in: ["urn:V17", "urn:VA", "urn:VS"]}}, {_id: 0, "meta.e": 1, vn: 1, vs: 1, v: 1, va: 1}).sort({"meta.e": 1}).forEach(d => { const o = {meta: d.meta}; for (const k of ["vn", "vs", "v", "va"]) if (k in d) o[k] = d[k]; print(EJSON.stringify(o, {relaxed: true})) })'
 echo
 echo
 
@@ -187,7 +187,7 @@ speed tenant=- by troeValueIndexes: [] built=true
 ===================================================================================
 201
 {"meta":{"e":"urn:V17"},"vn":17}
-{"meta":{"e":"urn:VA"},"va":true,"v":[17,500]}
+{"meta":{"e":"urn:VA"},"v":[17,500],"va":true}
 {"meta":{"e":"urn:VS"},"vs":"fast"}
 
 
