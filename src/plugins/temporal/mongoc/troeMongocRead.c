@@ -584,7 +584,8 @@ static int instAttrCompare(const void* a, const void* b)
 //
 // miniEntity - one instance as the current-state store holds an attribute: { attr: { datasetId: instance } }
 // - the form ldEntityMatchQ and the geo matcher read: the value under "value", observedAt in ns. Cloned:
-// the instance's own nodes are the answer's.
+// the instance's own nodes are the answer's. A deletion has no value for q (KZ 2026-12-02; the spec is
+// silent): an existence term matches it, no comparison does - "urn:ngsi-ld:null" is only how it is rendered.
 //
 static CorNode* miniEntity(TroeMongocInst* iP, CorAlloc* kaP)
 {
@@ -604,9 +605,7 @@ static CorNode* miniEntity(TroeMongocInst* iP, CorAlloc* kaP)
   default:                     corTreeChildAdd(instP, corTreeString(kaP, "type", "Property"));         break;
   }
 
-  if (troeMongocOpDeleted(iP))
-    corTreeChildAdd(instP, corTreeString(kaP, "value", "urn:ngsi-ld:null"));
-  else if (iP->valueP != NULL)
+  if ((troeMongocOpDeleted(iP) == false) && (iP->valueP != NULL))
   {
     CorNode* vP = corTreeClone(kaP, iP->valueP);
     ldNodeRename(vP, "value");
