@@ -1859,8 +1859,9 @@ bound, not a page size.
 
 The temporal history in MongoDB, through the MongoDB C driver (libmongoc v2) - `troe/temporal/mongoc.so`,
 not the current-state plugin of the same name. A database per tenant: `<--troeName>` for the default
-tenant, `<--troeName>-<tenant>` for each other one (every character outside `A-Z a-z 0-9 - _` in the
-tenant's name becomes `_`), created the first time it is used. In each:
+tenant, `<--troeName>-<tenant>` for each other one (every run of characters outside `a-z 0-9` in the
+tenant's name becomes one `_`, as timescale's - a snapshot's history is `<--troeName>-snap_<n>`), created the
+first time it is used. In each:
 
 - `attrs` - a time-series collection, one document per attribute instance: time field `t` (the instance's
   observedAt, else its modifiedAt), meta field `{e, a}` (entity id, attribute name) - one series per

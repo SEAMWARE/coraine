@@ -56,8 +56,9 @@ static char             uriString[1024];
 // -----------------------------------------------------------------------------
 //
 // dbNameFor - a tenant's history database: --troeName, and for a tenant other than the default
-// <troeName>-<tenant>, every character MongoDB does not take in a database name ('/', '\', '.', ' ',
-// '"', '$' ...) a '_'
+// <troeName>-<tenant>, the tenant's name as timescale's (timescalePool.c): every run of characters outside
+// a-z 0-9 one '_', none at either end - a snapshot's tenant "-_snap_3" is <troeName>-snap_3. A name with
+// nothing left is "_": never the default tenant's database.
 //
 static void dbNameFor(Tenant* tenantP, char* buf, int bufSize)
 {
@@ -69,17 +70,31 @@ static void dbNameFor(Tenant* tenantP, char* buf, int bufSize)
     return;
   }
 
-  int n = snprintf(buf, bufSize, "%s-", base);
+  char suffix[sizeof(((Tenant*) 0)->name)];
+  int  q       = 0;
+  bool lastSep = true;                                 // leading separators dropped
 
-  for (const char* s = tenantP->name; (*s != 0) && (n < bufSize - 1); s++)
+  for (const char* s = tenantP->name; (*s != 0) && (q < (int) sizeof(suffix) - 1); s++)
   {
-    char c  = *s;
-    bool ok = ((c >= 'a') && (c <= 'z')) || ((c >= 'A') && (c <= 'Z')) || ((c >= '0') && (c <= '9')) || (c == '-') || (c == '_');
+    char c = *s;
 
-    buf[n++] = ok ? c : '_';
+    if (((c >= 'a') && (c <= 'z')) || ((c >= '0') && (c <= '9')))
+    {
+      suffix[q++] = c;
+      lastSep     = false;
+    }
+    else if (lastSep == false)
+    {
+      suffix[q++] = '_';
+      lastSep     = true;
+    }
   }
 
-  buf[n] = 0;
+  while ((q > 0) && (suffix[q - 1] == '_'))
+    --q;
+  suffix[q] = 0;
+
+  snprintf(buf, bufSize, "%s-%s", base, (q > 0) ? suffix : "_");
 }
 
 
