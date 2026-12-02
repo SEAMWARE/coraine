@@ -186,8 +186,7 @@ settles on.
 
 ## Short term
 
--   **The MongoDB history, the rest** - `--troe mongoc`: the timepoint query on it, and the ETSI temporal
-    test cases run against it.
+-   **The MongoDB history, the rest** - `--troe mongoc`: the timepoint query on it.
 
 ## Medium term
 
