@@ -18,4 +18,5 @@ cp "$CORDB/obj/release/corDB.so"                     "$OUT/db/currentState/"
 [ -f "$SRC/currentState/mongoc/mongoc.so" ] && cp "$SRC/currentState/mongoc/mongoc.so" "$OUT/db/currentState/"
 cp "$SRC/temporal/none/none.so"                      "$OUT/troe/temporal/"
 [ -f "$SRC/temporal/timescale/timescale.so" ] && cp "$SRC/temporal/timescale/timescale.so" "$OUT/troe/temporal/"
+[ -f "$SRC/temporal/mongoc/mongoc.so" ] && cp "$SRC/temporal/mongoc/mongoc.so" "$OUT/troe/temporal/"
 exit 0

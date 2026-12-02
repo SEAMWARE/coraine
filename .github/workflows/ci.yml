@@ -260,6 +260,11 @@ jobs:
           #
           - { db: corDB,  name: 'troe-corDB', from: 1, to: 0, troeDb: 'corDB', tags: 'troe' }
           #
+          # --troe mongoc checked the same way: every --troe timescale test on the MongoDB time-series history
+          # (-troeDb mongoc), in the mongo service the shard has anyway - the TRoE tests only (~2.5 min)
+          #
+          - { db: corDB,  name: 'troe-mongoc', from: 1, to: 0, troeDb: 'mongoc', tags: 'troe' }
+          #
           # A broker built with both HTTP servers (COR_HTTP_SERVER=both): the tests tagged httpserver - --httpServer
           # choosing the one that serves, the refusals (http_server_select, http_server_refused); the other shards
           # build one server each, where those two do not run (~1 min of tests).

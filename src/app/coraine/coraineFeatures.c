@@ -71,6 +71,7 @@ const CoraineFeature coraineFeatures[] =
   { "LOG_TRIM",          COR_FEATURE_LOG_TRIM          },
   { "TROE_CORDB",        COR_FEATURE_TROE_CORDB        },
   { "TROE_TIMESCALE",    COR_FEATURE_TROE_TIMESCALE    },
+  { "TROE_MONGOC",       COR_FEATURE_TROE_MONGOC       },
   { NULL,                false                         }
 };
 
@@ -98,6 +99,9 @@ const CorainePlugin coraineBuiltPlugins[] =
 #endif
 #if COR_FEATURE_TROE_TIMESCALE
   { "temporal",     "timescale" },
+#endif
+#if COR_FEATURE_TROE_MONGOC
+  { "temporal",     "mongoc"    },
 #endif
 #if COR_FEATURE_ADMIN_API
   { "api",          "admin"     },

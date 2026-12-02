@@ -70,7 +70,7 @@ buildDependent() {
 # its options could not be checked
 #
 brokerListed=""
-for args in "-db mongoc" "-db corDB" "-db corDB --troe timescale" "-db corDB --auth fdsc" "-db corDB --auth oidc"; do
+for args in "-db mongoc" "-db corDB" "-db corDB --troe timescale" "-db corDB --troe mongoc" "-db corDB --auth fdsc" "-db corDB --auth oidc"; do
   out=$(env -u SEAMWARE_PLUGIN_DIR "$broker" -u $args 2>&1)
   echo "$out" | grep -q -E "^[a-zA-Z]+ plugin '[^']*' .*: not found" && problem "coraine $args: a plugin is not found - its options are not checked"
   brokerListed="$brokerListed"$'\n'"$(echo "$out" | grep -o -E '\[--[A-Za-z][A-Za-z0-9-]*' | sed 's/^\[//')"

@@ -1,0 +1,63 @@
+//
+// FILE            troeMongocRegister.c
+//
+// AUTHOR          Ken Zangelin
+//
+// Copyright 2026 Seamware
+// SPDX-License-Identifier: Apache-2.0
+//
+// Plugin entry point - --troe mongoc: the temporal history in MongoDB, its attribute instances in a
+// time-series collection (troeMongocInit.c)
+//
+#define PLUGIN_VERSION "0.1.0"
+
+#include <stddef.h>                                       // NULL
+
+#include "troe/TroeDriver.h"                              // TroeDriver
+#include "shared/dbPluginAbi.h"                           // dbPluginAbiBrokerCheck
+
+#include "temporal/mongoc/troeMongocGlobals.h"            // troeMongocArgV
+#include "temporal/mongoc/troeMongocInit.h"               // troeMongocInit, troeMongocClose, troeMongocTenantDrop, troeMongocPing
+#include "temporal/mongoc/troeMongocWrite.h"              // troeMongocEventList
+#include "temporal/mongoc/troeMongocRead.h"               // troeMongocEntityTemporalRetrieve, troeMongocEntityTemporalQuery
+#include "temporal/mongoc/troeMongocHistoryWrite.h"       // troeMongocEntityTemporal*
+
+
+
+// -----------------------------------------------------------------------------
+//
+// troeRegister -
+//
+// The events of a request are recorded by eventList before it returns - after the response (or before
+// it, --troeSync) - and an import's the same way: no historyImport of its own.
+//
+void troeRegister(TroeDriver* driverP)
+{
+  dbPluginAbiBrokerCheck("TRoE");                     // exits on a broker built against another interface
+
+  driverP->alias                        = "mongoc";
+  driverP->version                      = PLUGIN_VERSION;
+  driverP->args                         = troeMongocArgV;
+  driverP->init                         = troeMongocInit;
+  driverP->close                        = troeMongocClose;
+  driverP->tenantSetup                  = NULL;       // a tenant's database is set up on its first use
+  driverP->tenantDrop                   = troeMongocTenantDrop;
+  driverP->migrate                      = NULL;
+  driverP->entityEvent                  = NULL;
+  driverP->attrEvent                    = NULL;
+  driverP->eventList                    = troeMongocEventList;
+  driverP->historyImport                = NULL;
+  driverP->entityTemporalQuery          = troeMongocEntityTemporalQuery;
+  driverP->entityTemporalRetrieve       = troeMongocEntityTemporalRetrieve;
+  driverP->entityTemporalDelete         = troeMongocEntityTemporalDelete;
+  driverP->entityTemporalAttrDelete     = troeMongocEntityTemporalAttrDelete;
+  driverP->entityTemporalCreate         = troeMongocEntityTemporalCreate;
+  driverP->entityTemporalAttrsAdd       = troeMongocEntityTemporalAttrsAdd;
+  driverP->entityTemporalInstanceModify = troeMongocEntityTemporalInstanceModify;
+  driverP->entityTemporalInstanceDelete = troeMongocEntityTemporalInstanceDelete;
+  driverP->versionInfo                  = NULL;
+  driverP->dumpInfo                     = NULL;
+#if COR_FEATURE_HEALTH
+  driverP->ping                         = troeMongocPing;   // the health port's pinger
+#endif
+}

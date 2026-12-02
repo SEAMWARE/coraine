@@ -16,6 +16,7 @@
 # The copies (plugin, file, heading levels down, the link base):
 #   mongoc     src/plugins/currentState/mongoc/README.md
 #   timescale  src/plugins/temporal/timescale/README.md
+#   mongoc-troe src/plugins/temporal/mongoc/README.md
 #   oidc       doc/authorization.md (§ 8.1)
 #   fdsc       doc/authorization.md (§ 3.1)
 #   corDB      ../corDB/README.md - the corDB repository beside this one; written when it is there, never
@@ -41,6 +42,7 @@ GITHUB_DOC="https://github.com/SEAMWARE/coraine/blob/main/doc/"
 COPIES="
 mongoc     src/plugins/currentState/mongoc/README.md       0       ../../../../doc/      yes
 timescale  src/plugins/temporal/timescale/README.md        0       ../../../../doc/      yes
+mongoc-troe src/plugins/temporal/mongoc/README.md          0       ../../../../doc/      yes
 oidc       doc/authorization.md                            1       -                     yes
 fdsc       doc/authorization.md                            1       -                     yes
 corDB      ../corDB/README.md                              0       $GITHUB_DOC           no

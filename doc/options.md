@@ -46,6 +46,7 @@ options, and its options are also documented with the plugin.
 - [Plugin: mongoc - loaded by `--database mongoc` (the default)](#plugin-mongoc-loaded-by-database-mongoc-the-default) - 9
 - [Plugin: corDB - loaded by `--database corDB`](#plugin-cordb-loaded-by-database-cordb) - 8
 - [Plugin: timescale - loaded by `--troe timescale`](#plugin-timescale-loaded-by-troe-timescale) - 12
+- [Plugin: mongoc-troe - loaded by `--troe mongoc`](#plugin-mongoc-troe-loaded-by-troe-mongoc) - 8
 - [Plugin: oidc - loaded by `--auth oidc`](#plugin-oidc-loaded-by-auth-oidc) - 13
 - [Plugin: fdsc - loaded by `--auth fdsc`](#plugin-fdsc-loaded-by-auth-fdsc) - 13
 
@@ -53,7 +54,8 @@ Each plugin's entries are also in the plugin's own doc, copied from here by `too
 entry is changed here, and CI fails while a copy differs: mongoc's
 [README](https://github.com/SEAMWARE/coraine/blob/main/src/plugins/currentState/mongoc/README.md), corDB's
 [README](https://github.com/SEAMWARE-cor/corDB/blob/main/README.md#options) (written, not checked - another
-repository), timescale's [README](https://github.com/SEAMWARE/coraine/blob/main/src/plugins/temporal/timescale/README.md), oidc's and fdsc's in
+repository), timescale's [README](https://github.com/SEAMWARE/coraine/blob/main/src/plugins/temporal/timescale/README.md), mongoc-troe's
+[README](https://github.com/SEAMWARE/coraine/blob/main/src/plugins/temporal/mongoc/README.md), oidc's and fdsc's in
 [Authorization](authorization.md) (§ 8.1, § 3.1).
 
 ## The programs beside the broker
@@ -132,7 +134,7 @@ nothing - the broker starts.
     # httpServer: mhd
     # httpServers: mhd
     # optimize: speed
-    # plugins: db=corDB,mongoc,ramDB troe=corDB,none,ramDB,timescale api=admin auth=fdsc,oidc bridges=cep,loopback,modbus,mqtt transports=ws
+    # plugins: db=corDB,mongoc,ramDB troe=corDB,mongoc,none,ramDB,timescale api=admin auth=fdsc,oidc bridges=cep,loopback,modbus,mqtt transports=ws
 
 ### `--verbose`
 
@@ -1263,7 +1265,7 @@ An option of another plugin is an unknown option: `coraine --database ramDB --db
 ### `--troe`
 
 `-troe` · `CORAINE_TROE` · String · default: `none`
-· values: `none`, `timescale`, `corDB`, `ramDB`, or a path to a `.so` · plugin: core
+· values: `none`, `timescale`, `mongoc`, `corDB`, `ramDB`, or a path to a `.so` · plugin: core
 
 The temporal history (TRoE - Temporal Representation of Entities): what the Temporal API
 (`/ngsi-ld/v1/temporal/...`) reads. A short name is resolved to `<plugin dir>/troe/temporal/<name>.so`;
@@ -1272,6 +1274,9 @@ The temporal history (TRoE - Temporal Representation of Entities): what the Temp
 - `none` - no history. The temporal API has nothing to answer from.
 - `timescale` - PostgreSQL, with TimescaleDB when the extension is there, a database per tenant
   ([Plugin: timescale](#plugin-timescale-loaded-by-troe-timescale)). Works with any `--database`.
+- `mongoc` - MongoDB, the attribute instances in a time-series collection, a database per tenant
+  ([Plugin: mongoc-troe](#plugin-mongoc-troe-loaded-by-troe-mongoc)). Works with any `--database`; with
+  `--database mongoc` it can be the same server, in databases of its own (`--troeName`).
 - `corDB` - the history inside the corDB store: the same lock, the same log, on disk with `--dbDir`. It is
   not a plugin file of its own: it is the current-state plugin's, so it needs `--database corDB`. With
   another store the start is refused:
@@ -1289,6 +1294,7 @@ A plugin that is not there stops the start:
 
     coraine --database corDB --troe corDB --dbDir /var/lib/coraine   # one process, state + history on disk
     coraine --database corDB --troe timescale --troeHost pg
+    coraine --troe mongoc --troeHost mongo --dbHost mongo           # state and history on one MongoDB
 
 ### `--troeSync`
 
@@ -1580,7 +1586,8 @@ ahead (a full disk, a file-size limit), a record that cannot be put in the log, 
 The flusher keeps 8 MiB of the log allocated ahead of its records, so a full disk is found before a write
 needs the room - unless more than 8 MiB is written between two of its runs. While paused, every write is
 refused before it is parsed: 503 `PersistenceUnavailable`, `Retry-After: 5`, detail `writes are refused
-until the broker can write its log again (paused for <N> s): <why>`; reads are served
+until the broker can write its log again (paused for <N> s): <why>` - a write that reaches the store as
+the pause begins is answered the same; reads are served
 ([A store that cannot write its log](installation.md#a-store-that-cannot-write-its-log)). A write already applied when the
 log failed is answered 503 as well: `the write is in the broker's memory but not in its log ...` or `a sync
 of the log to the disk failed, for this write's record or one before it ...` - with `request`, also the
@@ -1592,7 +1599,7 @@ once a second backing off to once every 16 s; a snapshot rolls the log and drops
 Once one succeeds for every such tenant the writes are served again - the writes answered 503 after
 they were applied are in that snapshot. A failure of the history log (`--troe corDB`) is repaired too:
 the history of each tenant whose history log failed is written anew from memory, as new segments that
-replace the old ones.
+replace the old ones ([corDB's persistence](https://github.com/SEAMWARE-cor/corDB/blob/main/doc/persistence.md) § 5).
 
 Given without `--dbDir` it stops the start: `corDB: --dbSync without --dbDir - the store is in RAM only, there is no disk for it to act on`.
 
@@ -1847,6 +1854,113 @@ rel="intervalafter"` header for the next - as corDB's option of the same name. T
 bound, not a page size.
 
     coraine --database corDB --troe timescale --troeInstanceCap 1000
+
+## Plugin: mongoc-troe - loaded by `--troe mongoc`
+
+The temporal history in MongoDB, through the MongoDB C driver (libmongoc v2) - `troe/temporal/mongoc.so`,
+not the current-state plugin of the same name. A database per tenant: `<--troeName>` for the default
+tenant, `<--troeName>-<tenant>` for each other one (every character outside `A-Z a-z 0-9 - _` in the
+tenant's name becomes `_`), created the first time it is used. In each:
+
+- `attrs` - a time-series collection, one document per attribute instance: time field `t` (the instance's
+  observedAt, else its modifiedAt), meta field `{e, a}` (entity id, attribute name) - one series per
+  attribute of an entity - granularity `minutes`; index `e_a_t` on `meta.e`, `meta.a`, `t`.
+- `entities` - one document per entity event (created, replaced, deleted) with the entity's types; index
+  `e_at`.
+
+A request's history is written before it returns - after its response, or before it with `--troeSync` -
+one unordered `insertMany` per collection. There are no writer threads and nothing is held: a write the
+server refuses or cannot take loses that request's history, and is logged. The query filters MongoDB
+evaluates are the entity, the attributes, the time window and the operation; `q`, the geo-query, the
+per-attribute pages (`lastN`, `firstN`, `offsetN`) and the response's byte budget are evaluated by the
+broker on what it reads. A temporal aggregation is computed by the broker. Modifying an instance
+(`PATCH .../attrs/{attr}/{instanceId}`) writes it anew and deletes the old document after it - a time-series
+collection does not update a document by a field outside its meta field; a failure in between leaves the
+instance twice, never lost.
+
+Works with any `--database`. Measured 2026-11-30 (MongoDB 8.2.12, one million instances, a benchmark of the
+two document models, not of this plugin): the time-series collection takes 19 MiB of disk against 133-161
+MiB for a plain collection of the same documents with its indexes (7x less), and is written 8x slower (11-12
+k instances/s against 91 k/s); reads of a whole history the same (1.5 ms), `lastN` 2x slower (3.3 against 1.6
+ms), a window of a type 4x slower (47 against 12 ms), with `q` faster (6.3 against 9.5 ms).
+
+### `--troeHost`
+
+`-troeHost` · `CORAINE_TROEHOST` · String · default: `localhost`
+· values: a host name or IP address · plugin: mongoc-troe
+
+The MongoDB server's host. With `--troePort` it makes the URI `mongodb://<troeHost>:<troePort>`. Not used
+when `--troeURI` is given.
+
+    coraine --troe mongoc --troeHost mongo-history
+
+### `--troePort`
+
+`-troePort` · `CORAINE_TROEPORT` · UShort · default: `27017`
+· values: 1-65535 · plugin: mongoc-troe
+
+The MongoDB server's TCP port, MongoDB's own default. Not used when `--troeURI` is given.
+
+### `--troeUser`
+
+`-troeUser` · `CORAINE_TROEUSER` · String · no default - no user: the connection is not authenticated
+· values: a MongoDB user name · plugin: mongoc-troe
+
+The user the broker authenticates as, used only together with `--troePwd`: both given, the URI is
+`mongodb://<troeUser>:<troePwd>@<troeHost>:<troePort>`. Percent-encoded as [`--dbUser`](#--dbuser) is: the
+broker passes it as it is. Not used when `--troeURI` is given.
+
+### `--troePwd`
+
+`-troePwd` · `CORAINE_TROEPWD` · String · no default - no password: `--troeUser` is ignored
+· values: the password · plugin: mongoc-troe
+
+The password of `--troeUser`, percent-encoded. A secret: `GET /admin/config` shows its value as `"***"`;
+given as `CORAINE_TROEPWD` it is not on the command line.
+
+    CORAINE_TROEUSER=coraine CORAINE_TROEPWD="$(cat /run/secrets/mongo)" coraine --troe mongoc --troeHost mongo
+
+### `--troeURI`
+
+`-troeURI` · `CORAINE_TROEURI` · String · no default - the URI is built from `--troeHost`, `--troePort`, `--troeUser`, `--troePwd`
+· values: a MongoDB connection string (`mongodb://...`, `mongodb+srv://...`) · plugin: mongoc-troe
+
+The whole connection string, passed to the driver as it is: several hosts, a replica set, TLS, an
+authentication database. Given, `--troeHost`, `--troePort`, `--troeUser` and `--troePwd` are not used; the
+database names still come from `--troeName`. A secret, as a URI may carry a password: `GET /admin/config`
+shows `"***"`.
+
+    coraine --troe mongoc --troeURI "mongodb+srv://coraine:pw@cluster0.example.net/"
+
+### `--troeName`
+
+`-troeName` · `CORAINE_TROENAME` · String · default: `corh`
+· values: a MongoDB database name · plugin: mongoc-troe
+
+The database of the default tenant's history, and the prefix of the others: tenant `t1` is in `corh-t1`.
+On the server of `--database mongoc` it must differ from `--dbName` (default `cor`). Every broker that
+writes the same history - the instances of a [High Availability](high-availability.md) set - uses the same
+name.
+
+### `--troeConnectTimeout`
+
+`-troeConnectTimeout` · `CORAINE_TROECONNECTTIMEOUT` · Int · default: `30`
+· values: 1-3600 (seconds) · plugin: mongoc-troe
+
+How long a start waits for the server (the driver's `serverSelectionTimeoutMS`). Past it the broker does
+not start (exit code 1):
+
+    $ coraine --database corDB --troe mongoc --troePort 19999 --troeConnectTimeout 1
+    E: ... troeMongocInit: mongoc TRoE: mongodb://localhost:19999 cannot be reached (1 s, --troeConnectTimeout): No suitable servers found: ...
+
+### `--troeInstanceCap`
+
+`-troeCap` · `CORAINE_TROEINSTANCECAP` · Int · default: `1000000`
+· values: 1-1000000 · plugin: mongoc-troe
+
+The most instances per Attribute a temporal retrieve or query returns when it has no `lastN` or `firstN`
+(§ 6.4.7.3); more there: a `200` with the first page and a `Link: <...?offsetN=<cap>>; rel="intervalafter"`
+header for the next - as [`--troeInstanceCap`](#--troeinstancecap) of `--troe corDB`.
 
 ## Plugin: oidc - loaded by `--auth oidc`
 

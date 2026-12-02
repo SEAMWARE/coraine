@@ -164,6 +164,19 @@ void troeDeferAttrEventsFromMerge(Tenant*         tenantP,
     if (attrName == NULL)
       continue;
 
+    //
+    // The entity's own members are no Attributes: a batch upsert/update reports its "type" as
+    // modified (the body carries it), and a history of it would be an Attribute named "type" -
+    // the same members troeDeferRemovedByReplace skips (scope is recorded, as an Attribute's history)
+    //
+    CorNode nameNode;
+    memset(&nameNode, 0, sizeof(nameNode));
+    nameNode.name = (char*) attrName;
+
+    CorTerm term = ldTermId(&nameNode);
+    if ((term == CorTermId) || (term == CorTermType) || (term == CorTermCreatedAt) || (term == CorTermModifiedAt) || (attrName[0] == '@') || (strcmp(attrName, "_id") == 0))
+      continue;
+
     CorNode* attrSnapshot = NULL;
     if (mergedEntity != NULL)
       attrSnapshot = corTreeLookup(mergedEntity, attrName);

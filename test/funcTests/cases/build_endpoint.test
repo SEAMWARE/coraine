@@ -49,7 +49,7 @@
 #     and REQUIRE_DB keeps the test off a corDB run. What `loaded` reports is
 #     not DB-specific, so covering one of the two is covering the mechanism.
 #
-# REQUIRE_FEATURE: MONGOC ADMIN_API CORDB TROE_CORDB AUTH TRANSPORTS
+# REQUIRE_FEATURE: MONGOC ADMIN_API CORDB TROE_CORDB TROE_MONGOC AUTH TRANSPORTS
 # REQUIRE_DB: mongoc
 #
 # The body pinned is a broker's with one HTTP server - httpServers one long; a broker built with both is
@@ -155,6 +155,7 @@ Content-Length: REGEX([0-9]+)
     "TIMEPOINT": REGEX([a-z]+),
     "TRANSPORTS": REGEX([a-z]+),
     "TROE_CORDB": REGEX([a-z]+),
+    "TROE_MONGOC": REGEX([a-z]+),
     "TROE_TIMESCALE": REGEX([a-z]+)
   },
   "plugins": {
@@ -178,6 +179,10 @@ Content-Length: REGEX([0-9]+)
       {
         "kind": "temporal",
         "name": "timescale"
+      },
+      {
+        "kind": "temporal",
+        "name": "mongoc"
       },
       {
         "kind": "api",
@@ -296,6 +301,7 @@ Content-Length: REGEX([0-9]+)
     "TIMEPOINT": REGEX([a-z]+),
     "TRANSPORTS": REGEX([a-z]+),
     "TROE_CORDB": REGEX([a-z]+),
+    "TROE_MONGOC": REGEX([a-z]+),
     "TROE_TIMESCALE": REGEX([a-z]+)
   },
   "plugins": {
@@ -319,6 +325,10 @@ Content-Length: REGEX([0-9]+)
       {
         "kind": "temporal",
         "name": "timescale"
+      },
+      {
+        "kind": "temporal",
+        "name": "mongoc"
       },
       {
         "kind": "api",
