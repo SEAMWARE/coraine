@@ -479,6 +479,8 @@ fi
 if [ "$CORDB" = 0 ] && { [ "$MODE" = pgo ] || [ "$MODE" = tune ]; }; then
   die "--features CORDB=OFF: not with --$MODE (its training runs the broker on corDB)"
 fi
+# c³'s Compile page finds "not with both: their training" in the usage text (--http-server, above) and only
+# then offers --pgo / --tune with builtin: reword that phrase and c³ greys them out again - tell c³ first
 if [ "$HTTP_SERVER" = both ] && { [ "$MODE" = pgo ] || [ "$MODE" = tune ]; }; then
   die "--http-server both: not with --$MODE yet (its training runs one server - the other would be compiled as code never run)"
 fi
