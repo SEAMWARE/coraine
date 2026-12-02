@@ -19,10 +19,13 @@
 #include "corAlloc/corAlloc.h"                            // corAlloc
 #include "corTree/CorNode.h"                              // CorNode
 #include "corTree/corTreeLookup.h"                        // corTreeLookup
+#include "corTree/corTreeBuilder.h"                       // corTreeObject, corTreeString, corTreeInteger, corTreeChildAdd
+#include "corTree/corTreeClone.h"                         // corTreeClone
 
 #include "corNgsild/ldAttrTypeDetect.h"                   // ldAttrTypeDetect
 #include "corNgsild/ldCheckDateTime.h"                    // ldIsoToNanoseconds
-#include "corNgsild/ldTermId.h"                           // ldTermId, CorTerm*
+#include "corNgsild/ldTermId.h"                           // ldTermId, CorTerm*, ldNodeRename
+#include "corNgsild/LdAttrType.h"                         // LdAttr*
 
 #include "currentState/mongoc/mongocTreeToBson.h"         // mongocNodeAppend
 #include "currentState/mongoc/mongocBsonToTree.h"         // mongocBsonToTree
@@ -334,4 +337,47 @@ const char* troeMongocInstanceIdNew(CorAlloc* kaP)
   *p = 0;
 
   return idP;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// troeMongocInstToDbModel - see troeMongocDoc.h
+//
+CorNode* troeMongocInstToDbModel(TroeMongocInst* iP, CorAlloc* kaP)
+{
+  CorNode* instP = corTreeObject(kaP, (iP->datasetId != NULL) ? iP->datasetId : "@none");
+
+  switch (iP->kind)
+  {
+  case LdAttrRelationship:     corTreeChildAdd(instP, corTreeString(kaP, "type", "Relationship"));     break;
+  case LdAttrGeoProperty:      corTreeChildAdd(instP, corTreeString(kaP, "type", "GeoProperty"));      break;
+  case LdAttrLanguageProperty: corTreeChildAdd(instP, corTreeString(kaP, "type", "LanguageProperty")); break;
+  case LdAttrVocabProperty:    corTreeChildAdd(instP, corTreeString(kaP, "type", "VocabProperty"));    break;
+  case LdAttrListProperty:     corTreeChildAdd(instP, corTreeString(kaP, "type", "ListProperty"));     break;
+  case LdAttrListRelationship: corTreeChildAdd(instP, corTreeString(kaP, "type", "ListRelationship")); break;
+  case LdAttrJsonProperty:     corTreeChildAdd(instP, corTreeString(kaP, "type", "JsonProperty"));     break;
+  default:                     corTreeChildAdd(instP, corTreeString(kaP, "type", "Property"));         break;
+  }
+
+  if ((troeMongocOpDeleted(iP) == false) && (iP->valueP != NULL))
+  {
+    CorNode* vP = corTreeClone(kaP, iP->valueP);
+    ldNodeRename(vP, "value");
+    corTreeChildAdd(instP, vP);
+  }
+
+  if (iP->observedAtNs != 0)
+    corTreeChildAdd(instP, corTreeInteger(kaP, "observedAt", iP->observedAtNs));
+  corTreeChildAdd(instP, corTreeInteger(kaP, "createdAt",  iP->createdAtNs));
+  corTreeChildAdd(instP, corTreeInteger(kaP, "modifiedAt", iP->modifiedAtNs));
+
+  if (iP->subAttrsP != NULL)
+  {
+    for (CorNode* sP = iP->subAttrsP->value.head; sP != NULL; sP = sP->next)
+      corTreeChildAdd(instP, corTreeClone(kaP, sP));
+  }
+
+  return instP;
 }

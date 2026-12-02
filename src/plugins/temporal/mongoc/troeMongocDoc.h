@@ -99,4 +99,14 @@ extern bool troeMongocOpDeleted(const TroeMongocInst* iP);
 //
 extern const char* troeMongocInstanceIdNew(CorAlloc* kaP);
 
+// -----------------------------------------------------------------------------
+//
+// troeMongocInstToDbModel - *iP as the store holds an instance (the DB model: its type, its value under
+// "value" - none for a deletion - observedAt, createdAt, modifiedAt in ns, its sub-attributes), named by its
+// datasetId ("@none": the default instance). Cloned into kaP: *iP's nodes are left as they are.
+//
+extern CorNode* troeMongocInstToDbModel(TroeMongocInst* iP, CorAlloc* kaP);
+
+
+
 #endif  // TEMPORAL_MONGOC_TROEMONGOCDOC_H_

@@ -1,0 +1,601 @@
+#
+# FILE            troe_mongoc_timepoint_entity.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# REQUIRE_TROEDB: mongoc
+# REQUIRE_FEATURE: TIMEPOINT
+#
+# timepoint_entity.test on the MongoDB history (--troe mongoc): the same steps, the same answers - but for the
+# order of an attribute's instances (steps 15, 16): the default instance first, then by datasetId. The MongoDB
+# history keeps no order of an entity's members; corDB's answer has the order they were written in.
+#
+# GET /temporal/timepoint/entities/{id}?timeAt= - the entity AS IT WAS at timeAt (system time: what the broker
+# held then), from the MongoDB history, rendered as GET /entities/{id} renders it. One entity through its life -
+# created, updated, an attribute deleted, deleted, created again - asked about between the steps. The times are
+# taken by the test itself, between the writes.
+#
+--NAME--
+Timepoint retrieve on the MongoDB history - an entity as it was at timeAt: before and after an update, an attribute delete, a delete and a create again
+--TAGS--
+troe temporal timepoint
+--INIT--
+corDbDrop
+corTroeInit
+coraineStart --troe timescale
+--RUN--
+#
+# at - now, as an ISO 8601 UTC time to the microsecond, between two short sleeps: a time between two writes.
+# Not date's %N: uutils' date drops its leading zeros (0.048 s printed as .48...).
+#
+at() { sleep 0.05; python3 -c 'import datetime; print(datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ"))'; sleep 0.05; }
+
+T0=$(at)
+
+echo "01. Create E1 - speed 10, name a"
+echo "================================"
+corCurl --url /ngsi-ld/v1/entities --payload '{ "id": "urn:ngsi-ld:T:E1", "type": "T", "speed": { "type": "Property", "value": 10 }, "name": { "type": "Property", "value": "a" } }'
+echo
+echo
+T1=$(at)
+
+echo "02. PATCH speed 20"
+echo "=================="
+corCurl --url /ngsi-ld/v1/entities/urn:ngsi-ld:T:E1/attrs -X PATCH --payload '{ "speed": { "type": "Property", "value": 20 } }'
+echo
+echo
+T2=$(at)
+
+echo "03. DELETE the attribute name"
+echo "============================="
+corCurl --url /ngsi-ld/v1/entities/urn:ngsi-ld:T:E1/attrs/name -X DELETE
+echo
+echo
+T3=$(at)
+
+echo "04. DELETE E1"
+echo "============="
+corCurl --url /ngsi-ld/v1/entities/urn:ngsi-ld:T:E1 -X DELETE
+echo
+echo
+T4=$(at)
+
+echo "05. Create E1 again - speed 99 only"
+echo "==================================="
+corCurl --url /ngsi-ld/v1/entities --payload '{ "id": "urn:ngsi-ld:T:E1", "type": "T", "speed": { "type": "Property", "value": 99 } }'
+echo
+echo
+T5=$(at)
+
+echo "06. At T0, before E1 was created - 404"
+echo "======================================"
+corCurl --url /ngsi-ld/v1/temporal/timepoint/entities/urn:ngsi-ld:T:E1 --urlParams "timeAt=$T0"
+echo
+echo
+
+echo "07. At T1 - speed 10, name a"
+echo "============================"
+corCurl --url /ngsi-ld/v1/temporal/timepoint/entities/urn:ngsi-ld:T:E1 --urlParams "timeAt=$T1"
+echo
+echo
+
+echo "08. At T2 - speed 20, name a"
+echo "============================"
+corCurl --url /ngsi-ld/v1/temporal/timepoint/entities/urn:ngsi-ld:T:E1 --urlParams "timeAt=$T2"
+echo
+echo
+
+echo "09. At T3 - speed 20, no name"
+echo "============================="
+corCurl --url /ngsi-ld/v1/temporal/timepoint/entities/urn:ngsi-ld:T:E1 --urlParams "timeAt=$T3"
+echo
+echo
+
+echo "10. At T4, while E1 was deleted - 404"
+echo "====================================="
+corCurl --url /ngsi-ld/v1/temporal/timepoint/entities/urn:ngsi-ld:T:E1 --urlParams "timeAt=$T4"
+echo
+echo
+
+echo "11. At T5 - speed 99: the earlier life's name does not come back"
+echo "================================================================"
+corCurl --url /ngsi-ld/v1/temporal/timepoint/entities/urn:ngsi-ld:T:E1 --urlParams "timeAt=$T5"
+echo
+echo
+
+echo "12. At T2, concise, pick speed - the Core API's own rendering"
+echo "============================================================="
+corCurl --url /ngsi-ld/v1/temporal/timepoint/entities/urn:ngsi-ld:T:E1 --urlParams "timeAt=$T2&options=concise&pick=speed"
+echo
+echo
+
+echo "13. At T1, sysAttrs - the createdAt of the life T1 is in"
+echo "========================================================"
+corCurl --url /ngsi-ld/v1/temporal/timepoint/entities/urn:ngsi-ld:T:E1 --urlParams "timeAt=$T1&options=sysAttrs&pick=speed"
+echo
+echo
+
+echo "14. E2 with two instances of temp (default and urn:ds:a); then urn:ds:a updated to 7"
+echo "====================================================================================="
+corCurl --url /ngsi-ld/v1/entities --payload '{ "id": "urn:ngsi-ld:T:E2", "type": "T", "temp": [ { "type": "Property", "value": 1, "datasetId": "urn:ds:a" }, { "type": "Property", "value": 2 } ] }'
+echo
+T6=$(at)
+corCurl --url /ngsi-ld/v1/entities/urn:ngsi-ld:T:E2/attrs -X PATCH --payload '{ "temp": { "type": "Property", "value": 7, "datasetId": "urn:ds:a" } }'
+echo
+echo
+T7=$(at)
+
+echo "15. E2 at T6 - temp 1 (urn:ds:a) and 2"
+echo "======================================"
+corCurl --url /ngsi-ld/v1/temporal/timepoint/entities/urn:ngsi-ld:T:E2 --urlParams "timeAt=$T6"
+echo
+echo
+
+echo "16. E2 at T7 - temp 7 (urn:ds:a) and 2"
+echo "======================================"
+corCurl --url /ngsi-ld/v1/temporal/timepoint/entities/urn:ngsi-ld:T:E2 --urlParams "timeAt=$T7"
+echo
+echo
+
+echo "17. No timeAt - 400"
+echo "==================="
+corCurl --url /ngsi-ld/v1/temporal/timepoint/entities/urn:ngsi-ld:T:E1
+echo
+echo
+
+echo "18. timeAt=yesterday - 400"
+echo "=========================="
+corCurl --url /ngsi-ld/v1/temporal/timepoint/entities/urn:ngsi-ld:T:E1 --urlParams "timeAt=yesterday"
+echo
+echo
+
+echo "19. join - not a timepoint parameter (the linked entities would be today's): 400"
+echo "================================================================================"
+corCurl --url /ngsi-ld/v1/temporal/timepoint/entities/urn:ngsi-ld:T:E1 --urlParams "timeAt=$T5&join=flat"
+echo
+echo
+
+
+echo "20. E3 - every kind of attribute; its GET answers kept at T8"
+echo "=============================================================="
+corCurl --url /ngsi-ld/v1/entities --payload '{ "id": "urn:ngsi-ld:T:E3", "type": "T", "rel": { "type": "Relationship", "object": "urn:ngsi-ld:T:E1" }, "lp": { "type": "LanguageProperty", "languageMap": { "en": "hi", "es": "hola" } }, "loc": { "type": "GeoProperty", "value": { "type": "Point", "coordinates": [ 1.5, 2.5 ] } }, "temp": { "type": "Property", "value": 21.5, "observedAt": "2026-01-02T03:04:05.678Z", "accuracy": { "type": "Property", "value": 0.5 } }, "count": { "type": "Property", "value": 3 } }'
+echo
+T8=$(at)
+corCurl --url /ngsi-ld/v1/entities/urn:ngsi-ld:T:E3 > /tmp/tpMongoc.get8
+corCurl --url /ngsi-ld/v1/entities/urn:ngsi-ld:T:E3 --urlParams "options=sysAttrs" > /tmp/tpMongoc.get8s
+echo
+echo
+
+
+echo "21. PUT E3 - temp only; its GET answers kept at T9"
+echo "=================================================="
+corCurl --url /ngsi-ld/v1/entities/urn:ngsi-ld:T:E3 -X PUT --payload '{ "id": "urn:ngsi-ld:T:E3", "type": "T", "temp": { "type": "Property", "value": 22 } }'
+echo
+T9=$(at)
+corCurl --url /ngsi-ld/v1/entities/urn:ngsi-ld:T:E3 > /tmp/tpMongoc.get9
+corCurl --url /ngsi-ld/v1/entities/urn:ngsi-ld:T:E3 --urlParams "options=sysAttrs" > /tmp/tpMongoc.get9s
+echo
+echo
+
+
+echo "22. E3 at T8 and at T9 - what GET /entities/E3 answered then, sysAttrs too"
+echo "=========================================================================="
+same() {   # <label> <GET answer> <timepoint answer>: their bodies
+  sed -n '/^{/,$p' "$2" > /tmp/tpMongoc.a
+  sed -n '/^{/,$p' "$3" > /tmp/tpMongoc.b
+  if [ -s /tmp/tpMongoc.a ] && cmp -s /tmp/tpMongoc.a /tmp/tpMongoc.b; then echo "$1: identical"; else echo "$1:"; diff /tmp/tpMongoc.a /tmp/tpMongoc.b; fi
+}
+corCurl --url /ngsi-ld/v1/temporal/timepoint/entities/urn:ngsi-ld:T:E3 --urlParams "timeAt=$T8" > /tmp/tpMongoc.tp8
+corCurl --url /ngsi-ld/v1/temporal/timepoint/entities/urn:ngsi-ld:T:E3 --urlParams "timeAt=$T8&options=sysAttrs" > /tmp/tpMongoc.tp8s
+corCurl --url /ngsi-ld/v1/temporal/timepoint/entities/urn:ngsi-ld:T:E3 --urlParams "timeAt=$T9" > /tmp/tpMongoc.tp9
+corCurl --url /ngsi-ld/v1/temporal/timepoint/entities/urn:ngsi-ld:T:E3 --urlParams "timeAt=$T9&options=sysAttrs" > /tmp/tpMongoc.tp9s
+same "T8" /tmp/tpMongoc.get8 /tmp/tpMongoc.tp8
+same "T8, sysAttrs" /tmp/tpMongoc.get8s /tmp/tpMongoc.tp8s
+same "T9 (after the PUT)" /tmp/tpMongoc.get9 /tmp/tpMongoc.tp9
+same "T9, sysAttrs" /tmp/tpMongoc.get9s /tmp/tpMongoc.tp9s
+echo "attributes at T8: $(grep -c '"type": "\(Relationship\|LanguageProperty\|GeoProperty\|Property\)"' /tmp/tpMongoc.tp8) typed members, at T9: $(grep -o '"[a-z]*": {' /tmp/tpMongoc.tp9 | tr '\n' ' ')"
+rm -f /tmp/tpMongoc.*
+echo
+echo
+
+
+echo "23. A timepoint query - not on the MongoDB history: 422"
+echo "======================================================="
+corCurl --url /ngsi-ld/v1/temporal/timepoint/entities --urlParams "type=T&timeAt=$T9"
+echo
+echo
+
+
+echo "24. E4 with a and b, deleted, created again with a only - at T10, b (of the earlier life) is not there"
+echo "===================================================================================================="
+corCurl --url /ngsi-ld/v1/entities --payload '{ "id": "urn:ngsi-ld:T:E4", "type": "T", "a": { "type": "Property", "value": 1 }, "b": { "type": "Property", "value": 2 } }' | head -1
+corCurl --url /ngsi-ld/v1/entities/urn:ngsi-ld:T:E4 -X DELETE | head -1
+corCurl --url /ngsi-ld/v1/entities --payload '{ "id": "urn:ngsi-ld:T:E4", "type": "T", "a": { "type": "Property", "value": 3 } }' | head -1
+T10=$(at)
+corCurl --url /ngsi-ld/v1/temporal/timepoint/entities/urn:ngsi-ld:T:E4 --urlParams "timeAt=$T10"
+echo
+echo
+
+
+--EXPECT--
+01. Create E1 - speed 10, name a
+================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/entities/urn:ngsi-ld:T:E1
+Content-Length: 0
+
+
+
+
+02. PATCH speed 20
+==================
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+
+
+03. DELETE the attribute name
+=============================
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+
+
+04. DELETE E1
+=============
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+
+
+05. Create E1 again - speed 99 only
+===================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/entities/urn:ngsi-ld:T:E1
+Content-Length: 0
+
+
+
+
+06. At T0, before E1 was created - 404
+======================================
+HTTP/1.1 404 Not Found
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 168
+
+{
+  "detail": "entity 'urn:ngsi-ld:T:E1' not found",
+  "status": 404,
+  "title": "Entity not found",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/ResourceNotFound"
+}
+
+
+
+07. At T1 - speed 10, name a
+============================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 162
+
+{
+  "id": "urn:ngsi-ld:T:E1",
+  "name": {
+    "type": "Property",
+    "value": "a"
+  },
+  "speed": {
+    "type": "Property",
+    "value": 10
+  },
+  "type": "T"
+}
+
+
+
+08. At T2 - speed 20, name a
+============================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 162
+
+{
+  "id": "urn:ngsi-ld:T:E1",
+  "name": {
+    "type": "Property",
+    "value": "a"
+  },
+  "speed": {
+    "type": "Property",
+    "value": 20
+  },
+  "type": "T"
+}
+
+
+
+09. At T3 - speed 20, no name
+=============================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 104
+
+{
+  "id": "urn:ngsi-ld:T:E1",
+  "speed": {
+    "type": "Property",
+    "value": 20
+  },
+  "type": "T"
+}
+
+
+
+10. At T4, while E1 was deleted - 404
+=====================================
+HTTP/1.1 404 Not Found
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 168
+
+{
+  "detail": "entity 'urn:ngsi-ld:T:E1' not found",
+  "status": 404,
+  "title": "Entity not found",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/ResourceNotFound"
+}
+
+
+
+11. At T5 - speed 99: the earlier life's name does not come back
+================================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 104
+
+{
+  "id": "urn:ngsi-ld:T:E1",
+  "speed": {
+    "type": "Property",
+    "value": 99
+  },
+  "type": "T"
+}
+
+
+
+12. At T2, concise, pick speed - the Core API's own rendering
+=============================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 18
+
+{
+  "speed": 20
+}
+
+
+
+13. At T1, sysAttrs - the createdAt of the life T1 is in
+========================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: REGEX(\d+)
+
+{
+  "speed": {
+    "createdAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+    "modifiedAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+    "type": "Property",
+    "value": 10
+  }
+}
+
+
+
+14. E2 with two instances of temp (default and urn:ds:a); then urn:ds:a updated to 7
+=====================================================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/entities/urn:ngsi-ld:T:E2
+Content-Length: 0
+
+
+
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+
+
+15. E2 at T6 - temp 1 (urn:ds:a) and 2
+======================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 205
+
+{
+  "id": "urn:ngsi-ld:T:E2",
+  "temp": [
+    {
+      "type": "Property",
+      "value": 2
+    },
+    {
+      "datasetId": "urn:ds:a",
+      "type": "Property",
+      "value": 1
+    }
+  ],
+  "type": "T"
+}
+
+
+
+16. E2 at T7 - temp 7 (urn:ds:a) and 2
+======================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 205
+
+{
+  "id": "urn:ngsi-ld:T:E2",
+  "temp": [
+    {
+      "type": "Property",
+      "value": 2
+    },
+    {
+      "datasetId": "urn:ds:a",
+      "type": "Property",
+      "value": 7
+    }
+  ],
+  "type": "T"
+}
+
+
+
+17. No timeAt - 400
+===================
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 198
+
+{
+  "detail": "timeAt is mandatory - the point in time the entities are as they were",
+  "status": 400,
+  "title": "Missing timeAt",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+
+18. timeAt=yesterday - 400
+==========================
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 189
+
+{
+  "detail": "timeAt is not a valid ISO 8601 DateTime: 'yesterday'",
+  "status": 400,
+  "title": "Invalid temporal query",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+
+19. join - not a timepoint parameter (the linked entities would be today's): 400
+================================================================================
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 169
+
+{
+  "detail": "Unknown/unsupported URL parameter: join",
+  "status": 400,
+  "title": "Invalid Request",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/InvalidRequest"
+}
+
+
+
+20. E3 - every kind of attribute; its GET answers kept at T8
+==============================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/entities/urn:ngsi-ld:T:E3
+Content-Length: 0
+
+
+
+
+
+21. PUT E3 - temp only; its GET answers kept at T9
+==================================================
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+
+
+
+22. E3 at T8 and at T9 - what GET /entities/E3 answered then, sysAttrs too
+==========================================================================
+T8: identical
+T8, sysAttrs: identical
+T9 (after the PUT): identical
+T9, sysAttrs: identical
+attributes at T8: 6 typed members, at T9: "temp": { 
+
+
+23. A timepoint query - not on the MongoDB history: 422
+=======================================================
+HTTP/1.1 422 Unprocessable Content
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 209
+
+{
+  "detail": "TRoE plugin 'mongoc' does not implement 'entities at a point in time'",
+  "status": 422,
+  "title": "TRoE Not Available",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/OperationNotSupported"
+}
+
+
+
+24. E4 with a and b, deleted, created again with a only - at T10, b (of the earlier life) is not there
+====================================================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 204 No Content
+HTTP/1.1 201 Created
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 99
+
+{
+  "a": {
+    "type": "Property",
+    "value": 3
+  },
+  "id": "urn:ngsi-ld:T:E4",
+  "type": "T"
+}
+
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop
+corTroeDrop

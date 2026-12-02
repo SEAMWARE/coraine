@@ -24,6 +24,9 @@
 #include "temporal/mongoc/troeMongocWrite.h"              // troeMongocEventList
 #include "temporal/mongoc/troeMongocWriter.h"             // troeMongocHistoryStatus
 #include "temporal/mongoc/troeMongocRead.h"               // troeMongocEntityTemporalRetrieve, troeMongocEntityTemporalQuery
+#if COR_FEATURE_TIMEPOINT
+#include "temporal/mongoc/troeMongocTimepoint.h"          // troeMongocTimepointRetrieve
+#endif
 #include "temporal/mongoc/troeMongocHistoryWrite.h"       // troeMongocEntityTemporal*
 
 
@@ -62,6 +65,9 @@ void troeRegister(TroeDriver* driverP)
   driverP->versionInfo                  = NULL;
   driverP->dumpInfo                     = NULL;
   driverP->historyStatus                = troeMongocHistoryStatus;  // the health report: recording, held, lost
+#if COR_FEATURE_TIMEPOINT
+  driverP->entityAtRetrieve             = troeMongocTimepointRetrieve;   // the timepoint retrieve; no timepoint query (entityAtQuery NULL)
+#endif
 #if COR_FEATURE_DB_INDEXES
   driverP->indexList                    = troeMongocValueIndexList;     // /admin/troeIndexes
   driverP->indexAdd                     = troeMongocValueIndexAdd;

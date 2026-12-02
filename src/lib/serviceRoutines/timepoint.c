@@ -11,7 +11,8 @@
 // What differs from the Core API's retrieve and query, and only that:
 //   - timeAt is mandatory (400 without it; an invalid one is refused where it is parsed)
 //   - the entities are the TRoE's history at timeAt (troe.entityAtRetrieve / entityAtQuery): a TRoE
-//     without them answers as for any temporal operation it lacks
+//     without the one a resource needs answers as for any temporal operation it lacks (--troe mongoc has
+//     the retrieve, not the query)
 //   - local only: a registration's source is not asked - the timepoint operations are not distributed (yet)
 //   - not on a Snapshot (NGSILD-Snapshot): a Snapshot is frozen values, a timepoint the history's
 //   - no automatic EntityMap: its later pages would read today's entities (getEntities.c)
@@ -55,7 +56,9 @@
 //
 // timepointStart - what every timepoint resource checks before the Core API routine runs; false: answered
 //
-static bool timepointStart(void)
+// query: a query resource (troe.entityAtQuery), else the retrieve (troe.entityAtRetrieve)
+//
+static bool timepointStart(bool query)
 {
   if ((corNgsild.timeAt == NULL) || (corNgsild.timeAtNs == 0))
   {
@@ -63,7 +66,13 @@ static bool timepointStart(void)
     return false;
   }
 
-  if ((troe.entityAtRetrieve == NULL) || (troe.entityAtQuery == NULL))
+  if ((query == true) && (troe.entityAtQuery == NULL))
+  {
+    troeNotAvailable("entities at a point in time");
+    return false;
+  }
+
+  if ((query == false) && (troe.entityAtRetrieve == NULL))
   {
     troeNotAvailable("entity at a point in time");
     return false;
@@ -92,7 +101,7 @@ static bool timepointStart(void)
 //
 bool getEntityTimepoint(void)
 {
-  if (timepointStart() == false)
+  if (timepointStart(false) == false)
     return true;
 
   return getEntity();
@@ -106,7 +115,7 @@ bool getEntityTimepoint(void)
 //
 bool getEntitiesTimepoint(void)
 {
-  if (timepointStart() == false)
+  if (timepointStart(true) == false)
     return true;
 
   return getEntities();
@@ -128,7 +137,7 @@ bool postEntityBatchQueryTimepoint(void)
     return true;
 #endif
 
-  if (timepointStart() == false)
+  if (timepointStart(true) == false)
     return true;
 
   return getEntities();
