@@ -1,0 +1,712 @@
+#
+# FILE            troe_mongoc_aggregation_pushdown.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# REQUIRE_TROEDB: mongoc
+#
+# § 4.5.20 aggregatedValues of a multi-entity query, --troe mongoc: aggregated BY MONGODB (one $group per
+# entity, attribute and bucket for the whole page) when that gives the answer the broker's own aggregation
+# gives - else the instances, aggregated by the broker. troe_timescale_aggregation_pushdown, which also runs
+# on mongoc, holds the answers against the broker's; this test shows WHERE each query is aggregated: MongoDB's
+# profiler counts the aggregations of the history whose pipeline sums the squares (the pushdown's - no other
+# read of the history has one). Each query MongoDB aggregates is asked again with firstN = a large cap, which
+# keeps the aggregation in the broker without changing what it aggregates: the two answers are identical.
+#
+#   urn:V1  speed 10 20 30 40 in two hours, moving true/false/true
+#   urn:V2  speed in two datasets (the default and urn:ds:gps)
+#
+# The queries:
+#   - every method per PT1H: MongoDB
+#   - q on moving, attrs=speed: the answer holds no instance q filters - MongoDB
+#   - datasetId=urn:ds:gps: MongoDB, only those instances
+#   - q on speed: the answer carries the speed instances that meet q - the broker
+#   - a calendar period (P1M): no constant width - the broker
+#
+--NAME--
+TRoE mongoc - aggregatedValues aggregated by MongoDB when the answer is the broker's
+
+--TAGS--
+troe mongoc temporal aggregation
+
+--INIT--
+corDbDrop
+corTroeInit
+coraineStart --troe timescale
+
+--RUN--
+pushdowns() { corTroeMongosh $COR_TROE_DB 'print("pushdowns:", db.system.profile.find({"command.aggregate": "attrs"}).toArray().filter(p => JSON.stringify(p.command.pipeline).includes("sumsq")).length)'; }
+
+echo "01. Seed urn:V1 and urn:V2 (type Vehicle); the profiler on"
+echo "==========================================================="
+payload='{
+  "id":   "urn:V1",
+  "type": "Vehicle",
+  "speed":[
+    {"type":"Property","value":10,"observedAt":"2026-04-28T10:00:00Z"},
+    {"type":"Property","value":20,"observedAt":"2026-04-28T10:30:00Z"},
+    {"type":"Property","value":30,"observedAt":"2026-04-28T11:00:00Z"},
+    {"type":"Property","value":40,"observedAt":"2026-04-28T11:45:00Z"}
+  ],
+  "moving":[
+    {"type":"Property","value":true,"observedAt":"2026-04-28T10:10:00Z"},
+    {"type":"Property","value":false,"observedAt":"2026-04-28T10:20:00Z"},
+    {"type":"Property","value":true,"observedAt":"2026-04-28T11:10:00Z"}
+  ]
+}'
+corCurl --url /ngsi-ld/v1/temporal/entities --payload "$payload"
+payload='{
+  "id":   "urn:V2",
+  "type": "Vehicle",
+  "speed":[
+    {"type":"Property","value":5,"observedAt":"2026-04-28T10:05:00Z"},
+    {"type":"Property","value":7,"observedAt":"2026-04-28T10:15:00Z","datasetId":"urn:ds:gps"},
+    {"type":"Property","value":5,"observedAt":"2026-04-28T11:05:00Z","datasetId":"urn:ds:gps"}
+  ]
+}'
+corCurl --url /ngsi-ld/v1/temporal/entities --payload "$payload"
+corTroeMongosh $COR_TROE_DB 'print("profiling:", db.setProfilingLevel(2).ok)'
+pushdowns
+echo
+echo
+
+
+W='type=Vehicle&timerel=between&timeAt=2026-04-28T10:00:00Z&endTimeAt=2026-04-28T11:50:00Z&format=aggregatedValues'
+
+echo "02. Every method per PT1H - MongoDB"
+echo "==================================="
+corCurl --url "/ngsi-ld/v1/temporal/entities?$W&aggrMethods=totalCount,distinctCount,sum,sumsq,avg,min,max,stddev&aggrPeriodDuration=PT1H"
+pushdowns
+echo
+echo
+
+
+echo "03. q on moving, attrs=speed - MongoDB; the same by the broker: identical"
+echo "========================================================================="
+corCurl --url "/ngsi-ld/v1/temporal/entities?$W&aggrMethods=sum,max&aggrPeriodDuration=PT1H&attrs=speed&q=moving==false"
+pushdowns
+corCurl --url "/ngsi-ld/v1/temporal/entities?$W&aggrMethods=sum,max&aggrPeriodDuration=PT1H&attrs=speed&q=moving==false&firstN=1000000"
+pushdowns
+echo
+echo
+
+
+echo "04. datasetId=urn:ds:gps - MongoDB, those instances only; the same by the broker: identical"
+echo "==========================================================================================="
+corCurl --url "/ngsi-ld/v1/temporal/entities?$W&aggrMethods=totalCount,sum&aggrPeriodDuration=PT1H&datasetId=urn:ds:gps"
+pushdowns
+corCurl --url "/ngsi-ld/v1/temporal/entities?$W&aggrMethods=totalCount,sum&aggrPeriodDuration=PT1H&datasetId=urn:ds:gps&firstN=1000000"
+pushdowns
+echo
+echo
+
+
+echo "05. q on speed - the broker (the answer holds only the speed instances that meet q)"
+echo "==================================================================================="
+corCurl --url "/ngsi-ld/v1/temporal/entities?$W&aggrMethods=totalCount,sum&aggrPeriodDuration=PT1H&attrs=speed&q=speed>15"
+pushdowns
+echo
+echo
+
+
+echo "06. A calendar period (P1M) - the broker"
+echo "========================================"
+corCurl --url "/ngsi-ld/v1/temporal/entities?$W&aggrMethods=totalCount&aggrPeriodDuration=P1M&attrs=speed"
+pushdowns
+echo
+echo
+
+
+--EXPECT--
+01. Seed urn:V1 and urn:V2 (type Vehicle); the profiler on
+===========================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/temporal/entities/urn:V1
+Content-Length: REGEX(\d+)
+
+
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/temporal/entities/urn:V2
+Content-Length: REGEX(\d+)
+
+
+profiling: 1
+pushdowns: 0
+
+
+02. Every method per PT1H - MongoDB
+===================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: REGEX(\d+)
+
+[
+  {
+    "id": "urn:V1",
+    "moving": {
+      "avg": [
+        [
+          0.5,
+          "2026-04-28T10:00:00Z",
+          "2026-04-28T11:00:00Z"
+        ],
+        [
+          1,
+          "2026-04-28T11:00:00Z",
+          "2026-04-28T11:50:00Z"
+        ]
+      ],
+      "distinctCount": [
+        [
+          2,
+          "2026-04-28T10:00:00Z",
+          "2026-04-28T11:00:00Z"
+        ],
+        [
+          1,
+          "2026-04-28T11:00:00Z",
+          "2026-04-28T11:50:00Z"
+        ]
+      ],
+      "max": [
+        [
+          1,
+          "2026-04-28T10:00:00Z",
+          "2026-04-28T11:00:00Z"
+        ],
+        [
+          1,
+          "2026-04-28T11:00:00Z",
+          "2026-04-28T11:50:00Z"
+        ]
+      ],
+      "min": [
+        [
+          0,
+          "2026-04-28T10:00:00Z",
+          "2026-04-28T11:00:00Z"
+        ],
+        [
+          1,
+          "2026-04-28T11:00:00Z",
+          "2026-04-28T11:50:00Z"
+        ]
+      ],
+      "stddev": [
+        [
+          0.5,
+          "2026-04-28T10:00:00Z",
+          "2026-04-28T11:00:00Z"
+        ]
+      ],
+      "sum": [
+        [
+          1,
+          "2026-04-28T10:00:00Z",
+          "2026-04-28T11:00:00Z"
+        ],
+        [
+          1,
+          "2026-04-28T11:00:00Z",
+          "2026-04-28T11:50:00Z"
+        ]
+      ],
+      "sumsq": [
+        [
+          1,
+          "2026-04-28T10:00:00Z",
+          "2026-04-28T11:00:00Z"
+        ],
+        [
+          1,
+          "2026-04-28T11:00:00Z",
+          "2026-04-28T11:50:00Z"
+        ]
+      ],
+      "totalCount": [
+        [
+          2,
+          "2026-04-28T10:00:00Z",
+          "2026-04-28T11:00:00Z"
+        ],
+        [
+          1,
+          "2026-04-28T11:00:00Z",
+          "2026-04-28T11:50:00Z"
+        ]
+      ],
+      "type": "Property"
+    },
+    "speed": {
+      "avg": [
+        [
+          15,
+          "2026-04-28T10:00:00Z",
+          "2026-04-28T11:00:00Z"
+        ],
+        [
+          35,
+          "2026-04-28T11:00:00Z",
+          "2026-04-28T11:50:00Z"
+        ]
+      ],
+      "distinctCount": [
+        [
+          2,
+          "2026-04-28T10:00:00Z",
+          "2026-04-28T11:00:00Z"
+        ],
+        [
+          2,
+          "2026-04-28T11:00:00Z",
+          "2026-04-28T11:50:00Z"
+        ]
+      ],
+      "max": [
+        [
+          20,
+          "2026-04-28T10:00:00Z",
+          "2026-04-28T11:00:00Z"
+        ],
+        [
+          40,
+          "2026-04-28T11:00:00Z",
+          "2026-04-28T11:50:00Z"
+        ]
+      ],
+      "min": [
+        [
+          10,
+          "2026-04-28T10:00:00Z",
+          "2026-04-28T11:00:00Z"
+        ],
+        [
+          30,
+          "2026-04-28T11:00:00Z",
+          "2026-04-28T11:50:00Z"
+        ]
+      ],
+      "stddev": [
+        [
+          5,
+          "2026-04-28T10:00:00Z",
+          "2026-04-28T11:00:00Z"
+        ],
+        [
+          5,
+          "2026-04-28T11:00:00Z",
+          "2026-04-28T11:50:00Z"
+        ]
+      ],
+      "sum": [
+        [
+          30,
+          "2026-04-28T10:00:00Z",
+          "2026-04-28T11:00:00Z"
+        ],
+        [
+          70,
+          "2026-04-28T11:00:00Z",
+          "2026-04-28T11:50:00Z"
+        ]
+      ],
+      "sumsq": [
+        [
+          500,
+          "2026-04-28T10:00:00Z",
+          "2026-04-28T11:00:00Z"
+        ],
+        [
+          2500,
+          "2026-04-28T11:00:00Z",
+          "2026-04-28T11:50:00Z"
+        ]
+      ],
+      "totalCount": [
+        [
+          2,
+          "2026-04-28T10:00:00Z",
+          "2026-04-28T11:00:00Z"
+        ],
+        [
+          2,
+          "2026-04-28T11:00:00Z",
+          "2026-04-28T11:50:00Z"
+        ]
+      ],
+      "type": "Property"
+    },
+    "type": "Vehicle"
+  },
+  {
+    "id": "urn:V2",
+    "speed": {
+      "avg": [
+        [
+          6,
+          "2026-04-28T10:00:00Z",
+          "2026-04-28T11:00:00Z"
+        ],
+        [
+          5,
+          "2026-04-28T11:00:00Z",
+          "2026-04-28T11:50:00Z"
+        ]
+      ],
+      "distinctCount": [
+        [
+          2,
+          "2026-04-28T10:00:00Z",
+          "2026-04-28T11:00:00Z"
+        ],
+        [
+          1,
+          "2026-04-28T11:00:00Z",
+          "2026-04-28T11:50:00Z"
+        ]
+      ],
+      "max": [
+        [
+          7,
+          "2026-04-28T10:00:00Z",
+          "2026-04-28T11:00:00Z"
+        ],
+        [
+          5,
+          "2026-04-28T11:00:00Z",
+          "2026-04-28T11:50:00Z"
+        ]
+      ],
+      "min": [
+        [
+          5,
+          "2026-04-28T10:00:00Z",
+          "2026-04-28T11:00:00Z"
+        ],
+        [
+          5,
+          "2026-04-28T11:00:00Z",
+          "2026-04-28T11:50:00Z"
+        ]
+      ],
+      "stddev": [
+        [
+          1,
+          "2026-04-28T10:00:00Z",
+          "2026-04-28T11:00:00Z"
+        ]
+      ],
+      "sum": [
+        [
+          12,
+          "2026-04-28T10:00:00Z",
+          "2026-04-28T11:00:00Z"
+        ],
+        [
+          5,
+          "2026-04-28T11:00:00Z",
+          "2026-04-28T11:50:00Z"
+        ]
+      ],
+      "sumsq": [
+        [
+          74,
+          "2026-04-28T10:00:00Z",
+          "2026-04-28T11:00:00Z"
+        ],
+        [
+          25,
+          "2026-04-28T11:00:00Z",
+          "2026-04-28T11:50:00Z"
+        ]
+      ],
+      "totalCount": [
+        [
+          2,
+          "2026-04-28T10:00:00Z",
+          "2026-04-28T11:00:00Z"
+        ],
+        [
+          1,
+          "2026-04-28T11:00:00Z",
+          "2026-04-28T11:50:00Z"
+        ]
+      ],
+      "type": "Property"
+    },
+    "type": "Vehicle"
+  }
+]
+
+pushdowns: 1
+
+
+03. q on moving, attrs=speed - MongoDB; the same by the broker: identical
+=========================================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: REGEX(\d+)
+
+[
+  {
+    "id": "urn:V1",
+    "speed": {
+      "max": [
+        [
+          20,
+          "2026-04-28T10:00:00Z",
+          "2026-04-28T11:00:00Z"
+        ],
+        [
+          40,
+          "2026-04-28T11:00:00Z",
+          "2026-04-28T11:50:00Z"
+        ]
+      ],
+      "sum": [
+        [
+          30,
+          "2026-04-28T10:00:00Z",
+          "2026-04-28T11:00:00Z"
+        ],
+        [
+          70,
+          "2026-04-28T11:00:00Z",
+          "2026-04-28T11:50:00Z"
+        ]
+      ],
+      "type": "Property"
+    },
+    "type": "Vehicle"
+  }
+]
+
+pushdowns: 2
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: REGEX(\d+)
+
+[
+  {
+    "id": "urn:V1",
+    "speed": {
+      "max": [
+        [
+          20,
+          "2026-04-28T10:00:00Z",
+          "2026-04-28T11:00:00Z"
+        ],
+        [
+          40,
+          "2026-04-28T11:00:00Z",
+          "2026-04-28T11:50:00Z"
+        ]
+      ],
+      "sum": [
+        [
+          30,
+          "2026-04-28T10:00:00Z",
+          "2026-04-28T11:00:00Z"
+        ],
+        [
+          70,
+          "2026-04-28T11:00:00Z",
+          "2026-04-28T11:50:00Z"
+        ]
+      ],
+      "type": "Property"
+    },
+    "type": "Vehicle"
+  }
+]
+
+pushdowns: 2
+
+
+04. datasetId=urn:ds:gps - MongoDB, those instances only; the same by the broker: identical
+===========================================================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: REGEX(\d+)
+
+[
+  {
+    "id": "urn:V2",
+    "speed": {
+      "sum": [
+        [
+          7,
+          "2026-04-28T10:00:00Z",
+          "2026-04-28T11:00:00Z"
+        ],
+        [
+          5,
+          "2026-04-28T11:00:00Z",
+          "2026-04-28T11:50:00Z"
+        ]
+      ],
+      "totalCount": [
+        [
+          1,
+          "2026-04-28T10:00:00Z",
+          "2026-04-28T11:00:00Z"
+        ],
+        [
+          1,
+          "2026-04-28T11:00:00Z",
+          "2026-04-28T11:50:00Z"
+        ]
+      ],
+      "type": "Property"
+    },
+    "type": "Vehicle"
+  }
+]
+
+pushdowns: 3
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: REGEX(\d+)
+
+[
+  {
+    "id": "urn:V2",
+    "speed": {
+      "sum": [
+        [
+          7,
+          "2026-04-28T10:00:00Z",
+          "2026-04-28T11:00:00Z"
+        ],
+        [
+          5,
+          "2026-04-28T11:00:00Z",
+          "2026-04-28T11:50:00Z"
+        ]
+      ],
+      "totalCount": [
+        [
+          1,
+          "2026-04-28T10:00:00Z",
+          "2026-04-28T11:00:00Z"
+        ],
+        [
+          1,
+          "2026-04-28T11:00:00Z",
+          "2026-04-28T11:50:00Z"
+        ]
+      ],
+      "type": "Property"
+    },
+    "type": "Vehicle"
+  }
+]
+
+pushdowns: 3
+
+
+05. q on speed - the broker (the answer holds only the speed instances that meet q)
+===================================================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: REGEX(\d+)
+
+[
+  {
+    "id": "urn:V1",
+    "speed": {
+      "sum": [
+        [
+          20,
+          "2026-04-28T10:00:00Z",
+          "2026-04-28T11:00:00Z"
+        ],
+        [
+          70,
+          "2026-04-28T11:00:00Z",
+          "2026-04-28T11:50:00Z"
+        ]
+      ],
+      "totalCount": [
+        [
+          1,
+          "2026-04-28T10:00:00Z",
+          "2026-04-28T11:00:00Z"
+        ],
+        [
+          2,
+          "2026-04-28T11:00:00Z",
+          "2026-04-28T11:50:00Z"
+        ]
+      ],
+      "type": "Property"
+    },
+    "type": "Vehicle"
+  }
+]
+
+pushdowns: 3
+
+
+06. A calendar period (P1M) - the broker
+========================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: REGEX(\d+)
+
+[
+  {
+    "id": "urn:V1",
+    "speed": {
+      "totalCount": [
+        [
+          4,
+          "2026-04-28T10:00:00Z",
+          "2026-04-28T11:50:00Z"
+        ]
+      ],
+      "type": "Property"
+    },
+    "type": "Vehicle"
+  },
+  {
+    "id": "urn:V2",
+    "speed": {
+      "totalCount": [
+        [
+          3,
+          "2026-04-28T10:00:00Z",
+          "2026-04-28T11:50:00Z"
+        ]
+      ],
+      "type": "Property"
+    },
+    "type": "Vehicle"
+  }
+]
+
+pushdowns: 3
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop
+corTroeDrop

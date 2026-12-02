@@ -98,8 +98,8 @@ Recently built, and documented where it lives:
     history database down without the current state going down (held, retried, then counted as lost), and
     `--troeSync` for read-your-writes ([Performance](performance.md)).
 -   **The temporal history in MongoDB** - `--troe mongoc`: the history in a MongoDB time-series collection,
-    with any `--database`; TRoE writers, `q` handed to MongoDB as a pre-filter (half the request time), and
-    declared indexes of its values (`--troeValueIndexes`)
+    with any `--database`; TRoE writers, `q` handed to MongoDB as a pre-filter (half the request time),
+    declared indexes of its values (`--troeValueIndexes`), and aggregated values computed by MongoDB
     ([MongoDB history](installation.md#mongodb-history---troe-mongoc), [Performance](performance.md#the-q-pre-filter-and-declared-indexes-of-the-mongodb-history)).
 -   **Timepoint (NGSI-LD v2.1)** - an entity, or a query's entities, as they were at a point in time, from
     the history inside corDB ([Timepoint](timepoint.md)).
@@ -186,8 +186,8 @@ settles on.
 
 ## Short term
 
--   **The MongoDB history, the rest** - `--troe mongoc`: aggregated values computed by MongoDB, Timepoint
-    on it, the size of its `meta_1_t_1` index, and the ETSI temporal test cases run against it.
+-   **The MongoDB history, the rest** - `--troe mongoc`: Timepoint on it, the size of its `meta_1_t_1`
+    index, and the ETSI temporal test cases run against it.
 
 ## Medium term
 

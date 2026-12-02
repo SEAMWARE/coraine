@@ -827,6 +827,22 @@ a powered-off machine) would hold a writer for the minutes TCP takes to give up.
 With `--troeWriters 0` nothing is held: a request whose history does not go in loses it (counted,
 and logged), and with `--troeDownExit` the broker exits at the first one.
 
+#### Aggregated values
+
+A query of several entities with `format=aggregatedValues` (§ 4.5.20) is aggregated by PostgreSQL: one
+`GROUP BY` entity, attribute and bucket for the page, and only each bucket's count, sum, sum of squares, min,
+max and distinct values reach the broker. The answer is the one the broker's own aggregation gives over the
+instances, and it is used only when they agree:
+- a `between` window and an `aggrPeriodDuration` on whole milliseconds, not in months or years;
+- `timeproperty` `observedAt` or `modifiedAt`;
+- no `lastN`, `firstN` or `offsetN`;
+- every instance in the window a Number or Boolean Property value;
+- no attribute with more than `--troeInstanceCap` instances.
+
+Otherwise the instances come back, and the broker aggregates them. `q` selects the rows that are aggregated,
+as it selects the instances of the answer (§ 11.3.3). Neither an `orderBy` nor a query that Context Sources
+may answer is aggregated by the store: both need the instances.
+
 #### The indexes of the history
 
 Every index costs every write: PostgreSQL updates each of them for each row. These are always there,
@@ -900,6 +916,12 @@ A request's history goes to the tenant's writer threads - after its response, or
 held and retried as timescale's is ([The database down](#the-database-down)), with one difference: a batch cut
 off by the server going down in the middle of its insert may be written twice once it is back - never lost (a
 time-series collection takes no transaction). Options and the document layout: [Plugin: mongoc-troe](options.md#plugin-mongoc-troe-loaded-by-troe-mongoc).
+
+A query of several entities with `format=aggregatedValues` (§ 4.5.20) is aggregated by MongoDB: one `$group`
+per entity, attribute and bucket for the page. The rules are timescale's
+([Aggregated values](#aggregated-values)), and one more: `q` must not name an attribute of the answer. The
+answer holds only those instances of such an attribute that meet `q` (§ 11.3.3), and MongoDB is given no
+condition per instance.
 
 ### Environment variables
 
