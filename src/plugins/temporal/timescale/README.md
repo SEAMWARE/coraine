@@ -142,10 +142,11 @@ same database should run with the same choice. An unknown name stops the start:
 · values: attribute IRIs, comma-separated, or a JSON array of `{ "attribute", "type"?, "tenant"? }`; at most 32 · plugin: timescale
 
 The attributes whose `q` value terms an index of the history serves, for temporal queries. Each declaration
-is two partial indexes of `troe_attrs` (`cor_n_<id>` on `v_number`, `cor_t_<id>` on `v_text`, where
-`attr_name` is the attribute, and the type when one is declared), in the database of every tenant it covers,
-applied when a tenant's history is opened; an index `cor_n_*` / `cor_t_*` that no declaration names is
-dropped then. Each costs the writes of its attribute's history. The format and the rules are those of
+is three partial indexes of `troe_attrs` (`cor_n_<id>` on `v_number`, `cor_t_<id>` on `v_text`, and
+`cor_a_<id>` on `entity_id` for the rows whose value is an array, since an array matches `==` by an element;
+each `WHERE attr_name` is the attribute, and the type when one is declared), in the database of every tenant
+it covers, applied when a tenant's history is opened; an index `cor_n_*` / `cor_t_*` / `cor_a_*` that no
+declaration names is dropped then. Each costs the writes of its attribute's history. The format and the rules are those of
 `--dbValueIndexes`; a short name stops the start: `timescale: --troeValueIndexes: 'speed' is not an IRI -
 ...`. Needs `COR_FEATURE_DB_INDEXES` (on by default). `/admin/troeIndexes`, and indexes made in the database:
 [TimescaleDB (the history)](../../../../doc/installation.md#timescaledb-the-history).
