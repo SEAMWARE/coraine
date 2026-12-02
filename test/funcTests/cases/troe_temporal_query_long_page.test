@@ -1,0 +1,98 @@
+#
+# FILE            troe_temporal_query_long_page.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# A temporal query whose page holds more entities than a store reads at once (--troe mongoc reads a page's
+# history 100 entities at a time: their events, last writes and instances, one read each): every entity of the
+# page has its own history - its own instance, its own createdAt - on both sides of each boundary.
+#
+#   urn:V000 ... urn:V229, type V, speed = the entity's number
+#
+# Each answer is checked here, entity by entity: its id in order, its one speed instance holding its number,
+# a createdAt of its own.
+#
+--NAME--
+TRoE - a temporal query's page of 230 entities, every entity its own history
+
+--TAGS--
+troe temporal
+
+--INIT--
+corDbDrop
+corTroeInit
+coraineStart --troe timescale
+
+--RUN--
+check() {   # <first number> <count> - the answer on stdin
+  python3 -c '
+import sys, json
+first, count = int(sys.argv[1]), int(sys.argv[2])
+body = sys.stdin.read()
+if "[" not in body: print("no array:", body[:300].replace("\r", "")); sys.exit(0)
+v = json.loads(body[body.index("["):])
+bad = []
+for k, e in enumerate(v):
+    n = first + k
+    sp = e.get("speed")
+    if isinstance(sp, dict): sp = [sp]
+    if e["id"] != "urn:V%03d" % n:                                  bad.append("%d: id %s" % (n, e["id"]))
+    elif not sp or len(sp) != 1 or sp[0].get("value") != n:        bad.append("%d: speed %s" % (n, sp))
+    elif "createdAt" not in e:                                      bad.append("%d: no createdAt" % n)
+print("entities: %d (expected %d), wrong: %d %s" % (len(v), count, len(bad), " ".join(bad[:5])))
+' "$1" "$2"
+}
+
+echo "01. Create urn:V000 ... urn:V229, speed = the number"
+echo "===================================================="
+for b in 0 1 2; do
+  python3 -c '
+import json, sys
+b = int(sys.argv[1])
+print(json.dumps([{"id": "urn:V%03d" % n, "type": "V", "speed": {"type": "Property", "value": n}} for n in range(b * 100, min(b * 100 + 100, 230))]))
+' $b > /tmp/longPage.json
+  corCurl --url /ngsi-ld/v1/entityOperations/create --payload "$(cat /tmp/longPage.json)" | head -1
+done
+rm -f /tmp/longPage.json
+echo
+echo
+
+
+echo "02. The whole page (limit=1000): 230 entities, each its own"
+echo "==========================================================="
+corCurl --url "/ngsi-ld/v1/temporal/entities?type=V&attrs=speed&options=sysAttrs&timerel=after&timeAt=2000-01-01T00:00:00Z&timeproperty=modifiedAt&limit=1000" | check 0 230
+echo
+echo
+
+
+echo "03. offset=95, limit=110 - urn:V095 ... urn:V204, across the boundaries"
+echo "======================================================================="
+corCurl --url "/ngsi-ld/v1/temporal/entities?type=V&attrs=speed&options=sysAttrs&timerel=after&timeAt=2000-01-01T00:00:00Z&timeproperty=modifiedAt&offset=95&limit=110" | check 95 110
+echo
+echo
+
+
+--EXPECT--
+01. Create urn:V000 ... urn:V229, speed = the number
+====================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+02. The whole page (limit=1000): 230 entities, each its own
+===========================================================
+entities: 230 (expected 230), wrong: 0 
+
+
+03. offset=95, limit=110 - urn:V095 ... urn:V204, across the boundaries
+=======================================================================
+entities: 110 (expected 110), wrong: 0 
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop
+corTroeDrop

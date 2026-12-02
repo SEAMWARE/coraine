@@ -2694,6 +2694,44 @@ static bool pageHistRead(TroeMongocConn* cP, const char** idV, int idN, HistEnti
 
 // -----------------------------------------------------------------------------
 //
+// chunkRead - the history of the entities candV[from, to) of a query's page, for their answers: their events
+// and last writes (pageHistRead) and their instances in the window - one find for all of them (of the
+// attributes the query asks for, and those q and the geo-query look at), sorted by entity, then attribute.
+// heV[k] is candV[from + k]'s; an entity's instances: entityInstances(vP, id, &heV[k]). *vP is the caller's
+// to free.
+//
+static bool chunkRead(TroeMongocConn* cP, Candidate* candV, int from, int to, TroeQueryFilter* fP, HistEntity* heV, InstVec* vP)
+{
+  int          idN = to - from;
+  const char** idV = (const char**) corAlloc(&corRest.kalloc, idN * sizeof(char*));
+
+  for (int k = 0; k < idN; k++)
+    idV[k] = candV[from + k].id;
+
+  if (pageHistRead(cP, idV, idN, heV) == false)
+    return false;
+
+  bson_t filter;
+
+  bson_init(&filter);
+  stringsInAppend(&filter, "meta.e", idV, idN);
+  readAttrsFilterAppend(&filter, fP);
+  windowFilterAppend(&filter, fP);
+
+  bool ok = instancesRead(cP->attrsP, &filter, vP);
+
+  bson_destroy(&filter);
+
+  if (ok)
+    qsort(vP->v, vP->n, sizeof(TroeMongocInst), instEntityCompare);
+
+  return ok;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // aggregatedDocs - the page's entities, aggregated by MongoDB (§ 4.5.20)
 //
 // One aggregation for the whole page, where the instances' answer reads every instance of every entity and
@@ -2944,6 +2982,17 @@ int troeMongocEntityTemporalQuery(Tenant* tenantP, TroeQueryFilter* fP, CorNode*
       rc = TROE_ERR;
   }
 
+  //
+  // The page's history read 100 entities at a time (chunkRead: three reads per chunk, not three per entity) -
+  // a page the byte budget ends early has read at most the rest of its chunk for nothing
+  //
+  HistEntity* heV    = (HistEntity*) corAlloc(&corRest.kalloc, 100 * sizeof(HistEntity));
+  InstVec     chunkV;
+  int         c0     = offset;
+  int         c1     = offset;
+
+  memset(&chunkV, 0, sizeof(chunkV));
+
   for (int ix = offset; (ix < end) && (aggrRc == AGGR_DECLINED); ix++)
   {
     if (fP->idsOnly)                                   // an EntityMap's ids - the selector chose the entity, its history is not read
@@ -2954,25 +3003,30 @@ int troeMongocEntityTemporalQuery(Tenant* tenantP, TroeQueryFilter* fP, CorNode*
       continue;
     }
 
-    HistEntity he;
-    InstVec    instV;
-
-    memset(&instV, 0, sizeof(instV));
-
-    if (entityRead(&conn, candV[ix].id, fP, &he, &instV) == false)
+    if (ix >= c1)
     {
-      instVecFree(&instV);
-      rc = TROE_ERR;
-      break;
+      instVecFree(&chunkV);
+      memset(&chunkV, 0, sizeof(chunkV));
+
+      c0 = ix;
+      c1 = (ix + 100 < end) ? ix + 100 : end;
+
+      if (chunkRead(&conn, candV, c0, c1, fP, heV, &chunkV) == false)
+      {
+        rc = TROE_ERR;
+        break;
+      }
     }
+
+    HistEntity he = heV[ix - c0];
+
+    entityInstances(&chunkV, he.id, &he);
 
     int      outcome   = DOC_FITS;
     int64_t  docBytes  = 0;
     bool     first     = (arrP->value.head == NULL);
     int64_t  remaining = (budget > 0) ? ((budget > budgetSum) ? budget - budgetSum : 1) : 0;
     CorNode* docP      = entityDoc(&he, fP, rangeOut, remaining, first, &outcome, &docBytes);
-
-    instVecFree(&instV);
 
     if (outcome == DOC_NO_FIT)                         // the page ends before this entity
     {
@@ -2997,6 +3051,8 @@ int troeMongocEntityTemporalQuery(Tenant* tenantP, TroeQueryFilter* fP, CorNode*
     if ((docP != NULL) && hasAttributes(docP))
       corTreeChildAdd(arrP, docP);
   }
+
+  instVecFree(&chunkV);
 
   if (candV != NULL)
     free(candV);
