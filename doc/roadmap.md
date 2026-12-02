@@ -97,6 +97,10 @@ Recently built, and documented where it lives:
 -   **A faster TimescaleDB history** - TRoE writers and unnested rows (5-11x the history write rate), the
     history database down without the current state going down (held, retried, then counted as lost), and
     `--troeSync` for read-your-writes ([Performance](performance.md)).
+-   **The temporal history in MongoDB** - `--troe mongoc`: the history in a MongoDB time-series collection,
+    with any `--database`; TRoE writers, `q` handed to MongoDB as a pre-filter (half the request time), and
+    declared indexes of its values (`--troeValueIndexes`)
+    ([MongoDB history](installation.md#mongodb-history---troe-mongoc), [Performance](performance.md#the-q-pre-filter-and-declared-indexes-of-the-mongodb-history)).
 -   **Timepoint (NGSI-LD v2.1)** - an entity, or a query's entities, as they were at a point in time, from
     the history inside corDB ([Timepoint](timepoint.md)).
 -   **The stored trees in less RAM** - the tree heap and 32-byte scalar nodes: broker RSS -14.5 % at
@@ -182,7 +186,8 @@ settles on.
 
 ## Short term
 
-Nothing at the moment - the next release ships what is under [Available now](#available-now).
+-   **The MongoDB history, the rest** - `--troe mongoc`: aggregated values computed by MongoDB, Timepoint
+    on it, the size of its `meta_1_t_1` index, and the ETSI temporal test cases run against it.
 
 ## Medium term
 

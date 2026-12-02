@@ -98,7 +98,9 @@ docker run --rm -p 1026:1026 -v /etc/coraine/tls:/tls:ro coraine:local \
 
 Published images are `quay.io/seamware/coraine:<version>-<date>-<sha>` - one
 immutable tag per merge to main, never `latest` - and the same with `-debug`, the
-debug flavour of that build. The `coraine` namespace is
+debug flavour of that build. `<version>` is the tree's version with `+dev` as
+`-post` (a tag cannot hold `+`): `0.8.0` for the release, `0.8.0-post-<date>-<sha>`
+for a merge after it. The `coraine` namespace is
 temporary: the image moves to `seamware` once the org grants create rights.
 Versioned with SemVer.
 

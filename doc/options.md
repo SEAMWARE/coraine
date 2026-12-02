@@ -1132,8 +1132,8 @@ with each bridge: [DDS and ROS 2](dds.md), [The MQTT bridge](mqtt-bridge.md),
 `-br` · `CORAINE_BRIDGES` · String · no default - no bridge is loaded
 · values: a comma-separated list of bridge plugins, at most 8 - short names resolve to `/opt/seamware/plugins/bridge/<name>.so` (`$SEAMWARE_PLUGIN_DIR/bridge/<name>.so`), a name with a `/` is a path · plugin: core
 
-Loads the bridge plugins. `coraine -u` lists the ones installed (`cep`, `ckan`, `dds`, `loopback`, `modbus`,
-`mqtt`; `loopback` has no transport and serves the tests; `cep` neither - it is corCep's rule engine, in process:
+Loads the bridge plugins. `coraine -u` lists the ones installed (the image: `aas`, `cep`, `ckan`, `dds`,
+`loopback`, `modbus`, `mqtt`, and `opcua` when built with `OPCUA=on`; `loopback` has no transport and serves the tests; `cep` neither - it is corCep's rule engine, in process:
 [The rule engine in the broker](cep-plugin.md)). A plugin's own options are added to the
 command line and to `coraine -u` under `Bridge (<name>) plugin options:`. The transports are opened last
 in the startup, once everything else is up. `GET /version` lists the loaded bridges under `bridges`.
@@ -2752,8 +2752,8 @@ set, still decides. Another value: `coraine-build: --optimize: '<o>' - speed or 
 
 ### `--bridges`
 
-no short form · no environment variable · String · default: `mqtt,modbus`
-· values: comma-separated `mqtt`, `modbus`, `dds`, `ckan`, `opcua`, or `none`; `--bridges=<list>` too · tool: coraine-build
+no short form · no environment variable · String · default: `mqtt,modbus,cep`
+· values: comma-separated `mqtt`, `modbus`, `dds`, `ckan`, `opcua`, `aas`, `cep`, or `none`; `--bridges=<list>` too · tool: coraine-build
 
 The bridge plugins to build beside the broker, each from its own repository in the source, into
 `<dir>/install/plugins/bridge/` (the broker's own `loopback.so` is always built). A name that is not a bridge
