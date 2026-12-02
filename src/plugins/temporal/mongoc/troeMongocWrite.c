@@ -29,6 +29,7 @@
 
 #include "troe/TroeDriver.h"                              // TroeEvent, TroeOp*, TROE_*
 
+#include "currentState/mongoc/mongocArrayBegin.h"         // mongocArrayBegin
 #include "temporal/mongoc/troeMongocDoc.h"                // TroeMongocInst, troeMongocInst*
 #include "temporal/mongoc/troeMongocInit.h"               // troeMongocConnGet, troeMongocConnRelease
 #include "temporal/mongoc/troeMongocWrite.h"              // Own interface
@@ -125,7 +126,7 @@ void troeMongocDocsEntityAdd(TroeMongocDocs* dP, const char* entityId, CorNode* 
 
   bson_init(docP);
   BSON_APPEND_UTF8(docP, "e", (entityId != NULL) ? entityId : "");
-  BSON_APPEND_ARRAY_BEGIN(docP, "types", &types);
+  mongocArrayBegin(docP, "types", -1, &types);
 
   int ix = 0;
 

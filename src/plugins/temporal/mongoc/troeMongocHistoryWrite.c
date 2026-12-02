@@ -29,6 +29,7 @@
 
 #include "troe/TroeDriver.h"                              // TroeEvent, TROE_*
 
+#include "currentState/mongoc/mongocArrayBegin.h"         // mongocArrayBegin
 #include "temporal/mongoc/troeMongocDoc.h"                // TroeMongocInst, troeMongocInst*
 #include "temporal/mongoc/troeMongocInit.h"               // TroeMongocConn, troeMongocConnGet, troeMongocConnRelease
 #include "temporal/mongoc/troeMongocWrite.h"              // TroeMongocDocs, troeMongocDocs*, troeMongocEventList
@@ -358,7 +359,7 @@ static bool typesMerge(TroeMongocConn* cP, const char* entityId, CorNode* typeP)
   int    n = 0;
 
   bson_init(&each);
-  BSON_APPEND_ARRAY_BEGIN(&each, "$each", &arr);
+  mongocArrayBegin(&each, "$each", -1, &arr);
 
   if (typeP->type == CorArray)
   {
