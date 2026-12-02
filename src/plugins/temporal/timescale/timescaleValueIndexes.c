@@ -11,10 +11,16 @@
 // Declared at start (--troeValueIndexes) or through the admin API (/admin/troeIndexes, kept in the default
 // tenant's database: the table troe_db_indexes).
 //
-// A declaration is two partial indexes of troe_attrs in the database of every tenant it covers:
+// A declaration is three partial indexes of troe_attrs in the database of every tenant it covers:
 //
-//   cor_n_<id>   (v_number) WHERE attr_name = '<attr>' [AND entity_type && ARRAY['<type>']]
-//   cor_t_<id>   (v_text)   WHERE attr_name = '<attr>' [AND entity_type && ARRAY['<type>']]
+//   cor_n_<id>   (v_number)  WHERE attr_name = '<attr>' [AND entity_type && ARRAY['<type>']]
+//   cor_t_<id>   (v_text)    WHERE attr_name = '<attr>' [AND entity_type && ARRAY['<type>']]
+//   cor_a_<id>   (entity_id) WHERE attr_name = '<attr>' [AND entity_type && ARRAY['<type>']] AND jsonb_typeof(v_compound) = 'array'
+//
+// The third: the attribute's array values. An array matches == by an element (TS 104-175 § 7.2.3.4) and is in
+// neither of the others - an == (a value, a range, a list) is served by the column's index and this one together,
+// the entities with an array value of the attribute taken as candidates, which q then checks. An ordering never
+// matches an array: the column's index alone serves it.
 //
 // <id> is the declaration's: 8 hex digits of a CRC-32C of its attribute, type and tenant. An index of this
 // naming that no declaration names is dropped at a tenant's setup.
@@ -103,6 +109,7 @@ typedef struct Served
   char*  type;           // NULL: every type
   bool   number;         // on v_number
   bool   text;           // on v_text
+  bool   array;          // on the array rows (jsonb_typeof(v_compound) = 'array')
 } Served;
 
 typedef struct TenantIndexes
@@ -245,7 +252,7 @@ static bool declCovers(IndexDecl* dP, Tenant* tenantP)
 
 // -----------------------------------------------------------------------------
 //
-// indexesCreate - the two indexes of a declaration in a tenant's troe_attrs, over every row of its
+// indexesCreate - the three indexes of a declaration in a tenant's troe_attrs, over every row of its
 // history: false on an error, said in errorText
 //
 static bool indexesCreate(PGconn* conn, IndexDecl* dP, char* errorText, int errorTextLen)
@@ -260,13 +267,16 @@ static bool indexesCreate(PGconn* conn, IndexDecl* dP, char* errorText, int erro
   else
     snprintf(where, sizeof(where), "attr_name = '%s'", attr);
 
-  for (int ix = 0; ix < 2; ix++)
+  static const char  letterV[3] = { 'n', 't', 'a' };
+  static const char* columnV[3] = { "v_number", "v_text", "entity_id" };
+
+  for (int ix = 0; ix < 3; ix++)
   {
-    char       sql[2400];
+    char       sql[2600];
     PGresult*  res;
 
-    snprintf(sql, sizeof(sql), "CREATE INDEX IF NOT EXISTS cor_%c_%s ON troe_attrs (%s) WHERE %s",
-             (ix == 0)? 'n' : 't', dP->id, (ix == 0)? "v_number" : "v_text", where);
+    snprintf(sql, sizeof(sql), "CREATE INDEX IF NOT EXISTS cor_%c_%s ON troe_attrs (%s) WHERE %s%s",
+             letterV[ix], dP->id, columnV[ix], where, (ix == 2)? " AND jsonb_typeof(v_compound) = 'array'" : "");
 
     res = PQexec(conn, sql);
     if (PQresultStatus(res) != PGRES_COMMAND_OK)
@@ -285,13 +295,13 @@ static bool indexesCreate(PGconn* conn, IndexDecl* dP, char* errorText, int erro
 
 // -----------------------------------------------------------------------------
 //
-// indexesDrop - the two indexes of a declaration id dropped (one not there is fine)
+// indexesDrop - the three indexes of a declaration id dropped (one not there is fine)
 //
 static void indexesDrop(PGconn* conn, const char* id)
 {
-  char sql[96];
+  char sql[128];
 
-  snprintf(sql, sizeof(sql), "DROP INDEX IF EXISTS cor_n_%s, cor_t_%s", id, id);
+  snprintf(sql, sizeof(sql), "DROP INDEX IF EXISTS cor_n_%s, cor_t_%s, cor_a_%s", id, id, id);
   execSimple(conn, sql);
 }
 
@@ -627,7 +637,9 @@ static const char* litRead(const char* sP, char* buf, int bufSize)
 //   ... USING btree (v_number) WHERE ((attr_name = '<attr>'::text) AND (entity_type && ARRAY['<type>'::text]))
 //   ... USING btree (attr_name, v_number[, ...])
 //
-// v_text as v_number
+// v_text as v_number; the array rows of one attribute (cor_a_<id>, made as the declarations make it):
+//
+//   ... USING btree (entity_id) WHERE ((attr_name = '<attr>'::text)[ AND (entity_type && ARRAY['<type>'::text])] AND (jsonb_typeof(v_compound) = 'array'::text))
 //
 static bool servedOf(const char* def, Served* sP)
 {
@@ -651,11 +663,15 @@ static bool servedOf(const char* def, Served* sP)
     return (strstr(cP, " WHERE ") == NULL);
   }
 
-  if      (strncmp(cP, "v_number) WHERE ", 16) == 0) { sP->number = true; cP += 16; }
-  else if (strncmp(cP, "v_text) WHERE ",   14) == 0) { sP->text   = true; cP += 14; }
+  if      (strncmp(cP, "v_number) WHERE ",  16) == 0) { sP->number = true; cP += 16; }
+  else if (strncmp(cP, "v_text) WHERE ",    14) == 0) { sP->text   = true; cP += 14; }
+  else if (strncmp(cP, "entity_id) WHERE ", 17) == 0) { sP->array  = true; cP += 17; }
   else return false;
 
   bool two = (strncmp(cP, "((attr_name = ", 14) == 0);
+
+  if ((sP->array == true) && (two == false))         // the array condition beside the attribute's, always
+    return false;
 
   if      (two == true)                              cP += 14;
   else if (strncmp(cP, "(attr_name = ", 13) == 0)   cP += 13;
@@ -665,18 +681,29 @@ static bool servedOf(const char* def, Served* sP)
     return false;
   cP += 7;
 
-  if (two == true)
+  bool typed = false;
+
+  if ((two == true) && (strncmp(cP, " AND (entity_type && ARRAY[", 27) == 0))
   {
-    if (strncmp(cP, " AND (entity_type && ARRAY[", 27) != 0)
-      return false;
     cP += 27;
-    if (((cP = litRead(cP, type, sizeof(type))) == NULL) || (strcmp(cP, "::text]))") != 0))
+    if (((cP = litRead(cP, type, sizeof(type))) == NULL) || (strncmp(cP, "::text])", 8) != 0))
       return false;
-    sP->type = strdup(type);
+    cP += 8;
+    typed = true;
   }
-  else if (*cP != 0)
+
+  //
+  // What is left: the array condition (cor_a_), the closing parenthesis of two conditions, or nothing
+  //
+  const char* rest = (sP->array == true)? " AND (jsonb_typeof(v_compound) = 'array'::text))" : (two == true)? ")" : "";
+
+  if (strcmp(cP, rest) != 0)
+    return false;
+  if ((two == true) && (sP->array == false) && (typed == false))
     return false;
 
+  if (typed == true)
+    sP->type = strdup(type);
   sP->attr = strdup(attr);
   return true;
 }
@@ -795,13 +822,13 @@ typedef struct ServedWork
 static const char* servedBy(const char* attr, const char* column, void* dataP)
 {
   ServedWork* wP     = (ServedWork*) dataP;
-  bool        number = (strcmp(column, "v_number") == 0);
+  char        kind   = (strcmp(column, "v_number") == 0)? 'n' : (strcmp(column, "v_text") == 0)? 't' : 'a';   // 'a': v_compound, the array rows
 
   for (int ix = 0; ix < wP->servedN; ix++)
   {
     Served* sP = &wP->servedV[ix];
 
-    if (((number == true) && (sP->number == false)) || ((number == false) && (sP->text == false)))
+    if (((kind == 'n') && (sP->number == false)) || ((kind == 't') && (sP->text == false)) || ((kind == 'a') && (sP->array == false)))
       continue;
     if ((sP->attr != NULL) && (strcmp(sP->attr, attr) != 0))
       continue;
@@ -818,7 +845,7 @@ static const char* servedBy(const char* attr, const char* column, void* dataP)
 
     if ((sP->type == NULL) || (wP->type == NULL) || (strcmp(sP->type, wP->type) != 0))
       continue;
-    if (((number == true) && (sP->number == false)) || ((number == false) && (sP->text == false)))
+    if (((kind == 'n') && (sP->number == false)) || ((kind == 't') && (sP->text == false)) || ((kind == 'a') && (sP->array == false)))
       continue;
     if ((sP->attr != NULL) && (strcmp(sP->attr, attr) != 0))
       continue;
@@ -1041,7 +1068,7 @@ static CorNode* declToTree(IndexDecl* dP, TenantSeen* seenV, int seenN)
     {
       const char* name = sP->statsV[jx].name;
 
-      if ((strncmp(name, "cor_", 4) == 0) && ((name[4] == 'n') || (name[4] == 't')) && (name[5] == '_') && (strcmp(&name[6], dP->id) == 0))
+      if ((strncmp(name, "cor_", 4) == 0) && ((name[4] == 'n') || (name[4] == 't') || (name[4] == 'a')) && (name[5] == '_') && (strcmp(&name[6], dP->id) == 0))
       {
         ++found;
         bytes    += sP->statsV[jx].bytes;
@@ -1049,7 +1076,7 @@ static CorNode* declToTree(IndexDecl* dP, TenantSeen* seenV, int seenN)
       }
     }
 
-    corTreeChildAdd(tenantsP, tenantNode(sP->tenantP, found == 2, bytes, accesses));
+    corTreeChildAdd(tenantsP, tenantNode(sP->tenantP, found == 3, bytes, accesses));
   }
 
   corTreeChildAdd(declP, tenantsP);
@@ -1083,7 +1110,7 @@ int timescaleValueIndexList(CorNode** arrayPP)
       IndexStats*  iP = &seenV[ix].statsV[jx];
       Served       s;
 
-      if ((strncmp(iP->name, "cor_n_", 6) == 0) || (strncmp(iP->name, "cor_t_", 6) == 0))
+      if ((strncmp(iP->name, "cor_n_", 6) == 0) || (strncmp(iP->name, "cor_t_", 6) == 0) || (strncmp(iP->name, "cor_a_", 6) == 0))
         continue;
       if (servedOf(iP->def, &s) == false)
         continue;
