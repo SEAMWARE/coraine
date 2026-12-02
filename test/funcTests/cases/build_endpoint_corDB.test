@@ -157,6 +157,7 @@ Content-Length: REGEX([0-9]+)
     "TIMEPOINT": REGEX([a-z]+),
     "TRANSPORTS": REGEX([a-z]+),
     "TROE_CORDB": REGEX([a-z]+),
+    "TROE_MONGOC": REGEX([a-z]+),
     "TROE_TIMESCALE": REGEX([a-z]+)
   },
   "plugins": {
@@ -180,6 +181,10 @@ Content-Length: REGEX([0-9]+)
       {
         "kind": "temporal",
         "name": "timescale"
+      },
+      {
+        "kind": "temporal",
+        "name": "mongoc"
       },
       {
         "kind": "api",
@@ -298,6 +303,7 @@ Content-Length: REGEX([0-9]+)
     "TIMEPOINT": REGEX([a-z]+),
     "TRANSPORTS": REGEX([a-z]+),
     "TROE_CORDB": REGEX([a-z]+),
+    "TROE_MONGOC": REGEX([a-z]+),
     "TROE_TIMESCALE": REGEX([a-z]+)
   },
   "plugins": {
@@ -321,6 +327,10 @@ Content-Length: REGEX([0-9]+)
       {
         "kind": "temporal",
         "name": "timescale"
+      },
+      {
+        "kind": "temporal",
+        "name": "mongoc"
       },
       {
         "kind": "api",
