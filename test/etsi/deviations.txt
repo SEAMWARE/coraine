@@ -7,16 +7,6 @@
 # the summary - as a deviation when it fails, and as "passes now - remove the
 # line" when it does not. Listed, never hidden.
 #
-# DELETE .../attrs/scope answers 400: scope is an Entity member, not an Attribute,
-# and no .../attrs/{attrName} route touches id, type or scope (#544). The spec
-# (§10.2.7.4) allows that DELETE; coraine refuses it deliberately. Scope is
-# removed with a merge (PATCH /entities/{id}) setting "scope" to "urn:ngsi-ld:null".
-# 020_19_01 and 020_20_01 delete scope that way first, then read its history.
-#
-013_04     DELETE .../attrs/scope refused (400) - scope is an Entity member (#544)
-020_19_01  deletes scope with DELETE .../attrs/scope first - refused (#544)
-020_20_01  deletes scope with DELETE .../attrs/scope first - refused (#544)
-#
 # A retrieve by id answers 200 for an existing entity, whatever attrs, datasetId and the time
 # range leave: attrs is a projection, the Entity ID selects the entity (KZ 2026-11-27, coraine#644;
 # spec MRs ts-104-175!42 and ts-104-176!20). These two expect 404 for an entity that exists but has
