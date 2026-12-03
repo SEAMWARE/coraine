@@ -33,6 +33,7 @@
 #include "corTree/corTreeClone.h"                         // corTreeClone
 
 #include "corRest/CorRestState.h"                         // corRest
+#include "corNgsild/CorNgsild.h"                          // corNgsild (sysAttrs, orderBy)
 #include "corNgsild/LdAttrType.h"                         // LdAttr*
 #include "corNgsild/LdGeoRel.h"                           // LdGeoRel, LdGeoNone
 #include "corNgsild/LdQ.h"                                // LdQNode
@@ -567,10 +568,27 @@ static bool entityEventsRead(TroeMongocConn* cP, HistEntity* heP)
 
 // -----------------------------------------------------------------------------
 //
+// lastWriteNeeded - whether the answer can show the entity's last write: its modifiedAt is a system attribute,
+// stripped by the broker without sysAttrs, and orderBy may name it. Finding it reads every bucket of the
+// entity's history - MongoDB has no cheap "last instance of a series" on a time-series collection (its
+// last-point optimisation does not apply to the meta {e, a} index) - so it is read only then.
+//
+static bool lastWriteNeeded(void)
+{
+  return (corNgsild.sysAttrs == true) || (corNgsild.orderBy != NULL);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // lastModifiedRead - the entity's last write to any of its attributes (its modifiedAt, with its events)
 //
 static bool lastModifiedRead(TroeMongocConn* cP, HistEntity* heP)
 {
+  if (lastWriteNeeded() == false)
+    return true;
+
   bson_t* pipelineP = BCON_NEW("pipeline", "[",
                                  "{", "$match", "{", "meta.e", BCON_UTF8(heP->id), "}", "}",
                                  "{", "$group", "{", "_id", BCON_NULL, "m", "{", "$max", BCON_UTF8("$m"), "}", "}", "}",
@@ -2563,7 +2581,8 @@ static int histIxCompare(const void* a, const void* b)
 // -----------------------------------------------------------------------------
 //
 // pageHistRead - entityEventsRead and lastModifiedRead for the entities of a page at once: one find of their
-// events, one $group of their last writes - instead of two round trips per entity. heV[ix] for idV[ix].
+// events, one $group of their last writes (only when lastWriteNeeded) - instead of two round trips per entity.
+// heV[ix] for idV[ix].
 //
 static bool pageHistRead(TroeMongocConn* cP, const char** idV, int idN, HistEntity* heV)
 {
@@ -2619,8 +2638,8 @@ static bool pageHistRead(TroeMongocConn* cP, const char** idV, int idN, HistEnti
   for (int ix = 0; ix < idN; ix++)
     eventsFinish(&heV[ix], &accV[ix]);
 
-  if (ok == false)
-    return false;
+  if ((ok == false) || (lastWriteNeeded() == false))
+    return ok;
 
   //
   // The last writes
