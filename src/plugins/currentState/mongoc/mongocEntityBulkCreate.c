@@ -114,7 +114,7 @@ static void applyWriteErrors(const bson_t* reply, int* resultsV, int n, const in
     // another type is a clash of Attribute kinds (→ 409), otherwise S2 refused
     // the geometry itself (→ 400).
     //
-    if (errmsg != NULL && strstr(errmsg, "Can't extract geo keys") != NULL)
+    if (errmsg != NULL && strstr(errmsg, "extract geo keys") != NULL)
     {
       const char* mixedP = mongocGeoIndexMixedName(tenantP, entityAt(entitiesArr, entityIx));
       if (mixedP != NULL)

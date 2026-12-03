@@ -97,7 +97,7 @@ int mongocEntityReplace(Tenant* tenantP, const char* entityId, CorNode* newEntit
     // kinds (→ 409); otherwise S2 refused the geometry itself (→ 400). Replace used
     // to lump both in with DB_ERR, which is where the 500 came from.
     //
-    if (strstr(error.message, "Can't extract geo keys") != NULL)
+    if (strstr(error.message, "extract geo keys") != NULL)
     {
       const char* mixedP = mongocGeoIndexMixedName(tenantP, newEntityP);
       if (mixedP != NULL)

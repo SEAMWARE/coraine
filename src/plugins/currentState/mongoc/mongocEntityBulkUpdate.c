@@ -138,7 +138,7 @@ static int applyWriteErrors(const bson_t* reply, int* resultsV, int batchN, cons
     // A name geo-indexed in this tenant and updated to another type is a clash of
     // Attribute kinds, decided from our own payload plus the geo-index cache.
     //
-    if (errmsg != NULL && strstr(errmsg, "Can't extract geo keys") != NULL)
+    if (errmsg != NULL && strstr(errmsg, "extract geo keys") != NULL)
     {
       const char* mixedP = mongocGeoIndexMixedName(tenantP, entityAt(entitiesArr, entityIx));
       if (mixedP != NULL)

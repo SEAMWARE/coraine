@@ -75,11 +75,12 @@ int mongocEntityCreate(Tenant* tenantP, const char* entityId, CorNode* entityP)
     if (error.code == 11000)
       return DB_ALREADY_EXISTS;
 
-    // "Can't extract geo keys" is mongo's 2dsphere/S2 rejection — the
+    // "... extract geo keys" is mongo's 2dsphere/S2 rejection ("Can't ..." up to 8.x, code 16755; "Could not ..."
+    // from 9.0, code 510 - the text common to both is matched, a bulk write's error has only its text) - the
     // GeoProperty value is well-formed JSON but S2 considers the polygon
     // self-intersecting / degenerate. Surface as a client error rather
     // than a generic 500, so the caller can map it to 400 BadRequestData.
-    if (strstr(error.message, "Can't extract geo keys") != NULL)
+    if (strstr(error.message, "extract geo keys") != NULL)
     {
       //
       // Two causes, told apart only now that the write has failed — the ordinary
