@@ -102,7 +102,7 @@ void troeMongocDocsAttrAdd(TroeMongocDocs* dP, const TroeMongocInst* iP)
     return;
   }
 
-  troeMongocInstToDoc(iP, docP);
+  troeMongocInstToDoc(iP, docP, dP->tObserved);
   docPush(&dP->attrV, &dP->attrN, &dP->attrMax, docP, &dP->oom);
 }
 
@@ -320,7 +320,7 @@ static void attrInstancesAdd(TroeMongocDocs* dP, const TroeEvent* evP)
   if ((evP->instanceId != NULL) && (evP->instanceId[0] != 0))
     inst.instanceId = evP->instanceId;
   if (inst.instanceId == NULL)
-    inst.instanceId = troeMongocInstanceIdNew(&corRest.kalloc);
+    inst.instanceId = troeMongocInstanceIdNew(&corRest.kalloc, troeMongocTime(&inst, dP->tObserved) / 1000000);
 
   troeMongocDocsAttrAdd(dP, &inst);
 }
@@ -376,9 +376,10 @@ static void attrsOfCreatedEntity(TroeMongocDocs* dP, const TroeEvent* evP)
 //
 // eventDocs - the documents of an event list
 //
-static void eventDocs(const TroeEvent* listHead, TroeMongocDocs* dP)
+static void eventDocs(const TroeEvent* listHead, TroeMongocDocs* dP, bool tObserved)
 {
   memset(dP, 0, sizeof(*dP));
+  dP->tObserved = tObserved;
 
   for (const TroeEvent* evP = listHead; evP != NULL; evP = evP->next)
   {
@@ -415,11 +416,12 @@ int troeMongocEventList(const TroeEvent* listHead, int count)
   if (listHead == NULL)
     return TROE_ERR;
 
-  TroeMongocDocs docs;
-  eventDocs(listHead, &docs);
+  TroeMongocTenant* mtP = troeMongocTenantGet(listHead->tenantP);
+  TroeMongocDocs    docs;
 
-  TroeMongocTenant* mtP  = troeMongocTenantGet(listHead->tenantP);
-  int               docN = docs.attrN + docs.entityN;
+  eventDocs(listHead, &docs, (mtP != NULL) ? mtP->tObserved : false);
+
+  int docN = docs.attrN + docs.entityN;
 
   if (mtP == NULL)
   {
@@ -567,17 +569,16 @@ int troeMongocHistoryImport(const TroeEvent* listHead, int count)
   if (listHead == NULL)
     return TROE_ERR;
 
-  TroeMongocDocs docs;
-  eventDocs(listHead, &docs);
-
   TroeMongocConn conn;
 
   if (troeMongocConnGet(listHead->tenantP, &conn) == false)
   {
     COR_E("mongoc TRoE: the history database cannot be reached - the import's batch not written");
-    troeMongocDocsFree(&docs);
     return TROE_ERR;
   }
+
+  TroeMongocDocs docs;
+  eventDocs(listHead, &docs, conn.tObserved);
 
   bool  err = false;
   char* idP = (docs.attrN > 0) ? instanceAlreadyThere(&conn, &docs, &err) : NULL;

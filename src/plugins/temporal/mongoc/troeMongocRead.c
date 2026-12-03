@@ -33,6 +33,7 @@
 #include "corTree/corTreeClone.h"                         // corTreeClone
 
 #include "corRest/CorRestState.h"                         // corRest
+#include "corNgsild/CorNgsild.h"                          // corNgsild (sysAttrs, orderBy)
 #include "corNgsild/LdAttrType.h"                         // LdAttr*
 #include "corNgsild/LdGeoRel.h"                           // LdGeoRel, LdGeoNone
 #include "corNgsild/LdQ.h"                                // LdQNode
@@ -225,11 +226,63 @@ static void instVecFree(InstVec* vP)
 
 // -----------------------------------------------------------------------------
 //
+// lastNCursor - with ?lastN, the instances the page can take, selected by MongoDB: per (entity, attribute,
+// datasetId) the offsetN + lastN + 1 last on the axis, in entityDoc's order (pickCompare: the axis time, then
+// modifiedAt, descending - an instance without the axis time last). entityDoc then pages them as it pages the
+// whole window - the + 1 tells it there are more (§ 6.4.7.3). Without it the whole window came to the broker:
+// a series' every instance for its last ten.
+//
+// NULL - read the window whole - when the page is not lastN's, or q or a geo-query must see every instance
+// first (§ 11.3.3: the instances that meet q, then the last N of those).
+//
+static bool geoOn(TroeQueryFilter* fP);
+
+static mongoc_cursor_t* lastNCursor(mongoc_collection_t* collP, const bson_t* filterP, TroeQueryFilter* fP)
+{
+  if ((fP == NULL) || (fP->lastN <= 0) || (fP->qTree != NULL) || geoOn(fP))
+    return NULL;
+
+  int64_t k = (int64_t) fP->offsetN + fP->lastN + 1;
+  bson_t  sortBy;
+
+  bson_init(&sortBy);
+  if (axisOf(fP) == AxisObservedAt)
+    BSON_APPEND_INT32(&sortBy, "o", -1);
+  BSON_APPEND_INT32(&sortBy, "m", -1);
+
+  bson_t* pipelineP = BCON_NEW("pipeline", "[",
+                                 "{", "$match", BCON_DOCUMENT(filterP), "}",
+                                 "{", "$group", "{",
+                                   "_id", "{", "e", BCON_UTF8("$meta.e"), "a", BCON_UTF8("$meta.a"), "d", BCON_UTF8("$d"), "}",
+                                   "top", "{", "$topN", "{",
+                                     "n",      BCON_INT64(k),
+                                     "sortBy", BCON_DOCUMENT(&sortBy),
+                                     "output", BCON_UTF8("$$ROOT"),
+                                   "}", "}",
+                                 "}", "}",
+                                 "{", "$unwind", BCON_UTF8("$top"), "}",
+                                 "{", "$replaceRoot", "{", "newRoot", BCON_UTF8("$top"), "}", "}",
+                               "]");
+
+  mongoc_cursor_t* cursorP = mongoc_collection_aggregate(collP, MONGOC_QUERY_NONE, pipelineP, NULL, NULL);
+
+  bson_destroy(pipelineP);
+  bson_destroy(&sortBy);
+  return cursorP;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // instancesRead - the instances a find gives, decoded into the request's arena
 //
-static bool instancesRead(mongoc_collection_t* collP, const bson_t* filterP, InstVec* vP)
+static bool instancesRead(mongoc_collection_t* collP, const bson_t* filterP, TroeQueryFilter* fP, InstVec* vP)
 {
-  mongoc_cursor_t* cursorP = mongoc_collection_find_with_opts(collP, filterP, NULL, NULL);
+  mongoc_cursor_t* cursorP = lastNCursor(collP, filterP, fP);
+
+  if (cursorP == NULL)
+    cursorP = mongoc_collection_find_with_opts(collP, filterP, NULL, NULL);
   const bson_t*    docP;
   bson_error_t     error;
   bool             ok      = true;
@@ -312,7 +365,11 @@ static const char* geoProperty(TroeQueryFilter* fP)
 //
 // windowFilterAppend - the window of the query on its axis, and the createdAt / deletedAt op restriction
 //
-static void windowFilterAppend(bson_t* filterP, TroeQueryFilter* fP)
+// The window on the axis is bounded on t too when t holds that axis' time (troeMongocTime): the observedAt in
+// layout 2, the modifiedAt (and createdAt, deletedAt: instances' modifiedAt) in layout 1 - the index then reads
+// the window, not the whole series.
+//
+static void windowFilterAppend(bson_t* filterP, TroeQueryFilter* fP, bool tObserved)
 {
   Axis   axis = axisOf(fP);
   Window window;
@@ -334,6 +391,13 @@ static void windowFilterAppend(bson_t* filterP, TroeQueryFilter* fP)
       BSON_APPEND_INT64(&range, "$lt", window.toNs);
 
     bson_append_document_end(filterP, &range);
+
+    if ((axis == AxisObservedAt) == tObserved)
+    {
+      if (window.rel == 1)       troeMongocTimeRangeAppend(filterP, 0,             window.fromNs - 1);
+      else if (window.rel == 2)  troeMongocTimeRangeAppend(filterP, window.fromNs, 0);
+      else                       troeMongocTimeRangeAppend(filterP, window.fromNs, window.toNs - 1);
+    }
   }
 
   if (axis == AxisCreatedAt)
@@ -559,10 +623,27 @@ static bool entityEventsRead(TroeMongocConn* cP, HistEntity* heP)
 
 // -----------------------------------------------------------------------------
 //
+// lastWriteNeeded - whether the answer can show the entity's last write: its modifiedAt is a system attribute,
+// stripped by the broker without sysAttrs, and orderBy may name it. Finding it reads every bucket of the
+// entity's history - MongoDB has no cheap "last instance of a series" on a time-series collection (its
+// last-point optimisation does not apply to the meta {e, a} index) - so it is read only then.
+//
+static bool lastWriteNeeded(void)
+{
+  return (corNgsild.sysAttrs == true) || (corNgsild.orderBy != NULL);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // lastModifiedRead - the entity's last write to any of its attributes (its modifiedAt, with its events)
 //
 static bool lastModifiedRead(TroeMongocConn* cP, HistEntity* heP)
 {
+  if (lastWriteNeeded() == false)
+    return true;
+
   bson_t* pipelineP = BCON_NEW("pipeline", "[",
                                  "{", "$match", "{", "meta.e", BCON_UTF8(heP->id), "}", "}",
                                  "{", "$group", "{", "_id", BCON_NULL, "m", "{", "$max", BCON_UTF8("$m"), "}", "}", "}",
@@ -1338,9 +1419,9 @@ static bool entityRead(TroeMongocConn* cP, const char* entityId, TroeQueryFilter
   bson_init(&filter);
   BSON_APPEND_UTF8(&filter, "meta.e", entityId);
   readAttrsFilterAppend(&filter, fP);
-  windowFilterAppend(&filter, fP);
+  windowFilterAppend(&filter, fP, cP->tObserved);
 
-  bool ok = instancesRead(cP->attrsP, &filter, instVP);
+  bool ok = instancesRead(cP->attrsP, &filter, fP, instVP);
 
   bson_destroy(&filter);
 
@@ -1612,7 +1693,7 @@ static const char** withInstanceRead(TroeMongocConn* cP, TroeQueryFilter* fP, in
   if (attrN > 0)
     stringsInAppend(&match, "meta.a", (const char**) fP->attrV, attrN);
 
-  windowFilterAppend(&match, fP);
+  windowFilterAppend(&match, fP, cP->tObserved);
 
   int dsN = vectorLength(fP->datasetIdV);
   if (dsN > 0)
@@ -2075,9 +2156,9 @@ static bool selectorRead(TroeMongocConn* cP, TroeQueryFilter* fP, InstVec* vP)
     selectorAttrsAppend(&filter, fP, attrV, attrN);
   else
     stringsInAppend(&filter, "meta.a", attrV, attrN);
-  windowFilterAppend(&filter, fP);
+  windowFilterAppend(&filter, fP, cP->tObserved);
 
-  bool ok = instancesRead(cP->attrsP, &filter, vP);
+  bool ok = instancesRead(cP->attrsP, &filter, NULL, vP);
 
   bson_destroy(&filter);
 
@@ -2313,7 +2394,7 @@ static AggrRow* aggrRowsRead(TroeMongocConn* cP, const char** idV, int idN, Troe
   stringsInAppend(&match, "meta.e", idV, idN);
   if (vectorLength(fP->attrV) > 0)
     stringsInAppend(&match, "meta.a", (const char**) fP->attrV, vectorLength(fP->attrV));
-  windowFilterAppend(&match, fP);
+  windowFilterAppend(&match, fP, cP->tObserved);
   datasetFilterAppend(&match, fP);
 
   if (period == 0)
@@ -2555,7 +2636,8 @@ static int histIxCompare(const void* a, const void* b)
 // -----------------------------------------------------------------------------
 //
 // pageHistRead - entityEventsRead and lastModifiedRead for the entities of a page at once: one find of their
-// events, one $group of their last writes - instead of two round trips per entity. heV[ix] for idV[ix].
+// events, one $group of their last writes (only when lastWriteNeeded) - instead of two round trips per entity.
+// heV[ix] for idV[ix].
 //
 static bool pageHistRead(TroeMongocConn* cP, const char** idV, int idN, HistEntity* heV)
 {
@@ -2611,8 +2693,8 @@ static bool pageHistRead(TroeMongocConn* cP, const char** idV, int idN, HistEnti
   for (int ix = 0; ix < idN; ix++)
     eventsFinish(&heV[ix], &accV[ix]);
 
-  if (ok == false)
-    return false;
+  if ((ok == false) || (lastWriteNeeded() == false))
+    return ok;
 
   //
   // The last writes
@@ -2686,9 +2768,9 @@ static bool chunkRead(TroeMongocConn* cP, Candidate* candV, int from, int to, Tr
   bson_init(&filter);
   stringsInAppend(&filter, "meta.e", idV, idN);
   readAttrsFilterAppend(&filter, fP);
-  windowFilterAppend(&filter, fP);
+  windowFilterAppend(&filter, fP, cP->tObserved);
 
-  bool ok = instancesRead(cP->attrsP, &filter, vP);
+  bool ok = instancesRead(cP->attrsP, &filter, fP, vP);
 
   bson_destroy(&filter);
 

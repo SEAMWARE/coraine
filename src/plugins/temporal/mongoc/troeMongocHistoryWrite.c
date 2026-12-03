@@ -230,7 +230,7 @@ static void instanceDocsAdd(TroeMongocDocs* dP, const char* entityId, const char
   inst.modifiedAtNs = atNs;
 
   if (inst.instanceId == NULL)
-    inst.instanceId = troeMongocInstanceIdNew(&corRest.kalloc);
+    inst.instanceId = troeMongocInstanceIdNew(&corRest.kalloc, troeMongocTime(&inst, dP->tObserved) / 1000000);
 
   troeMongocDocsAttrAdd(dP, &inst);
 }
@@ -326,6 +326,7 @@ int troeMongocEntityTemporalCreate(Tenant* tenantP, CorNode* rootP)
 
   TroeMongocDocs docs;
   memset(&docs, 0, sizeof(docs));
+  docs.tObserved = conn.tObserved;
 
   if (existed == false)
     troeMongocDocsEntityAdd(&docs, entityId, typeP, NULL, (int64_t) corRest.requestStartTime, "created");
@@ -489,6 +490,7 @@ int troeMongocEntityTemporalAttrsAdd(Tenant* tenantP, const char* entityId, CorN
     TroeMongocDocs docs;
 
     memset(&docs, 0, sizeof(docs));
+    docs.tObserved = conn.tObserved;
     bodyInstancesAdd(&docs, entityId, rootP);
     rc = troeMongocDocsWrite(&conn, &docs);
   }
@@ -563,6 +565,42 @@ static void instanceFilter(bson_t* filterP, const char* entityId, const char* at
 
 // -----------------------------------------------------------------------------
 //
+// instanceLocate - the filter of the instance (bson_init'ed here); false when it is not there (*errP: or the
+// database failed)
+//
+// An id troeMongocInstanceIdNew made carries the instance's t: the filter bounds t to it, and the index finds
+// the instance in its one bucket. Without it - an imported id, one of a history written before, an instance
+// whose t a modify changed (its observedAt in layout 2, its modifiedAt in layout 1) - the whole series is read.
+//
+static bool instanceLocate(mongoc_collection_t* collP, bson_t* filterP, const char* entityId, const char* attrName, const char* instanceId, bool* errP)
+{
+  int64_t tMs = troeMongocInstanceIdTime(instanceId);
+
+  if (tMs > 0)
+  {
+    instanceFilter(filterP, entityId, attrName, instanceId);
+    troeMongocTimeRangeAppend(filterP, tMs * 1000000, tMs * 1000000);
+
+    if (exists(collP, filterP, errP) == true)
+      return true;
+
+    bson_destroy(filterP);
+
+    if (*errP == true)
+    {
+      bson_init(filterP);
+      return false;
+    }
+  }
+
+  instanceFilter(filterP, entityId, attrName, instanceId);
+  return exists(collP, filterP, errP);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // troeMongocEntityTemporalInstanceModify - § 5.6.14 Modify Attribute instance
 //
 // The instance's value replaced by the body's "value" (none: no value), its observedAt by the body's when
@@ -588,18 +626,21 @@ int troeMongocEntityTemporalInstanceModify(Tenant* tenantP, const char* entityId
   int    rc  = TROE_OK;
   bson_t filter;
 
-  instanceFilter(&filter, entityId, attrName, instanceId);
-
   if (entityHasEvents(&conn, entityId, &err) == false)
   {
-    rc = (err == true) ? TROE_ERR : TROE_NOT_FOUND;
+    troeMongocConnRelease(&conn);
+    return (err == true) ? TROE_ERR : TROE_NOT_FOUND;
+  }
+
+  if (instanceLocate(conn.attrsP, &filter, entityId, attrName, instanceId, &err) == false)
+  {
     bson_destroy(&filter);
     troeMongocConnRelease(&conn);
-    return rc;
+    return (err == true) ? TROE_ERR : TROE_NOT_FOUND;
   }
 
   //
-  // The instance as it is
+  // The instance as it is - found through the filter instanceLocate made
   //
   bson_t opts;
   bson_init(&opts);
@@ -634,6 +675,7 @@ int troeMongocEntityTemporalInstanceModify(Tenant* tenantP, const char* entityId
   }
 
   int64_t  oldModifiedAtNs = inst.modifiedAtNs;
+  int64_t  oldTimeNs       = troeMongocTime(&inst, conn.tObserved);
   CorNode* valueP          = corTreeLookup(instP, "value");
   CorNode* observedAtP     = corTreeLookup(instP, "observedAt");
 
@@ -655,13 +697,17 @@ int troeMongocEntityTemporalInstanceModify(Tenant* tenantP, const char* entityId
   TroeMongocDocs docs;
 
   memset(&docs, 0, sizeof(docs));
+  docs.tObserved = conn.tObserved;
   troeMongocDocsAttrAdd(&docs, &inst);
 
   rc = troeMongocDocsWrite(&conn, &docs);
 
   if (rc == TROE_OK)
   {
+    bson_destroy(&filter);
+    instanceFilter(&filter, entityId, attrName, instanceId);
     BSON_APPEND_INT64(&filter, "m", oldModifiedAtNs);
+    troeMongocTimeRangeAppend(&filter, oldTimeNs, oldTimeNs);
 
     if (deleteMany(conn.attrsP, &filter) == false)
     {
@@ -695,14 +741,19 @@ int troeMongocEntityTemporalInstanceDelete(Tenant* tenantP, const char* entityId
   int    rc  = TROE_OK;
   bson_t filter;
 
-  instanceFilter(&filter, entityId, attrName, instanceId);
+  bson_init(&filter);
 
   if (entityHasEvents(&conn, entityId, &err) == false)
     rc = (err == true) ? TROE_ERR : TROE_NOT_FOUND;
-  else if (exists(conn.attrsP, &filter, &err) == false)
-    rc = (err == true) ? TROE_ERR : TROE_NOT_FOUND;
-  else if (deleteMany(conn.attrsP, &filter) == false)
-    rc = TROE_ERR;
+  else
+  {
+    bson_destroy(&filter);
+
+    if (instanceLocate(conn.attrsP, &filter, entityId, attrName, instanceId, &err) == false)
+      rc = (err == true) ? TROE_ERR : TROE_NOT_FOUND;
+    else if (deleteMany(conn.attrsP, &filter) == false)
+      rc = TROE_ERR;
+  }
 
   bson_destroy(&filter);
   troeMongocConnRelease(&conn);

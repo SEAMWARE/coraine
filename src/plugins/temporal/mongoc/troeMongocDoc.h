@@ -70,9 +70,17 @@ extern void troeMongocInstFromNode(CorNode* instP, TroeMongocInst* iP);
 
 // -----------------------------------------------------------------------------
 //
-// troeMongocInstToDoc - *iP as its document (bson_init'ed here)
+// troeMongocInstToDoc - *iP as its document (bson_init'ed here), t by the tenant's layout (troeMongocTime)
 //
-extern void troeMongocInstToDoc(const TroeMongocInst* iP, bson_t* docP);
+extern void troeMongocInstToDoc(const TroeMongocInst* iP, bson_t* docP, bool tObserved);
+
+// -----------------------------------------------------------------------------
+//
+// troeMongocTime - the time t holds for *iP: in layout 2 (tObserved) its observedAt, its modifiedAt when it has
+// none or is a deletion - the timepoint's observedAt axis (troeMongocTimepoint.c's instanceTime); in layout 1
+// its modifiedAt. In ns.
+//
+extern int64_t troeMongocTime(const TroeMongocInst* iP, bool tObserved);
 
 
 
@@ -94,10 +102,19 @@ extern bool troeMongocOpDeleted(const TroeMongocInst* iP);
 
 // -----------------------------------------------------------------------------
 //
-// troeMongocInstanceIdNew - a new instanceId, "urn:ngsi-ld:Instance:<UUID v4>" (timescale's form):
-// unique across brokers writing one history database, and across restarts
+// troeMongocInstanceIdNew - a new instanceId, "urn:ngsi-ld:Instance:<UUID v7>": unique across brokers writing
+// one history database, and across restarts; its time (the first 48 bits) is the instance's t in ms
+// (troeMongocTime), so an instance looked up by its id is found through the index (troeMongocInstanceIdTime)
 //
-extern const char* troeMongocInstanceIdNew(CorAlloc* kaP);
+extern const char* troeMongocInstanceIdNew(CorAlloc* kaP, int64_t tMs);
+
+// -----------------------------------------------------------------------------
+//
+// troeMongocInstanceIdTime - the time in ms of an instanceId troeMongocInstanceIdNew made; -1 for any other id
+// (an imported one, a UUID v4 of a history written before). The instance's t is that time unless a modify
+// changed it since.
+//
+extern int64_t troeMongocInstanceIdTime(const char* instanceId);
 
 // -----------------------------------------------------------------------------
 //
@@ -106,6 +123,15 @@ extern const char* troeMongocInstanceIdNew(CorAlloc* kaP);
 // datasetId ("@none": the default instance). Cloned into kaP: *iP's nodes are left as they are.
 //
 extern CorNode* troeMongocInstToDbModel(TroeMongocInst* iP, CorAlloc* kaP);
+
+// -----------------------------------------------------------------------------
+//
+// troeMongocTimeRangeAppend - a range on t, the timeField, from a range on m (modifiedAt in ns): t is m in ms
+// (troeMongocInstToDoc), so loNs <= m <= hiNs keeps t in [loNs / 1e6, hiNs / 1e6] - the e_a_t index then
+// bounds the read to the window, where a range on m alone reads every bucket of the series. Both inclusive,
+// 0: no bound. Beside the range on m, never instead of it: t is m truncated.
+//
+extern void troeMongocTimeRangeAppend(bson_t* filterP, int64_t loNs, int64_t hiNs);
 
 
 

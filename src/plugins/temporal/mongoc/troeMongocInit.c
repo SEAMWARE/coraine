@@ -12,13 +12,18 @@
 // --troeName ("corh"), every other tenant's <troeName>-<tenant>. It is set up on the tenant's first
 // use - the default tenant's at the start, so a server that cannot be reached or refuses shows then:
 //
-//   attrs     TIME-SERIES: timeField t (the instance's modifiedAt), metaField meta { e, a } (the
-//             entity id and the attribute name) - one series per attribute of an entity, granularity
-//             minutes. Index { meta.e, meta.a, t }: every read is one entity's, or one attribute's of it.
+//   attrs     TIME-SERIES: timeField t, metaField meta { e, a } (the entity id and the attribute name) - one
+//             series per attribute of an entity, granularity minutes. t is the instance's observedAt, its
+//             modifiedAt when it has none or is a deletion (layout 2, metadata { _id: "layout", v: 2 }, every
+//             history made since 2026-12-03): NGSI-LD's default timeproperty, so its windows, lastN and the
+//             timepoint use the index. A history made before has no layout document: t is the modifiedAt there
+//             (layout 1), and it stays so. Index { meta.e, meta.a, t }: every read is one entity's, or one
+//             attribute's of it.
 //             MongoDB adds { meta, t } (meta_1_t_1) itself, and it is dropped: no read here uses it, and its upkeep
 //             costs MongoDB's inserts 18-39 % of their time. MongoDB reopens a series' bucket with it after a
 //             restart; without it, a restart starts a new bucket of every series (doc/performance.md)
 //   entities  a document per entity event (created, replaced, deleted). Index { e, at }
+//   metadata  { _id: "layout", v: 2 } - see attrs
 //
 #include <stdbool.h>                                      // bool
 #include <stdio.h>                                        // snprintf
@@ -125,12 +130,81 @@ static bool indexCreate(mongoc_collection_t* collP, const bson_t* keysP, const c
 
 // -----------------------------------------------------------------------------
 //
+// layoutSet - a history just made gets layout 2 (t is the observedAt); one that was there has the layout its
+// metadata says - none: 1, as every history made before 2026-12-03 (t is the modifiedAt). false: the layout could
+// not be written or read (the log says why).
+//
+static bool layoutSet(mongoc_client_t* clientP, const char* dbName, bool created, bool* tObservedP)
+{
+  mongoc_collection_t* metaP = mongoc_client_get_collection(clientP, dbName, "metadata");
+  bson_error_t         error;
+  bool                 ok    = true;
+  bson_t               filter;
+
+  bson_init(&filter);
+  BSON_APPEND_UTF8(&filter, "_id", "layout");
+
+  *tObservedP = false;
+
+  if (created == true)
+  {
+    //
+    // Set, not inserted: the metadata of a history whose attrs were dropped (and are made again now) holds one
+    //
+    bson_t* updateP = BCON_NEW("$set", "{", "v", BCON_INT32(2), "}");
+    bson_t* optsP   = BCON_NEW("upsert", BCON_BOOL(true));
+
+    if (mongoc_collection_update_one(metaP, &filter, updateP, optsP, NULL, &error) == false)
+    {
+      COR_E("mongoc TRoE: db '%s': its layout cannot be written: %s", dbName, error.message);
+      ok = false;
+    }
+    else
+      *tObservedP = true;
+
+    bson_destroy(updateP);
+    bson_destroy(optsP);
+  }
+  else
+  {
+    mongoc_cursor_t* cursorP = mongoc_collection_find_with_opts(metaP, &filter, NULL, NULL);
+    const bson_t*    docP;
+
+    if (mongoc_cursor_next(cursorP, &docP))
+    {
+      bson_iter_t iter;
+
+      if (bson_iter_init_find(&iter, docP, "v") && BSON_ITER_HOLDS_INT32(&iter) && (bson_iter_int32(&iter) == 2))
+        *tObservedP = true;
+    }
+
+    if (mongoc_cursor_error(cursorP, &error))
+    {
+      COR_E("mongoc TRoE: db '%s': its layout cannot be read: %s", dbName, error.message);
+      ok = false;
+    }
+    else if (*tObservedP == false)
+      COR_I("mongoc TRoE: db '%s': layout 1 - t is the modifiedAt (a history made before 2026-12-03)", dbName);
+
+    mongoc_cursor_destroy(cursorP);
+  }
+
+  bson_destroy(&filter);
+  mongoc_collection_destroy(metaP);
+  return ok;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // tenantDbSetup - the collections of a history database and their indexes; true when they are there
 //
 // The time-series collection is created explicitly - an insert would create a plain one. One that is
-// there already is taken as it is (MongoDB answers NamespaceExists, 48).
+// there already is taken as it is (MongoDB answers NamespaceExists, 48), in the layout its metadata says.
+// *tObservedP: the layout - true when t is the observedAt (2).
 //
-static bool tenantDbSetup(const char* dbName)
+static bool tenantDbSetup(const char* dbName, bool* tObservedP)
 {
   mongoc_client_t*    clientP = mongoc_client_pool_pop(troeMongocPoolP);
   mongoc_database_t*  dbP     = mongoc_client_get_database(clientP, dbName);
@@ -146,8 +220,27 @@ static bool tenantDbSetup(const char* dbName)
   BSON_APPEND_UTF8(&ts, "granularity", "minutes");
   bson_append_document_end(&opts, &ts);
 
+  //
+  // Whether it is there decides the layout, so asked first: MongoDB answers a create of a collection that is there
+  // with the same options as a create that made it
+  //
+  error.code = 0;
+
+  bool there = mongoc_database_has_collection(dbP, TROE_MONGOC_ATTRS, &error);
+
+  if ((there == false) && (error.code != 0))
+  {
+    COR_E("mongoc TRoE: db '%s': whether '%s' is there cannot be found out: %s", dbName, TROE_MONGOC_ATTRS, error.message);
+    bson_destroy(&opts);
+    mongoc_database_destroy(dbP);
+    mongoc_client_pool_push(troeMongocPoolP, clientP);
+    return false;
+  }
+
   mongoc_collection_t* collP = mongoc_database_create_collection(dbP, TROE_MONGOC_ATTRS, &opts, &error);
   bson_destroy(&opts);
+
+  bool created = (collP != NULL) && (there == false);
 
   if (collP != NULL)
     mongoc_collection_destroy(collP);
@@ -188,6 +281,9 @@ static bool tenantDbSetup(const char* dbName)
     ok = indexCreate(entitiesP, &keys, "e_at") && ok;
     bson_destroy(&keys);
 
+    if (ok == true)
+      ok = layoutSet(clientP, dbName, created, tObservedP);
+
     mongoc_collection_destroy(attrsP);
     mongoc_collection_destroy(entitiesP);
   }
@@ -223,7 +319,9 @@ TroeMongocTenant* troeMongocTenantGet(Tenant* tenantP)
 
     dbNameFor(tenantP, dbName, sizeof(dbName));
 
-    if (tenantDbSetup(dbName) == true)
+    bool tObserved = false;
+
+    if (tenantDbSetup(dbName, &tObserved) == true)
     {
 #if COR_FEATURE_DB_INDEXES
       troeMongocValueIndexesApply(tenantP, dbName);     // its declared indexes; an index that would refuse arrays reported
@@ -232,6 +330,7 @@ TroeMongocTenant* troeMongocTenantGet(Tenant* tenantP)
       if (mtP != NULL)
       {
         snprintf(mtP->dbName, sizeof(mtP->dbName), "%s", dbName);
+        mtP->tObserved = tObserved;
 
         if (troeMongocWriterStart(mtP) == TROE_OK)
           tenantP->troePoolP = mtP;
@@ -277,6 +376,7 @@ bool troeMongocConnOpen(TroeMongocTenant* mtP, TroeMongocConn* cP)
   cP->attrsP    = mongoc_client_get_collection(cP->clientP, mtP->dbName, TROE_MONGOC_ATTRS);
   cP->entitiesP = mongoc_client_get_collection(cP->clientP, mtP->dbName, TROE_MONGOC_ENTITIES);
   cP->dbName    = mtP->dbName;
+  cP->tObserved = mtP->tObserved;
 
   return true;
 }
