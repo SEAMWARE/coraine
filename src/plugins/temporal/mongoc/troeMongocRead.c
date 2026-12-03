@@ -365,7 +365,11 @@ static const char* geoProperty(TroeQueryFilter* fP)
 //
 // windowFilterAppend - the window of the query on its axis, and the createdAt / deletedAt op restriction
 //
-static void windowFilterAppend(bson_t* filterP, TroeQueryFilter* fP)
+// The window on the axis is bounded on t too when t holds that axis' time (troeMongocTime): the observedAt in
+// layout 2, the modifiedAt (and createdAt, deletedAt: instances' modifiedAt) in layout 1 - the index then reads
+// the window, not the whole series.
+//
+static void windowFilterAppend(bson_t* filterP, TroeQueryFilter* fP, bool tObserved)
 {
   Axis   axis = axisOf(fP);
   Window window;
@@ -388,8 +392,7 @@ static void windowFilterAppend(bson_t* filterP, TroeQueryFilter* fP)
 
     bson_append_document_end(filterP, &range);
 
-    // On every axis but observedAt the window is on m, and t is m in ms: the index bounds the read too
-    if (axis != AxisObservedAt)
+    if ((axis == AxisObservedAt) == tObserved)
     {
       if (window.rel == 1)       troeMongocTimeRangeAppend(filterP, 0,             window.fromNs - 1);
       else if (window.rel == 2)  troeMongocTimeRangeAppend(filterP, window.fromNs, 0);
@@ -1416,7 +1419,7 @@ static bool entityRead(TroeMongocConn* cP, const char* entityId, TroeQueryFilter
   bson_init(&filter);
   BSON_APPEND_UTF8(&filter, "meta.e", entityId);
   readAttrsFilterAppend(&filter, fP);
-  windowFilterAppend(&filter, fP);
+  windowFilterAppend(&filter, fP, cP->tObserved);
 
   bool ok = instancesRead(cP->attrsP, &filter, fP, instVP);
 
@@ -1690,7 +1693,7 @@ static const char** withInstanceRead(TroeMongocConn* cP, TroeQueryFilter* fP, in
   if (attrN > 0)
     stringsInAppend(&match, "meta.a", (const char**) fP->attrV, attrN);
 
-  windowFilterAppend(&match, fP);
+  windowFilterAppend(&match, fP, cP->tObserved);
 
   int dsN = vectorLength(fP->datasetIdV);
   if (dsN > 0)
@@ -2153,7 +2156,7 @@ static bool selectorRead(TroeMongocConn* cP, TroeQueryFilter* fP, InstVec* vP)
     selectorAttrsAppend(&filter, fP, attrV, attrN);
   else
     stringsInAppend(&filter, "meta.a", attrV, attrN);
-  windowFilterAppend(&filter, fP);
+  windowFilterAppend(&filter, fP, cP->tObserved);
 
   bool ok = instancesRead(cP->attrsP, &filter, NULL, vP);
 
@@ -2391,7 +2394,7 @@ static AggrRow* aggrRowsRead(TroeMongocConn* cP, const char** idV, int idN, Troe
   stringsInAppend(&match, "meta.e", idV, idN);
   if (vectorLength(fP->attrV) > 0)
     stringsInAppend(&match, "meta.a", (const char**) fP->attrV, vectorLength(fP->attrV));
-  windowFilterAppend(&match, fP);
+  windowFilterAppend(&match, fP, cP->tObserved);
   datasetFilterAppend(&match, fP);
 
   if (period == 0)
@@ -2765,7 +2768,7 @@ static bool chunkRead(TroeMongocConn* cP, Candidate* candV, int from, int to, Tr
   bson_init(&filter);
   stringsInAppend(&filter, "meta.e", idV, idN);
   readAttrsFilterAppend(&filter, fP);
-  windowFilterAppend(&filter, fP);
+  windowFilterAppend(&filter, fP, cP->tObserved);
 
   bool ok = instancesRead(cP->attrsP, &filter, fP, vP);
 

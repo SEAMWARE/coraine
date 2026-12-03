@@ -1,0 +1,185 @@
+#
+# FILE            troe_mongoc_layout.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# The time the MongoDB history's timeField t holds, --troe mongoc. In a history made now (layout 2, metadata
+# { _id: "layout", v: 2 }) it is the instance's observedAt - its modifiedAt when it has none or is a deletion,
+# whose observedAt is not kept - so the index bounds a window on the observedAt, the timepoint and the old version
+# of a modified instance. In a history made before (no layout document, layout 1) it is the modifiedAt, and stays
+# so. The observedAts are in 2020 and the modifiedAts now: a bound on t of the wrong time loses instances.
+#
+#   - the default tenant's history (made now): layout 2; t is the observedAt, the modifiedAt of the instance
+#     without one and of the deletion, which keeps no observedAt
+#   - a window on the observedAt (bounded on t), one on the modifiedAt (not), the timepoint, an instance modified
+#   - tenant t1's history as an earlier coraine made it: no layout document - layout 1; t the modifiedAt
+#   - the same reads there
+#
+# REQUIRE_TROEDB: mongoc
+#
+--NAME--
+TRoE mongoc - the time t holds: the observedAt (layout 2, a history made now), the modifiedAt (layout 1, one made before)
+
+--TAGS--
+troe mongoc temporal timepoint
+
+--INIT--
+corDbDrop
+corTroeInit
+coraineStart --troe timescale
+
+--RUN--
+B=http://localhost:$CB_PORT
+T0=$(date -u +%Y-%m-%dT%H:%M:%S.000Z)
+sleep 0.01
+
+code() { curl -s -o /dev/null -w "%{http_code}\n" -H 'Content-Type: application/json' "$@"; }
+
+#
+# write <tenant> - R1's temp: 21 observed 2020-01-01T10:00, 22 observed 11:00, 23 with no observedAt; its hum: 50
+# observed 2020-01-01T10:00, and nothing after
+#
+write() {
+  code -H "NGSILD-Tenant: $1" -d '{"id":"urn:R1","type":"Room","temp":{"type":"Property","value":21,"observedAt":"2020-01-01T10:00:00.000Z"},"hum":{"type":"Property","value":50,"observedAt":"2020-01-01T10:00:00.000Z"}}' $B/ngsi-ld/v1/entities
+  code -X PATCH -H "NGSILD-Tenant: $1" -d '{"temp":{"type":"Property","value":22,"observedAt":"2020-01-01T11:00:00.000Z"}}' $B/ngsi-ld/v1/entities/urn:R1/attrs
+  code -X PUT -H "NGSILD-Tenant: $1" -d '{"type":"Property","value":23}' $B/ngsi-ld/v1/entities/urn:R1/attrs/temp
+}
+
+#
+# stored <db> - each instance of temp: its value, and whether t is its observedAt, its modifiedAt or neither
+#
+stored() {
+  corTroeMongosh "$1" 'db.attrs.find({"meta.a": /temp$/}).sort({m: 1}).forEach(d => {
+    const ms = (x) => (x === undefined) ? null : Number(BigInt(x.toString()) / 1000000n);
+    const t  = d.t.getTime();
+    print(String(d.op).padEnd(9) + " value " + String(d.vn) + "  o " + (d.o === undefined ? "none" : "kept") + "  t is the " +
+          (t === ms(d.o) ? "observedAt" : (t === ms(d.m) ? "modifiedAt" : "?")));
+  })'
+}
+
+#
+# reads <tenant> - the windows, the timepoint, an instance modified
+#
+reads() {
+  H="NGSILD-Tenant: $1"
+  echo "  observedAt in [09:30, 10:30): $(curl -s -H "$H" "$B/ngsi-ld/v1/temporal/entities/urn:R1?attrs=temp&timerel=between&timeAt=2020-01-01T09:30:00Z&endTimeAt=2020-01-01T10:30:00Z" | jq -c '[.temp | if type == "array" then .[] else . end | .value]')"
+  echo "  observedAt after 10:30:        $(curl -s -H "$H" "$B/ngsi-ld/v1/temporal/entities/urn:R1?attrs=temp&timerel=after&timeAt=2020-01-01T10:30:00Z" | jq -c '[.temp | if type == "array" then .[] else . end | .value]')"
+  echo "  modifiedAt after the start:    $(curl -s -H "$H" "$B/ngsi-ld/v1/temporal/entities/urn:R1?attrs=temp&timeproperty=modifiedAt&timerel=after&timeAt=$T0" | jq -c '[.temp | if type == "array" then .[] else . end | .value]')"
+  NOW=$(date -u +%Y-%m-%dT%H:%M:%S.%3NZ)
+  echo "  timepoint now - temp, hum:     $(curl -s -H "$H" "$B/ngsi-ld/v1/temporal/timepoint/entities/urn:R1?timeAt=$NOW" | jq -c '[.temp.value, .hum.value]')"
+  INST=$(curl -s -H "$H" "$B/ngsi-ld/v1/temporal/entities/urn:R1?attrs=temp" | jq -r '.temp[] | select(.value == 21) | .instanceId')
+  echo "  the 21 instance modified to 25: $(code -X PATCH -H "$H" -d '{"temp":[{"type":"Property","value":25}]}' "$B/ngsi-ld/v1/temporal/entities/urn:R1/attrs/temp/$INST")"
+  echo "  observedAt in [09:30, 10:30): $(curl -s -H "$H" "$B/ngsi-ld/v1/temporal/entities/urn:R1?attrs=temp&timerel=between&timeAt=2020-01-01T09:30:00Z&endTimeAt=2020-01-01T10:30:00Z" | jq -c '[.temp | if type == "array" then .[] else . end | .value]')"
+  echo "  instances of temp:             $(curl -s -H "$H" "$B/ngsi-ld/v1/temporal/entities/urn:R1?attrs=temp" | jq -c '[.temp[] | .value] | sort')"
+}
+
+echo "01. The default tenant's history, made now: layout 2"
+echo "===================================================="
+corTroeMongosh $COR_TROE_DB 'print(JSON.stringify(db.metadata.findOne({_id: "layout"})))'
+echo
+echo
+
+echo "02. R1's temp written - 21 and 22 observed in 2020, 23 with no observedAt - then deleted"
+echo "========================================================================================="
+write ""
+echo
+echo
+
+echo "03. The reads - each instance found by the bound of its own time"
+echo "================================================================"
+reads ""
+echo
+echo
+
+echo "04. Stored: t is the observedAt, the modifiedAt of 23 and of the deletion, which keeps no observedAt"
+echo "===================================================================================================="
+code -X DELETE $B/ngsi-ld/v1/entities/urn:R1/attrs/temp
+stored $COR_TROE_DB
+echo
+echo
+
+echo "05. Tenant t1's history as an earlier coraine made it - no layout document: layout 1"
+echo "===================================================================================="
+corTroeMongosh $COR_TROE_DB-t1 'db.createCollection("attrs", {timeseries: {timeField: "t", metaField: "meta", granularity: "minutes"}}); db.attrs.createIndex({"meta.e": 1, "meta.a": 1, t: 1}, {name: "e_a_t"})' > /dev/null
+write t1
+corTroeMongosh $COR_TROE_DB-t1 'print(db.metadata.countDocuments({_id: "layout"}))'
+echo
+echo
+
+echo "06. The same reads there"
+echo "========================"
+reads t1
+echo
+echo
+
+echo "07. Stored: t is the modifiedAt of each"
+echo "======================================="
+stored $COR_TROE_DB-t1
+echo
+echo
+
+--EXPECT--
+01. The default tenant's history, made now: layout 2
+====================================================
+{"_id":"layout","v":2}
+
+
+02. R1's temp written - 21 and 22 observed in 2020, 23 with no observedAt - then deleted
+=========================================================================================
+201
+204
+204
+
+
+03. The reads - each instance found by the bound of its own time
+================================================================
+  observedAt in [09:30, 10:30): [21]
+  observedAt after 10:30:        [22]
+  modifiedAt after the start:    [21,22,23]
+  timepoint now - temp, hum:     [23,50]
+  the 21 instance modified to 25: 204
+  observedAt in [09:30, 10:30): [25]
+  instances of temp:             [22,23,25]
+
+
+04. Stored: t is the observedAt, the modifiedAt of 23 and of the deletion, which keeps no observedAt
+====================================================================================================
+204
+modified  value 22  o kept  t is the observedAt
+replaced  value 23  o none  t is the modifiedAt
+created   value 25  o kept  t is the observedAt
+deleted   value undefined  o none  t is the modifiedAt
+
+
+05. Tenant t1's history as an earlier coraine made it - no layout document: layout 1
+====================================================================================
+201
+204
+204
+0
+
+
+06. The same reads there
+========================
+  observedAt in [09:30, 10:30): [21]
+  observedAt after 10:30:        [22]
+  modifiedAt after the start:    [21,22,23]
+  timepoint now - temp, hum:     [23,50]
+  the 21 instance modified to 25: 204
+  observedAt in [09:30, 10:30): [25]
+  instances of temp:             [22,23,25]
+
+
+07. Stored: t is the modifiedAt of each
+=======================================
+modified  value 22  o kept  t is the modifiedAt
+replaced  value 23  o none  t is the modifiedAt
+created   value 25  o kept  t is the modifiedAt
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop
+corTroeDrop

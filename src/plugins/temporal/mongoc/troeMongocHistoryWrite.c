@@ -326,6 +326,7 @@ int troeMongocEntityTemporalCreate(Tenant* tenantP, CorNode* rootP)
 
   TroeMongocDocs docs;
   memset(&docs, 0, sizeof(docs));
+  docs.tObserved = conn.tObserved;
 
   if (existed == false)
     troeMongocDocsEntityAdd(&docs, entityId, typeP, NULL, (int64_t) corRest.requestStartTime, "created");
@@ -489,6 +490,7 @@ int troeMongocEntityTemporalAttrsAdd(Tenant* tenantP, const char* entityId, CorN
     TroeMongocDocs docs;
 
     memset(&docs, 0, sizeof(docs));
+    docs.tObserved = conn.tObserved;
     bodyInstancesAdd(&docs, entityId, rootP);
     rc = troeMongocDocsWrite(&conn, &docs);
   }
@@ -634,6 +636,7 @@ int troeMongocEntityTemporalInstanceModify(Tenant* tenantP, const char* entityId
   }
 
   int64_t  oldModifiedAtNs = inst.modifiedAtNs;
+  int64_t  oldTimeNs       = troeMongocTime(&inst, conn.tObserved);
   CorNode* valueP          = corTreeLookup(instP, "value");
   CorNode* observedAtP     = corTreeLookup(instP, "observedAt");
 
@@ -655,6 +658,7 @@ int troeMongocEntityTemporalInstanceModify(Tenant* tenantP, const char* entityId
   TroeMongocDocs docs;
 
   memset(&docs, 0, sizeof(docs));
+  docs.tObserved = conn.tObserved;
   troeMongocDocsAttrAdd(&docs, &inst);
 
   rc = troeMongocDocsWrite(&conn, &docs);
@@ -662,7 +666,7 @@ int troeMongocEntityTemporalInstanceModify(Tenant* tenantP, const char* entityId
   if (rc == TROE_OK)
   {
     BSON_APPEND_INT64(&filter, "m", oldModifiedAtNs);
-    troeMongocTimeRangeAppend(&filter, oldModifiedAtNs, oldModifiedAtNs);
+    troeMongocTimeRangeAppend(&filter, oldTimeNs, oldTimeNs);
 
     if (deleteMany(conn.attrsP, &filter) == false)
     {

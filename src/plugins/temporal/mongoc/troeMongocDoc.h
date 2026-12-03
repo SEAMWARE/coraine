@@ -70,9 +70,17 @@ extern void troeMongocInstFromNode(CorNode* instP, TroeMongocInst* iP);
 
 // -----------------------------------------------------------------------------
 //
-// troeMongocInstToDoc - *iP as its document (bson_init'ed here)
+// troeMongocInstToDoc - *iP as its document (bson_init'ed here), t by the tenant's layout (troeMongocTime)
 //
-extern void troeMongocInstToDoc(const TroeMongocInst* iP, bson_t* docP);
+extern void troeMongocInstToDoc(const TroeMongocInst* iP, bson_t* docP, bool tObserved);
+
+// -----------------------------------------------------------------------------
+//
+// troeMongocTime - the time t holds for *iP: in layout 2 (tObserved) its observedAt, its modifiedAt when it has
+// none or is a deletion - the timepoint's observedAt axis (troeMongocTimepoint.c's instanceTime); in layout 1
+// its modifiedAt. In ns.
+//
+extern int64_t troeMongocTime(const TroeMongocInst* iP, bool tObserved);
 
 
 

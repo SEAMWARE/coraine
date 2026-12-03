@@ -305,7 +305,18 @@ static bool entityAt(TroeMongocConn* cP, const char* entityId, int64_t atNs, int
   if (axis == TROE_AT_MODIFIED)
     BSON_APPEND_INT64(&range, "$lte", atNs);
   bson_append_document_end(&filter, &range);
-  troeMongocTimeRangeAppend(&filter, life.start, (axis == TROE_AT_MODIFIED) ? (int64_t) atNs : 0);
+  //
+  // The index bounds the read where t holds the axis' time: layout 2's t is the instanceTime of the observedAt
+  // axis - up to T (not from the life's start: an observedAt may be before the entity was created); layout 1's
+  // is the modifiedAt - from the life's start, up to T on that axis
+  //
+  if (cP->tObserved == true)
+  {
+    if (axis == TROE_AT_OBSERVED)
+      troeMongocTimeRangeAppend(&filter, 0, (int64_t) atNs);
+  }
+  else
+    troeMongocTimeRangeAppend(&filter, life.start, (axis == TROE_AT_MODIFIED) ? (int64_t) atNs : 0);
 
   mongoc_cursor_t*  cursorP = mongoc_collection_find_with_opts(cP->attrsP, &filter, NULL, NULL);
   const bson_t*     docP;

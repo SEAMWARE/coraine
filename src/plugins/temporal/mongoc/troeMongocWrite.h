@@ -33,6 +33,7 @@ typedef struct TroeMongocDocs
   int       entityN;
   int       entityMax;
   bool      oom;
+  bool      tObserved;   // the tenant's layout (TroeMongocTenant) - set before the first troeMongocDocsAttrAdd
 } TroeMongocDocs;
 
 

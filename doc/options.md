@@ -1865,9 +1865,14 @@ tenant's name becomes one `_`, as timescale's - a snapshot's history is `<--troe
 first time it is used. In each:
 
 - `attrs` - a time-series collection, one document per attribute instance: time field `t` (the instance's
-  modifiedAt: when it was written), meta field `{e, a}` (entity id, attribute name) - one series per
-  attribute of an entity - granularity `minutes`; index `e_a_t` on `meta.e`, `meta.a`, `t`, which every read
-  uses. MongoDB adds an index of its own, `meta_1_t_1` on `meta`, `t`, and the plugin drops it: no read of the
+  observedAt - its modifiedAt when it has none or is a deletion, whose observedAt is not kept), meta field
+  `{e, a}` (entity id, attribute name) - one series per attribute of an entity - granularity `minutes`; index
+  `e_a_t` on `meta.e`, `meta.a`, `t`, which every read uses. A window on the observedAt - NGSI-LD's default
+  `timeproperty` - and the timepoint's are bounded on `t` too, so the index reads the window, not the whole
+  series; a window on the modifiedAt, createdAt or deletedAt reads the series' every bucket and keeps those the
+  window takes. This is layout 2, recorded in the database's `metadata` (`{_id: "layout", v: 2}`). A history made
+  before 2026-12-03 has no such document: its `t` is the modifiedAt (layout 1), and stays so - the reads bound
+  `t` on the modifiedAt there. MongoDB adds an index of its own, `meta_1_t_1` on `meta`, `t`, and the plugin drops it: no read of the
   plugin uses it, and MongoDB uses it only to reopen a bucket - what it costs and saves: [Performance](performance.md#the-mongodb-historys-two-indexes-of-the-attributes). The value is
   kept by its kind: a number in `vn`, a string in `vs`, anything else in `v`, an array also marked `va: true`.
   MongoDB refuses to index a field of a time-series collection that holds an array, and once such an index is
@@ -1877,6 +1882,8 @@ first time it is used. In each:
   opened. A value may change its kind at every update: each instance is kept by its own.
 - `entities` - one document per entity event (created, replaced, deleted) with the entity's types; index
   `e_at`.
+- `metadata` - the layout (`{_id: "layout", v: 2}`, see `attrs`); in the default tenant's database also the
+  value indexes made through the API.
 
 A request's history goes to the tenant's writer threads (`--troeWriters`) - after its response, or before it
 with `--troeSync`; neither waits for the write. A writer takes everything queued - up to 512 requests, 1 MiB -

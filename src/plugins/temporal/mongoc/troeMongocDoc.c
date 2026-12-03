@@ -134,18 +134,33 @@ static bool subAttr(CorNode* fP)
 
 // -----------------------------------------------------------------------------
 //
+// troeMongocTime -
+//
+int64_t troeMongocTime(const TroeMongocInst* iP, bool tObserved)
+{
+  if ((tObserved == true) && (iP->observedAtNs > 0) && (troeMongocOpDeleted(iP) == false))
+    return iP->observedAtNs;
+
+  return iP->modifiedAtNs;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // troeMongocInstToDoc -
 //
 // The meta document is { e, a } in that order, always: a series is its meta value, and a reordered one
 // would be another series.
 //
-void troeMongocInstToDoc(const TroeMongocInst* iP, bson_t* docP)
+void troeMongocInstToDoc(const TroeMongocInst* iP, bson_t* docP, bool tObserved)
 {
   bson_t meta;
+  bool   deleted = troeMongocOpDeleted(iP);
 
   bson_init(docP);
 
-  BSON_APPEND_DATE_TIME(docP, "t", iP->modifiedAtNs / 1000000);              // troeMongocTimeRangeAppend relies on it
+  BSON_APPEND_DATE_TIME(docP, "t", troeMongocTime(iP, tObserved) / 1000000);   // troeMongocTimeRangeAppend relies on it
 
   BSON_APPEND_DOCUMENT_BEGIN(docP, "meta", &meta);
   BSON_APPEND_UTF8(&meta, "e", iP->entityId);
@@ -162,7 +177,11 @@ void troeMongocInstToDoc(const TroeMongocInst* iP, bson_t* docP)
   BSON_APPEND_INT64(docP, "c",  iP->createdAtNs);
   BSON_APPEND_INT64(docP, "m",  iP->modifiedAtNs);
 
-  if (iP->observedAtNs != 0)
+  //
+  // A deletion keeps no observedAt in layout 2: its t is its modifiedAt, and a window on the observedAt must not
+  // take what its t range leaves out
+  //
+  if ((iP->observedAtNs != 0) && ((tObserved == false) || (deleted == false)))
     BSON_APPEND_INT64(docP, "o", iP->observedAtNs);
 
   //

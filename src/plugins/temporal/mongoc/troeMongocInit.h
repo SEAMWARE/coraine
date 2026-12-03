@@ -40,6 +40,7 @@ typedef struct TroeMongocTenant
 {
   char   dbName[128];
   void*  writerP;                      // its writers (troeMongocWriter.c), NULL: --troeWriters 0
+  bool   tObserved;                    // t is the instance's observedAt (layout 2), else its modifiedAt (troeMongocInit.c)
 } TroeMongocTenant;
 
 
@@ -63,6 +64,7 @@ typedef struct TroeMongocConn
   mongoc_collection_t*  attrsP;        // the attribute instances (time-series)
   mongoc_collection_t*  entitiesP;     // the entity events
   const char*           dbName;
+  bool                  tObserved;     // the tenant's layout (TroeMongocTenant)
 } TroeMongocConn;
 
 
