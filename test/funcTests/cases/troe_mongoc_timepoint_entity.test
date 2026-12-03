@@ -201,9 +201,9 @@ echo
 echo
 
 
-echo "23. A timepoint query - not on the MongoDB history: 422"
-echo "======================================================="
-corCurl --url /ngsi-ld/v1/temporal/timepoint/entities --urlParams "type=T&timeAt=$T9"
+echo "23. A timepoint query at T9, type T, ids and count"
+echo "=================================================="
+corCurl --url /ngsi-ld/v1/temporal/timepoint/entities --urlParams "type=T&timeAt=$T9&pick=id&count=true"
 echo
 echo
 
@@ -557,19 +557,26 @@ T9, sysAttrs: identical
 attributes at T8: 6 typed members, at T9: "temp": { 
 
 
-23. A timepoint query - not on the MongoDB history: 422
-=======================================================
-HTTP/1.1 422 Unprocessable Content
+23. A timepoint query at T9, type T, ids and count
+==================================================
+HTTP/1.1 200 OK
 Date: REGEX(.*)
 Content-Type: application/json
-Content-Length: 209
+NGSILD-Results-Count: 3
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 117
 
-{
-  "detail": "TRoE plugin 'mongoc' does not implement 'entities at a point in time'",
-  "status": 422,
-  "title": "TRoE Not Available",
-  "type": "https://uri.etsi.org/ngsi-ld/errors/OperationNotSupported"
-}
+[
+  {
+    "id": "urn:ngsi-ld:T:E1"
+  },
+  {
+    "id": "urn:ngsi-ld:T:E2"
+  },
+  {
+    "id": "urn:ngsi-ld:T:E3"
+  }
+]
 
 
 

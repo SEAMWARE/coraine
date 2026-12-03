@@ -1,8 +1,7 @@
 ### New
 
 - `--troe mongoc`: the timepoint retrieve, `GET /ngsi-ld/v1/temporal/timepoint/entities/{id}?timeAt=`, the
-  entity as it was at `timeAt`, from the MongoDB history. The timepoint query is not on it yet (422)
-  ([Timepoint](doc/timepoint.md#where-the-history-comes-from)).
+  entity as it was at `timeAt`, from the MongoDB history ([Timepoint](doc/timepoint.md#where-the-history-comes-from)).
 
 ### Changed behaviour
 

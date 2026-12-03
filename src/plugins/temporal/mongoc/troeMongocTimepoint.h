@@ -13,6 +13,7 @@
 
 #include "corTree/CorNode.h"                              // CorNode
 #include "db/Tenant.h"                                    // Tenant
+#include "db/DbQueryFilter.h"                             // DbQueryFilter
 
 
 
@@ -22,5 +23,14 @@
 // model; TROE_NOT_FOUND: it did not exist then
 //
 extern int troeMongocTimepointRetrieve(Tenant* tenantP, const char* entityId, uint64_t atNs, int axis, CorNode** entityPP);
+
+
+
+// -----------------------------------------------------------------------------
+//
+// troeMongocTimepointQuery - TroeDriver.entityAtQuery: the entities as they were at atNs that match the query,
+// in the store's model, paged
+//
+extern int troeMongocTimepointQuery(Tenant* tenantP, DbQueryFilter* filterP, uint64_t atNs, int axis, CorNode** arrayPP);
 
 #endif  // TEMPORAL_MONGOC_TROEMONGOCTIMEPOINT_H_

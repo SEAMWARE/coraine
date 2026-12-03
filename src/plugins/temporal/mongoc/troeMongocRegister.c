@@ -66,7 +66,8 @@ void troeRegister(TroeDriver* driverP)
   driverP->dumpInfo                     = NULL;
   driverP->historyStatus                = troeMongocHistoryStatus;  // the health report: recording, held, lost
 #if COR_FEATURE_TIMEPOINT
-  driverP->entityAtRetrieve             = troeMongocTimepointRetrieve;   // the timepoint retrieve; no timepoint query (entityAtQuery NULL)
+  driverP->entityAtRetrieve             = troeMongocTimepointRetrieve;   // the timepoint retrieve
+  driverP->entityAtQuery                = troeMongocTimepointQuery;      // the timepoint query
 #endif
 #if COR_FEATURE_DB_INDEXES
   driverP->indexList                    = troeMongocValueIndexList;     // /admin/troeIndexes

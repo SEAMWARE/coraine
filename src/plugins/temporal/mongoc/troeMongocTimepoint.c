@@ -7,7 +7,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The entity AS IT WAS at a point in time, from the MongoDB history - TroeDriver.entityAtRetrieve (the
-// timepoint retrieve, doc/timepoint.md). corDB's rules (corDbTimepoint.c), on the history's two collections:
+// timepoint retrieve, doc/timepoint.md) - and the entities at a point in time that match a query -
+// TroeDriver.entityAtQuery (the timepoint query). corDB's rules (corDbTimepoint.c), on the history's two
+// collections:
 //   - the entity existed at T: its last event (entities) at or before T is a creation or a replace - system
 //     time, whatever the axis
 //   - its life at T started with the last creation at or before T: instances older than that belong to an
@@ -22,24 +24,34 @@
 // The answer is in the store's model (troeMongocInstToDbModel): the broker projects and renders it as a Core
 // API answer. Not in it: the entity's Scope - the MongoDB history keeps none.
 //
+// The query: every entity of the history that has an event at or before T (only those named, when the query
+// names ids), in the order they came into the history (their first event; by id for those of one instant), each
+// rebuilt at T - then the query of shared/dbEntityQuery.c over them: its matching, ordering, paging and count,
+// corDB's.
+//
 #include <stdbool.h>                                      // bool
 #include <stdint.h>                                       // int64_t, uint64_t
+#include <stdio.h>                                        // snprintf
 #include <stdlib.h>                                       // malloc, realloc, free, qsort
-#include <string.h>                                       // strcmp, memset
+#include <string.h>                                       // strcmp, memset, memcpy
 #include <math.h>                                         // fabs
 
 #include <mongoc/mongoc.h>                                // mongoc_*
 
 #include "corLog/corLog.h"                                // COR_E
 #include "corAlloc/corAlloc.h"                            // corAlloc
+#include "corAlloc/corAllocStrdup.h"                      // corAllocStrdup
 #include "corTree/CorNode.h"                              // CorNode
-#include "corTree/corTreeBuilder.h"                       // corTreeObject, corTreeString, corTreeInteger, corTreeChildAdd
+#include "corTree/corTreeBuilder.h"                       // corTreeObject, corTreeArray, corTreeString, corTreeInteger, corTreeChildAdd
 #include "corTree/corTreeLookup.h"                        // corTreeLookup
 #include "corRest/CorRestState.h"                         // corRest
 #include "corNgsild/ldTermId.h"                           // ldNodeRename
 
 #include "db/Tenant.h"                                    // Tenant
 #include "troe/TroeDriver.h"                              // TROE_*, TROE_AT_*
+#include "db/DbDriver.h"                                  // DB_OK
+#include "db/DbQueryFilter.h"                             // DbQueryFilter
+#include "shared/dbEntityQuery.h"                         // dbEntityQueryList
 #include "currentState/mongoc/mongocBsonToTree.h"         // mongocBsonToTree
 #include "temporal/mongoc/troeMongocDoc.h"                // TroeMongocInst, troeMongocInstFromDoc, troeMongocInstToDbModel
 #include "temporal/mongoc/troeMongocInit.h"               // TroeMongocConn, troeMongocConnGet
@@ -458,4 +470,146 @@ int troeMongocTimepointRetrieve(Tenant* tenantP, const char* entityId, uint64_t 
     return TROE_ERR;
 
   return (*entityPP != NULL) ? TROE_OK : TROE_NOT_FOUND;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// troeMongocTimepointQuery - see troeMongocTimepoint.h
+//
+int troeMongocTimepointQuery(Tenant* tenantP, DbQueryFilter* filterP, uint64_t atNs, int axis, CorNode** arrayPP)
+{
+  TroeMongocConn conn;
+  CorNode*       listP = corTreeArray(corRest.kallocP, NULL);
+
+  *arrayPP = NULL;
+
+  if (listP == NULL)
+    return TROE_ERR;
+
+  if (troeMongocConnGet(tenantP, &conn) == false)
+    return TROE_ERR;
+
+  //
+  // The entities with an event at or before T, by their first one: [ { $match }, { $group }, { $sort } ]
+  //
+  bson_t pipeline;
+  bson_t stages;
+  bson_t stage;
+  bson_t match;
+  bson_t cond;
+  bson_t group;
+  bson_t sort;
+
+  bson_init(&pipeline);
+  BSON_APPEND_ARRAY_BEGIN(&pipeline, "pipeline", &stages);
+
+  BSON_APPEND_DOCUMENT_BEGIN(&stages, "0", &stage);
+  BSON_APPEND_DOCUMENT_BEGIN(&stage, "$match", &match);
+  BSON_APPEND_DOCUMENT_BEGIN(&match, "at", &cond);
+  BSON_APPEND_INT64(&cond, "$lte", (int64_t) atNs);
+  bson_append_document_end(&match, &cond);
+  if ((filterP != NULL) && (filterP->idV != NULL) && (filterP->idV[0] != NULL))
+  {
+    bson_t in;
+    bson_t ids;
+    char   key[16];
+
+    BSON_APPEND_DOCUMENT_BEGIN(&match, "e", &in);
+    BSON_APPEND_ARRAY_BEGIN(&in, "$in", &ids);
+    for (int ix = 0; filterP->idV[ix] != NULL; ix++)
+    {
+      snprintf(key, sizeof(key), "%d", ix);
+      BSON_APPEND_UTF8(&ids, key, filterP->idV[ix]);
+    }
+    bson_append_array_end(&in, &ids);
+    bson_append_document_end(&match, &in);
+  }
+  bson_append_document_end(&stage, &match);
+  bson_append_document_end(&stages, &stage);
+
+  BSON_APPEND_DOCUMENT_BEGIN(&stages, "1", &stage);
+  BSON_APPEND_DOCUMENT_BEGIN(&stage, "$group", &group);
+  BSON_APPEND_UTF8(&group, "_id", "$e");
+  BSON_APPEND_DOCUMENT_BEGIN(&group, "first", &cond);
+  BSON_APPEND_UTF8(&cond, "$min", "$at");
+  bson_append_document_end(&group, &cond);
+  bson_append_document_end(&stage, &group);
+  bson_append_document_end(&stages, &stage);
+
+  BSON_APPEND_DOCUMENT_BEGIN(&stages, "2", &stage);
+  BSON_APPEND_DOCUMENT_BEGIN(&stage, "$sort", &sort);
+  BSON_APPEND_INT32(&sort, "first", 1);
+  BSON_APPEND_INT32(&sort, "_id",   1);
+  bson_append_document_end(&stage, &sort);
+  bson_append_document_end(&stages, &stage);
+
+  bson_append_array_end(&pipeline, &stages);
+
+  mongoc_cursor_t* cursorP = mongoc_collection_aggregate(conn.entitiesP, MONGOC_QUERY_NONE, &pipeline, NULL, NULL);
+  const bson_t*    docP;
+  bson_error_t     error;
+  bool             ok      = true;
+  int              idN     = 0;
+  int              idMax   = 0;
+  char**           idV     = NULL;
+
+  while (mongoc_cursor_next(cursorP, &docP))
+  {
+    bson_iter_t it;
+
+    if ((bson_iter_init_find(&it, docP, "_id") == false) || (BSON_ITER_HOLDS_UTF8(&it) == false))
+      continue;
+
+    if (idN == idMax)
+    {
+      int    max = (idMax == 0) ? 64 : idMax * 2;
+      char** v   = (char**) corAlloc(corRest.kallocP, max * sizeof(char*));
+
+      if (v == NULL)
+      {
+        ok = false;
+        break;
+      }
+
+      if (idN > 0)
+        memcpy(v, idV, idN * sizeof(char*));
+      idV   = v;
+      idMax = max;
+    }
+
+    idV[idN++] = corAllocStrdup(corRest.kallocP, bson_iter_utf8(&it, NULL));
+  }
+
+  if (mongoc_cursor_error(cursorP, &error))
+  {
+    COR_E("mongoc TRoE: the entities of the history at a point in time: %s", error.message);
+    ok = false;
+  }
+
+  mongoc_cursor_destroy(cursorP);
+  bson_destroy(&pipeline);
+
+  //
+  // Each rebuilt at T - one that did not exist then (deleted before T) is left out
+  //
+  for (int ix = 0; (ok == true) && (ix < idN); ix++)
+  {
+    CorNode* entityP = NULL;
+
+    if (idV[ix] == NULL)
+      ok = false;
+    else if (entityAt(&conn, idV[ix], (int64_t) atNs, axis, &entityP) == false)
+      ok = false;
+    else if (entityP != NULL)
+      corTreeChildAdd(listP, entityP);
+  }
+
+  troeMongocConnRelease(&conn);
+
+  if (ok == false)
+    return TROE_ERR;
+
+  return (dbEntityQueryList(listP, filterP, arrayPP) == DB_OK) ? TROE_OK : TROE_ERR;
 }
