@@ -2572,6 +2572,30 @@ The three variants gave byte-identical answers.
   B's 515. Read for the page at once, they take a few ms.
 - What remains is the `$group` itself and building the answer: about 0.13 ms an entity.
 
+### A temporal query's page, 100 entities at a time (MongoDB history)
+
+`--troe mongoc` reads the history of a temporal query's page 100 entities at a time. Per chunk, one read each
+of their entity events, their last writes and their instances in the window. Before, each entity took three
+round trips: its events, its last write and its instances.
+
+2026-12-02, the history, machine and method of [Aggregated values computed by MongoDB](#aggregated-values-computed-by-mongodb):
+5 000 entities × 40 instances, release builds, one kept-alive connection, 5 requests to warm and 30 timed,
+the median in ms. The runs went E D D E, and each figure is the mean of its two runs. E is the base
+(`2560aec3`); D reads 100 entities at a time (`5fba0188`). The two gave byte-identical answers. The request is
+`GET /ngsi-ld/v1/temporal/entities?type=V&timerel=between&timeAt=2020-07-01T00:00:00Z&endTimeAt=2020-07-01T01:00:00Z`
+with:
+
+| query | E | D | D / E |
+|---|---:|---:|---:|
+| `limit=100` (4 000 instances, 555 KiB) | 103.6 | 48.3 | x0.47 |
+| `limit=1000` (40 000 instances, 5.4 MiB) | 714.7 | 154.4 | x0.22 |
+| `lastN=1`, `limit=1000` | 663.1 | 106.8 | x0.16 |
+
+- **The round trips were most of a page:** 3 000 of them for 1 000 entities, about 0.18 ms each.
+- **What remains grows with the instances,** not the entities: the 40 000 instances of the 1 000-entity page
+  add 48 ms over `lastN=1`.
+- A page cut short by `--maxResponseSize` has read at most the rest of its chunk of 100 for nothing.
+
 ### mongo-c-driver 2.5.7 against 2.2.2
 
 The same release build of coraine (`4ac22e50`), the driver swapped under the mongoc plugin (`LD_LIBRARY_PATH`;
