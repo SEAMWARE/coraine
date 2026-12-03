@@ -924,6 +924,10 @@ answer holds only those instances of such an attribute that meet `q` (§ 11.3.3)
 condition per instance. A page of 1 000 entities takes 142 ms instead of 703
 ([Performance](performance.md#aggregated-values-computed-by-mongodb)).
 
+The timepoint retrieve, `GET /ngsi-ld/v1/temporal/timepoint/entities/{id}?timeAt=` (the entity as it was at
+`timeAt`), reads the MongoDB history. The timepoint query does not: it answers 422 OperationNotSupported.
+What the MongoDB history keeps for a timepoint is not quite what corDB's keeps: [Timepoint](timepoint.md#where-the-history-comes-from).
+
 ### Environment variables
 
 **Every** command-line option can also be given as an environment variable, named

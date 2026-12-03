@@ -625,37 +625,7 @@ static CorNode* miniEntity(TroeMongocInst* iP, CorAlloc* kaP)
 {
   CorNode* entityP = corTreeObject(kaP, NULL);
   CorNode* attrP   = corTreeObject(kaP, iP->attrName);
-  CorNode* instP   = corTreeObject(kaP, (iP->datasetId != NULL) ? iP->datasetId : "@none");
-
-  switch (iP->kind)
-  {
-  case LdAttrRelationship:     corTreeChildAdd(instP, corTreeString(kaP, "type", "Relationship"));     break;
-  case LdAttrGeoProperty:      corTreeChildAdd(instP, corTreeString(kaP, "type", "GeoProperty"));      break;
-  case LdAttrLanguageProperty: corTreeChildAdd(instP, corTreeString(kaP, "type", "LanguageProperty")); break;
-  case LdAttrVocabProperty:    corTreeChildAdd(instP, corTreeString(kaP, "type", "VocabProperty"));    break;
-  case LdAttrListProperty:     corTreeChildAdd(instP, corTreeString(kaP, "type", "ListProperty"));     break;
-  case LdAttrListRelationship: corTreeChildAdd(instP, corTreeString(kaP, "type", "ListRelationship")); break;
-  case LdAttrJsonProperty:     corTreeChildAdd(instP, corTreeString(kaP, "type", "JsonProperty"));     break;
-  default:                     corTreeChildAdd(instP, corTreeString(kaP, "type", "Property"));         break;
-  }
-
-  if ((troeMongocOpDeleted(iP) == false) && (iP->valueP != NULL))
-  {
-    CorNode* vP = corTreeClone(kaP, iP->valueP);
-    ldNodeRename(vP, "value");
-    corTreeChildAdd(instP, vP);
-  }
-
-  if (iP->observedAtNs != 0)
-    corTreeChildAdd(instP, corTreeInteger(kaP, "observedAt", iP->observedAtNs));
-  corTreeChildAdd(instP, corTreeInteger(kaP, "createdAt",  iP->createdAtNs));
-  corTreeChildAdd(instP, corTreeInteger(kaP, "modifiedAt", iP->modifiedAtNs));
-
-  if (iP->subAttrsP != NULL)
-  {
-    for (CorNode* sP = iP->subAttrsP->value.head; sP != NULL; sP = sP->next)
-      corTreeChildAdd(instP, corTreeClone(kaP, sP));
-  }
+  CorNode* instP   = troeMongocInstToDbModel(iP, kaP);
 
   corTreeChildAdd(attrP, instP);
   corTreeChildAdd(entityP, attrP);
