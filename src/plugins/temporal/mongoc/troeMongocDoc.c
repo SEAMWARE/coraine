@@ -145,7 +145,7 @@ void troeMongocInstToDoc(const TroeMongocInst* iP, bson_t* docP)
 
   bson_init(docP);
 
-  BSON_APPEND_DATE_TIME(docP, "t", iP->modifiedAtNs / 1000000);
+  BSON_APPEND_DATE_TIME(docP, "t", iP->modifiedAtNs / 1000000);              // troeMongocTimeRangeAppend relies on it
 
   BSON_APPEND_DOCUMENT_BEGIN(docP, "meta", &meta);
   BSON_APPEND_UTF8(&meta, "e", iP->entityId);
@@ -380,4 +380,25 @@ CorNode* troeMongocInstToDbModel(TroeMongocInst* iP, CorAlloc* kaP)
   }
 
   return instP;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// troeMongocTimeRangeAppend -
+//
+void troeMongocTimeRangeAppend(bson_t* filterP, int64_t loNs, int64_t hiNs)
+{
+  if ((loNs <= 0) && (hiNs <= 0))
+    return;
+
+  bson_t range;
+
+  BSON_APPEND_DOCUMENT_BEGIN(filterP, "t", &range);
+  if (loNs > 0)
+    BSON_APPEND_DATE_TIME(&range, "$gte", loNs / 1000000);
+  if (hiNs > 0)
+    BSON_APPEND_DATE_TIME(&range, "$lte", hiNs / 1000000);
+  bson_append_document_end(filterP, &range);
 }

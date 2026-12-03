@@ -662,6 +662,7 @@ int troeMongocEntityTemporalInstanceModify(Tenant* tenantP, const char* entityId
   if (rc == TROE_OK)
   {
     BSON_APPEND_INT64(&filter, "m", oldModifiedAtNs);
+    troeMongocTimeRangeAppend(&filter, oldModifiedAtNs, oldModifiedAtNs);
 
     if (deleteMany(conn.attrsP, &filter) == false)
     {

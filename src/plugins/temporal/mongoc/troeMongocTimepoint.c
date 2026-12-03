@@ -305,6 +305,7 @@ static bool entityAt(TroeMongocConn* cP, const char* entityId, int64_t atNs, int
   if (axis == TROE_AT_MODIFIED)
     BSON_APPEND_INT64(&range, "$lte", atNs);
   bson_append_document_end(&filter, &range);
+  troeMongocTimeRangeAppend(&filter, life.start, (axis == TROE_AT_MODIFIED) ? (int64_t) atNs : 0);
 
   mongoc_cursor_t*  cursorP = mongoc_collection_find_with_opts(cP->attrsP, &filter, NULL, NULL);
   const bson_t*     docP;

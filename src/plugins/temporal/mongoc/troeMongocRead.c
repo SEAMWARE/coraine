@@ -334,6 +334,14 @@ static void windowFilterAppend(bson_t* filterP, TroeQueryFilter* fP)
       BSON_APPEND_INT64(&range, "$lt", window.toNs);
 
     bson_append_document_end(filterP, &range);
+
+    // On every axis but observedAt the window is on m, and t is m in ms: the index bounds the read too
+    if (axis != AxisObservedAt)
+    {
+      if (window.rel == 1)       troeMongocTimeRangeAppend(filterP, 0,             window.fromNs - 1);
+      else if (window.rel == 2)  troeMongocTimeRangeAppend(filterP, window.fromNs, 0);
+      else                       troeMongocTimeRangeAppend(filterP, window.fromNs, window.toNs - 1);
+    }
   }
 
   if (axis == AxisCreatedAt)

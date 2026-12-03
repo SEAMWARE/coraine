@@ -107,6 +107,15 @@ extern const char* troeMongocInstanceIdNew(CorAlloc* kaP);
 //
 extern CorNode* troeMongocInstToDbModel(TroeMongocInst* iP, CorAlloc* kaP);
 
+// -----------------------------------------------------------------------------
+//
+// troeMongocTimeRangeAppend - a range on t, the timeField, from a range on m (modifiedAt in ns): t is m in ms
+// (troeMongocInstToDoc), so loNs <= m <= hiNs keeps t in [loNs / 1e6, hiNs / 1e6] - the e_a_t index then
+// bounds the read to the window, where a range on m alone reads every bucket of the series. Both inclusive,
+// 0: no bound. Beside the range on m, never instead of it: t is m truncated.
+//
+extern void troeMongocTimeRangeAppend(bson_t* filterP, int64_t loNs, int64_t hiNs);
+
 
 
 #endif  // TEMPORAL_MONGOC_TROEMONGOCDOC_H_
