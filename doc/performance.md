@@ -2603,8 +2603,9 @@ The `attrs` collection of `--troe mongoc` has two indexes. The plugin creates `e
 timepoint's. MongoDB adds `meta_1_t_1` on `meta`, `t` when it creates a time-series collection. No read of the
 plugin uses it (an `explain` of each read's filter shape picks `e_a_t`). MongoDB uses it to **reopen a bucket**:
 to go on filling a series' existing bucket when no bucket of that series is open, e.g. after the server
-restarts. `e_a_t`, on `meta`'s fields and not on `meta`, does not serve that. Dropping `meta_1_t_1` is possible
-(`dropIndex`), and MongoDB does not create it again.
+restarts. `e_a_t`, on `meta`'s fields and not on `meta`, does not serve that. The plugin drops `meta_1_t_1`
+when it sets up a tenant's history, in a collection it makes and in one an earlier coraine made; MongoDB does
+not create it again.
 
 2026-12-02, MongoDB 8.2.12 (container `mongo:8.2`, host network), the history of the timing runs above: 5 000
 entities × 40 instances of `speed`, 200 000 documents, written through the broker. A time-series index holds one
@@ -2642,7 +2643,7 @@ minutes 20-39 were written, one run each:
 - **Without it, a restart starts a new bucket for every series written after it**, one per (entity, attribute).
   The buckets of a series are what a read of it goes through: twice as many here, at the same read time. MongoDB
   also closes open buckets on its own, under memory pressure; that was not measured here.
-- The plugin keeps `meta_1_t_1`.
+- The plugin drops `meta_1_t_1`: the inserts' time against a new bucket per series after a server restart.
 
 ### mongo-c-driver 2.5.7 against 2.2.2
 

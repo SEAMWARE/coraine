@@ -15,7 +15,9 @@
 //   attrs     TIME-SERIES: timeField t (the instance's modifiedAt), metaField meta { e, a } (the
 //             entity id and the attribute name) - one series per attribute of an entity, granularity
 //             minutes. Index { meta.e, meta.a, t }: every read is one entity's, or one attribute's of it.
-//             MongoDB adds { meta, t } (meta_1_t_1) itself: no read here uses it, MongoDB reopens buckets with it
+//             MongoDB adds { meta, t } (meta_1_t_1) itself, and it is dropped: no read here uses it, and its upkeep
+//             costs MongoDB's inserts 18-39 % of their time. MongoDB reopens a series' bucket with it after a
+//             restart; without it, a restart starts a new bucket of every series (doc/performance.md)
 //   entities  a document per entity event (created, replaced, deleted). Index { e, at }
 //
 #include <stdbool.h>                                      // bool
@@ -167,6 +169,18 @@ static bool tenantDbSetup(const char* dbName)
     BSON_APPEND_INT32(&keys, "t",      1);
     ok = indexCreate(attrsP, &keys, "e_a_t");
     bson_destroy(&keys);
+
+    //
+    // MongoDB's own { meta, t }, dropped - in a collection made now and in one an earlier coraine made.
+    // Not there (27, IndexNotFound): dropped before. A drop that fails otherwise leaves it, and the history works.
+    //
+    if (mongoc_collection_drop_index_with_opts(attrsP, "meta_1_t_1", NULL, &error) == false)
+    {
+      if (error.code != 27)
+        COR_W("mongoc TRoE: db '%s': index meta_1_t_1 of %s not dropped: %s", dbName, TROE_MONGOC_ATTRS, error.message);
+    }
+    else
+      COR_I("mongoc TRoE: db '%s': index meta_1_t_1 of %s dropped", dbName, TROE_MONGOC_ATTRS);
 
     bson_init(&keys);
     BSON_APPEND_INT32(&keys, "e",  1);

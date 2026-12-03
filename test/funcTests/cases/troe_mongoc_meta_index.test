@@ -1,0 +1,117 @@
+#
+# FILE            troe_mongoc_meta_index.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# The MongoDB history's index of its own, meta_1_t_1 ({ meta, t }), dropped, --troe mongoc. MongoDB adds it to
+# every time-series collection; no read of the plugin uses it, and its upkeep costs MongoDB's inserts 18-39 % of
+# their time (doc/performance.md). The plugin drops it when it sets up a tenant's history - in a collection it
+# makes, and in one an earlier coraine made.
+#
+#   - the default tenant's history after the start: attrs has e_a_t only
+#   - a tenant's history as an earlier coraine made it: e_a_t and meta_1_t_1
+#   - that tenant's history opened by a write: meta_1_t_1 dropped
+#   - its history written and read without it
+#   - a restart: the default tenant's attrs still has e_a_t only
+#
+# REQUIRE_TROEDB: mongoc
+#
+--NAME--
+TRoE mongoc - MongoDB's own index meta_1_t_1 dropped when a tenant's history is set up
+
+--TAGS--
+troe mongoc
+
+--INIT--
+corDbDrop
+corTroeInit
+coraineStart --troe timescale
+
+--RUN--
+B=http://localhost:$CB_PORT
+
+#
+# idx <db> - the names of the indexes of attrs
+#
+idx() {
+  corTroeMongosh "$1" 'db.attrs.getIndexes().map(i => i.name).sort().forEach(n => print(n))'
+}
+
+code() { curl -s -o /dev/null -w "%{http_code}\n" -H 'Content-Type: application/json' "$@"; }
+
+
+echo "01. The default tenant's history after the start: attrs has e_a_t only"
+echo "======================================================================"
+idx $COR_TROE_DB
+echo
+echo
+
+
+echo "02. Tenant t1's history as an earlier coraine made it: e_a_t and meta_1_t_1"
+echo "============================================================================"
+corTroeMongosh $COR_TROE_DB-t1 'db.createCollection("attrs", {timeseries: {timeField: "t", metaField: "meta", granularity: "minutes"}}); db.attrs.createIndex({"meta.e": 1, "meta.a": 1, t: 1}, {name: "e_a_t"})' > /dev/null
+idx $COR_TROE_DB-t1
+echo
+echo
+
+
+echo "03. Tenant t1's history opened by a write: meta_1_t_1 dropped"
+echo "============================================================="
+code -H 'NGSILD-Tenant: t1' -d '{"id":"urn:R1","type":"Room","temp":{"type":"Property","value":21}}' $B/ngsi-ld/v1/entities
+idx $COR_TROE_DB-t1
+echo
+echo
+
+
+echo "04. Its history written and read without it: temp 21, then 22"
+echo "=============================================================="
+code -X PATCH -H 'NGSILD-Tenant: t1' -d '{"temp":{"type":"Property","value":22}}' $B/ngsi-ld/v1/entities/urn:R1/attrs
+curl -s -H 'NGSILD-Tenant: t1' "$B/ngsi-ld/v1/temporal/entities/urn:R1?options=temporalValues" | jq -c '.temp.values | map(.[0])'
+echo
+echo
+
+
+echo "05. A restart: the default tenant's attrs still has e_a_t only"
+echo "=============================================================="
+coraineStop
+coraineStart --troe timescale
+idx $COR_TROE_DB
+echo
+echo
+
+
+--EXPECT--
+01. The default tenant's history after the start: attrs has e_a_t only
+======================================================================
+e_a_t
+
+
+02. Tenant t1's history as an earlier coraine made it: e_a_t and meta_1_t_1
+============================================================================
+e_a_t
+meta_1_t_1
+
+
+03. Tenant t1's history opened by a write: meta_1_t_1 dropped
+=============================================================
+201
+e_a_t
+
+
+04. Its history written and read without it: temp 21, then 22
+==============================================================
+204
+[21,22]
+
+
+05. A restart: the default tenant's attrs still has e_a_t only
+==============================================================
+e_a_t
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop
+corTroeDrop
