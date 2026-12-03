@@ -53,6 +53,7 @@
 #include "db/DbQueryFilter.h"                             // DbQueryFilter
 #include "shared/dbEntityQuery.h"                         // dbEntityQueryList
 #include "currentState/mongoc/mongocBsonToTree.h"         // mongocBsonToTree
+#include "currentState/mongoc/mongocArrayBegin.h"         // mongocArrayBegin
 #include "temporal/mongoc/troeMongocDoc.h"                // TroeMongocInst, troeMongocInstFromDoc, troeMongocInstToDbModel
 #include "temporal/mongoc/troeMongocInit.h"               // TroeMongocConn, troeMongocConnGet
 #include "temporal/mongoc/troeMongocTimepoint.h"          // Own interface
@@ -503,7 +504,7 @@ int troeMongocTimepointQuery(Tenant* tenantP, DbQueryFilter* filterP, uint64_t a
   bson_t sort;
 
   bson_init(&pipeline);
-  BSON_APPEND_ARRAY_BEGIN(&pipeline, "pipeline", &stages);
+  mongocArrayBegin(&pipeline, "pipeline", -1, &stages);
 
   BSON_APPEND_DOCUMENT_BEGIN(&stages, "0", &stage);
   BSON_APPEND_DOCUMENT_BEGIN(&stage, "$match", &match);
@@ -517,7 +518,7 @@ int troeMongocTimepointQuery(Tenant* tenantP, DbQueryFilter* filterP, uint64_t a
     char   key[16];
 
     BSON_APPEND_DOCUMENT_BEGIN(&match, "e", &in);
-    BSON_APPEND_ARRAY_BEGIN(&in, "$in", &ids);
+    mongocArrayBegin(&in, "$in", -1, &ids);
     for (int ix = 0; filterP->idV[ix] != NULL; ix++)
     {
       snprintf(key, sizeof(key), "%d", ix);
