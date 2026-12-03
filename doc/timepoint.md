@@ -43,7 +43,7 @@ lacks (422 OperationNotSupported). A timepoint request is local: no registration
 | TRoE | Retrieve (`/temporal/timepoint/entities/{id}`) | Query (`GET /temporal/timepoint/entities`, `POST .../entityOperations/query`) |
 |---|---|---|
 | `--troe corDB` (the history inside the corDB store, `--database corDB`) | yes | yes |
-| `--troe mongoc` (the MongoDB history, any `--database`) | yes | no |
+| `--troe mongoc` (the MongoDB history, any `--database`) | yes | yes |
 | `--troe timescale`, `--troe ramDB`, `--troe none` | no | no |
 
 What the two histories keep differs in three ways:
@@ -53,6 +53,12 @@ What the two histories keep differs in three ways:
 - **The order of an attribute's instances** (a default instance and those of datasetIds). corDB: the order they
   were written in. mongoc: the default instance first, then by datasetId. An entity's attributes are rendered
   by name by both.
+
+A query is answered the same way by both: every entity of the history that existed at `timeAt` (only those of
+`id`, when it names them) is rebuilt as it was then, and corDB's query - its filters, order and page - is applied
+to them (on mongoc: `src/plugins/shared/dbEntityQuery.c`, corDB's code). Without an order, the entities come in the order they came into the
+history. With no Scope in it, a `scopeQ` matches nothing on mongoc. The MongoDB history is read twice per entity
+rebuilt (its events, its instances), plus one aggregation for the list of entities.
 
 ## Build
 

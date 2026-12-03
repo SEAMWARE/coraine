@@ -24,7 +24,8 @@ SET(TROE_MONGOC_SOURCES
 )
 
 IF (COR_FEATURE_TIMEPOINT)
-  LIST(APPEND TROE_MONGOC_SOURCES troeMongocTimepoint.c)      # the entity at a point in time (/temporal/timepoint/entities/{id})
+  LIST(APPEND TROE_MONGOC_SOURCES troeMongocTimepoint.c)      # the entities at a point in time (/temporal/timepoint/entities)
+  LIST(APPEND TROE_MONGOC_SOURCES ${CMAKE_SOURCE_DIR}/src/plugins/shared/dbEntityQuery.c)   # the timepoint query's matching and paging
 ENDIF()
 IF (COR_FEATURE_DB_INDEXES)
   LIST(APPEND TROE_MONGOC_SOURCES troeMongocValueIndexes.c)    # --troeValueIndexes, /admin/troeIndexes
