@@ -226,11 +226,63 @@ static void instVecFree(InstVec* vP)
 
 // -----------------------------------------------------------------------------
 //
+// lastNCursor - with ?lastN, the instances the page can take, selected by MongoDB: per (entity, attribute,
+// datasetId) the offsetN + lastN + 1 last on the axis, in entityDoc's order (pickCompare: the axis time, then
+// modifiedAt, descending - an instance without the axis time last). entityDoc then pages them as it pages the
+// whole window - the + 1 tells it there are more (§ 6.4.7.3). Without it the whole window came to the broker:
+// a series' every instance for its last ten.
+//
+// NULL - read the window whole - when the page is not lastN's, or q or a geo-query must see every instance
+// first (§ 11.3.3: the instances that meet q, then the last N of those).
+//
+static bool geoOn(TroeQueryFilter* fP);
+
+static mongoc_cursor_t* lastNCursor(mongoc_collection_t* collP, const bson_t* filterP, TroeQueryFilter* fP)
+{
+  if ((fP == NULL) || (fP->lastN <= 0) || (fP->qTree != NULL) || geoOn(fP))
+    return NULL;
+
+  int64_t k = (int64_t) fP->offsetN + fP->lastN + 1;
+  bson_t  sortBy;
+
+  bson_init(&sortBy);
+  if (axisOf(fP) == AxisObservedAt)
+    BSON_APPEND_INT32(&sortBy, "o", -1);
+  BSON_APPEND_INT32(&sortBy, "m", -1);
+
+  bson_t* pipelineP = BCON_NEW("pipeline", "[",
+                                 "{", "$match", BCON_DOCUMENT(filterP), "}",
+                                 "{", "$group", "{",
+                                   "_id", "{", "e", BCON_UTF8("$meta.e"), "a", BCON_UTF8("$meta.a"), "d", BCON_UTF8("$d"), "}",
+                                   "top", "{", "$topN", "{",
+                                     "n",      BCON_INT64(k),
+                                     "sortBy", BCON_DOCUMENT(&sortBy),
+                                     "output", BCON_UTF8("$$ROOT"),
+                                   "}", "}",
+                                 "}", "}",
+                                 "{", "$unwind", BCON_UTF8("$top"), "}",
+                                 "{", "$replaceRoot", "{", "newRoot", BCON_UTF8("$top"), "}", "}",
+                               "]");
+
+  mongoc_cursor_t* cursorP = mongoc_collection_aggregate(collP, MONGOC_QUERY_NONE, pipelineP, NULL, NULL);
+
+  bson_destroy(pipelineP);
+  bson_destroy(&sortBy);
+  return cursorP;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // instancesRead - the instances a find gives, decoded into the request's arena
 //
-static bool instancesRead(mongoc_collection_t* collP, const bson_t* filterP, InstVec* vP)
+static bool instancesRead(mongoc_collection_t* collP, const bson_t* filterP, TroeQueryFilter* fP, InstVec* vP)
 {
-  mongoc_cursor_t* cursorP = mongoc_collection_find_with_opts(collP, filterP, NULL, NULL);
+  mongoc_cursor_t* cursorP = lastNCursor(collP, filterP, fP);
+
+  if (cursorP == NULL)
+    cursorP = mongoc_collection_find_with_opts(collP, filterP, NULL, NULL);
   const bson_t*    docP;
   bson_error_t     error;
   bool             ok      = true;
@@ -1366,7 +1418,7 @@ static bool entityRead(TroeMongocConn* cP, const char* entityId, TroeQueryFilter
   readAttrsFilterAppend(&filter, fP);
   windowFilterAppend(&filter, fP);
 
-  bool ok = instancesRead(cP->attrsP, &filter, instVP);
+  bool ok = instancesRead(cP->attrsP, &filter, fP, instVP);
 
   bson_destroy(&filter);
 
@@ -2103,7 +2155,7 @@ static bool selectorRead(TroeMongocConn* cP, TroeQueryFilter* fP, InstVec* vP)
     stringsInAppend(&filter, "meta.a", attrV, attrN);
   windowFilterAppend(&filter, fP);
 
-  bool ok = instancesRead(cP->attrsP, &filter, vP);
+  bool ok = instancesRead(cP->attrsP, &filter, NULL, vP);
 
   bson_destroy(&filter);
 
@@ -2715,7 +2767,7 @@ static bool chunkRead(TroeMongocConn* cP, Candidate* candV, int from, int to, Tr
   readAttrsFilterAppend(&filter, fP);
   windowFilterAppend(&filter, fP);
 
-  bool ok = instancesRead(cP->attrsP, &filter, vP);
+  bool ok = instancesRead(cP->attrsP, &filter, fP, vP);
 
   bson_destroy(&filter);
 
