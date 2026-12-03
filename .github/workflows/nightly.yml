@@ -627,90 +627,42 @@ jobs:
           coraine --port 1026 $DB_ARGS \
                   --troeSync --bridges mqtt \
                   --distributed --apiPlugins admin > /tmp/etsi-broker.log 2>&1 &
+          echo $! > /tmp/etsi-broker.pid
           for i in $(seq 1 30); do
             curl -sf http://localhost:1026/ngsi-ld/v1/types >/dev/null && break
             sleep 1
           done
           curl -sf http://localhost:1026/admin/version
 
-      #
-      # ETSI_QUIET_IO: the suite echoes every request and response to the terminal
-      # - about 4400 pairs, 175,000 lines - which buries the one line per test that
-      # says what happened. Everything is still in log.html and output.xml, which
-      # is where a failure gets read anyway.
-      #
       - name: Run the TP suite
         working-directory: etsi-suite
-        env:
-          ETSI_QUIET_IO: '1'
+        run: $GITHUB_WORKSPACE/stack/coraine/test/etsi/etsiCiRun.sh /tmp/etsi-out TP/NGSI-LD/
+
+      #
+      # The history in MongoDB (--troe mongoc), on the mhd/mongoc leg only: the temporal test purposes (185)
+      # again, on a fresh broker and fresh databases. The other test purposes write the history but never
+      # read it back, and the history is written by the plugin's writer threads, so a plugin fault cannot
+      # change a Core API answer - the temporal ones are where the MongoDB history shows. About a minute,
+      # instead of a job of its own (its setup alone is ~3.5 min).
+      #
+      - name: The temporal TPs with the history in MongoDB (--troe mongoc)
+        if: ${{ !cancelled() && matrix.httpServer == 'mhd' && matrix.db == 'mongoc' }}
+        working-directory: etsi-suite
         run: |
-          #
-          # The DistOps tests forward to single-threaded HttpCtrl mocks, and the
-          # handler BLOCKS on a request it has no stub for. Under CI contention a
-          # forward occasionally times out with the mock starved, and a
-          # spec-correct 207 lands where 204 was expected - a flake, not a
-          # regression. It cost a whole nightly on 2026-08-30: one test of 1046,
-          # D005_01_red, while four other tests took the same forward timeout and
-          # did not happen to assert on it.
-          #
-          # So: rerun the failures ONCE against the still-running broker and merge.
-          # A flake passes and heals away; a real failure fails again and is still
-          # caught. The suite is ~all-green, so this reruns 0-1 tests and costs
-          # seconds. Healed tests are named in the summary - never hidden.
-          #
-          # This is etsiRun's step 4b, which has done the same locally for a while.
-          #
-          set +e
-          .venv/bin/robot --outputdir /tmp/etsi-out \
-            --variable url:"http://localhost:1026" \
-            --variable temporal_api_url:"http://localhost:1026" \
-            --variable notification_server_port:8085 \
-            --variable context_server_port:8087 \
-            --variable ngsild_test_suite_context:http://localhost:7080/jsonldContexts/ngsi-ld-test-suite-compound.jsonld \
-            TP/NGSI-LD/
-          set -e
-
-          ETSI="$GITHUB_WORKSPACE/stack/coraine/test/etsi"
-          python3 "$ETSI/etsiFailed.py" /tmp/etsi-out/output.xml > /tmp/etsi-out/first-pass-failures.txt
-
-          nFailed=$(grep -c . /tmp/etsi-out/first-pass-failures.txt || true)
-          if [ "$nFailed" -eq 0 ]; then
-            echo "All test purposes passed on the first run."
-            exit 0
-          fi
-
-          echo "Re-running $nFailed failed test(s) once to separate flakes from regressions ..."
-          set +e
-          .venv/bin/robot --outputdir /tmp/etsi-out --output rerun.xml \
-            --log NONE --report NONE \
-            --variable url:"http://localhost:1026" \
-            --variable temporal_api_url:"http://localhost:1026" \
-            --variable notification_server_port:8085 \
-            --variable context_server_port:8087 \
-            --variable ngsild_test_suite_context:http://localhost:7080/jsonldContexts/ngsi-ld-test-suite-compound.jsonld \
-            --rerunfailed /tmp/etsi-out/output.xml \
-            TP/NGSI-LD/
-          set -e
-
-          #
-          # Merge: the rerun's verdict supersedes the first pass for the tests it
-          # covers. If the rerun produced nothing (the broker died, say), keep the
-          # first pass rather than reporting a run that never happened.
-          #
-          if [ -f /tmp/etsi-out/rerun.xml ]; then
-            .venv/bin/rebot --merge --outputdir /tmp/etsi-out --output merged.xml \
-              /tmp/etsi-out/output.xml /tmp/etsi-out/rerun.xml > /dev/null 2>&1 || true
-            if [ -f /tmp/etsi-out/merged.xml ]; then
-              mv /tmp/etsi-out/merged.xml /tmp/etsi-out/output.xml
-            fi
-          fi
-
-          nStillFailing=$(python3 "$ETSI/etsiFailed.py" /tmp/etsi-out/output.xml | grep -c . || true)
-          if [ "$nStillFailing" -gt 0 ]; then
-            echo "$nStillFailing test(s) failed twice - not a flake."
-            exit 1
-          fi
-          echo "Every failure healed on the rerun; they are named in the job summary."
+          kill $(cat /tmp/etsi-broker.pid) || true   # the first run may have lost it
+          for i in $(seq 1 30); do curl -s -o /dev/null http://localhost:1026/ngsi-ld/v1/types || break; sleep 1; done
+          coraine --port 1026 --database mongoc --dbHost mongo --dbName etsi_t \
+                  --troe mongoc --troeHost mongo --troeName etsi_troe_mongoc \
+                  --troeSync --bridges mqtt \
+                  --distributed --apiPlugins admin > /tmp/etsi-broker-troe-mongoc.log 2>&1 &
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:1026/ngsi-ld/v1/types >/dev/null && break
+            sleep 1
+          done
+          $GITHUB_WORKSPACE/stack/coraine/test/etsi/etsiCiRun.sh /tmp/etsi-out-troe-mongoc \
+            TP/NGSI-LD/ContextInformation/Provision/TemporalEntity \
+            TP/NGSI-LD/ContextInformation/Provision/TemporalEntityAttributes \
+            TP/NGSI-LD/ContextInformation/Consumption/TemporalEntity
 
       - name: Summarise
         if: always()
@@ -722,6 +674,12 @@ jobs:
           python3 "$GITHUB_WORKSPACE/stack/coraine/test/etsi/etsiSummary.py" \
             /tmp/etsi-out/output.xml /tmp/etsi-out/first-pass-failures.txt \
             >> "$GITHUB_STEP_SUMMARY"
+          if [ -f /tmp/etsi-out-troe-mongoc/output.xml ]; then
+            echo "### The temporal TPs again, the history in MongoDB (--troe mongoc)" >> "$GITHUB_STEP_SUMMARY"
+            python3 "$GITHUB_WORKSPACE/stack/coraine/test/etsi/etsiSummary.py" \
+              /tmp/etsi-out-troe-mongoc/output.xml /tmp/etsi-out-troe-mongoc/first-pass-failures.txt \
+              >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Broker log and results
         if: always()
@@ -733,6 +691,8 @@ jobs:
           path: |
             /tmp/etsi-out
             /tmp/etsi-broker.log
+            /tmp/etsi-out-troe-mongoc
+            /tmp/etsi-broker-troe-mongoc.log
           retention-days: 14
 
   #
