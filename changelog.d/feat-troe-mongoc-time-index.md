@@ -4,6 +4,9 @@
   not every bucket of the series: the time field `t` of a history made now is the instance's observedAt, and the
   window is bounded on it too (1 bucket instead of 89 for one hour of a 7-day series updated every 10 s). The
   timepoint and the old version of a modified instance are bounded the same way.
+- `--troe mongoc`: Modify and Delete of an attribute instance read the one bucket that holds it, not the whole
+  series: its instanceId is a UUID v7 whose time is the instance's `t` (was a UUID v4). An id the plugin did not
+  make, and an instance whose `t` a Modify changed, are still found - in the whole series.
 - `--troe mongoc`: a temporal retrieve or query no longer reads the whole history of each entity to find its last
   write, except with `sysAttrs` or `orderBy` - the only answers that show it.
 - `--troe mongoc`: `lastN` is selected by MongoDB instead of the broker taking every instance of the window:

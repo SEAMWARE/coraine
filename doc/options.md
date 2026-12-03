@@ -1872,7 +1872,10 @@ first time it is used. In each:
   series; a window on the modifiedAt, createdAt or deletedAt reads the series' every bucket and keeps those the
   window takes. This is layout 2, recorded in the database's `metadata` (`{_id: "layout", v: 2}`). A history made
   before 2026-12-03 has no such document: its `t` is the modifiedAt (layout 1), and stays so - the reads bound
-  `t` on the modifiedAt there. MongoDB adds an index of its own, `meta_1_t_1` on `meta`, `t`, and the plugin drops it: no read of the
+  `t` on the modifiedAt there. An instance's id (`urn:ngsi-ld:Instance:<UUID v7>`) carries its `t` in the UUID's
+  time: a Modify or Delete of the instance reads the one bucket that holds it. An id the plugin did not make (an
+  imported one, a UUID v4 of a history written before) and an instance whose `t` a Modify changed are looked up
+  in the whole series. MongoDB adds an index of its own, `meta_1_t_1` on `meta`, `t`, and the plugin drops it: no read of the
   plugin uses it, and MongoDB uses it only to reopen a bucket - what it costs and saves: [Performance](performance.md#the-mongodb-historys-two-indexes-of-the-attributes). The value is
   kept by its kind: a number in `vn`, a string in `vs`, anything else in `v`, an array also marked `va: true`.
   MongoDB refuses to index a field of a time-series collection that holds an array, and once such an index is

@@ -102,10 +102,19 @@ extern bool troeMongocOpDeleted(const TroeMongocInst* iP);
 
 // -----------------------------------------------------------------------------
 //
-// troeMongocInstanceIdNew - a new instanceId, "urn:ngsi-ld:Instance:<UUID v4>" (timescale's form):
-// unique across brokers writing one history database, and across restarts
+// troeMongocInstanceIdNew - a new instanceId, "urn:ngsi-ld:Instance:<UUID v7>": unique across brokers writing
+// one history database, and across restarts; its time (the first 48 bits) is the instance's t in ms
+// (troeMongocTime), so an instance looked up by its id is found through the index (troeMongocInstanceIdTime)
 //
-extern const char* troeMongocInstanceIdNew(CorAlloc* kaP);
+extern const char* troeMongocInstanceIdNew(CorAlloc* kaP, int64_t tMs);
+
+// -----------------------------------------------------------------------------
+//
+// troeMongocInstanceIdTime - the time in ms of an instanceId troeMongocInstanceIdNew made; -1 for any other id
+// (an imported one, a UUID v4 of a history written before). The instance's t is that time unless a modify
+// changed it since.
+//
+extern int64_t troeMongocInstanceIdTime(const char* instanceId);
 
 // -----------------------------------------------------------------------------
 //

@@ -312,7 +312,7 @@ bool troeMongocOpDeleted(const TroeMongocInst* iP)
 //
 // troeMongocInstanceIdNew -
 //
-const char* troeMongocInstanceIdNew(CorAlloc* kaP)
+const char* troeMongocInstanceIdNew(CorAlloc* kaP, int64_t tMs)
 {
   static const char  prefix[] = "urn:ngsi-ld:Instance:";
   static const char  hex[]    = "0123456789abcdef";
@@ -334,7 +334,13 @@ const char* troeMongocInstanceIdNew(CorAlloc* kaP)
     got += (size_t) n;
   }
 
-  r[6] = (r[6] & 0x0F) | 0x40;                         // version 4
+  if (tMs < 0)
+    tMs = 0;
+
+  for (int ix = 0; ix < 6; ix++)                       // the time, 48 bits big-endian
+    r[ix] = (unsigned char) ((uint64_t) tMs >> (8 * (5 - ix)));
+
+  r[6] = (r[6] & 0x0F) | 0x70;                         // version 7
   r[8] = (r[8] & 0x3F) | 0x80;                         // the RFC 9562 variant
 
   char* idP = (char*) corAlloc(kaP, sizeof(prefix) - 1 + 36 + 1);
@@ -420,4 +426,42 @@ void troeMongocTimeRangeAppend(bson_t* filterP, int64_t loNs, int64_t hiNs)
   if (hiNs > 0)
     BSON_APPEND_DATE_TIME(&range, "$lte", hiNs / 1000000);
   bson_append_document_end(filterP, &range);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// troeMongocInstanceIdTime -
+//
+int64_t troeMongocInstanceIdTime(const char* instanceId)
+{
+  static const char prefix[] = "urn:ngsi-ld:Instance:";
+
+  if ((instanceId == NULL) || (strncmp(instanceId, prefix, sizeof(prefix) - 1) != 0))
+    return -1;
+
+  const char* u = &instanceId[sizeof(prefix) - 1];
+
+  if ((strlen(u) != 36) || (u[8] != '-') || (u[13] != '-') || (u[14] != '7'))
+    return -1;
+
+  int64_t ms = 0;
+
+  for (int ix = 0; ix < 13; ix++)                      // "xxxxxxxx-xxxx": 48 bits
+  {
+    char c = u[ix];
+
+    if (ix == 8)
+      continue;
+
+    int d = ((c >= '0') && (c <= '9')) ? (c - '0') : (((c >= 'a') && (c <= 'f')) ? (c - 'a' + 10) : -1);
+
+    if (d < 0)
+      return -1;
+
+    ms = (ms << 4) | d;
+  }
+
+  return ms;
 }

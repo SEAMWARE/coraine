@@ -1,0 +1,191 @@
+#
+# FILE            troe_mongoc_instance_id.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# The instanceId of the MongoDB history, --troe mongoc: a UUID v7 whose time is the instance's t (its observedAt in
+# a history made now), so a Modify or Delete of an instance finds it through the index - the t of its one bucket -
+# instead of reading the whole series. Where the id's time is not the instance's t - a modify changed its
+# observedAt, an id from a history written before (UUID v4) - the whole series is read, and the instance found.
+# MongoDB's profiler shows each read of attrs: bounded on t or not, and what it found.
+#
+#   - an instance created: its id is a UUID v7, its time the observedAt
+#   - modified (the value): found through t
+#   - modified (the observedAt): found through t, its old version removed through t
+#   - modified again: the id's time is no longer its t - the bounded read finds nothing, the whole series does
+#   - deleted: found by the whole series; deleted again: 404
+#   - an instance of a history written before (UUID v4): found by the whole series
+#
+# REQUIRE_TROEDB: mongoc
+#
+--NAME--
+TRoE mongoc - instanceId = UUID v7 carrying the instance's t: Modify / Delete of an instance read through the index
+
+--TAGS--
+troe mongoc temporal instance
+
+--INIT--
+corDbDrop
+corTroeInit
+coraineStart --troe timescale
+
+--RUN--
+B=http://localhost:$CB_PORT/ngsi-ld/v1
+code() { curl -s -o /dev/null -w "%{http_code}\n" -H 'Content-Type: application/json' "$@"; }
+
+#
+# profileOn - MongoDB's profiler of the history database, emptied
+#
+profileOn() {
+  corTroeMongosh $COR_TROE_DB 'db.setProfilingLevel(0); db.system.profile.drop(); db.setProfilingLevel(2)' > /dev/null
+}
+
+#
+# reads - each read and remove of attrs since profileOn: bounded on t or not, and what it found
+#
+reads() {
+  corTroeMongosh $COR_TROE_DB 'db.setProfilingLevel(0); db.system.profile.find({ns: db.getName() + ".attrs", op: {$in: ["query", "remove"]}}).sort({ts: 1}).forEach(p => {
+    const f = (p.op == "remove") ? p.command.q : p.command.filter;
+    const n = (p.op == "remove") ? ("removed " + p.ndeleted) : ("found " + p.nreturned);
+    print("  " + p.op.padEnd(6) + " " + ((f.t !== undefined) ? "bounded on t " : "whole series ") + n);
+  })'
+}
+
+#
+# instances - the values of temp, oldest observedAt first
+#
+instances() { curl -s "$B/temporal/entities/urn:R1?attrs=temp" | jq -c '[.temp // [] | if type == "array" then .[] else . end | .value]'; }
+
+echo "01. temp created, observed 2020-01-01T10:00: its id is a UUID v7 whose time is the observedAt"
+echo "============================================================================================="
+code -d '{"id":"urn:R1","type":"Room","temp":{"type":"Property","value":21,"observedAt":"2020-01-01T10:00:00.000Z"}}' $B/entities
+I=$(curl -s "$B/temporal/entities/urn:R1?attrs=temp" | jq -r '.temp | if type == "array" then .[0] else . end | .instanceId')
+U=${I#urn:ngsi-ld:Instance:}
+echo "version ${U:14:1}"
+H=${U:0:8}${U:9:4}
+echo "time $(date -u -d @$(( 16#$H / 1000 )) +%Y-%m-%dT%H:%M:%SZ)"
+echo
+echo
+
+echo "02. Modified - the value: found through t"
+echo "=========================================="
+profileOn
+code -X PATCH -d '{"temp":[{"type":"Property","value":22}]}' "$B/temporal/entities/urn:R1/attrs/temp/$I"
+reads
+instances
+echo
+echo
+
+echo "03. Modified - the observedAt, to 2021-06-01: found through t, its old version removed through t"
+echo "================================================================================================="
+profileOn
+code -X PATCH -d '{"temp":[{"type":"Property","value":23,"observedAt":"2021-06-01T00:00:00.000Z"}]}' "$B/temporal/entities/urn:R1/attrs/temp/$I"
+reads
+instances
+echo
+echo
+
+echo "04. Modified again: its t is no longer the id's time - the bounded read finds nothing, the whole series does"
+echo "============================================================================================================"
+profileOn
+code -X PATCH -d '{"temp":[{"type":"Property","value":24}]}' "$B/temporal/entities/urn:R1/attrs/temp/$I"
+reads
+instances
+echo
+echo
+
+echo "05. Deleted: found by the whole series"
+echo "======================================"
+profileOn
+code -X DELETE "$B/temporal/entities/urn:R1/attrs/temp/$I"
+reads
+instances
+echo
+echo
+
+echo "06. Deleted again: 404"
+echo "======================"
+code -X DELETE "$B/temporal/entities/urn:R1/attrs/temp/$I"
+echo
+echo
+
+echo "07. An instance of a history written before, its id a UUID v4: found by the whole series"
+echo "========================================================================================"
+code -X PATCH -d '{"temp":{"type":"Property","value":30,"observedAt":"2020-01-02T10:00:00.000Z"}}' $B/entities/urn:R1/attrs
+corTroeMongosh $COR_TROE_DB 'const d = db.attrs.findOne({"meta.e": "urn:R1", vn: 30}); const old = d.i; delete d._id;
+  d.i = "urn:ngsi-ld:Instance:3f2b8a10-5c4d-4e6f-8a9b-0c1d2e3f4a5b"; db.attrs.insertOne(d);
+  print("its id made a v4 one: " + db.attrs.deleteMany({"meta.e": "urn:R1", i: old}).deletedCount)'
+profileOn
+code -X PATCH -d '{"temp":[{"type":"Property","value":31}]}' "$B/temporal/entities/urn:R1/attrs/temp/urn:ngsi-ld:Instance:3f2b8a10-5c4d-4e6f-8a9b-0c1d2e3f4a5b"
+reads
+instances
+echo
+echo
+
+--EXPECT--
+01. temp created, observed 2020-01-01T10:00: its id is a UUID v7 whose time is the observedAt
+=============================================================================================
+201
+version 7
+time 2020-01-01T10:00:00Z
+
+
+02. Modified - the value: found through t
+==========================================
+204
+  query  bounded on t found 1
+  query  bounded on t found 1
+  remove bounded on t removed 1
+[22]
+
+
+03. Modified - the observedAt, to 2021-06-01: found through t, its old version removed through t
+=================================================================================================
+204
+  query  bounded on t found 1
+  query  bounded on t found 1
+  remove bounded on t removed 1
+[23]
+
+
+04. Modified again: its t is no longer the id's time - the bounded read finds nothing, the whole series does
+============================================================================================================
+204
+  query  bounded on t found 0
+  query  whole series found 1
+  query  whole series found 1
+  remove bounded on t removed 1
+[24]
+
+
+05. Deleted: found by the whole series
+======================================
+204
+  query  bounded on t found 0
+  query  whole series found 1
+  remove whole series removed 1
+[]
+
+
+06. Deleted again: 404
+======================
+404
+
+
+07. An instance of a history written before, its id a UUID v4: found by the whole series
+========================================================================================
+204
+its id made a v4 one: 1
+204
+  query  whole series found 1
+  query  whole series found 1
+  remove bounded on t removed 1
+[31]
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop
+corTroeDrop

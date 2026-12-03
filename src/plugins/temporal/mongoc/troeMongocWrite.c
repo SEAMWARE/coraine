@@ -320,7 +320,7 @@ static void attrInstancesAdd(TroeMongocDocs* dP, const TroeEvent* evP)
   if ((evP->instanceId != NULL) && (evP->instanceId[0] != 0))
     inst.instanceId = evP->instanceId;
   if (inst.instanceId == NULL)
-    inst.instanceId = troeMongocInstanceIdNew(&corRest.kalloc);
+    inst.instanceId = troeMongocInstanceIdNew(&corRest.kalloc, troeMongocTime(&inst, dP->tObserved) / 1000000);
 
   troeMongocDocsAttrAdd(dP, &inst);
 }
