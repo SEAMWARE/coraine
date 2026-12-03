@@ -2540,6 +2540,38 @@ in the order B C C B.
 - **When each bucket's range covers the value, the index costs** an index key per bucket: 6-8 % of the request.
 - Its cost on the writes is not measured here.
 
+### Aggregated values computed by MongoDB
+
+`--troe mongoc` computes a multi-entity query's `format=aggregatedValues` in MongoDB when its answer is the
+broker's ([MongoDB history](installation.md#mongodb-history---troe-mongoc)). There is one `$group` per entity,
+attribute and bucket for the page, and one read of the page's entity events and last writes. Without it, every
+instance of the page's entities in the window goes to the broker, which aggregates them, and each entity's
+events and last write are read one entity at a time.
+
+2026-12-02, MongoDB 8.2.12 (container `mongo:8.2`, host network), release builds of coraine, `--database corDB
+--troe mongoc`. 5 000 entities of type `V`, 40 instances of `speed` each (random integers, one a minute), written
+through `POST /ngsi-ld/v1/temporal/entities`, one database for every variant. The request is
+`GET /ngsi-ld/v1/temporal/entities?type=V&timerel=between&timeAt=2020-07-01T00:00:00Z&endTimeAt=2020-07-01T01:00:00Z&format=aggregatedValues`
+with the methods, period and `limit` below, on one kept-alive connection: 5 requests to warm, then 30 timed,
+the median in ms. The runs went in the order A B C C B A, and each figure is the mean of its two runs:
+- A: main before it (`68e0099f`);
+- B: the `$group` alone, with each entity's events and last write still read one at a time;
+- C: B with the page's events and last writes read at once (`b700a25c`).
+
+The three variants gave byte-identical answers.
+
+| query | A | B | C | C / A |
+|---|---:|---:|---:|---:|
+| `avg,max`, `PT10M` (6 buckets), `limit=100` | 103.6 | 84.4 | 49.1 | x0.47 |
+| `avg,max`, `PT10M`, `limit=1000` | 703.1 | 515.4 | 141.7 | x0.20 |
+| all 8 methods, one bucket, `limit=1000` | 704.3 | 501.3 | 128.1 | x0.18 |
+
+- **The `$group` alone (B) saves 20-29 %.** What it saves is the 40 instances per entity that are no longer sent
+  and aggregated by the broker.
+- **Most of the rest was round trips.** Two reads per entity, 2 000 for a page of 1 000, took 374 ms of
+  B's 515. Read for the page at once, they take a few ms.
+- What remains is the `$group` itself and building the answer: about 0.13 ms an entity.
+
 ### mongo-c-driver 2.5.7 against 2.2.2
 
 The same release build of coraine (`4ac22e50`), the driver swapped under the mongoc plugin (`LD_LIBRARY_PATH`;

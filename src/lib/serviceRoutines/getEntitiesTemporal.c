@@ -1500,6 +1500,15 @@ static bool temporalQuery(bool mapCreate)
   filter.firstN       = corNgsild.firstN;
   filter.offsetN      = corNgsild.offsetN;
   filter.datasetIdV   = corNgsild.datasetIdV;
+
+  //
+  // ?datasetId is the store's to apply: it selects the instances. The render hook's filterDatasetId (made for
+  // a stored entity, whose attributes are objects keyed by datasetId) must not apply it again - an attribute
+  // the store aggregated (§ 4.5.20, aggrPushdown) is such an object, keyed "@none" whichever datasets it spans,
+  // and the filter dropped it: the entity came back without it. A temporal answer's instance arrays it skips.
+  //
+  corNgsild.datasetIdV = NULL;
+
   filter.idV          = corNgsild.idV;
   filter.idPattern    = corNgsild.idPattern;
   filter.typeV        = corNgsild.typeV;

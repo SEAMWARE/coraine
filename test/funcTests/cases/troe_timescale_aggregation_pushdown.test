@@ -20,6 +20,9 @@
 #   urn:V3  instances only before the window - no aggregation, Entity left out
 #   urn:V4  a String status - the store declines, the renderHook aggregates
 #
+# And ?datasetId: the store aggregates only the instances of those datasets, and the attribute it answers
+# must reach the response (the render hook's datasetId filter dropped it - the entity came back empty).
+#
 --NAME--
 TRoE timescale - aggregatedValues aggregated in SQL, same answer as the renderHook
 
@@ -126,6 +129,20 @@ echo
 echo "07. The same, aggregated by the renderHook"
 echo "=========================================="
 corCurl --url "/ngsi-ld/v1/temporal/entities?type=Robot&$W&aggrMethods=totalCount,min,avg&aggrPeriodDuration=PT1H&firstN=1000000"
+echo
+echo
+
+
+echo "08. datasetId=urn:ds:gps - the store aggregates those instances only"
+echo "===================================================================="
+corCurl --url "/ngsi-ld/v1/temporal/entities?type=Vehicle&$W&aggrMethods=totalCount,sum&aggrPeriodDuration=PT1H&datasetId=urn:ds:gps"
+echo
+echo
+
+
+echo "09. The same, aggregated by the renderHook"
+echo "=========================================="
+corCurl --url "/ngsi-ld/v1/temporal/entities?type=Vehicle&$W&aggrMethods=totalCount,sum&aggrPeriodDuration=PT1H&datasetId=urn:ds:gps&firstN=1000000"
 echo
 echo
 
@@ -958,6 +975,94 @@ Content-Length: REGEX(\d+)
       "type": "Property"
     },
     "type": "Robot"
+  }
+]
+
+
+
+08. datasetId=urn:ds:gps - the store aggregates those instances only
+====================================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: REGEX(\d+)
+
+[
+  {
+    "id": "urn:V2",
+    "speed": {
+      "sum": [
+        [
+          7,
+          "2026-04-28T10:00:00Z",
+          "2026-04-28T11:00:00Z"
+        ],
+        [
+          5,
+          "2026-04-28T11:00:00Z",
+          "2026-04-28T11:50:00Z"
+        ]
+      ],
+      "totalCount": [
+        [
+          1,
+          "2026-04-28T10:00:00Z",
+          "2026-04-28T11:00:00Z"
+        ],
+        [
+          1,
+          "2026-04-28T11:00:00Z",
+          "2026-04-28T11:50:00Z"
+        ]
+      ],
+      "type": "Property"
+    },
+    "type": "Vehicle"
+  }
+]
+
+
+
+09. The same, aggregated by the renderHook
+==========================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: REGEX(\d+)
+
+[
+  {
+    "id": "urn:V2",
+    "speed": {
+      "sum": [
+        [
+          7,
+          "2026-04-28T10:00:00Z",
+          "2026-04-28T11:00:00Z"
+        ],
+        [
+          5,
+          "2026-04-28T11:00:00Z",
+          "2026-04-28T11:50:00Z"
+        ]
+      ],
+      "totalCount": [
+        [
+          1,
+          "2026-04-28T10:00:00Z",
+          "2026-04-28T11:00:00Z"
+        ],
+        [
+          1,
+          "2026-04-28T11:00:00Z",
+          "2026-04-28T11:50:00Z"
+        ]
+      ],
+      "type": "Property"
+    },
+    "type": "Vehicle"
   }
 ]
 

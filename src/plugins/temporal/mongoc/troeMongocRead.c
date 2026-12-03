@@ -20,7 +20,9 @@
 #include <stdint.h>                                       // int64_t
 #include <stdlib.h>                                       // malloc, realloc, free, qsort, strtod
 #include <string.h>                                       // strcmp, memset
-#include <math.h>                                         // fabs
+#include <stdio.h>                                        // snprintf
+#include <time.h>                                         // gmtime_r, time_t, struct tm
+#include <math.h>                                         // fabs, sqrt
 #include <mongoc/mongoc.h>                                // mongoc_*
 
 #include "corLog/corLog.h"                                // COR_E
@@ -458,6 +460,69 @@ static CorNode* typeNode(CorNode* typesP)
 
 // -----------------------------------------------------------------------------
 //
+// EventsAcc - an entity's events as they are read: the last event's time and op
+//
+typedef struct EventsAcc
+{
+  int64_t      lastAt;
+  const char*  lastOp;
+} EventsAcc;
+
+
+
+// -----------------------------------------------------------------------------
+//
+// eventApply - one event of the entity (its document as a tree) into *heP: known, the first creation, the last
+// event's types
+//
+static void eventApply(HistEntity* heP, EventsAcc* accP, CorNode* treeP)
+{
+  int64_t     at     = 0;
+  const char* op     = NULL;
+  CorNode*    typesP = NULL;
+
+  for (CorNode* fP = treeP->value.head; fP != NULL; fP = fP->next)
+  {
+    if      ((strcmp(fP->name, "at") == 0) && (fP->type == CorInt))       at     = fP->value.i;
+    else if ((strcmp(fP->name, "op") == 0) && (fP->type == CorString))    op     = fP->value.s;
+    else if (strcmp(fP->name, "types") == 0)                               typesP = fP;
+  }
+
+  heP->known = true;
+
+  if ((op != NULL) && (strcmp(op, "created") == 0) && ((heP->createdAtNs == 0) || (at < heP->createdAtNs)))
+    heP->createdAtNs = at;
+
+  if (at >= accP->lastAt)
+  {
+    accP->lastAt = at;
+    accP->lastOp = op;
+    heP->typeP   = typesP;
+  }
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// eventsFinish - all of the entity's events applied: its modifiedAt, deletedAt (the last event its deletion),
+// its "type"
+//
+static void eventsFinish(HistEntity* heP, EventsAcc* accP)
+{
+  if (accP->lastAt > heP->modifiedAtNs)
+    heP->modifiedAtNs = accP->lastAt;
+
+  if ((accP->lastOp != NULL) && (strcmp(accP->lastOp, "deleted") == 0))
+    heP->deletedAtNs = accP->lastAt;
+
+  heP->typeP = typeNode(heP->typeP);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // entityEventsRead - the entity's events: its types (the last event's), createdAt (its first creation),
 // its last event's time, and deletedAt when the last event is its deletion
 //
@@ -471,36 +536,11 @@ static bool entityEventsRead(TroeMongocConn* cP, HistEntity* heP)
   mongoc_cursor_t* cursorP = mongoc_collection_find_with_opts(cP->entitiesP, &filter, NULL, NULL);
   const bson_t*    docP;
   bson_error_t     error;
-  int64_t          lastAt  = -1;
-  const char*      lastOp  = NULL;
+  EventsAcc        acc     = { -1, NULL };
   bool             ok      = true;
 
   while (mongoc_cursor_next(cursorP, &docP))
-  {
-    CorNode* treeP = mongocBsonToTree(corRest.kallocP, docP);
-    int64_t  at    = 0;
-    const char* op = NULL;
-    CorNode* typesP = NULL;
-
-    for (CorNode* fP = treeP->value.head; fP != NULL; fP = fP->next)
-    {
-      if      ((strcmp(fP->name, "at") == 0) && (fP->type == CorInt))       at     = fP->value.i;
-      else if ((strcmp(fP->name, "op") == 0) && (fP->type == CorString))    op     = fP->value.s;
-      else if (strcmp(fP->name, "types") == 0)                               typesP = fP;
-    }
-
-    heP->known = true;
-
-    if ((op != NULL) && (strcmp(op, "created") == 0) && ((heP->createdAtNs == 0) || (at < heP->createdAtNs)))
-      heP->createdAtNs = at;
-
-    if (at >= lastAt)
-    {
-      lastAt     = at;
-      lastOp     = op;
-      heP->typeP = typesP;
-    }
-  }
+    eventApply(heP, &acc, mongocBsonToTree(corRest.kallocP, docP));
 
   if (mongoc_cursor_error(cursorP, &error))
   {
@@ -511,13 +551,7 @@ static bool entityEventsRead(TroeMongocConn* cP, HistEntity* heP)
   mongoc_cursor_destroy(cursorP);
   bson_destroy(&filter);
 
-  if (lastAt > heP->modifiedAtNs)
-    heP->modifiedAtNs = lastAt;
-
-  if ((lastOp != NULL) && (strcmp(lastOp, "deleted") == 0))
-    heP->deletedAtNs = lastAt;
-
-  heP->typeP = typeNode(heP->typeP);
+  eventsFinish(heP, &acc);
   return ok;
 }
 
@@ -2133,6 +2167,678 @@ static bool hasAttributes(CorNode* docP)
 
 // -----------------------------------------------------------------------------
 //
+// AGGR_DECLINED - aggregatedDocs cannot give the answer the broker's own aggregation gives: the caller
+// answers with the instances, and the broker aggregates them
+//
+#define AGGR_DECLINED  2
+
+
+
+// -----------------------------------------------------------------------------
+//
+// aggrPushdownOk - can MongoDB aggregate this query, with the answer ldToAggregatedValues gives?
+//
+// The broker buckets each instance by its rendered timestamp; a bucket boundary on a whole millisecond puts an
+// instance in the same bucket whatever precision its timestamp is rendered with - hence timeAt and the period
+// on whole milliseconds. A calendar period (months, years) has no constant width, the createdAt / deletedAt
+// axes are not the one the broker buckets by, and the temporal pagination aggregates one page of instances,
+// not the window - those stay with the broker (as on timescale). And q: the answer carries only the instances
+// of a q attribute that meet q (§ 11.3.3), an instance filter MongoDB is not given - a query whose q names an
+// attribute the answer holds stays with the broker too.
+//
+static bool aggrPushdownOk(TroeQueryFilter* fP)
+{
+  if (!fP->aggrPushdown || (fP->aggrMethodsV == NULL) || fP->idsOnly)       return false;
+  if ((fP->timerel == NULL) || (strcmp(fP->timerel, "between") != 0))       return false;
+  if ((fP->timeAtNs == 0) || (fP->endTimeAtNs <= fP->timeAtNs))             return false;
+  if ((fP->timeAtNs % 1000000) != 0)                                        return false;
+  if ((fP->aggrPeriodMonths != 0) || ((fP->aggrPeriodNs % 1000000) != 0))   return false;
+  if ((fP->lastN != 0) || (fP->firstN != 0) || (fP->offsetN != 0))          return false;
+
+  Axis axis = axisOf(fP);
+  if ((axis != AxisObservedAt) && (axis != AxisModifiedAt))
+    return false;
+
+  if (fP->qTree != NULL)
+  {
+    const char* qAttrV[64];
+    int         qAttrN = 0;
+
+    qAttrsCollect((LdQNode*) fP->qTree, qAttrV, &qAttrN, 64);
+
+    if (qAttrN >= 64)                                  // more than it can tell: as if one of them is in the answer
+      return false;
+
+    for (int ix = 0; ix < qAttrN; ix++)
+    {
+      if (attrWanted(fP, qAttrV[ix]))
+        return false;
+    }
+  }
+
+  return true;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// aggrNsToIso - ns as ldToAggregatedValues renders a bucket's start and end: the milliseconds only when they
+// are not zero (the two paths answer the same query - they must render it alike)
+//
+static char* aggrNsToIso(uint64_t ns)
+{
+  char*     buf = (char*) corAlloc(&corRest.kalloc, 64);
+  time_t    t   = (time_t) (ns / 1000000000ULL);
+  long      ms  = (long) ((ns % 1000000000ULL) / 1000000);
+  struct tm tmv;
+
+  gmtime_r(&t, &tmv);
+
+  if (ms == 0)
+    snprintf(buf, 64, "%04d-%02d-%02dT%02d:%02d:%02dZ",
+             tmv.tm_year + 1900, tmv.tm_mon + 1, tmv.tm_mday, tmv.tm_hour, tmv.tm_min, tmv.tm_sec);
+  else
+    snprintf(buf, 64, "%04d-%02d-%02dT%02d:%02d:%02d.%03ldZ",
+             tmv.tm_year + 1900, tmv.tm_mon + 1, tmv.tm_mday, tmv.tm_hour, tmv.tm_min, tmv.tm_sec, ms);
+
+  return buf;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// AggrRow - one bucket of one attribute of one entity, as MongoDB aggregated it
+//
+typedef struct AggrRow
+{
+  const char*  entityId;
+  const char*  attrName;
+  int64_t      startNs;
+  double       n;
+  double       distinct;
+  double       sum;
+  double       sumsq;
+  double       min;
+  double       max;
+  bool         ok;            // every instance of the bucket a Number or Boolean Property value
+} AggrRow;
+
+
+
+// -----------------------------------------------------------------------------
+//
+// datasetFilterAppend - ?datasetId as a condition on d ("@none": the default instance - no d)
+//
+static void datasetFilterAppend(bson_t* filterP, TroeQueryFilter* fP)
+{
+  int dsN = vectorLength(fP->datasetIdV);
+
+  if (dsN == 0)
+    return;
+
+  const char** idV   = (const char**) corAlloc(&corRest.kalloc, dsN * sizeof(char*));
+  int          idN   = 0;
+  bool         none  = false;
+
+  for (int ix = 0; ix < dsN; ix++)
+  {
+    if (strcmp(fP->datasetIdV[ix], "@none") == 0)
+      none = true;
+    else
+      idV[idN++] = fP->datasetIdV[ix];
+  }
+
+  bson_t      orArr;
+  bson_t      one;
+  bson_t      exists;
+  const char* altKey = "0";
+
+  mongocArrayBegin(filterP, "$or", -1, &orArr);
+
+  if (idN > 0)
+  {
+    BSON_APPEND_DOCUMENT_BEGIN(&orArr, altKey, &one);
+    stringsInAppend(&one, "d", idV, idN);
+    bson_append_document_end(&orArr, &one);
+    altKey = "1";
+  }
+
+  if (none)
+  {
+    BSON_APPEND_DOCUMENT_BEGIN(&orArr, altKey, &one);
+    BSON_APPEND_DOCUMENT_BEGIN(&one, "d", &exists);
+    BSON_APPEND_BOOL(&exists, "$exists", false);
+    bson_append_document_end(&one, &exists);
+    bson_append_document_end(&orArr, &one);
+  }
+
+  bson_append_array_end(filterP, &orArr);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// aggrRowsRead - the page's buckets: one $group per (entity, attribute, bucket), in that order
+//
+// The bucket as its start: timeAt + (t - timeAt) - (t - timeAt) mod period, all of it int64 nanoseconds (a
+// double holds 2^53, a timestamp in ns needs 61 bits); no period: timeAt, one bucket. num: the value as the
+// broker's numeric accumulator takes it - a Boolean as 1 / 0 (§ 4.5.19.1). ok: the instance is one of those.
+// The distinct values only when distinctCount is asked for (else $$REMOVE: an empty set).
+//
+// *rowNP = -1: the read failed (the log says why).
+//
+static AggrRow* aggrRowsRead(TroeMongocConn* cP, const char** idV, int idN, TroeQueryFilter* fP, bool distinct, int* rowNP)
+{
+  const char* tField = (axisOf(fP) == AxisObservedAt) ? "$o" : "$m";
+  int64_t     timeAt = (int64_t) fP->timeAtNs;
+  int64_t     period = (int64_t) fP->aggrPeriodNs;
+  bson_t      match;
+  bson_t*     bucketP;
+  bson_t*     pipelineP;
+
+  bson_init(&match);
+  stringsInAppend(&match, "meta.e", idV, idN);
+  if (vectorLength(fP->attrV) > 0)
+    stringsInAppend(&match, "meta.a", (const char**) fP->attrV, vectorLength(fP->attrV));
+  windowFilterAppend(&match, fP);
+  datasetFilterAppend(&match, fP);
+
+  if (period == 0)
+    bucketP = BCON_NEW("$literal", BCON_INT64(timeAt));
+  else
+    bucketP = BCON_NEW("$add", "[", BCON_INT64(timeAt),
+                         "{", "$subtract", "[",
+                           "{", "$subtract", "[", BCON_UTF8(tField), BCON_INT64(timeAt), "]", "}",
+                           "{", "$mod", "[", "{", "$subtract", "[", BCON_UTF8(tField), BCON_INT64(timeAt), "]", "}", BCON_INT64(period), "]", "}",
+                         "]", "}",
+                       "]");
+
+  pipelineP = BCON_NEW("pipeline", "[",
+    "{", "$match", BCON_DOCUMENT(&match), "}",
+    "{", "$project", "{",
+      "_id", BCON_INT32(0),
+      "e",   BCON_UTF8("$meta.e"),
+      "a",   BCON_UTF8("$meta.a"),
+      "b",   BCON_DOCUMENT(bucketP),
+      "num", "{", "$cond", "[",
+               "{", "$ne", "[", "{", "$type", BCON_UTF8("$vn"), "}", BCON_UTF8("missing"), "]", "}",
+               BCON_UTF8("$vn"),
+               "{", "$cond", "[",
+                 "{", "$eq", "[", "{", "$type", BCON_UTF8("$v"), "}", BCON_UTF8("bool"), "]", "}",
+                 "{", "$cond", "[", BCON_UTF8("$v"), BCON_DOUBLE(1.0), BCON_DOUBLE(0.0), "]", "}",
+                 BCON_NULL,
+               "]", "}",
+             "]", "}",
+      "ok",  "{", "$and", "[",
+               "{", "$eq", "[", BCON_UTF8("$k"), BCON_INT32(LdAttrProperty), "]", "}",
+               "{", "$ne", "[", BCON_UTF8("$op"), BCON_UTF8("deleted"), "]", "}",
+               "{", "$or", "[",
+                 "{", "$ne", "[", "{", "$type", BCON_UTF8("$vn"), "}", BCON_UTF8("missing"), "]", "}",
+                 "{", "$eq", "[", "{", "$type", BCON_UTF8("$v"), "}", BCON_UTF8("bool"), "]", "}",
+               "]", "}",
+             "]", "}",
+    "}", "}",
+    "{", "$group", "{",
+      "_id",   "{", "e", BCON_UTF8("$e"), "a", BCON_UTF8("$a"), "b", BCON_UTF8("$b"), "}",
+      "n",     "{", "$sum", BCON_INT32(1), "}",
+      "sum",   "{", "$sum", BCON_UTF8("$num"), "}",
+      "sumsq", "{", "$sum", "{", "$multiply", "[", BCON_UTF8("$num"), BCON_UTF8("$num"), "]", "}", "}",
+      "min",   "{", "$min", BCON_UTF8("$num"), "}",
+      "max",   "{", "$max", BCON_UTF8("$num"), "}",
+      "ok",    "{", "$min", BCON_UTF8("$ok"), "}",
+      "ds",    "{", "$addToSet", BCON_UTF8(distinct ? "$num" : "$$REMOVE"), "}",   // $$REMOVE: nothing added
+    "}", "}",
+    "{", "$sort", "{", "_id.e", BCON_INT32(1), "_id.a", BCON_INT32(1), "_id.b", BCON_INT32(1), "}", "}",
+  "]");
+
+  bson_t opts;
+  bson_init(&opts);
+  BSON_APPEND_BOOL(&opts, "allowDiskUse", true);
+
+  mongoc_cursor_t* cursorP = mongoc_collection_aggregate(cP->attrsP, MONGOC_QUERY_NONE, pipelineP, &opts, NULL);
+  const bson_t*    docP;
+  bson_error_t     error;
+  AggrRow*         rowV   = NULL;
+  int              rowN   = 0;
+  int              rowMax = 0;
+
+  while (mongoc_cursor_next(cursorP, &docP))
+  {
+    if (rowN == rowMax)
+    {
+      int      newMax = (rowMax == 0) ? 256 : rowMax * 2;
+      AggrRow* newV   = (AggrRow*) realloc(rowV, newMax * sizeof(AggrRow));
+
+      if (newV == NULL)
+      {
+        rowN = -1;
+        break;
+      }
+
+      rowV   = newV;
+      rowMax = newMax;
+    }
+
+    AggrRow*    rP = &rowV[rowN++];
+    bson_iter_t it;
+    bson_iter_t sub;
+
+    memset(rP, 0, sizeof(*rP));
+
+    if (bson_iter_init(&it, docP) == false)
+      continue;
+
+    while (bson_iter_next(&it))
+    {
+      const char* key = bson_iter_key(&it);
+
+      if ((strcmp(key, "_id") == 0) && BSON_ITER_HOLDS_DOCUMENT(&it) && bson_iter_recurse(&it, &sub))
+      {
+        while (bson_iter_next(&sub))
+        {
+          const char* k = bson_iter_key(&sub);
+
+          if      (strcmp(k, "e") == 0)  rP->entityId = corAllocStrdup(&corRest.kalloc, bson_iter_utf8(&sub, NULL));
+          else if (strcmp(k, "a") == 0)  rP->attrName = corAllocStrdup(&corRest.kalloc, bson_iter_utf8(&sub, NULL));
+          else if (strcmp(k, "b") == 0)  rP->startNs  = bson_iter_as_int64(&sub);
+        }
+      }
+      else if (strcmp(key, "n") == 0)      rP->n     = bson_iter_as_double(&it);
+      else if (strcmp(key, "sum") == 0)    rP->sum   = bson_iter_as_double(&it);
+      else if (strcmp(key, "sumsq") == 0)  rP->sumsq = bson_iter_as_double(&it);
+      else if (strcmp(key, "min") == 0)    rP->min   = bson_iter_as_double(&it);
+      else if (strcmp(key, "max") == 0)    rP->max   = bson_iter_as_double(&it);
+      else if (strcmp(key, "ok") == 0)     rP->ok    = BSON_ITER_HOLDS_BOOL(&it) && bson_iter_bool(&it);
+      else if ((strcmp(key, "ds") == 0) && BSON_ITER_HOLDS_ARRAY(&it) && bson_iter_recurse(&it, &sub))
+      {
+        int n = 0;
+
+        while (bson_iter_next(&sub))
+        {
+          if (BSON_ITER_HOLDS_NULL(&sub) == false)
+            ++n;
+        }
+
+        rP->distinct = (n < 64) ? n : 64;      // the broker's distinct set holds 64
+      }
+    }
+
+    if ((rP->entityId == NULL) || (rP->attrName == NULL))
+      --rowN;
+  }
+
+  if ((rowN >= 0) && mongoc_cursor_error(cursorP, &error))
+  {
+    COR_E("mongoc-troe: the aggregation of a temporal query failed: %s", error.message);
+    rowN = -1;
+  }
+
+  mongoc_cursor_destroy(cursorP);
+  bson_destroy(&opts);
+  bson_destroy(pipelineP);
+  bson_destroy(bucketP);
+  bson_destroy(&match);
+
+  if (rowN < 0)
+  {
+    if (rowV != NULL) free(rowV);
+    *rowNP = -1;
+    return NULL;
+  }
+
+  *rowNP = rowN;
+  return rowV;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// aggrAttribute - the aggregated attribute from its buckets [r0, r1): the methods computed from the
+// accumulators as ldToAggregatedValues computes them, the same empty-bucket rules. In a datasetId-keyed
+// wrapper ({ "@none": { ... } }), the shape the broker unwraps into a plain attribute and its aggregation
+// leaves alone (as timescale's).
+//
+static CorNode* aggrAttribute(AggrRow* rowV, int r0, int r1, TroeQueryFilter* fP)
+{
+  CorAlloc* kaP        = corRest.kallocP;
+  CorNode*  wrapperP   = corTreeObject(kaP, rowV[r0].attrName);
+  CorNode*  attrP      = corTreeObject(kaP, "@none");
+  bool      zeroPeriod = (fP->aggrPeriodNs == 0);
+  uint64_t  endNs      = fP->endTimeAtNs;
+
+  corTreeChildAdd(attrP, corTreeString(kaP, "type", "Property"));
+
+  for (int m = 0; fP->aggrMethodsV[m] != NULL; m++)
+  {
+    const char* method = fP->aggrMethodsV[m];
+    CorNode*    arrP   = corTreeArray(kaP, method);
+
+    for (int r = r0; r < r1; r++)
+    {
+      AggrRow*  rP     = &rowV[r];
+      uint64_t  bStart = (uint64_t) rP->startNs;
+      uint64_t  bEnd   = zeroPeriod ? endNs : bStart + fP->aggrPeriodNs;
+      double    n      = rP->n;
+      double    v;
+
+      if (bEnd > endNs)                                // clipped to the explicit endTimeAt
+        bEnd = endNs;
+
+      if      ((strcmp(method, "totalCount") == 0) || (strcmp(method, "count") == 0))  v = n;
+      else if (strcmp(method, "distinctCount") == 0)                                  v = rP->distinct;
+      else if (strcmp(method, "sum")           == 0)                                  v = rP->sum;
+      else if (strcmp(method, "sumsq")         == 0)                                  v = rP->sumsq;
+      else if (strcmp(method, "avg")           == 0)                                  v = rP->sum / n;
+      else if (strcmp(method, "min")           == 0)                                  v = rP->min;
+      else if (strcmp(method, "max")           == 0)                                  v = rP->max;
+      else if (strcmp(method, "stddev")        == 0)
+      {
+        if (n < 2)
+          continue;
+
+        double mean = rP->sum / n;
+        double var  = (rP->sumsq / n) - (mean * mean);
+
+        v = (var > 0.0) ? sqrt(var) : 0.0;
+      }
+      else
+        continue;
+
+      CorNode* tupleP = corTreeArray(kaP, NULL);
+
+      corTreeChildAdd(tupleP, corTreeFloat(kaP, NULL, v));
+      corTreeChildAdd(tupleP, corTreeString(kaP, NULL, aggrNsToIso(bStart)));
+      corTreeChildAdd(tupleP, corTreeString(kaP, NULL, aggrNsToIso(bEnd)));
+      corTreeChildAdd(arrP, tupleP);
+    }
+
+    corTreeChildAdd(attrP, arrP);
+  }
+
+  corTreeChildAdd(wrapperP, attrP);
+  return wrapperP;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// HistIx - an entity of a page by its id, for bsearch
+//
+typedef struct HistIx
+{
+  const char*  id;
+  int          ix;
+} HistIx;
+
+static int histIxCompare(const void* a, const void* b)
+{
+  return strcmp(((const HistIx*) a)->id, ((const HistIx*) b)->id);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// pageHistRead - entityEventsRead and lastModifiedRead for the entities of a page at once: one find of their
+// events, one $group of their last writes - instead of two round trips per entity. heV[ix] for idV[ix].
+//
+static bool pageHistRead(TroeMongocConn* cP, const char** idV, int idN, HistEntity* heV)
+{
+  HistIx*    sortV = (HistIx*)    corAlloc(&corRest.kalloc, idN * sizeof(HistIx));
+  EventsAcc* accV  = (EventsAcc*) corAlloc(&corRest.kalloc, idN * sizeof(EventsAcc));
+  bool       ok    = true;
+
+  for (int ix = 0; ix < idN; ix++)
+  {
+    memset(&heV[ix], 0, sizeof(HistEntity));
+    heV[ix].id = idV[ix];
+    sortV[ix]  = (HistIx) { idV[ix], ix };
+    accV[ix]   = (EventsAcc) { -1, NULL };
+  }
+
+  qsort(sortV, idN, sizeof(HistIx), histIxCompare);
+
+  //
+  // The events
+  //
+  bson_t           filter;
+  const bson_t*    docP;
+  bson_error_t     error;
+  mongoc_cursor_t* cursorP;
+
+  bson_init(&filter);
+  stringsInAppend(&filter, "e", idV, idN);
+  cursorP = mongoc_collection_find_with_opts(cP->entitiesP, &filter, NULL, NULL);
+
+  while (mongoc_cursor_next(cursorP, &docP))
+  {
+    bson_iter_t iter;
+
+    if (!bson_iter_init_find(&iter, docP, "e") || !BSON_ITER_HOLDS_UTF8(&iter))
+      continue;
+
+    HistIx  key = { bson_iter_utf8(&iter, NULL), 0 };
+    HistIx* hP  = (HistIx*) bsearch(&key, sortV, idN, sizeof(HistIx), histIxCompare);
+
+    if (hP != NULL)
+      eventApply(&heV[hP->ix], &accV[hP->ix], mongocBsonToTree(corRest.kallocP, docP));
+  }
+
+  if (mongoc_cursor_error(cursorP, &error))
+  {
+    COR_E("mongoc TRoE: reading the events of a page of %d entities: %s", idN, error.message);
+    ok = false;
+  }
+
+  mongoc_cursor_destroy(cursorP);
+  bson_destroy(&filter);
+
+  for (int ix = 0; ix < idN; ix++)
+    eventsFinish(&heV[ix], &accV[ix]);
+
+  if (ok == false)
+    return false;
+
+  //
+  // The last writes
+  //
+  bson_t match;
+
+  bson_init(&match);
+  stringsInAppend(&match, "meta.e", idV, idN);
+
+  bson_t* pipelineP = BCON_NEW("pipeline", "[",
+                                 "{", "$match", BCON_DOCUMENT(&match), "}",
+                                 "{", "$group", "{", "_id", BCON_UTF8("$meta.e"), "m", "{", "$max", BCON_UTF8("$m"), "}", "}", "}",
+                               "]");
+
+  cursorP = mongoc_collection_aggregate(cP->attrsP, MONGOC_QUERY_NONE, pipelineP, NULL, NULL);
+
+  while (mongoc_cursor_next(cursorP, &docP))
+  {
+    bson_iter_t idIter;
+    bson_iter_t mIter;
+
+    if (!bson_iter_init_find(&idIter, docP, "_id") || !BSON_ITER_HOLDS_UTF8(&idIter))
+      continue;
+    if (!bson_iter_init_find(&mIter, docP, "m") || !BSON_ITER_HOLDS_INT64(&mIter))
+      continue;
+
+    HistIx  key = { bson_iter_utf8(&idIter, NULL), 0 };
+    HistIx* hP  = (HistIx*) bsearch(&key, sortV, idN, sizeof(HistIx), histIxCompare);
+    int64_t m   = bson_iter_int64(&mIter);
+
+    if ((hP != NULL) && (m > heV[hP->ix].modifiedAtNs))
+      heV[hP->ix].modifiedAtNs = m;
+  }
+
+  if (mongoc_cursor_error(cursorP, &error))
+  {
+    COR_E("mongoc TRoE: the last writes of a page of %d entities: %s", idN, error.message);
+    ok = false;
+  }
+
+  mongoc_cursor_destroy(cursorP);
+  bson_destroy(pipelineP);
+  bson_destroy(&match);
+
+  return ok;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// aggregatedDocs - the page's entities, aggregated by MongoDB (§ 4.5.20)
+//
+// One aggregation for the whole page, where the instances' answer reads every instance of every entity and
+// the broker then aggregates them: only the accumulators of each bucket - count, sum, sum of squares, min,
+// max, the distinct values - come back. Each entity's events and last write are read as for its instances'
+// answer (its id, type, createdAt, modifiedAt, deletedAt).
+//
+// AGGR_DECLINED when an instance in the window is anything but a Number or Boolean Property value (a string,
+// a compound, a Relationship, a deletion, ...) or an attribute has more instances than the instance cap
+// (the broker would aggregate only the capped page) - the caller then answers with the instances.
+//
+static int aggregatedDocs(TroeMongocConn* cP, Candidate* candV, int from, int to, TroeQueryFilter* fP, CorNode* arrP, TroeRangeInfo* rangeOut)
+{
+  int idN = to - from;
+
+  if (idN <= 0)
+    return TROE_OK;
+
+  const char** idV      = (const char**) corAlloc(&corRest.kalloc, idN * sizeof(char*));
+  bool         distinct = false;
+  int          cap      = (fP->instanceCap > 0) ? fP->instanceCap : troeMongocInstanceCap;
+
+  for (int ix = 0; ix < idN; ix++)
+    idV[ix] = candV[from + ix].id;
+
+  for (int m = 0; fP->aggrMethodsV[m] != NULL; m++)
+  {
+    if (strcmp(fP->aggrMethodsV[m], "distinctCount") == 0)
+      distinct = true;
+  }
+
+  int      rowN = 0;
+  AggrRow* rowV = aggrRowsRead(cP, idV, idN, fP, distinct, &rowN);
+
+  if (rowN < 0)
+    return TROE_ERR;
+
+  //
+  // Anything the broker would aggregate differently: declined, before a document is built
+  //
+  double total = 0;
+
+  for (int r = 0; r < rowN; r++)
+  {
+    if (rowV[r].ok == false)
+    {
+      if (rowV != NULL) free(rowV);
+      return AGGR_DECLINED;
+    }
+
+    if ((r == 0) || (strcmp(rowV[r].entityId, rowV[r - 1].entityId) != 0) || (strcmp(rowV[r].attrName, rowV[r - 1].attrName) != 0))
+      total = 0;
+
+    total += rowV[r].n;
+    if (total > cap)
+    {
+      free(rowV);
+      return AGGR_DECLINED;
+    }
+  }
+
+  //
+  // The events and last writes of the entities with a bucket - those without an attribute in the window are
+  // left out, as from the instances' answer
+  //
+  const char** withV = (const char**) corAlloc(&corRest.kalloc, idN * sizeof(char*));
+  int          withN = 0;
+
+  for (int r = 0; r < rowN; r++)
+  {
+    if ((r == 0) || (strcmp(rowV[r].entityId, rowV[r - 1].entityId) != 0))
+      withV[withN++] = rowV[r].entityId;
+  }
+
+  HistEntity* heV = (HistEntity*) corAlloc(&corRest.kalloc, (withN + 1) * sizeof(HistEntity));
+
+  if ((withN > 0) && (pageHistRead(cP, withV, withN, heV) == false))
+  {
+    free(rowV);
+    return TROE_ERR;
+  }
+
+  //
+  // The page's entities in their order (the ids')
+  //
+  int r  = 0;
+  int w  = 0;
+
+  for (int ix = 0; ix < idN; ix++)
+  {
+    const char* id = idV[ix];
+
+    while ((r < rowN) && (strcmp(rowV[r].entityId, id) < 0))
+      ++r;
+
+    if ((r >= rowN) || (strcmp(rowV[r].entityId, id) != 0))
+      continue;
+
+    while ((w < withN) && (strcmp(withV[w], id) != 0))
+      ++w;
+
+    if (w >= withN)
+      continue;
+
+    HistEntity he = heV[w];
+
+    CorAlloc* kaP     = corRest.kallocP;
+    CorNode*  entityP = corTreeObject(kaP, NULL);
+
+    corTreeChildAdd(entityP, corTreeString(kaP, "id", id));
+    if (he.typeP != NULL)
+      corTreeChildAdd(entityP, he.typeP);
+    if (he.createdAtNs != 0)
+      corTreeChildAdd(entityP, corTreeString(kaP, "createdAt", isoString(he.createdAtNs)));
+    if (he.modifiedAtNs != 0)
+      corTreeChildAdd(entityP, corTreeString(kaP, "modifiedAt", isoString(he.modifiedAtNs)));
+    if (he.deletedAtNs != 0)
+      corTreeChildAdd(entityP, corTreeString(kaP, "deletedAt", isoString(he.deletedAtNs)));
+
+    while ((r < rowN) && (strcmp(rowV[r].entityId, id) == 0))
+    {
+      int r1 = r + 1;
+
+      while ((r1 < rowN) && (strcmp(rowV[r1].entityId, id) == 0) && (strcmp(rowV[r1].attrName, rowV[r].attrName) == 0))
+        ++r1;
+
+      corTreeChildAdd(entityP, aggrAttribute(rowV, r, r1, fP));
+      r = r1;
+    }
+
+    corTreeChildAdd(arrP, entityP);
+  }
+
+  free(rowV);
+
+  if (rangeOut->size == 0)
+    rangeOut->size = cap;
+
+  return TROE_OK;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // troeMongocEntityTemporalQuery -
 //
 // The entities: those the selector picks by their last event (id, type, id pattern), with an instance in
@@ -2141,7 +2847,8 @@ static bool hasAttributes(CorNode* docP)
 // ?count counts them all. The page's entities' temporal representation, as a retrieve's; the byte budget:
 // each entity whole or not at all, the first of the page cut if it alone does not fit.
 //
-// The aggregation (TroeQueryFilter.aggrPushdown) is declined - the broker aggregates the instances.
+// The aggregation (TroeQueryFilter.aggrPushdown): by MongoDB when it gives the broker's answer
+// (aggrPushdownOk, aggregatedDocs) - else the instances, and the broker aggregates them.
 //
 int troeMongocEntityTemporalQuery(Tenant* tenantP, TroeQueryFilter* fP, CorNode** resultPP, TroeRangeInfo* rangeOut)
 {
@@ -2228,8 +2935,16 @@ int troeMongocEntityTemporalQuery(Tenant* tenantP, TroeQueryFilter* fP, CorNode*
   int64_t  budget    = fP->maxBytes;
   int64_t  budgetSum = 0;
   int      rc        = TROE_OK;
+  int      aggrRc    = AGGR_DECLINED;
 
-  for (int ix = offset; ix < end; ix++)
+  if (aggrPushdownOk(fP))
+  {
+    aggrRc = aggregatedDocs(&conn, candV, offset, end, fP, arrP, rangeOut);
+    if (aggrRc == TROE_ERR)
+      rc = TROE_ERR;
+  }
+
+  for (int ix = offset; (ix < end) && (aggrRc == AGGR_DECLINED); ix++)
   {
     if (fP->idsOnly)                                   // an EntityMap's ids - the selector chose the entity, its history is not read
     {
