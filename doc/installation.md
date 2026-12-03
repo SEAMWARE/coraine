@@ -924,9 +924,10 @@ answer holds only those instances of such an attribute that meet `q` (§ 11.3.3)
 condition per instance. A page of 1 000 entities takes 142 ms instead of 703
 ([Performance](performance.md#aggregated-values-computed-by-mongodb)).
 
-The timepoint retrieve, `GET /ngsi-ld/v1/temporal/timepoint/entities/{id}?timeAt=` (the entity as it was at
-`timeAt`), reads the MongoDB history. The timepoint query does not: it answers 422 OperationNotSupported.
-What the MongoDB history keeps for a timepoint is not quite what corDB's keeps: [Timepoint](timepoint.md#where-the-history-comes-from).
+The timepoint retrieve and query, `GET /ngsi-ld/v1/temporal/timepoint/entities/{id}?timeAt=` and
+`GET /ngsi-ld/v1/temporal/timepoint/entities?timeAt=` (the entities as they were at `timeAt`), read the MongoDB
+history. What the MongoDB history keeps for a timepoint is not quite what corDB's keeps:
+[Timepoint](timepoint.md#where-the-history-comes-from).
 
 The ETSI test purposes of the temporal API (`TP/NGSI-LD/ContextInformation/Provision/TemporalEntity`,
 `.../Provision/TemporalEntityAttributes`, `.../Consumption/TemporalEntity`: 185) give the same result on the MongoDB
