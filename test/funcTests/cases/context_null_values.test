@@ -1,0 +1,187 @@
+#
+# FILE            context_null_values.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# null inside a user @context (JSON-LD 1.1 § 9.15, § 4.1.9; JSON-LD 1.1 API § 4.2.2, § 5.1.2). A term may be
+# null or have a null @id: it is decoupled from any IRI - never @vocab-expanded, and a member named by it is
+# dropped by the expansion (step 13.3), as a type value is. A null @type is no type coercion; @vocab, @base,
+# @language, @direction may be null; null in an array of contexts clears the ones before it, "@context": null
+# leaves only the core. Any other non-string value of a term, @id, @type or @vocab is an invalid @context: 400.
+# (NGSI-LD's own ban on null - TS 104 175 § 5.5 - is about Attribute fragments, not the @context.)
+#
+# The entities are read back with the core context only: a user IRI shows in full, a @vocab one short.
+#
+--NAME--
+null in a user @context: decoupled terms dropped, null @type / @vocab / keywords accepted, null clears an array
+
+--TAGS--
+context entity jsonldcontext
+
+--INIT--
+corDbDrop
+coraineStart
+
+--RUN--
+B=http://localhost:$CB_PORT/ngsi-ld/v1/entities
+
+#
+# post <id> <members and @context> - a create of <id>, type T, as ld+json: the status, and a 400's detail
+#
+post() {
+  r=$(curl -s -w '\n%{http_code}' -H 'Content-Type: application/ld+json' -d "{\"id\":\"$1\",\"type\":\"T\",$2}" $B)
+  c=$(echo "$r" | tail -1)
+  if [ "$c" = "201" ]; then echo $c; else echo "$c $(echo "$r" | head -n -1 | jq -r .detail)"; fi
+}
+
+#
+# get <id> - the entity's attributes and types, read with the core context
+#
+get() { curl -s "$B/$1?options=keyValues" | jq -c 'del(.id)'; }
+
+echo "01. \"temp\": null - temp decoupled and dropped, hum stored"
+echo "=========================================================="
+post urn:E1 '"temp":{"type":"Property","value":1},"hum":{"type":"Property","value":2},"@context":{"temp":null}'
+get urn:E1
+echo
+echo
+
+echo "02. \"temp\": {\"@id\": null} - the same"
+echo "======================================"
+post urn:E2 '"temp":{"type":"Property","value":1},"hum":{"type":"Property","value":2},"@context":{"temp":{"@id":null}}'
+get urn:E2
+echo
+echo
+
+echo "03. \"@type\": null - no type coercion; temp by its @id"
+echo "======================================================"
+post urn:E3 '"temp":{"type":"Property","value":1},"@context":{"temp":{"@id":"http://x.org/temp","@type":null}}'
+get urn:E3
+echo
+echo
+
+echo "04. @vocab, @base, @direction null, @language set - settings, not terms"
+echo "======================================================================"
+post urn:E4 '"temp":{"type":"Property","value":1},"@context":{"@vocab":null,"@base":null,"@direction":null,"@language":"en","temp":"http://x.org/temp"}'
+get urn:E4
+echo
+echo
+
+echo "05. [{hum}, null, {temp}] - null clears what is before it: temp by the context after it"
+echo "======================================================================================"
+post urn:E5 '"temp":{"type":"Property","value":1},"@context":[{"temp":"http://x.org/old"},null,{"hum":"http://x.org/hum"}]'
+get urn:E5
+post urn:E6 '"temp":{"type":"Property","value":1},"@context":[{"hum":"http://x.org/hum"},null,{"temp":"http://x.org/temp"}]'
+get urn:E6
+echo
+echo
+
+echo "06. [{temp: IRI}, {temp: null}] - a later context decouples the term: dropped"
+echo "=============================================================================="
+post urn:E7 '"temp":{"type":"Property","value":1},"hum":{"type":"Property","value":2},"@context":[{"temp":"http://x.org/temp"},{"temp":null}]'
+get urn:E7
+echo
+echo
+
+echo "07. \"@context\": null - the core only"
+echo "====================================="
+post urn:E8 '"temp":{"type":"Property","value":1},"@context":null'
+get urn:E8
+echo
+echo
+
+echo "08. The entity type decoupled - dropped, and the entity has none: 400"
+echo "====================================================================="
+post urn:E9 '"temp":{"type":"Property","value":1},"@context":{"T":null}'
+echo
+echo
+
+echo "09. Invalid: a term 5, @id true, @type 7, @vocab false - 400"
+echo "============================================================"
+post urn:E10 '"temp":{"type":"Property","value":1},"@context":{"temp":5}'
+post urn:E10 '"temp":{"type":"Property","value":1},"@context":{"temp":{"@id":true}}'
+post urn:E10 '"temp":{"type":"Property","value":1},"@context":{"temp":{"@id":"http://x.org/temp","@type":7}}'
+post urn:E10 '"temp":{"type":"Property","value":1},"@context":{"@vocab":false}'
+echo
+echo
+
+echo "10. q=temp==1 with {temp: null} in the Link: the decoupled term matches nothing (E5 and E8 have temp 1)"
+echo "======================================================================================================="
+LOC=$(curl -s -D - -o /dev/null -H 'Content-Type: application/json' -d '{"@context":{"temp":null}}' "http://localhost:$CB_PORT/ngsi-ld/v1/jsonldContexts" | tr -d '\r' | awk 'tolower($1) == "location:" {print $2}')
+echo "hosted: ${LOC:+yes}"
+case "$LOC" in http*) CTX=$LOC ;; *) CTX=http://localhost:$CB_PORT$LOC ;; esac
+echo "without the Link: $(curl -s "$B?type=T&q=temp==1&options=keyValues" | jq -c '[.[].id] | sort')"
+echo "with it:          $(curl -s -H "Link: <$CTX>; rel=\"http://www.w3.org/ns/json-ld#context\"; type=\"application/ld+json\"" "$B?type=T&q=temp==1&options=keyValues" | jq -c '[.[].id]')"
+echo
+echo
+
+--EXPECT--
+01. "temp": null - temp decoupled and dropped, hum stored
+==========================================================
+201
+{"type":"T","hum":2}
+
+
+02. "temp": {"@id": null} - the same
+======================================
+201
+{"type":"T","hum":2}
+
+
+03. "@type": null - no type coercion; temp by its @id
+======================================================
+201
+{"type":"T","http://x.org/temp":1}
+
+
+04. @vocab, @base, @direction null, @language set - settings, not terms
+======================================================================
+201
+{"type":"T","http://x.org/temp":1}
+
+
+05. [{hum}, null, {temp}] - null clears what is before it: temp by the context after it
+======================================================================================
+201
+{"type":"T","temp":1}
+201
+{"type":"T","http://x.org/temp":1}
+
+
+06. [{temp: IRI}, {temp: null}] - a later context decouples the term: dropped
+==============================================================================
+201
+{"type":"T","hum":2}
+
+
+07. "@context": null - the core only
+=====================================
+201
+{"type":"T","temp":1}
+
+
+08. The entity type decoupled - dropped, and the entity has none: 400
+=====================================================================
+400 Entity 'type' is mandatory for CreateEntity
+
+
+09. Invalid: a term 5, @id true, @type 7, @vocab false - 400
+============================================================
+400 @context member 'temp': a term definition must be an IRI, a compact IRI, a term, null or an object (JSON-LD 1.1 § 9.15)
+400 @context member 'temp': @id must be an IRI, a compact IRI, a term, a keyword or null (JSON-LD 1.1 § 9.15)
+400 @context member 'temp': @type must be an IRI, a compact IRI, a term, a keyword or null (JSON-LD 1.1 § 9.15)
+400 @context member '@vocab': @vocab must be an IRI, a term, a compact IRI or null (JSON-LD 1.1 § 9.15)
+
+
+10. q=temp==1 with {temp: null} in the Link: the decoupled term matches nothing (E5 and E8 have temp 1)
+=======================================================================================================
+hosted: yes
+without the Link: ["urn:E5","urn:E8"]
+with it:          []
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop
