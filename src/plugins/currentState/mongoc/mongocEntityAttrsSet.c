@@ -221,7 +221,7 @@ int mongocEntityAttrsSet(Tenant*        tenantP,
       // has failed, so no ordinary append/set pays for the distinction: a name that
       // is geo-indexed here but set to another type is a clash of Attribute kinds
       // (→ 409); otherwise the geometry itself is one S2 will not take (→ 400).
-      if (strstr(err.message, "Can't extract geo keys") != NULL)
+      if (strstr(err.message, "extract geo keys") != NULL)
       {
         const char* mixedP = mongocGeoIndexMixedName(tenantP, fragmentDb);
         if (mixedP != NULL)

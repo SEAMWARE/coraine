@@ -393,7 +393,7 @@ const char* mongocGeoIndexEnsure(Tenant* tenantP, CorNode* entityP, mongoc_colle
 // mongocGeoIndexMixedName - which Attribute of this payload is geo-indexed but
 //                           not written as a GeoProperty?
 //
-// The AFTER-THE-FACT half. Mongo has already refused the write with "Can't
+// The AFTER-THE-FACT half. Mongo has already refused the write with "Can't (9.0: Could not)
 // extract geo keys", which has two quite different causes:
 //
 //   - a GeoProperty whose geometry S2 will not accept (self-intersecting or

@@ -222,7 +222,7 @@ int mongocEntityChangesApply(Tenant* tenantP, const char* entityId,
       // has failed, so no ordinary merge pays for the distinction: a name that is
       // geo-indexed here but merged as another type is a clash of Attribute kinds
       // (→ 409); otherwise the merged geometry itself is one S2 will not take (→ 400).
-      if (strstr(err.message, "Can't extract geo keys") != NULL)
+      if (strstr(err.message, "extract geo keys") != NULL)
       {
         const char* mixedP = mongocGeoIndexMixedName(tenantP, mergedEntity);
         if (mixedP != NULL)

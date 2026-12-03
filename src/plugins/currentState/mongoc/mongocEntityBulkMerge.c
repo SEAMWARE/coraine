@@ -205,7 +205,7 @@ static int writeErrorsApply(const bson_t* reply, int* resultsV, int batchN, cons
       continue;
 
     int         entityIx = batchIx[idx];
-    const char* mixedP   = ((errmsg != NULL) && (strstr(errmsg, "Can't extract geo keys") != NULL)) ? mongocGeoIndexMixedName(tenantP, mergedTargetsV[entityIx]) : NULL;
+    const char* mixedP   = ((errmsg != NULL) && (strstr(errmsg, "extract geo keys") != NULL)) ? mongocGeoIndexMixedName(tenantP, mergedTargetsV[entityIx]) : NULL;
 
     ++marked;
 
@@ -356,7 +356,7 @@ int mongocEntityBulkChangesApply(Tenant* tenantP, CorNode* fragmentsArr,
       // merged tree plus the geo-index cache: a name geo-indexed in this tenant
       // and merged as another type is a clash of Attribute kinds, not a 500.
       //
-      bool geoClash = (strstr(error.message, "Can't extract geo keys") != NULL);
+      bool geoClash = (strstr(error.message, "extract geo keys") != NULL);
 
       //
       // Unordered: every update that did not fail was written - only the ones the reply names are not
