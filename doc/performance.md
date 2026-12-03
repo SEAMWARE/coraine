@@ -2596,6 +2596,54 @@ with:
   add 48 ms over `lastN=1`.
 - A page cut short by `--maxResponseSize` has read at most the rest of its chunk of 100 for nothing.
 
+### The MongoDB history's two indexes of the attributes
+
+The `attrs` collection of `--troe mongoc` has two indexes. The plugin creates `e_a_t` on `meta.e`, `meta.a`,
+`t`, and every read uses it: an entity's history, a page's (`meta.e $in`), the aggregations' `$match`, the
+timepoint's. MongoDB adds `meta_1_t_1` on `meta`, `t` when it creates a time-series collection. No read of the
+plugin uses it (an `explain` of each read's filter shape picks `e_a_t`). MongoDB uses it to **reopen a bucket**:
+to go on filling a series' existing bucket when no bucket of that series is open, e.g. after the server
+restarts. `e_a_t`, on `meta`'s fields and not on `meta`, does not serve that. Dropping `meta_1_t_1` is possible
+(`dropIndex`), and MongoDB does not create it again.
+
+2026-12-02, MongoDB 8.2.12 (container `mongo:8.2`, host network), the history of the timing runs above: 5 000
+entities × 40 instances of `speed`, 200 000 documents, written through the broker. A time-series index holds one
+entry per bucket, not per document: one bucket per entity here (5 000).
+
+| index | bytes | per bucket |
+|---|---:|---:|
+| `meta_1_t_1` | 196 608 | 39 |
+| `e_a_t` | 266 240 | 53 |
+
+**Writes.** The same 200 000 documents were inserted into new collections with the plugin's options
+(granularity `minutes`), `e_a_t`, and `meta_1_t_1` kept or dropped. The inserts were unordered `insertMany`s of
+512 documents (a writer's batch) from `mongosh` in the server's container. Each figure is the mean of three
+runs in the order A B B A A B, in ms:
+
+| order of the documents | with `meta_1_t_1` | without | without / with |
+|---|---:|---:|---:|
+| an entity's 40 at once (as the load wrote them) | 1 858 | 1 131 | x0.61 |
+| by `t` (when written) | 2 774 | 2 004 | x0.72 |
+
+**A restart.** A steady stream instead: `t` set to each instance's observedAt, so that every entity has one
+instance a minute and the entities interleave. Minutes 0-19 were written, the server was restarted, then
+minutes 20-39 were written, one run each:
+
+| | with `meta_1_t_1` | without |
+|---|---:|---:|
+| minutes 0-19 written | 5 592 ms | 4 576 ms |
+| minutes 20-39 written, after the restart | 6 574 ms | 4 614 ms |
+| buckets reopened | 5 000 | 0 |
+| buckets at the end | 5 000 | 10 000 |
+| a read of 100 entities × 40 instances, median of 30 | 12 ms, 100 buckets | 12 ms, 200 buckets |
+
+- **Without `meta_1_t_1`, MongoDB's inserts take 18-39 % less time.** A broker that writes the history with
+  `--troeWriters` does not wait for them; they bound how much history a server takes.
+- **Without it, a restart starts a new bucket for every series written after it**, one per (entity, attribute).
+  The buckets of a series are what a read of it goes through: twice as many here, at the same read time. MongoDB
+  also closes open buckets on its own, under memory pressure; that was not measured here.
+- The plugin keeps `meta_1_t_1`.
+
 ### mongo-c-driver 2.5.7 against 2.2.2
 
 The same release build of coraine (`4ac22e50`), the driver swapped under the mongoc plugin (`LD_LIBRARY_PATH`;

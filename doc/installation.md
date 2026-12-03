@@ -928,6 +928,11 @@ The timepoint retrieve, `GET /ngsi-ld/v1/temporal/timepoint/entities/{id}?timeAt
 `timeAt`), reads the MongoDB history. The timepoint query does not: it answers 422 OperationNotSupported.
 What the MongoDB history keeps for a timepoint is not quite what corDB's keeps: [Timepoint](timepoint.md#where-the-history-comes-from).
 
+The ETSI test purposes of the temporal API (`TP/NGSI-LD/ContextInformation/Provision/TemporalEntity`,
+`.../Provision/TemporalEntityAttributes`, `.../Consumption/TemporalEntity`: 185) give the same result on the MongoDB
+history as on corDB's (`--database corDB` both, `--troeSync`; 2026-12-02, the suite's `integration/all-fixes` at
+`a44dcb4`, MongoDB 8.2.12): 184 pass. The one that fails, 020_08_01, fails on both: a [deviation](https://github.com/SEAMWARE/coraine/blob/main/test/etsi/deviations.txt).
+
 ### Environment variables
 
 **Every** command-line option can also be given as an environment variable, named

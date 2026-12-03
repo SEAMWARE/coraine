@@ -14,7 +14,8 @@
 //
 //   attrs     TIME-SERIES: timeField t (the instance's modifiedAt), metaField meta { e, a } (the
 //             entity id and the attribute name) - one series per attribute of an entity, granularity
-//             minutes. Index { meta.e, meta.a, t }: every read is one entity's, or one attribute's of it
+//             minutes. Index { meta.e, meta.a, t }: every read is one entity's, or one attribute's of it.
+//             MongoDB adds { meta, t } (meta_1_t_1) itself: no read here uses it, MongoDB reopens buckets with it
 //   entities  a document per entity event (created, replaced, deleted). Index { e, at }
 //
 #include <stdbool.h>                                      // bool
