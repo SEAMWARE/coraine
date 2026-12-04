@@ -50,8 +50,7 @@ echo
 
 echo "03. GET sub → timesSent=2"
 echo "========================="
-sleep 0.2           # let the async notification+stats update land (parallel-load flake)
-corValgrindSleep 3   # under --vt the notification+stats updates lag; let them settle
+corAwaitBody 20 /ngsi-ld/v1/subscriptions/urn:S1 '"timesSent": 2'   # the notifications and their stats are async
 corCurl --url /ngsi-ld/v1/subscriptions/urn:S1 | grep -E '"(timesSent|timesFailed)"'
 echo
 echo
@@ -90,8 +89,7 @@ echo
 
 echo "08. GET sub → timesSent=3 (accumulated on top of persisted 2)"
 echo "============================================================="
-sleep 0.2           # let the async notification+stats update land (parallel-load flake)
-corValgrindSleep 3   # under --vt the 3rd notification+stats update lags; let it settle
+corAwaitBody 20 /ngsi-ld/v1/subscriptions/urn:S1 '"timesSent": 3'   # the notifications and their stats are async
 corCurl --url /ngsi-ld/v1/subscriptions/urn:S1 | grep -E '"(timesSent|timesFailed)"'
 echo
 echo

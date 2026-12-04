@@ -72,6 +72,7 @@ echo
 
 echo "04. GET urn:CSRsub:2 — notificationTrigger stripped at create, absent on read"
 echo "============================================================================="
+corAwaitBody 10 /ngsi-ld/v1/csourceSubscriptions/urn:CSRsub:2 '"status": "failed"'
 corCurl --url /ngsi-ld/v1/csourceSubscriptions/urn:CSRsub:2
 echo
 echo

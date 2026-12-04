@@ -48,7 +48,7 @@ rm -rf "$OUT" && mkdir -p "$FP_WORK/plugins" "$OUT"
 # odrl-authorization 2.4.3's opa plugin, as gatewayCompare.sh fetches it
 #
 for f in apixis-opa.lua:opa.lua apixis-helper.lua:helper.lua; do
-  curl -sf "https://raw.githubusercontent.com/FIWARE/odrl-authorization/odrl-authorization-2.4.3/charts/odrl-authorization/files/${f%%:*}" \
+  curl -sf --retry 5 --retry-delay 10 --retry-all-errors --connect-timeout 30 "https://raw.githubusercontent.com/FIWARE/odrl-authorization/odrl-authorization-2.4.3/charts/odrl-authorization/files/${f%%:*}" \
        -o "$FP_WORK/plugins/${f##*:}" || die "cannot fetch ${f%%:*} (odrl-authorization-2.4.3)"
 done
 chmod -R a+rX "$FP_WORK"
