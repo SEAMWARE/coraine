@@ -43,8 +43,11 @@ for f in /usr/bin/coraine /usr/bin/coraine-import /usr/bin/c3 $(find /opt/seamwa
   if ldd "$f" | grep -q 'not found'; then ldd "$f"; fail "$f: a library is not found"; fi
 done
 if [ -f /opt/seamware/lib/libmongoc2.so.2 ]; then
-  ldd /opt/seamware/plugins/db/currentState/mongoc.so | grep -E 'libmongoc2|libbson2'
-  ldd /opt/seamware/plugins/db/currentState/mongoc.so | grep -q '/opt/seamware/lib/libmongoc2' || fail "mongoc.so does not take the bundled libmongoc2"
+  for so in /opt/seamware/plugins/db/currentState/mongoc.so /opt/seamware/plugins/troe/temporal/mongoc.so; do
+    [ -f "$so" ] || continue
+    ldd "$so" | grep -E 'libmongoc2|libbson2'
+    ldd "$so" | grep -q '/opt/seamware/lib/libmongoc2' || fail "$so does not take the bundled libmongoc2"
+  done
   ldconfig -p | grep -q libmongoc2 && fail "the bundled libmongoc2 is visible system-wide"
 fi
 ldd /usr/bin/coraine | grep -E 'microhttpd|ssl'

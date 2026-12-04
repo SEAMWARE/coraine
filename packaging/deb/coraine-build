@@ -595,8 +595,16 @@ if [ -f "$INST/plugins/bridge/dds.so" ] && [ ! -f "$INST/etc/bridges.json" ]; th
   sed "s|/opt/seamware/etc/dds-types|$esc|" "$C/etc/dds-default.json" > "$INST/etc/.bridges.json.new" && mv -f "$INST/etc/.bridges.json.new" "$INST/etc/bridges.json"
 fi
 
-if [ "$BUNDLED" = 1 ] && [ -f "$INST/plugins/db/currentState/mongoc.so" ]; then
-  patchelf --set-rpath /opt/seamware/lib "$INST/plugins/db/currentState/mongoc.so"
+#
+# Every plugin that links the bundled libmongoc2 gets RUNPATH /opt/seamware/lib: the current-state store and
+# the MongoDB history (troe/temporal/mongoc.so) both do. Found by what they link, not by name - a plugin
+# that starts linking it later is covered without a line here.
+#
+if [ "$BUNDLED" = 1 ]; then
+  find "$INST/plugins" -name '*.so' | while read -r so; do
+    d=$(readelf -d "$so" 2>/dev/null || true)      # captured: grep -q quitting early would SIGPIPE readelf under pipefail
+    if grep -q 'NEEDED.*\[libmongoc2' <<< "$d"; then patchelf --set-rpath /opt/seamware/lib "$so"; fi
+  done
 fi
 
 cat > "$INST/env" <<EOF
