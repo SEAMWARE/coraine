@@ -12,6 +12,209 @@ one per pull request; `tools/changelog.sh` prints the coming release's section w
 
 ---
 
+## 0.9.0 — 2026-12-05
+
+The temporal history in MongoDB: `--troe mongoc` keeps the attribute instances in a MongoDB time-series
+collection, with the whole Temporal API on it - retrieve, query, `q`, `lastN`, `aggregatedValues`, the
+timepoint retrieve and query, Modify and Delete of an instance, declared value indexes - written by writer
+threads as `--troe timescale` is. Its reads are done by MongoDB, not the broker: `q` pre-filters the
+instances, aggregates are computed in the database, `lastN` reads each series newest first through the
+index and stops, and a timepoint query rebuilds only the entities of its page (139 times as fast on a type
+of 1 000 entities). **MongoDB 9.0 is the stack's MongoDB**, and coraine is faster on it than on 8.2:
+queries 24-27 %, batch create 31 %, `PATCH` 23 %, history writes 25 %; the broker warns at start on a
+MongoDB 8.0 server, which crashes on Linux 6.19 and later. Changes of behaviour to check before upgrading:
+MongoDB 9.0 replaces 8.2 in the docker-compose files and the images' examples; `--troe mongoc` stores a
+value by its kind (`vn`, `vs`, `v`), and its time field `t` is the observedAt in a history made from now on; a TRoE with the timepoint
+retrieve serves it without the query. And 12 fixes.
+
+### New
+
+- `--troe mongoc` - the temporal history in MongoDB: the attribute instances in a time-series collection,
+  the entity events beside them, a database per tenant. The whole Temporal API - retrieve, query (`q`,
+  geo-queries, `lastN` / `firstN`, `timeproperty`, `datasetId`, pagination, count, EntityMaps), the
+  aggregations, and the Temporal API's writes - passes the same functional tests as `--troe timescale`.
+  Built with `COR_FEATURE_TROE_MONGOC` (on by default).
+  ([Command-line options](doc/options.md#plugin-mongoc-troe-loaded-by-troe-mongoc),
+  [Installation](doc/installation.md#mongodb-history-troe-mongoc))
+- `--troe mongoc` writes the history with writer threads, as `--troe timescale` does: the history of
+  concurrent requests in shared bulk inserts (`--troeWriters`, 8 per tenant), held in memory while MongoDB is
+  down (up to 8 MiB) and written once it is back, past that lost and counted in the health report's
+  `troe.history`; `--troeDownExit` exits instead. A batch cut off mid-insert by an outage may be written twice,
+  never lost. ([Command-line options](doc/options.md#plugin-mongoc-troe-loaded-by-troe-mongoc),
+  [The database down](doc/installation.md#the-database-down))
+- The TRoE tests that read the store run on every store: the harness reads timescale's and MongoDB's history
+  alike (`corTroeInstances`, `corTroeEvents`, `corTroeCount`, `corTroeChildDbs`), takes it away and gives it
+  back (`corTroeDbBlock`, through a TCP proxy for MongoDB) and holds its writes up (`corTroeWriteLock`); the
+  CI's troe-mongoc shard runs them on every PR.
+- A declared value index of the TimescaleDB history (`--troeValueIndexes`, `/admin/troeIndexes`) is three partial
+  indexes. The third, `cor_a_<id>`, holds the attribute's rows whose value is an array, so that an `==` served by
+  the index keeps the entities matched through an array. With 1 000 arrays among 1 001 000 rows it takes 56 KB.
+  ([TimescaleDB (the history)](doc/installation.md#timescaledb-the-history))
+- `--troe mongoc` has declared value indexes, as `--troe timescale` does: `--troeValueIndexes` and
+  `/admin/troeIndexes` (list, add, delete, with per-tenant `built`, `bytes`, `accesses`). Each declaration is
+  three partial indexes of the time-series collection, on the number, the string and the array instances of
+  its attribute. A temporal `q` on the attribute then reads only the matching instances: `==` on a number
+  reads 10 buckets instead of 10 000 (MongoDB 8.2.12, 20 000 instances). No entity type: a history document
+  holds none, so a declaration with one is refused.
+  ([`--troeValueIndexes`](doc/options.md#--troevalueindexes-1))
+- `--troe mongoc`: the timepoint retrieve, `GET /ngsi-ld/v1/temporal/timepoint/entities/{id}?timeAt=`, the
+  entity as it was at `timeAt`, from the MongoDB history ([Timepoint](doc/timepoint.md#where-the-history-comes-from)).
+- `--troe mongoc`: the timepoint query, `GET /ngsi-ld/v1/temporal/timepoint/entities?timeAt=` and
+  `POST /ngsi-ld/v1/temporal/timepoint/entityOperations/query`, reads the MongoDB history. Every entity of the
+  history that existed at `timeAt` is rebuilt as it was then, and corDB's query (its filters, order, page and
+  count) is applied to them. With no Scope in the MongoDB history, a `scopeQ` matches nothing
+  ([Timepoint](doc/timepoint.md#where-the-history-comes-from)).
+- `--database mongoc`, `--troe mongoc`: the MongoDB server's version logged at start (an `I` line, `--verbose`), and
+  a warning when it is 8.0 - on a Linux kernel 6.19 or newer, 8.0 up to 8.0.20 crashes about a minute after its
+  start and later 8.0 releases may refuse to start (MongoDB SERVER-121912, SERVER-136848).
+
+### Faster
+
+- `--troe mongoc`: a temporal query with `q` reads, for each attribute of a pushable term, only the instances that
+  can satisfy it (a MongoDB filter per term: `==`, the orderings, ranges, lists, `~=`); the broker still evaluates
+  `q` exactly on them.
+- `--troe mongoc`: a multi-entity temporal query with `format=aggregatedValues` is aggregated by MongoDB, with
+  one `$group` per entity, attribute and bucket for the page, instead of every instance going to the broker.
+  A page of 1 000 entities takes 142 ms instead of 703, a page of 100 49 ms instead of 104 (40 instances an
+  entity). The answer is the same; anything MongoDB cannot aggregate the same way stays with the broker
+  ([MongoDB history](doc/installation.md#mongodb-history---troe-mongoc),
+  [Performance](doc/performance.md#aggregated-values-computed-by-mongodb)).
+- `--troe mongoc`: a temporal query reads its page's history 100 entities at a time (their events, last writes
+  and instances, one read each) instead of three round trips per entity. A page of 1 000 entities with 40
+  instances each takes 154 ms instead of 715; with `lastN=1` 107 ms instead of 663; a page of 100 48 ms instead
+  of 104 ([Performance](doc/performance.md#a-temporal-querys-page-100-entities-at-a-time-mongodb-history)).
+- `--troe mongoc`: MongoDB's inserts of the history take 18-39 % less time. The plugin drops `meta_1_t_1`, the
+  index MongoDB adds to a time-series collection, when it sets up a tenant's history - also in a history an
+  earlier coraine made. No read uses it.
+- `--troe mongoc`: a window on the observedAt - NGSI-LD's default `timeproperty` - reads the buckets of the window,
+  not every bucket of the series: the time field `t` of a history made now is the instance's observedAt, and the
+  window is bounded on it too (1 bucket instead of 89 for one hour of a 7-day series updated every 10 s). The
+  timepoint and the old version of a modified instance are bounded the same way.
+- `--troe mongoc`: Modify and Delete of an attribute instance read the one bucket that holds it, not the whole
+  series: its instanceId is a UUID v7 whose time is the instance's `t` (was a UUID v4). An id the plugin did not
+  make, and an instance whose `t` a Modify changed, are still found - in the whole series.
+- `--troe mongoc`: a temporal retrieve or query no longer reads the whole history of each entity to find its last
+  write, except with `sysAttrs` or `orderBy` - the only answers that show it.
+- `--troe mongoc`: `lastN` is selected by MongoDB instead of the broker taking every instance of the window:
+  `lastN=10` of a series updated every 10 s, 7 days, 106 -> 74 ms; every 5 minutes, 7.5 -> 3.3 ms.
+- `--troe mongoc`: `?lastN` reads each series' newest instances through the time index and stops - a find sorted on
+  `t`, limited to offsetN + lastN + 1 - instead of grouping the whole window in MongoDB (`$topN`): `lastN=10` of a
+  259 200-instance series 298 ms -> 11 ms (x27.6), a page of 10 such entities x19, an 8 640-instance series x7.1.
+  On the axis `t` holds (the observedAt in a history made now), without q or a geo-query, in a history without
+  datasetIds; the rest keeps `$topN`.
+- `--database mongoc`, `--troe mongoc`: **MongoDB 9.0 is now the stack's MongoDB**, and coraine is faster on it than
+  on 8.2 - same build, same machine, ABBA ([Performance](doc/performance.md#mongodb-90-against-82)):
+  - queries **+24-27 %** (`limit=20`: 16 587 -> 20 888 requests/s; `limit=100`, a store of 300 000 entities alike)
+  - batch create **+31 %**, PATCH on one connection **+23 %**, retrieve, PATCH, create, merge, delete +6-9 %
+  - the history (`--troe mongoc`): writes **+25 %** (14 017 -> 17 469 instances/s), reads 8-19 % faster, modifying
+    or deleting an instance 19 % faster
+  - nothing slower: `limit=1` queries and PATCH with 10 subscriptions unchanged; memory and disk use the same
+- `--troe mongoc`: a timepoint query (`/temporal/timepoint/entities?type=...`) rebuilds only the entities its page
+  needs. The types asked for go to MongoDB, so an entity of another type is not rebuilt at all; the others are
+  rebuilt at the time asked for, in order, until the page is full (offset + limit, and one more to know whether
+  there is a next page). Before, every entity of the history was rebuilt for every page. A count
+  (`count=true`), a `georel=near` and a distance order still rebuild every candidate.
+
+### Changed behaviour
+
+- An index made in the database on one attribute's `v_number` or `v_text` serves the orderings of that attribute,
+  and no longer an `==`, which also needs the attribute's array rows indexed (the form is in
+  [TimescaleDB (the history)](doc/installation.md#timescaledb-the-history)). Without that index, the `==` is
+  checked on every entity, which is slower but no longer misses an entity whose value is an array.
+- `--troe mongoc` keeps an instance's value by its kind: a number in `vn`, a string in `vs`, anything else in
+  `v`, with an array also marked `va: true`. MongoDB refuses to index a time-series field that holds an array,
+  and once such an index exists it refuses every array written to that field, which loses that instance; `vn`
+  and `vs` never hold one. An index made in the database on a field that may hold an array is reported in the
+  log when a tenant's history is opened. (`--troe mongoc` is not in a release yet: no history to convert.)
+- `coraine-build --pgo` and `--tune` take `--http-server builtin`. The training runs the broker the build made,
+  on corHttp. Only `both` is refused: its training runs one server, so the other would be compiled as code that
+  never ran.
+- A TRoE with the timepoint retrieve and not the query serves the retrieve. Before, it needed both for either.
+  The query resources' 422 now names "entities at a point in time".
+- `--troe mongoc`: after a MongoDB server restart, each series written goes on in a new bucket instead of its
+  open one (without `meta_1_t_1` MongoDB cannot reopen it): 5 000 -> 10 000 buckets in the measured case, the
+  same read time ([Performance](doc/performance.md#the-mongodb-historys-two-indexes-of-the-attributes)).
+- `--troe mongoc`: in a history made from now on, `t` is the instance's observedAt (its modifiedAt when it has none
+  or is a deletion), and a deletion keeps no observedAt. A history made before keeps `t` as the modifiedAt, and is
+  read as such; the database's `metadata` says which (`{_id: "layout", v: 2}`, none: the earlier one). A window on
+  the modifiedAt is no longer bounded on `t` in a new history - it reads every bucket of the series.
+- MongoDB 9.0 replaces 8.2 everywhere the stack names a MongoDB: the docker-compose files, the Docker Hub
+  instructions, CI, the nightly and the pre-release jobs. 8.2 is a minor release, out of support since
+  2026-07-31; 9.0 is supported until 2031-10-31. 8.2 still works.
+
+### Fixed
+
+- A type selection with an unclosed `(` (`?type=(Building;Vehicle`) crashed the broker or answered `200 []`;
+  a misplaced `(` or `)` was taken as part of a type name. Both are now 400 BadRequestData.
+- An empty `entities[].type` in a subscription or a query body is 400 BadRequestData - it was accepted.
+- A query body's `entities[].type` expression (`"(A;B)|C"`) is expanded type by type, with the request's
+  `@context` - it was expanded as one name and matched nothing.
+- A batch upsert or update wrote a temporal-history instance for the entity's `type`, as if it were an
+  Attribute.
+- The MongoDB driver's own debug lines no longer reach the broker's stderr - a MongoDB server that could not
+  be reached at start printed them after the broker's exit line. The driver's errors and warnings are the
+  broker's `E` and `W` log lines.
+- Temporal `q` on `--troe timescale` follows TS 104-175 § 7.2.3.3 / § 7.2.3.4, as the other stores do: an array
+  value matches `==` (a value, a range, a list) by an element, and `~=` by a string element; `!=` holds for a value
+  of another type (`q=s!=10` takes `s` = `"50"`); a Relationship's object answers `==` and `!=` only. Before, an
+  array matched nothing, and `!=` skipped values of another type.
+- Temporal `q`: a deleted attribute's instance has no value, so no comparison matches it (`q=s>"e"` selected an
+  entity by its deletion, which is rendered as `"urn:ngsi-ld:null"`): `--troe corDB` (corDB#57) and
+  `--troe mongoc`, as `--troe timescale` already did.
+- The release build compiles again. At `-O2`, gcc's `-Wformat-truncation` (an error with `-Werror`) caught
+  fixed buffers in the timescale `q` translator and in the `--troe mongoc` index statistics. The `q`
+  translator now sizes each piece of its SQL from its parts, so a long attribute path or pattern can never
+  be cut off into broken SQL.
+- A temporal query with `format=aggregatedValues` and `datasetId` answered each entity without its aggregated
+  attributes whenever the history store aggregated them (`--troe timescale`, now also `mongoc`). The response's
+  datasetId filter, meant for stored entities, dropped them.
+- `--database mongoc` on MongoDB 9: a GeoProperty that MongoDB's geo index refuses (a degenerate or self-intersecting
+  polygon, or another type written under a geo-indexed Attribute name) answered 500 instead of 400 / 409. MongoDB 9
+  words the refusal "Could not extract geo keys" (8.x: "Can't extract geo keys"); both are recognised.
+- `null` inside a user `@context` (JSON-LD 1.1): a term that is null or has a null `@id` is decoupled from any IRI
+  - never `@vocab`-expanded, and a member or entity type named by it is dropped, as JSON-LD expansion does. Was:
+  stored under the bare short name. A null in an array of contexts clears the contexts before it - was: the whole
+  user context ignored. `@base`, `@language`, `@direction` are no longer taken for terms. A term, `@id`, `@type`
+  or `@vocab` that is a number, boolean or array is a 400 (was: the term mapped to itself).
+- **The Debian packages and the MongoDB history.** `troe/temporal/mongoc.so` (`--troe mongoc`) links the
+  bundled mongo-c driver like the current-state store, but only the store was pointed at it
+  (`/opt/seamware/lib`): the package's install test failed with "a library is not found". Every plugin that
+  links the driver gets its RUNPATH now, found by what it links, and the package build checks each one.
+
+### Documentation
+
+- `--troe mongoc`'s `q` pre-filter and value indexes, measured: the pre-filter halves a temporal query's time.
+  An index narrows the pre-filter when an entity's values stay in a narrow range (5.7 -> 1.9 ms) and costs 6-8 %
+  of the request when each entity's values cover the whole range ([Performance](doc/performance.md)).
+- The image's bridges (`aas`, `ckan`), `coraine-build --bridges`' values and default (`mqtt,modbus,cep`), the
+  image tag of a merge after a release (`<release>-post-<date>-<sha>`), and the MongoDB history on the roadmap.
+- Where `format=aggregatedValues` is computed, and when, for `--troe timescale` and `--troe mongoc`.
+- `--troe mongoc`: the two indexes of the history's attributes, measured. `meta_1_t_1`, which MongoDB adds
+  itself, is used by no read and costs 18-39 % of MongoDB's insert time; MongoDB reopens buckets with it, and
+  without it a restart starts a new bucket per series ([Performance](doc/performance.md#the-mongodb-historys-two-indexes-of-the-attributes)).
+- The time field `t` of the history's attribute documents is the instance's modifiedAt. The documentation
+  said observedAt.
+- `--troe mongoc`: the ETSI test purposes of the temporal API give the same result on it as on corDB's history:
+  184 of 185, the one failing on both a deviation ([MongoDB history](doc/installation.md#mongodb-history---troe-mongoc)).
+- The conformance paragraph names the two ETSI test purposes coraine fails on purpose (a 404 expected for an
+  existing entity that has none of the attributes asked for). The three scope ones it named pass since
+  `DELETE .../attrs/scope` removes the scope again; they are off `test/etsi/deviations.txt` too.
+- Performance: the MongoDB history's reads by its time index (#665) measured - an hour's window on the observedAt
+  2.7 times as fast (3 buckets read instead of 1 061), a day's page of a type 2 times, Modify Attribute instance in
+  half the time - and the bucket span: write rate, buckets, size and buckets read for `seconds`, `minutes`, `hours`
+  and a 7-day span.
+- Roadmap, medium term: HTTP/3 (QUIC) - where it pays (lossy and mobile links), how far it reaches today (the
+  edge: a proxy in front speaks HTTP/3 outside and HTTP/1.1 to the broker), after HTTP/2.
+- HTTP/2 and HTTP/3 (`doc/http-versions.md`): where coraine stands (HTTP/1.1; TLS on the libmicrohttpd server only),
+  what each would bring, what a proxy in front gives today, and what building them takes. Roadmap, medium term:
+  HTTP/2, before HTTP/3.
+- Installation, MongoDB server: MongoDB 8.0 and Linux 6.19+ as a warning of its own - which 8.0 releases crash,
+  which refuse to start and on which kernels, and that a host's kernel upgrade can stop a running `mongo:8.0`.
+- Performance: the timepoint query of a type on `--troe mongoc`, before and after it rebuilt only its page - a page
+  of 20 of 1 000 entities 2 662 -> 19 ms (MongoDB 9.0.8), and what a dense series still costs (139 ms an entity).
+
+---
+
 ## 0.8.0 — 2026-11-27
 
 The NGSI-LD API over HTTPS, and both HTTP servers in one broker: with the built-in one an idle broker is
