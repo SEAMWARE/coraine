@@ -244,13 +244,13 @@ typically within the subsequent release(s) generated in the next **9 months**:
 -   **One compound geo index** - one index for every GeoProperty, both variants prototyped and measured.
 -   **Hot and cold entity segments** - the entities written often apart from the rest (a design note first).
 -   **Our own @context server** - the JSON-LD context hosting API (`/jsonldContexts`) as a small C server on our own libraries, native on every architecture; it replaces the Java `wistefan/context-server` (amd64 only) in the tests and CI, and can host the contexts a deployment publishes.
--   **HTTP/3 (QUIC)** - the broker serving, and its client sending, over QUIC: for clients and receivers on
-    lossy, high-latency or changing links (mobile, field devices), where a connection that survives a change of
-    network, a faster start and no head-of-line blocking pay; on a LAN or in a datacenter TCP with keep-alive
-    serves as well, for less CPU. On the public web HTTP/3 is about 40 % of sites (W3Techs, 2026) and ends at the
-    edge (a CDN or proxy speaks HTTP/1.1 or HTTP/2 to the server behind it) - which is what a deployment can do
-    today: nginx, Envoy or APISIX in front, HTTP/3 outside, HTTP/1.1 to coraine. After HTTP/2; the C libraries
-    are ngtcp2 (QUIC) and nghttp3 (HTTP/3).
+-   **HTTP/2** - in corHttp, the builtin server, with TLS and ALPN: a browser's many requests and
+    [SSE](sse.md) streams over one connection (HTTP/1.1 gives it about 6 per host), headers compressed.
+    Measured first, through a proxy in front; nghttp2 or our own implementation is open.
+    ([more](http-versions.md#http2))
+-   **HTTP/3 (QUIC)** - after HTTP/2: for clients and receivers on lossy, high-latency or changing links
+    (mobile, the field); on a LAN or in a datacenter TCP with keep-alive serves as well. Today: a proxy in front.
+    ([more](http-versions.md#http3))
 -   **Removing what nobody reads** - garbage collection of expired transient Entities, and of the entities a bridge's source no longer has; to be discussed in ETSI first. ([more](#19-removing-what-nobody-reads))
 
 ## Long term

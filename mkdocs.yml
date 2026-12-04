@@ -54,6 +54,7 @@ nav:
   - The cor format and cor://: cor-protocol.md
   - WebSocket: websocket.md
   - Server-Sent Events: sse.md
+  - HTTP/2 and HTTP/3: http-versions.md
   - Timepoint - an entity as it was: timepoint.md
   - Coroutines: coroutines.md
   - Authorization in the broker: authorization.md
