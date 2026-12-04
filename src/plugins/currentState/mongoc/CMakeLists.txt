@@ -39,6 +39,7 @@ SET(SOURCES
   ${CMAKE_SOURCE_DIR}/src/plugins/shared/geoMatch.c
   ${CMAKE_SOURCE_DIR}/src/plugins/shared/dbPluginAbi.c
   ${CMAKE_SOURCE_DIR}/src/plugins/shared/mongocLog.c
+  ${CMAKE_SOURCE_DIR}/src/plugins/shared/mongocServerVersion.c
 )
 
 IF (COR_FEATURE_CONTEXT_HOSTING)
