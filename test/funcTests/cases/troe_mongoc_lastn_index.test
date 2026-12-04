@@ -14,6 +14,8 @@
 #   - temp: five instances, three of them observed at the same time - lastN=3 takes the newest written of those
 #   - hum: one instance with an observedAt, three without - lastN=3: it, then the two last written without
 #   - the same entity with lastN on modifiedAt: t is the observedAt here, so $topN
+#   - a query by type in a window on the observedAt: the series from MongoDB's buckets, and no read of those without
+#     an observedAt (none is in the window)
 #   - a datasetId in the history: $topN, the last N per datasetId
 #
 # REQUIRE_TROEDB: mongoc
@@ -47,8 +49,10 @@ reads() {
   corTroeMongosh $COR_TROE_DB 'db.setProfilingLevel(0); db.system.profile.find({ns: db.getName() + ".attrs", op: {$in: ["query", "command"]}}).sort({ts: 1}).forEach(p => {
     const c = p.command;
     if (c.aggregate !== undefined) {
-      const s = JSON.stringify(c.pipeline);
-      print("  aggregate " + (s.includes("$topN") ? "$topN" : (s.includes("$group") ? "series" : s)));
+      const s  = JSON.stringify(c.pipeline);
+      const g  = c.pipeline.find(x => x.$group !== undefined);
+      const id = (g !== undefined) ? JSON.stringify(g.$group._id) : "";
+      print("  aggregate " + (s.includes("$topN") ? "$topN" : (id.includes("meta.a") ? "series" : (id.includes("meta.e") ? "the page entities" : s))));
       return;
     }
     if (c.find === undefined) return;
@@ -112,7 +116,15 @@ reads
 echo
 echo
 
-echo "06. A datasetId in the history: lastN=1 by \$topN - the last of each instance of temp"
+echo "06. type=Sensor, temp, lastN=2 after 10:03:30: the series grouped by MongoDB, 5 and 4 - nothing without observedAt read"
+echo "======================================================================================================================="
+profileOn
+curl -s "$B/temporal/entities?type=Sensor&attrs=temp&lastN=2&timerel=after&timeAt=2020-01-01T10:03:30.000Z" | jq -c '[.[0].temp[] | .value]'
+reads
+echo
+echo
+
+echo "07. A datasetId in the history: lastN=1 by \$topN - the last of each instance of temp"
 echo "===================================================================================="
 code -X PATCH -d '{"temp":{"type":"Property","value":70,"datasetId":"urn:ds:7","observedAt":"2020-01-01T10:07:00.000Z"}}' $B/entities/urn:S1/attrs
 profileOn
@@ -131,7 +143,6 @@ echo
 ===============================================================================================
 [5,4,33]
   find      datasetId check
-  aggregate series
   find      temp with observedAt, newest first, limit 4, found 4
   find      temp with observedAt, t equal to the last, found 3
 
@@ -144,7 +155,6 @@ echo
 ================================================================================================
 [1,4,3]
   find      datasetId check
-  aggregate series
   find      hum with observedAt, newest first, limit 4, found 1
   find      hum without observedAt, newest first, limit 3, found 3
   find      hum without observedAt, t equal to the last, found 1
@@ -156,7 +166,16 @@ echo
   aggregate $topN
 
 
-06. A datasetId in the history: lastN=1 by $topN - the last of each instance of temp
+06. type=Sensor, temp, lastN=2 after 10:03:30: the series grouped by MongoDB, 5 and 4 - nothing without observedAt read
+=======================================================================================================================
+[5,4]
+  aggregate the page entities
+  find      datasetId check
+  aggregate series
+  find      temp with observedAt, newest first, limit 3, found 2
+
+
+07. A datasetId in the history: lastN=1 by $topN - the last of each instance of temp
 ====================================================================================
 204
 [{"d":"default","v":5},{"d":"urn:ds:7","v":70}]
