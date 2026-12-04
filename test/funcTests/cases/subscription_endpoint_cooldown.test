@@ -44,6 +44,7 @@ echo
 echo "02. POST 3 entities — only the first fires a notification"
 echo "=========================================================="
 corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:V1","type":"Vehicle","speed":{"type":"Property","value":10}}' | head -1
+corAwaitBody 10 /ngsi-ld/v1/subscriptions/urn:ngsi-ld:Subscription:Cool '"timesFailed": 1'   # the cooldown starts at the failure
 corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:V2","type":"Vehicle","speed":{"type":"Property","value":20}}' | head -1
 corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:V3","type":"Vehicle","speed":{"type":"Property","value":30}}' | head -1
 echo

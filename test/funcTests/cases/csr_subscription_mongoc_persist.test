@@ -73,6 +73,7 @@ echo
 
 echo "04. List /csourceSubscriptions — C1 only"
 echo "========================================"
+corAwaitBody 10 /ngsi-ld/v1/csourceSubscriptions/urn:ngsi-ld:Subscription:C1 '"status": "failed"'
 corCurl --url /ngsi-ld/v1/csourceSubscriptions
 echo
 echo

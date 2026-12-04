@@ -47,8 +47,7 @@ echo
 
 echo "02. Flush #1"
 echo "============"
-sleep 0.2           # both notifs must be counted before the flush captures the delta (parallel-load flake)
-corValgrindSleep 3   # under --vt the notification+stats updates lag; let them settle
+corAwaitBody 20 /ngsi-ld/v1/subscriptions/urn:S1 '"timesSent": 2'   # both notifs counted before the flush captures the delta
 corCurl --url /admin/subStats/flush -X POST | head -1
 echo
 echo
@@ -63,8 +62,7 @@ echo
 
 echo "04. Flush #2 (delta=1)"
 echo "======================"
-sleep 0.2           # the +1 notif must be counted before this flush captures the delta (parallel-load flake)
-corValgrindSleep 3   # under --vt the notification+stats update lags; let it settle
+corAwaitBody 20 /ngsi-ld/v1/subscriptions/urn:S1 '"timesSent": 3'   # the +1 notif counted before this flush captures the delta
 corCurl --url /admin/subStats/flush -X POST | head -1
 echo
 echo

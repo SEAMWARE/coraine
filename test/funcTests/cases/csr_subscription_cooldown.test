@@ -51,7 +51,7 @@ echo
 echo
 
 
-sleep 0.3
+corAwaitBody 10 /ngsi-ld/v1/csourceSubscriptions/urn:CSRsub:Cool '"status": "failed"'
 echo "02. GET the sub → timesSent=1, timesFailed=1, notification.status failed"
 echo "========================================================================"
 corCurl --url /ngsi-ld/v1/csourceSubscriptions/urn:CSRsub:Cool
@@ -74,7 +74,7 @@ echo "04. Matching CSR after the cooldown → attempted again, timesSent=2"
 echo "==================================================================="
 corCurl --url /ngsi-ld/v1/csourceRegistrations --payload '{"id":"urn:CSR:C2","type":"ContextSourceRegistration","endpoint":"http://cs2.example","information":[{"entities":[{"id":"urn:V2","type":"Vehicle"}],"propertyNames":["speed"]}]}'
 echo
-sleep 0.3
+corAwaitBody 10 /ngsi-ld/v1/csourceSubscriptions/urn:CSRsub:Cool '"timesFailed": 2'
 corCurl --url /ngsi-ld/v1/csourceSubscriptions/urn:CSRsub:Cool
 echo
 echo

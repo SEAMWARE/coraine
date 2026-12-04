@@ -141,6 +141,7 @@ echo
 
 echo "10. List after delete - one"
 echo "==========================="
+corAwaitBody 10 /ngsi-ld/v1/csourceSubscriptions/urn:ngsi-ld:Subscription:CSR3 '"status": "failed"'
 corCurl --url /ngsi-ld/v1/csourceSubscriptions
 echo
 echo

@@ -41,6 +41,7 @@ echo
 
 echo "02. Wait 2s — the 1s timer fires at least once"
 echo "=============================================="
+corAwaitBody 20 /ngsi-ld/v1/subscriptions/urn:S1 '"timesSent": 2'   # both notifs counted, then the timer's 2 s
 sleep 2
 echo "waited"
 echo
