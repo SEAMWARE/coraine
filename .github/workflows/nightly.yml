@@ -119,7 +119,7 @@ jobs:
       # initiated by a step; see .github/scripts/mongo-rs-init.sh.
       #
       mongo:
-        image: quay.io/seamware/mongo-rs:2026-10-20-af621e6
+        image: quay.io/seamware/mongo-rs:2026-12-04-393fb58
         ports: ['27017:27017']
       timescale:
         image: quay.io/seamware/coraine-ci:mirror-timescaledb-ha-pg16
@@ -411,7 +411,7 @@ jobs:
       # initiated by a step; see .github/scripts/mongo-rs-init.sh.
       #
       mongo:
-        image: quay.io/seamware/mongo-rs:2026-10-20-af621e6
+        image: quay.io/seamware/mongo-rs:2026-12-04-393fb58
         ports: ['27017:27017']
       timescale:
         image: quay.io/seamware/coraine-ci:mirror-timescaledb-ha-pg16
