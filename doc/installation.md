@@ -9,7 +9,10 @@ TimescaleDB extension.
 
 ### MongoDB server
 
-**MongoDB 8.2** (`mongo:8.2`): the functional suite, CI and the performance figures run on it.
+**MongoDB 9.0** (`mongo:9.0`): the functional suite, CI and the performance figures run on it. 9.0 is MongoDB's
+major release, supported until 2031-10-31, and faster than 8.2 under coraine - queries up to 27 %, the history's
+writes 25 % ([Performance](performance.md#mongodb-90-against-82)). 8.2, a minor release, is out of support since
+2026-07-31; it still works.
 
 > **Warning - MongoDB 8.0 on a Linux kernel 6.19 or newer.** From Linux 6.19 on, MongoDB 8.0's memory allocator
 > (tcmalloc) and the kernel's restartable sequences (rseq) do not agree
