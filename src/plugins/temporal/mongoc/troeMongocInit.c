@@ -42,6 +42,7 @@
 #include "troe/TroeDriver.h"                              // TROE_OK, TROE_ERR
 #include "shared/geoMatch.h"                              // geoMatchInit, geoMatchClose
 #include "shared/mongocLog.h"                             // mongocLogInit
+#include "shared/mongocServerVersion.h"                   // mongocServerVersionRead, mongocServerVersionLog
 
 #include "temporal/mongoc/troeMongocGlobals.h"            // troeMongoc*
 #include "temporal/mongoc/troeMongocWriter.h"             // troeMongocWriterStart, troeMongocWriterStop, troeMongocWriterBarrier
@@ -527,6 +528,15 @@ int troeMongocInit(void)
       told = true;
     }
   }
+
+  //
+  // The server's version: a warning for one with known trouble (MongoDB 8.0 on a recent Linux kernel)
+  //
+  char         version[64];
+  bson_error_t vError;
+
+  if ((ok == true) && (mongocServerVersionRead(clientP, version, sizeof(version), &vError) == true))
+    mongocServerVersionLog("mongoc TRoE", version);
 
   mongoc_client_pool_push(troeMongocPoolP, clientP);
 

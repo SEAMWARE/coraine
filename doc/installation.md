@@ -11,10 +11,22 @@ TimescaleDB extension.
 
 **MongoDB 8.2** (`mongo:8.2`): the functional suite, CI and the performance figures run on it.
 
-MongoDB 8.0 does not start on a Linux kernel 6.19 or newer - mongod exits at once with
-`MongoDB cannot start: Linux kernel versions 6.19 and newer has a known incompatibility with this
-version of MongoDB` ([SERVER-121912](https://jira.mongodb.org/browse/SERVER-121912)). In a container
-the kernel is the host's, so `mongo:8.0` fails the same way on such a host. 8.2 starts on them.
+> **Warning - MongoDB 8.0 on a Linux kernel 6.19 or newer.** From Linux 6.19 on, MongoDB 8.0's memory allocator
+> (tcmalloc) and the kernel's restartable sequences (rseq) do not agree
+> ([SERVER-121912](https://jira.mongodb.org/browse/SERVER-121912)):
+>
+> - **8.0.0 - 8.0.20 crash** about a minute after they start, on kernels 6.19 to 7.0.13.
+> - **Later 8.0 releases refuse to start** on a kernel they take for one without the fix - mongod exits at once
+>   with `MongoDB cannot start: Linux kernel versions 6.19 and newer has a known incompatibility with this
+>   version of MongoDB`. From 8.0.30 they start on 7.0.14 and newer
+>   ([SERVER-125742](https://jira.mongodb.org/browse/SERVER-125742)) - but an Ubuntu kernel, whose number reads
+>   7.0.0 whatever upstream release it carries, is taken for one without it by some
+>   ([SERVER-136848](https://jira.mongodb.org/browse/SERVER-136848): 8.0.32 on Ubuntu 26.04's 7.0.0-38, open).
+> - **8.0.38 runs on Ubuntu's 7.0.0-43** (four minutes of writes, 2026-12-04).
+>
+> In a container the kernel is the host's: a `mongo:8.0` that runs today can fail to start after its host's
+> kernel is upgraded. The broker warns at start when its MongoDB server is 8.0 - a `W` line from each mongoc
+> plugin, the current state's (`mongoc:`) and the history's (`mongoc TRoE:`).
 
 `--high-availability mongo` needs a replica set ([High Availability](high-availability.md)).
 

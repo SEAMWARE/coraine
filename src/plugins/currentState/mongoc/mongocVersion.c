@@ -6,14 +6,13 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-#include <string.h>                                    // strcpy
-
 #include <mongoc/mongoc.h>                             // MONGOC_VERSION_S, mongoc_client_*
 
 #include "corAlloc/CorAlloc.h"                             // CorAlloc
 #include "corLog/corLog.h"                                 // COR_E
 #include "corTree/corTreeBuilder.h"                        // corTreeObject, corTreeString, corTreeChildAdd
 
+#include "shared/mongocServerVersion.h"                // mongocServerVersionRead, mongocServerVersionLog
 #include "currentState/mongoc/mongocVersion.h"         // Own interface
 
 
@@ -46,7 +45,7 @@ static char mongocServerVersion[128] = "unknown";
 
 // -----------------------------------------------------------------------------
 //
-// mongocServerVersionGet - query the MongoDB server's version via buildinfo
+// mongocServerVersionGet - the MongoDB server's version (buildinfo), and its warning when it has one
 //
 int mongocServerVersionGet(void)
 {
@@ -54,38 +53,18 @@ int mongocServerVersionGet(void)
     return -1;
 
   mongoc_client_t* clientP = mongoc_client_pool_pop(poolP);
-  bson_t           command;
-  bson_t           reply;
   bson_error_t     error;
+  bool             ok      = mongocServerVersionRead(clientP, mongocServerVersion, sizeof(mongocServerVersion), &error);
 
-  bson_init(&command);
-  BSON_APPEND_INT32(&command, "buildinfo", 1);
+  mongoc_client_pool_push(poolP, clientP);
 
-  bool ok = mongoc_client_command_simple(clientP, "admin", &command, NULL, &reply, &error);
-  bson_destroy(&command);
-
-  if (!ok)
+  if (ok == false)
   {
-    bson_destroy(&reply);
-    mongoc_client_pool_push(poolP, clientP);
     COR_E("mongoc: buildinfo command failed: %s", error.message);
     return -1;
   }
 
-  //
-  // Extract "version" from the reply
-  //
-  bson_iter_t iter;
-  if (bson_iter_init_find(&iter, &reply, "version") && BSON_ITER_HOLDS_UTF8(&iter))
-  {
-    const char* v = bson_iter_utf8(&iter, NULL);
-    strncpy(mongocServerVersion, v, sizeof(mongocServerVersion) - 1);
-    mongocServerVersion[sizeof(mongocServerVersion) - 1] = '\0';
-  }
-
-  bson_destroy(&reply);
-  mongoc_client_pool_push(poolP, clientP);
-
+  mongocServerVersionLog("mongoc", mongocServerVersion);
   return 0;
 }
 
