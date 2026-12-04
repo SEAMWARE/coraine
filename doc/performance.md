@@ -2694,7 +2694,8 @@ The buckets MongoDB reads for one hour of `Fast:3` speed (`explain`, executionSt
   by the last write not read.
 - **`lastN=10` here grouped every instance in MongoDB**: `$topN` over the whole window (259 200 instances): 306 ms -
   read newest first through the index since ([below](#lastn-in-the-mongodb-history-newest-first-through-the-index)).
-- **The timepoint of a type is 3 s for 1 000 entities**: it builds every entity at T before it pages.
+- **The timepoint of a type was 3 s for 1 000 entities**: it built every entity of the history at T before it paged.
+  Since 2026-12-04 it rebuilds only those of the types asked for, and stops once the page is full.
 - **A broker's first big answers are slower** until its memory pools have grown: `Medium:42`, 30 days, at 38.5
   requests/s on a fresh broker (debug build), 47.1 after one 37 MB answer. Every run above read one first.
 - Tried and dropped: the timepoint's latest instance per attribute in a MongoDB `$group` - 20 % slower than

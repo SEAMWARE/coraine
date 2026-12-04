@@ -1,0 +1,123 @@
+#
+# FILE            troe_mongoc_timepoint_query_page.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# REQUIRE_TROEDB: mongoc
+# REQUIRE_FEATURE: TIMEPOINT
+#
+# The timepoint query of the MongoDB history rebuilds only the entities its page needs. Entities are rebuilt at T in
+# the order they came into the history, and the walk stops once the page has offset + limit matches, and one more
+# (the broker asks for limit + 1: is there a next page?) - the next page rebuilds its own. A type in the query goes to MongoDB: an entity with none of the types asked for in an event at
+# or before T is not rebuilt at all. A count needs every match and rebuilds every candidate. MongoDB's profiler
+# shows which entities were rebuilt: each rebuild reads that entity's events (a find on e).
+#
+#   - five Room entities, then five Machine entities, all before T
+#   - type=Machine, limit=2: Machine 1 and 2; three rebuilt - the page's two and the one after it, no Room
+#   - type=Machine, limit=2, offset=2: Machine 3 and 4; five rebuilt - the two before the page, its two, the next
+#   - type=Machine, limit=2, count=true: NGSILD-Results-Count 5, the five Machines rebuilt
+#
+--NAME--
+TRoE mongoc - timepoint query rebuilds only the entities its page needs
+
+--TAGS--
+temporal timepoint query troe mongoc
+
+--INIT--
+corDbDrop
+corTroeInit
+coraineStart --troe timescale
+
+--RUN--
+B=http://localhost:$CB_PORT/ngsi-ld/v1
+
+#
+# profileOn - MongoDB's profiler of the history database, emptied
+#
+profileOn() {
+  corTroeMongosh $COR_TROE_DB 'db.setProfilingLevel(0); db.system.profile.drop(); db.setProfilingLevel(2)' > /dev/null
+}
+
+#
+# rebuilt - the entities whose events were read since profileOn, in the order read
+#
+rebuilt() {
+  corTroeMongosh $COR_TROE_DB 'db.setProfilingLevel(0); const v = []; db.system.profile.find({ns: db.getName() + ".entities", op: "query"}).sort({ts: 1}).forEach(p => {
+    if ((p.command.filter !== undefined) && (typeof p.command.filter.e === "string")) v.push(p.command.filter.e.replace(/.*:/, ""));
+  }); print("  rebuilt: " + v.length + " [" + v.join(" ") + "]")'
+}
+
+echo "01. Five Room entities, then five Machine entities"
+echo "=================================================="
+for i in 1 2 3 4 5; do
+  curl -s -o /dev/null -w "%{http_code} " -H 'Content-Type: application/json' -d '{"id":"urn:Room:R'$i'","type":"Room","temp":{"type":"Property","value":'$i'}}' $B/entities
+done
+echo
+for i in 1 2 3 4 5; do
+  curl -s -o /dev/null -w "%{http_code} " -H 'Content-Type: application/json' -d '{"id":"urn:Machine:M'$i'","type":"Machine","load":{"type":"Property","value":'$i'}}' $B/entities
+done
+echo
+for i in $(seq 1 50); do [ "$(corTroeCount events)" == 10 ] && break; sleep 0.1; done   # the writers are asynchronous
+T=$(date -u -d '+1 hour' +%Y-%m-%dT%H:%M:%S.000Z)
+echo
+echo
+
+
+echo "02. type=Machine, limit=2 - Machine 1 and 2; three rebuilt (the page and the one after it), no Room"
+echo "======================================================================================================"
+profileOn
+curl -s "$B/temporal/timepoint/entities?type=Machine&timeAt=$T&limit=2" | jq -c '[.[].id]'
+rebuilt
+echo
+echo
+
+
+echo "03. type=Machine, limit=2, offset=2 - Machine 3 and 4; five rebuilt (two before the page, its two, the next)"
+echo "============================================================================================================"
+profileOn
+curl -s "$B/temporal/timepoint/entities?type=Machine&timeAt=$T&limit=2&offset=2" | jq -c '[.[].id]'
+rebuilt
+echo
+echo
+
+
+echo "04. type=Machine, limit=2, count=true - a count of 5; the five Machines rebuilt"
+echo "==============================================================================="
+profileOn
+curl -s -D - -o /dev/null "$B/temporal/timepoint/entities?type=Machine&timeAt=$T&limit=2&count=true" | grep -i "^NGSILD-Results-Count" | tr -d '\r'
+rebuilt
+echo
+echo
+
+
+--EXPECT--
+01. Five Room entities, then five Machine entities
+==================================================
+201 201 201 201 201
+201 201 201 201 201
+
+
+02. type=Machine, limit=2 - Machine 1 and 2; three rebuilt (the page and the one after it), no Room
+======================================================================================================
+["urn:Machine:M1","urn:Machine:M2"]
+  rebuilt: 3 [M1 M2 M3]
+
+
+03. type=Machine, limit=2, offset=2 - Machine 3 and 4; five rebuilt (two before the page, its two, the next)
+============================================================================================================
+["urn:Machine:M3","urn:Machine:M4"]
+  rebuilt: 5 [M1 M2 M3 M4 M5]
+
+
+04. type=Machine, limit=2, count=true - a count of 5; the five Machines rebuilt
+===============================================================================
+NGSILD-Results-Count: 5
+  rebuilt: 5 [M1 M2 M3 M4 M5]
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop
+corTroeDrop
