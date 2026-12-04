@@ -378,7 +378,7 @@ jobs:
 
       - name: MongoDB and TimescaleDB, and the previous release's image
         run: |
-          docker run -d --name mongo -p 27017:27017 quay.io/seamware/coraine-ci:mirror-mongo-8.2
+          docker run -d --name mongo -p 27017:27017 quay.io/seamware/coraine-ci:mirror-mongo-9.0
           docker run -d --name timescale -p 5432:5432 -e POSTGRES_PASSWORD=password quay.io/seamware/coraine-ci:mirror-timescaledb-ha-pg16
           docker pull "$FROM_IMAGE"
           for i in $(seq 1 60); do
@@ -453,7 +453,7 @@ jobs:
       image: quay.io/seamware/coraine-ci-nightly:2026-11-18-30e070f
     services:
       mongo:
-        image: quay.io/seamware/coraine-ci:mirror-mongo-8.2
+        image: quay.io/seamware/coraine-ci:mirror-mongo-9.0
         ports: ['27017:27017']
     env:
       COR_MONGO_HOST: mongo

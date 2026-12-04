@@ -26,7 +26,7 @@ One machine, and a laptop one:
 | RAM | 60 GiB |
 | OS | Ubuntu 26.04, gcc 15.2.0, x86-64 |
 | Build | `CMAKE_BUILD_TYPE=Release` (`-O2`), stripped, `COR_FEATURE_ICU_COLLATION=OFF` |
-| Beside it | MongoDB (container) - 8.2 on the host network since 2026-10-05; the older `mongoc` figures (4.4, then 8.2, each section says when) went through a port mapping · PostgreSQL 16 + TimescaleDB (container, host network) for the eight-core section, PostgreSQL 18 + TimescaleDB 2.25 (host) before it |
+| Beside it | MongoDB (container) - 8.2 on the host network from 2026-10-05, 9.0 from 2026-12-04; the older `mongoc` figures (4.4, then 8.2, each section says when) went through a port mapping · PostgreSQL 16 + TimescaleDB (container, host network) for the eight-core section, PostgreSQL 18 + TimescaleDB 2.25 (host) before it |
 
 Four builds are measured throughout — the two axes that change what a coraine
 process is made of:
@@ -2751,6 +2751,60 @@ branch branch main - they differed by at most 9 %). Main `2d5d68ee`, the branch 
   for `Fast:3`, `lastN=10`; `Slow:500` was x0.82 (the extra reads). Its type reads lacked `timerel` (400). The
   code now ties on the stored `t`, does not read those without an observedAt in a window on it, and takes the
   series of one entity read with `?attrs` from `?attrs`.
+
+### MongoDB 9.0 against 8.2
+
+The same release build of coraine (`42cbf2c9`), two fresh MongoDB containers started alike
+(`--wiredTigerCacheSizeGB 1`, `--ulimit nofile=64000:64000`) - `mongo:8.2` (8.2.12) and `mongo:9.0` (9.0.8) -
+on the same machine, CPU idle states deep; 2026-12-04 13:44-14:58, ABBA order (8.2, 9.0, 9.0, 8.2). Each pass:
+`perfRun.sh mongoc` (the broker not pinned, 3 runs of 5 s, the median), then the history's storage benchmark
+(`troeBench`: one million instances written to MongoDB through mongo-c-driver, then read, modified and deleted).
+The mean of the two passes of each; both 9.0 passes are above both 8.2 passes on every row but two.
+
+The broker, requests/s:
+
+| requests/s | 8.2 | 9.0 | |
+|---|---:|---:|---:|
+| `query_c50` | 16 587 | 20 888 | **+26 %** |
+| `query_c200` | 16 281 | 20 694 | **+27 %** |
+| `query_l1_c50` | 22 158 | 21 827 | -1.5 % (the passes overlap) |
+| `query_l100_c50` | 8 183 | 10 107 | **+24 %** |
+| `rare_l20_c50` | 18 736 | 21 976 | +17 % |
+| `big_r01_l20_c50` (300 000 entities) | 16 251 | 20 436 | **+26 %** |
+| `big_r01_l20_o200_c50` | 5 198 | 6 553 | **+26 %** |
+| `retrieve_c50` | 62 035 | 67 026 | +8 % |
+| `patch_c50` | 18 913 | 20 376 | +8 % |
+| `patch_c1` | 3 250 | 3 995 | **+23 %** |
+| `batch20_c50` | 1 514 | 1 644 | +9 % |
+| `create_c50` | 49 272 | 52 246 | +6 % |
+| `batch20create_c50` | 5 434 | 7 136 | **+31 %** |
+| `merge_c50` | 23 475 | 24 804 | +6 % |
+| `delete_c50` | 29 614 | 31 367 | +6 % |
+| `patch_subs_c50` | 15 460 | 16 149 | +4 % |
+| `patch_10subs_c50` | 8 214 | 8 202 | 0 |
+
+The p99 latencies move with the rates (`query_c50` 4.2 -> 3.5 ms, `batch20create_c50` 26.3 -> 18.2 ms). The
+broker's RSS (110 MiB), mongod's (77 MiB) and the store on disk (24 MiB data, 14 MiB indexes, 300 000 entities)
+are the same on both; the 300 000 entities are written in 73 s on both.
+
+The history (`--troe mongoc` keeps a time-series collection, the `timeseries` rows), median ms or instances/s:
+
+| | 8.2 | 9.0 | |
+|---|---:|---:|---:|
+| write, time-series collection | 14 017/s | 17 469/s | **+25 %** |
+| write, plain collection | 109 040/s | 119 244/s | +9 % |
+| R1 whole history of an entity | 1.12 ms | 0.91 ms | -19 % |
+| R2 lastN=10 per attribute | 2.65 ms | 2.18 ms | -18 % |
+| R3 type, 10-minute window | 40.5 ms | 37.4 ms | -8 % |
+| R4 type, 10-minute window, q | 5.06 ms | 4.42 ms | -13 % |
+| R5 last before T, per attribute | 2.94 ms | 2.49 ms | -16 % |
+| U1 modify an instance | 5.72 ms | 4.66 ms | -19 % |
+| U2 delete an instance | 5.27 ms | 4.29 ms | -19 % |
+| U3 delete an attribute | 0.17 ms | 0.14 ms | -17 % |
+| U4 delete an entity | 0.33 ms | 0.35 ms | +3 % |
+
+coraine's functional suite passes on 9.0.8 (965 of 965, the current state and the history both on it). From
+2026-12-04 the stack's MongoDB is 9.0: the docker-compose files, CI and the nightly.
 
 ### mongo-c-driver 2.5.7 against 2.2.2
 
