@@ -24,10 +24,11 @@
 // The answer is in the store's model (troeMongocInstToDbModel): the broker projects and renders it as a Core
 // API answer. Not in it: the entity's Scope - the MongoDB history keeps none.
 //
-// The query: every entity of the history that has an event at or before T (only those named, when the query
-// names ids), in the order they came into the history (their first event; by id for those of one instant), each
-// rebuilt at T - then the query of shared/dbEntityQuery.c over them: its matching, ordering, paging and count,
-// corDB's.
+// The query: the entities of the history that have an event at or before T (only those named, when the query
+// names ids; only those with one of the types asked for in such an event, when it names types), in the order they
+// came into the history (their first event; by id for those of one instant), each rebuilt at T until the page has
+// its matches - then the query of shared/dbEntityQuery.c over them: its matching, ordering, paging and count,
+// corDB's. A count, a near query and a distance order rebuild every one.
 //
 #include <stdbool.h>                                      // bool
 #include <stdint.h>                                       // int64_t, uint64_t
@@ -51,7 +52,7 @@
 #include "troe/TroeDriver.h"                              // TROE_*, TROE_AT_*
 #include "db/DbDriver.h"                                  // DB_OK
 #include "db/DbQueryFilter.h"                             // DbQueryFilter
-#include "shared/dbEntityQuery.h"                         // dbEntityQueryList
+#include "shared/dbEntityQuery.h"                         // dbEntityQueryList, dbEntityQueryNeeded, dbEntityQueryMatch*
 #include "currentState/mongoc/mongocBsonToTree.h"         // mongocBsonToTree
 #include "currentState/mongoc/mongocArrayBegin.h"         // mongocArrayBegin
 #include "temporal/mongoc/troeMongocDoc.h"                // TroeMongocInst, troeMongocInstFromDoc, troeMongocInstToDbModel
@@ -539,6 +540,27 @@ int troeMongocTimepointQuery(Tenant* tenantP, DbQueryFilter* filterP, uint64_t a
     bson_append_array_end(&in, &ids);
     bson_append_document_end(&match, &in);
   }
+
+  //
+  // The types asked for (type=A,B): only an entity with one of them in an event at or before T can have it at T -
+  // a superset, the matcher decides on the entity as it was. An entity of another type is not rebuilt.
+  //
+  if ((filterP != NULL) && (filterP->typeV != NULL) && (filterP->typeV[0] != NULL))
+  {
+    bson_t in;
+    bson_t types;
+    char   key[16];
+
+    BSON_APPEND_DOCUMENT_BEGIN(&match, "types", &in);
+    mongocArrayBegin(&in, "$in", -1, &types);
+    for (int ix = 0; filterP->typeV[ix] != NULL; ix++)
+    {
+      snprintf(key, sizeof(key), "%d", ix);
+      BSON_APPEND_UTF8(&types, key, filterP->typeV[ix]);
+    }
+    bson_append_array_end(&in, &types);
+    bson_append_document_end(&match, &in);
+  }
   bson_append_document_end(&stage, &match);
   bson_append_document_end(&stages, &stage);
 
@@ -605,19 +627,40 @@ int troeMongocTimepointQuery(Tenant* tenantP, DbQueryFilter* filterP, uint64_t a
   bson_destroy(&pipeline);
 
   //
-  // Each rebuilt at T - one that did not exist then (deleted before T) is left out
+  // Each rebuilt at T, in the order of the result - one that did not exist then (deleted before T) is left out.
+  // A plain page needs only its first offset+limit matches (dbEntityQueryNeeded): the walk stops there, and the
+  // entities after them are not rebuilt - the next page rebuilds its own. A count, a near query and a distance
+  // order need every match.
   //
-  for (int ix = 0; (ok == true) && (ix < idN); ix++)
+  int                  needed   = dbEntityQueryNeeded(filterP);
+  int                  matchedN = 0;
+  DbEntityQueryMatcher matcher;
+
+  if (needed > 0)
+    dbEntityQueryMatcherInit(&matcher, filterP, NULL);
+
+  for (int ix = 0; (ok == true) && (ix < idN) && ((needed == 0) || (matchedN < needed)); ix++)
   {
     CorNode* entityP = NULL;
+    double   dist;
 
     if (idV[ix] == NULL)
       ok = false;
     else if (entityAt(&conn, idV[ix], (int64_t) atNs, axis, &entityP) == false)
       ok = false;
-    else if (entityP != NULL)
+    else if (entityP == NULL)
+      continue;
+    else if (needed == 0)
       corTreeChildAdd(listP, entityP);
+    else if (dbEntityQueryMatch(&matcher, entityP, &dist) == true)
+    {
+      corTreeChildAdd(listP, entityP);
+      matchedN++;
+    }
   }
+
+  if (needed > 0)
+    dbEntityQueryMatcherRelease(&matcher);
 
   troeMongocConnRelease(&conn);
 
