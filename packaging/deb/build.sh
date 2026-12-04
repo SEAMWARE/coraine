@@ -136,11 +136,18 @@ if [ "$BUNDLE" = 1 ]; then
   cp -P /opt/seamware/lib/libmongoc2.so.* /opt/seamware/lib/libbson2.so.* "$S/opt/seamware/lib/"
   cp -r "$WORK/mongo-c-doc" "$S/usr/share/doc/coraine/mongo-c-driver"     # COPYING, THIRD_PARTY_NOTICES, patches/
   #
-  # The one binary that links libmongoc2: coraine-build gave it RUNPATH /opt/seamware/lib. Check, here
-  # rather than at the first `--database mongoc` on somebody's machine.
+  # The plugins that link libmongoc2 - the current-state store and the MongoDB history: coraine-build gave
+  # each RUNPATH /opt/seamware/lib. Check every one, here rather than at the first `--database mongoc` or
+  # `--troe mongoc` on somebody's machine.
   #
-  readelf -d "$S/opt/seamware/plugins/db/currentState/mongoc.so" | grep -q 'RUNPATH.*\[/opt/seamware/lib\]' \
-    || die "mongoc.so has no RUNPATH /opt/seamware/lib"
+  n=0
+  for so in $(find "$S/opt/seamware/plugins" -name '*.so'); do
+    d=$(readelf -d "$so")                            # captured: grep -q quitting early would SIGPIPE readelf under pipefail
+    grep -q 'NEEDED.*\[libmongoc2' <<< "$d" || continue
+    n=$((n + 1))
+    grep -q 'RUNPATH.*\[/opt/seamware/lib\]' <<< "$d" || die "${so#$S} links libmongoc2 and has no RUNPATH /opt/seamware/lib"
+  done
+  [ "$n" -ge 1 ] || die "no plugin links libmongoc2 - the bundled driver would ship for nothing"
 fi
 
 cat > "$S/usr/share/lintian/overrides/coraine" <<EOF
@@ -155,7 +162,7 @@ coraine: shared-library-lacks-prerequisites
 EOF
 if [ "$BUNDLE" = 1 ]; then
   cat >> "$S/usr/share/lintian/overrides/coraine" <<EOF
-# mongoc.so finds the bundled libmongoc2 in /opt/seamware/lib through its RUNPATH
+# the mongoc plugins (current state, history) find the bundled libmongoc2 in /opt/seamware/lib through their RUNPATH
 coraine: custom-library-search-path
 EOF
 fi
