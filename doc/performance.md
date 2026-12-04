@@ -2695,7 +2695,8 @@ The buckets MongoDB reads for one hour of `Fast:3` speed (`explain`, executionSt
 - **`lastN=10` here grouped every instance in MongoDB**: `$topN` over the whole window (259 200 instances): 306 ms -
   read newest first through the index since ([below](#lastn-in-the-mongodb-history-newest-first-through-the-index)).
 - **The timepoint of a type was 3 s for 1 000 entities**: it built every entity of the history at T before it paged.
-  Since 2026-12-04 it rebuilds only those of the types asked for, and stops once the page is full.
+  Since 2026-12-04 it rebuilds only those of the types asked for, and stops once the page is full: 19 ms
+  ([below](#a-timepoint-querys-page-the-mongodb-history)).
 - **A broker's first big answers are slower** until its memory pools have grown: `Medium:42`, 30 days, at 38.5
   requests/s on a fresh broker (debug build), 47.1 after one 37 MB answer. Every run above read one first.
 - Tried and dropped: the timepoint's latest instance per attribute in a MongoDB `$group` - 20 % slower than
@@ -2752,6 +2753,36 @@ branch branch main - they differed by at most 9 %). Main `2d5d68ee`, the branch 
   for `Fast:3`, `lastN=10`; `Slow:500` was x0.82 (the extra reads). Its type reads lacked `timerel` (400). The
   code now ties on the stored `t`, does not read those without an observedAt in a window on it, and takes the
   series of one entity read with `?attrs` from `?attrs`.
+
+### A timepoint query's page, the MongoDB history
+
+A timepoint query of a type (`/temporal/timepoint/entities?type=...`) rebuilds at T only the entities of the types
+asked for, in the result's order, until the page has offset + limit matches and one more (the broker asks for
+limit + 1: is there a next page?). Before, it rebuilt every entity of the history for every page, then matched and
+paged. A count (`count=true`), a `georel=near` and a distance order still rebuild every candidate.
+
+2026-12-04, AMD Ryzen 9 8940HX, MongoDB 9.0.8 (container, host network), release builds of `af959510` (before) and
+`c9fbfe4a` (after), CPU idle states `deep`. The history of [The MongoDB history's reads by its time index](#the-mongodb-historys-reads-by-its-time-index),
+generated again on 9.0: 30 days, 1 110 entities: Fast 10, Medium 100, Slow 1 000. T is the middle of the 30 days. Each run a fresh broker;
+each query once to warm, then 10 timed with `curl`; the median. The runs went before, after, after, before; each
+figure is the mean of its two runs (they differed by at most 4 %). Milliseconds:
+
+| query | before | after | |
+|---|---:|---:|---:|
+| `type=Slow`, `limit=20` | 2 662 | 19.2 | **x139** |
+| `type=Slow`, `limit=20`, `offset=20` | 2 621 | 34.6 | **x76** |
+| `type=Slow`, `limit=20`, `offset=980` (the last page) | 2 619 | 762 | x3.4 |
+| `type=Slow`, `limit=20`, `count=true` | 2 499 | 761 | x3.3 |
+| `type=Medium`, `limit=20` | 2 481 | 87.0 | **x28.5** |
+| `type=Fast`, `limit=20` | 2 502 | 1 391 | x1.8 |
+
+- **A page costs what its entities cost**, about 0.76 ms an entity of Slow (720 instances in 30 days), 4 ms of
+  Medium (8 640): page 2 rebuilds 41, the last page 1 000.
+- **Another type costs nothing**: the last page and the count of `type=Slow` rebuild the 1 000 Slow entities only, a
+  third of the time before - the 110 Fast and Medium entities were the rest of it.
+- **A dense series is expensive to rebuild: 139 ms an entity of Fast** (259 200 instances, 129 600 of them before
+  T). Rebuilding an entity at T reads every instance of the entity up to T and keeps the latest per attribute and
+  datasetId in the broker.
 
 ### MongoDB 9.0 against 8.2
 
