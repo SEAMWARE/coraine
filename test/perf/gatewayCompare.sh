@@ -91,7 +91,7 @@ TOKEN=$(python3 "$TOOLS/ftJwt.py" sign --key "$GW_WORK/k1.pem" --iss "$VERIFIER"
 python3 "$HERE/perfPolicies.py" "$N" > "$OUT/policies-$N.json"
 
 for f in apixis-opa.lua:opa.lua apixis-helper.lua:helper.lua; do
-  curl -sf "https://raw.githubusercontent.com/FIWARE/odrl-authorization/$ODRL_AUTHZ_TAG/charts/odrl-authorization/files/${f%%:*}" \
+  curl -sf --retry 5 --retry-delay 10 --retry-all-errors --connect-timeout 30 "https://raw.githubusercontent.com/FIWARE/odrl-authorization/$ODRL_AUTHZ_TAG/charts/odrl-authorization/files/${f%%:*}" \
        -o "$GW_WORK/plugins/${f##*:}" || die "cannot fetch ${f%%:*} ($ODRL_AUTHZ_TAG)"
 done
 

@@ -63,7 +63,7 @@ python3 "$TOOLS/ftJwt.py" jwks --out "$FDSC_DIFF_WORK/jwks.json" "$FDSC_DIFF_WOR
 echo '[]' > "$FDSC_DIFF_WORK/papListing.json"
 
 for f in apixis-opa.lua:opa.lua apixis-helper.lua:helper.lua; do
-  curl -sf "https://raw.githubusercontent.com/FIWARE/odrl-authorization/$ODRL_AUTHZ_TAG/charts/odrl-authorization/files/${f%%:*}" \
+  curl -sf --retry 5 --retry-delay 10 --retry-all-errors --connect-timeout 30 "https://raw.githubusercontent.com/FIWARE/odrl-authorization/$ODRL_AUTHZ_TAG/charts/odrl-authorization/files/${f%%:*}" \
        -o "$FDSC_DIFF_WORK/plugins/${f##*:}" || die "cannot fetch ${f%%:*} ($ODRL_AUTHZ_TAG)"
 done
 
