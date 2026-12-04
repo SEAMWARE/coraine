@@ -2651,7 +2651,8 @@ minutes 20-39 were written, one run each:
 holds the observedAt (layout 2, [options](options.md#plugin-mongoc-troe-loaded-by-troe-mongoc)): the `e_a_t` index then reads the buckets of
 the window, not every bucket of the series. The timepoint and the lookup of an instance by its id (a UUID v7 whose
 time is the instance's `t`) are bounded the same way. A temporal read no longer reads the entity's last write -
-the max modifiedAt over its whole history - except with `sysAttrs` or `orderBy`, and `lastN` is selected by MongoDB
+the max modifiedAt over its whole history - except with `sysAttrs` or `orderBy`, and `lastN` is read newest first
+through the index ([below](#lastn-in-the-mongodb-history-newest-first-through-the-index)), or selected by MongoDB
 (`$topN` per entity, attribute and datasetId).
 
 2026-12-03, AMD Ryzen 9 8940HX, MongoDB 8.2.12 (container `mongo:8.2`, host network), release builds of `3c55871a`
@@ -2691,7 +2692,8 @@ The buckets MongoDB reads for one hour of `Fast:3` speed (`explain`, executionSt
   fast. A window covering the whole series reads every bucket either way (`Medium:42`, 30 days).
 - **`timeproperty=modifiedAt` is not bounded on `t`** in a history of layout 2 and reads every bucket; it is faster
   by the last write not read.
-- **`lastN=10` still reads every instance in MongoDB**: `$topN` groups the whole window (259 200 instances): 306 ms.
+- **`lastN=10` here grouped every instance in MongoDB**: `$topN` over the whole window (259 200 instances): 306 ms -
+  read newest first through the index since ([below](#lastn-in-the-mongodb-history-newest-first-through-the-index)).
 - **The timepoint of a type is 3 s for 1 000 entities**: it builds every entity at T before it pages.
 - **A broker's first big answers are slower** until its memory pools have grown: `Medium:42`, 30 days, at 38.5
   requests/s on a fresh broker (debug build), 47.1 after one 37 MB answer. Every run above read one first.
@@ -2711,6 +2713,44 @@ collection of each span, the mean of the two runs' writes:
 A bucket closes at 1 000 measurements or MongoDB's size limit as well as at its span: the series updated every
 10 s fills a `minutes` bucket (1 hour) with 360, an `hours` bucket (24 hours) with 1 000. Beyond `hours` a longer
 span changes little.
+
+### lastN in the MongoDB history, newest first through the index
+
+`?lastN` reads each series (entity, attribute) newest first on `t` - a find sorted on `t` descending, limited to
+offsetN + lastN + 1, which MongoDB answers with its bounded sort: it opens the newest buckets of the series and
+stops. The instances sharing the last one's `t` (milliseconds) are read too, and on the observedAt axis, outside a
+window on it, those without an observedAt after the others when these are not enough. Before every read of a
+window: one find of an instance with a datasetId (MongoDB answers it from the buckets' bounds - 2 ms over a
+1 257-bucket series), and for a query by type or without `?attrs` one `$group` of the series on the buckets' meta.
+With a datasetId, q, a geo-query or an axis other than the one `t` holds, MongoDB selects them with `$topN` over the
+whole window.
+
+Buckets MongoDB opens for `Fast:3` speed, `lastN=10`, no window (`explain`): 32 newest first, 1 257 by `$topN`
+(321 ms in MongoDB).
+
+2026-12-04, the machine, MongoDB, dataset and method of the section above (release builds, a fresh broker per run
+that first read one whole `Fast` series, each read warmed once and timed with `wrk -t1 -c1 -d5s`, runs main
+branch branch main - they differed by at most 9 %). Main `2d5d68ee`, the branch `1d172eec`. Requests/s:
+
+| read | `$topN` | newest first | newest first / `$topN` |
+|---|---:|---:|---:|
+| `Fast:3` speed, `lastN=10` (259 200 instances) | 3.2 | 88.2 | x27.6 |
+| `type=Fast` speed, `lastN=5`, `limit=10` | 0.2 | 3.8 | x19.0 |
+| `Medium:42` temperature, `lastN=10` (8 640) | 92.6 | 658.2 | x7.11 |
+| `Fast:3` speed, `lastN=10`, the last day | 69.9 | 95.6 | x1.37 |
+| `type=Slow` battery, `lastN=1`, `limit=20` | 6.2 | 7.4 | x1.19 |
+| `Slow:500` battery, `lastN=10` (720) | 682.9 | 752.4 | x1.10 |
+
+- **`Fast:3`, `lastN=10`: 298 ms to 11 ms.** MongoDB's part is under 1 ms; the rest is the read of the entity and
+  its answer.
+- **The short series gains least** (720 instances, about 2 buckets): `$topN` opened few buckets there too.
+- **Dropped: a first run** of the same comparison, with the series' `$group` for every read, a tie read on `t` as
+  the broker computes it, and a read of the instances without an observedAt inside a window on it. Its data had
+  90 instances of `Fast:3` whose `t` was not their observedAt (written by a build of layout 1 into this history of
+  layout 2): the tie read found none of them, and the read without an observedAt opened all 1 257 buckets - 164 ms
+  for `Fast:3`, `lastN=10`; `Slow:500` was x0.82 (the extra reads). Its type reads lacked `timerel` (400). The
+  code now ties on the stored `t`, does not read those without an observedAt in a window on it, and takes the
+  series of one entity read with `?attrs` from `?attrs`.
 
 ### mongo-c-driver 2.5.7 against 2.2.2
 

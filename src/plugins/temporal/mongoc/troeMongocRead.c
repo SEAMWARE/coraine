@@ -236,6 +236,7 @@ static void instVecFree(InstVec* vP)
 // first (§ 11.3.3: the instances that meet q, then the last N of those).
 //
 static bool geoOn(TroeQueryFilter* fP);
+static int  vectorLength(char** v);
 
 static mongoc_cursor_t* lastNCursor(mongoc_collection_t* collP, const bson_t* filterP, TroeQueryFilter* fP)
 {
@@ -275,17 +276,22 @@ static mongoc_cursor_t* lastNCursor(mongoc_collection_t* collP, const bson_t* fi
 
 // -----------------------------------------------------------------------------
 //
-// instancesRead - the instances a find gives, decoded into the request's arena
+// cursorRead - the instances a cursor gives, decoded into the request's arena; the cursor destroyed. *nP (when
+// not NULL): how many; *lastTP (when not NULL): the t of the last, as stored (-1: none), and *lastTNP how many of
+// the last ones in a row have it
 //
-static bool instancesRead(mongoc_collection_t* collP, const bson_t* filterP, TroeQueryFilter* fP, InstVec* vP)
+static bool cursorRead(mongoc_cursor_t* cursorP, InstVec* vP, int* nP, int64_t* lastTP, int* lastTNP)
 {
-  mongoc_cursor_t* cursorP = lastNCursor(collP, filterP, fP);
+  const bson_t* docP;
+  bson_error_t  error;
+  bool          ok = true;
+  int           n  = 0;
 
-  if (cursorP == NULL)
-    cursorP = mongoc_collection_find_with_opts(collP, filterP, NULL, NULL);
-  const bson_t*    docP;
-  bson_error_t     error;
-  bool             ok      = true;
+  if (lastTP != NULL)
+  {
+    *lastTP  = -1;
+    *lastTNP = 0;
+  }
 
   while (mongoc_cursor_next(cursorP, &docP))
   {
@@ -300,6 +306,18 @@ static bool instancesRead(mongoc_collection_t* collP, const bson_t* filterP, Tro
       ok = false;
       break;
     }
+
+    ++n;
+
+    bson_iter_t it;
+
+    if ((lastTP != NULL) && bson_iter_init_find(&it, docP, "t") && BSON_ITER_HOLDS_DATE_TIME(&it))
+    {
+      int64_t t = bson_iter_date_time(&it);
+
+      *lastTNP = (t == *lastTP) ? *lastTNP + 1 : 1;
+      *lastTP  = t;
+    }
   }
 
   if (mongoc_cursor_error(cursorP, &error))
@@ -309,7 +327,280 @@ static bool instancesRead(mongoc_collection_t* collP, const bson_t* filterP, Tro
   }
 
   mongoc_cursor_destroy(cursorP);
+
+  if (nP != NULL)
+    *nP = n;
+
   return ok;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// seriesFind - the instances of one series (entity, attribute) in the read's window, newest first on t
+//
+// oExists: 1 those with an observedAt, 0 those without, -1 both. tMs >= 0: only those whose t is tMs. limit 0: no
+// limit. The series' equality and the read's filter are an $and - the read's own may name the entity or the
+// attribute already ($in).
+//
+static mongoc_cursor_t* seriesFind(mongoc_collection_t* collP, const bson_t* filterP, const char* e, const char* a, int oExists, int64_t tMs, int64_t limit)
+{
+  bson_t f;
+  bson_t and;
+  bson_t series;
+  bson_t exists;
+
+  bson_init(&f);
+  mongocArrayBegin(&f, "$and", -1, &and);
+  BSON_APPEND_DOCUMENT(&and, "0", filterP);
+  BSON_APPEND_DOCUMENT_BEGIN(&and, "1", &series);
+  BSON_APPEND_UTF8(&series, "meta.e", e);
+  BSON_APPEND_UTF8(&series, "meta.a", a);
+
+  if (oExists >= 0)
+  {
+    BSON_APPEND_DOCUMENT_BEGIN(&series, "o", &exists);
+    BSON_APPEND_BOOL(&exists, "$exists", oExists == 1);
+    bson_append_document_end(&series, &exists);
+  }
+
+  if (tMs >= 0)
+    BSON_APPEND_DATE_TIME(&series, "t", tMs);
+
+  bson_append_document_end(&and, &series);
+  bson_append_array_end(&f, &and);
+
+  bson_t* optsP = (limit > 0) ? BCON_NEW("sort", "{", "t", BCON_INT32(-1), "}", "limit", BCON_INT64(limit)) : NULL;
+
+  mongoc_cursor_t* cursorP = mongoc_collection_find_with_opts(collP, &f, optsP, NULL);
+
+  if (optsP != NULL)
+    bson_destroy(optsP);
+  bson_destroy(&f);
+
+  return cursorP;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// seriesLastRead - the last `limit` instances of one series on t (seriesFind), into vP; *nP: how many
+//
+// t is in milliseconds, the instances' times in nanoseconds: those that share the last one's t may order either
+// way, so they are all read (a second find, t equal to the last one's as stored) - the page orders them
+// (pickCompare). Those read first with that t are dropped before: the second find reads them again.
+//
+static bool seriesLastRead(mongoc_collection_t* collP, const bson_t* filterP, const char* e, const char* a, int oExists, int64_t limit, InstVec* vP, int* nP)
+{
+  int64_t lastMs;
+  int     lastN;
+  int     tieN;
+
+  if (cursorRead(seriesFind(collP, filterP, e, a, oExists, -1, limit), vP, nP, &lastMs, &lastN) == false)
+    return false;
+
+  if ((*nP < limit) || (lastMs < 0))
+    return true;
+
+  vP->n -= lastN;                                        // read again by the tie read, with every other of that t
+
+  if (cursorRead(seriesFind(collP, filterP, e, a, oExists, lastMs, 0), vP, &tieN, NULL, NULL) == false)
+    return false;
+
+  *nP = *nP - lastN + tieN;
+  return true;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// seriesNewestRead - lastNIndexRead's read of one series: its k newest on t - those with an observedAt first on
+// the observedAt axis, then, when they are not enough and unobserved, those without
+//
+static bool seriesNewestRead(mongoc_collection_t* collP, const bson_t* filterP, const char* e, const char* a, bool observed, bool unobserved, int64_t k, InstVec* vP)
+{
+  int n;
+
+  if (seriesLastRead(collP, filterP, e, a, observed ? 1 : -1, k, vP, &n) == false)
+    return false;
+
+  if ((unobserved == true) && (n < k))
+  {
+    int rest;
+    return seriesLastRead(collP, filterP, e, a, 0, k - n, vP, &rest);
+  }
+
+  return true;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// lastNIndexRead - with ?lastN, the instances the page can take, read through the index: per series (entity,
+// attribute) the offsetN + lastN + 1 last on t, newest first - MongoDB reads the newest buckets of the series and
+// stops (its bounded sort), where lastNCursor's $topN reads the whole window. *doneP false: not for this read -
+// lastNCursor, or the whole window, reads it.
+//
+// For a read on the axis t holds (the observedAt in layout 2, the modifiedAt in layout 1 - troeMongocTime), without
+// q or a geo-query (§ 11.3.3: they see every instance first), of series without a datasetId - those are paged per
+// datasetId, and d is no part of a series' meta: a history with datasetIds is read by $topN. On the observedAt axis,
+// an instance without one sorts last (pickCompare): those are read after the others, when they are not enough.
+//
+static bool lastNIndexRead(mongoc_collection_t* collP, const bson_t* filterP, const char* entityId, TroeQueryFilter* fP, bool tObserved, InstVec* vP, bool* doneP)
+{
+  *doneP = false;
+
+  if ((fP == NULL) || (fP->lastN <= 0) || (fP->qTree != NULL) || geoOn(fP))
+    return true;
+
+  Axis axis     = axisOf(fP);
+  bool observed = (axis == AxisObservedAt);
+
+  if (observed != tObserved)
+    return true;
+
+  //
+  // A datasetId in the read's window: MongoDB answers from the buckets' bounds, without opening one
+  //
+  bson_t           dFilter;
+  bson_t           and;
+  bson_t*          dOptsP   = BCON_NEW("limit", BCON_INT64(1), "projection", "{", "_id", BCON_INT32(1), "}");
+  const bson_t*    docP;
+  bool             datasets;
+
+  bson_init(&dFilter);
+  mongocArrayBegin(&dFilter, "$and", -1, &and);
+  BSON_APPEND_DOCUMENT(&and, "0", filterP);
+  bson_t* existsP = BCON_NEW("d", "{", "$exists", BCON_BOOL(true), "}");
+  BSON_APPEND_DOCUMENT(&and, "1", existsP);
+  bson_append_array_end(&dFilter, &and);
+
+  mongoc_cursor_t* cursorP = mongoc_collection_find_with_opts(collP, &dFilter, dOptsP, NULL);
+  bson_error_t     error;
+
+  datasets = mongoc_cursor_next(cursorP, &docP);
+
+  bool failed = mongoc_cursor_error(cursorP, &error);
+
+  mongoc_cursor_destroy(cursorP);
+  bson_destroy(existsP);
+  bson_destroy(dOptsP);
+  bson_destroy(&dFilter);
+
+  if (failed == true)
+  {
+    COR_E("mongoc TRoE: reading the history: %s", error.message);
+    return false;
+  }
+
+  if (datasets == true)
+    return true;
+
+  //
+  // Those without an observedAt: none in a window on the observedAt - not looked for (a find of them would open
+  // every bucket of the series to find none)
+  //
+  Window window;
+
+  windowOf(fP, &window);
+
+  bool    unobserved = (observed == true) && (window.rel == 0);
+  int64_t k          = (int64_t) fP->offsetN + fP->lastN + 1;
+  bool    ok         = true;
+  int     attrN      = vectorLength(fP->attrV);
+
+  //
+  // One entity, its attributes named: those are the series
+  //
+  if ((entityId != NULL) && (attrN > 0))
+  {
+    for (int ix = 0; (ix < attrN) && (ok == true); ix++)
+    {
+      bool again = false;                                // attrs=A,A: one series, read once
+
+      for (int jx = 0; (jx < ix) && (again == false); jx++)
+        again = (strcmp(fP->attrV[jx], fP->attrV[ix]) == 0);
+
+      if (again == false)
+        ok = seriesNewestRead(collP, filterP, entityId, fP->attrV[ix], observed, unobserved, k, vP);
+    }
+
+    *doneP = ok;
+    return ok;
+  }
+
+  //
+  // Else the series of the read - from the buckets' meta: MongoDB groups them without opening one
+  //
+  bson_t* pipelineP = BCON_NEW("pipeline", "[",
+                                 "{", "$match", BCON_DOCUMENT(filterP), "}",
+                                 "{", "$group", "{", "_id", "{", "e", BCON_UTF8("$meta.e"), "a", BCON_UTF8("$meta.a"), "}", "}", "}",
+                               "]");
+
+  cursorP = mongoc_collection_aggregate(collP, MONGOC_QUERY_NONE, pipelineP, NULL, NULL);
+  bson_destroy(pipelineP);
+
+  while ((ok == true) && mongoc_cursor_next(cursorP, &docP))
+  {
+    bson_iter_t it;
+    const char* e = NULL;
+    const char* a = NULL;
+
+    if (bson_iter_init(&it, docP) && bson_iter_find_descendant(&it, "_id.e", &it))
+      e = BSON_ITER_HOLDS_UTF8(&it) ? bson_iter_utf8(&it, NULL) : NULL;
+    if (bson_iter_init(&it, docP) && bson_iter_find_descendant(&it, "_id.a", &it))
+      a = BSON_ITER_HOLDS_UTF8(&it) ? bson_iter_utf8(&it, NULL) : NULL;
+
+    if ((e == NULL) || (a == NULL))
+      continue;
+
+    //
+    // The cursor's documents live till its next: the names copied into the request's arena
+    //
+    e  = corAllocStrdup(corRest.kallocP, e);
+    a  = corAllocStrdup(corRest.kallocP, a);
+    ok = seriesNewestRead(collP, filterP, e, a, observed, unobserved, k, vP);
+  }
+
+  if (mongoc_cursor_error(cursorP, &error))
+  {
+    COR_E("mongoc TRoE: reading the history: %s", error.message);
+    ok = false;
+  }
+
+  mongoc_cursor_destroy(cursorP);
+
+  *doneP = ok;
+  return ok;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// instancesRead - the instances a find gives, decoded into the request's arena; entityId: the one entity of the
+// filter (NULL: not one); tObserved: the history's layout (t holds the observedAt)
+//
+static bool instancesRead(mongoc_collection_t* collP, const bson_t* filterP, const char* entityId, TroeQueryFilter* fP, bool tObserved, InstVec* vP)
+{
+  bool done;
+
+  if (lastNIndexRead(collP, filterP, entityId, fP, tObserved, vP, &done) == false)
+    return false;
+
+  if (done == true)
+    return true;
+
+  mongoc_cursor_t* cursorP = lastNCursor(collP, filterP, fP);
+
+  if (cursorP == NULL)
+    cursorP = mongoc_collection_find_with_opts(collP, filterP, NULL, NULL);
+
+  return cursorRead(cursorP, vP, NULL, NULL, NULL);
 }
 
 
@@ -1421,7 +1712,7 @@ static bool entityRead(TroeMongocConn* cP, const char* entityId, TroeQueryFilter
   readAttrsFilterAppend(&filter, fP);
   windowFilterAppend(&filter, fP, cP->tObserved);
 
-  bool ok = instancesRead(cP->attrsP, &filter, fP, instVP);
+  bool ok = instancesRead(cP->attrsP, &filter, entityId, fP, cP->tObserved, instVP);
 
   bson_destroy(&filter);
 
@@ -2158,7 +2449,7 @@ static bool selectorRead(TroeMongocConn* cP, TroeQueryFilter* fP, InstVec* vP)
     stringsInAppend(&filter, "meta.a", attrV, attrN);
   windowFilterAppend(&filter, fP, cP->tObserved);
 
-  bool ok = instancesRead(cP->attrsP, &filter, NULL, vP);
+  bool ok = instancesRead(cP->attrsP, &filter, NULL, NULL, cP->tObserved, vP);
 
   bson_destroy(&filter);
 
@@ -2770,7 +3061,7 @@ static bool chunkRead(TroeMongocConn* cP, Candidate* candV, int from, int to, Tr
   readAttrsFilterAppend(&filter, fP);
   windowFilterAppend(&filter, fP, cP->tObserved);
 
-  bool ok = instancesRead(cP->attrsP, &filter, fP, vP);
+  bool ok = instancesRead(cP->attrsP, &filter, NULL, fP, cP->tObserved, vP);
 
   bson_destroy(&filter);
 
