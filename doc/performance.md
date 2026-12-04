@@ -2645,6 +2645,73 @@ minutes 20-39 were written, one run each:
   also closes open buckets on its own, under memory pressure; that was not measured here.
 - The plugin drops `meta_1_t_1`: the inserts' time against a new bucket per series after a server restart.
 
+### The MongoDB history's reads by its time index
+
+`--troe mongoc` bounds a window on the observedAt (NGSI-LD's default `timeproperty`) on `t`, the time field, which
+holds the observedAt (layout 2, [options](options.md#plugin-mongoc-troe-loaded-by-troe-mongoc)): the `e_a_t` index then reads the buckets of
+the window, not every bucket of the series. The timepoint and the lookup of an instance by its id (a UUID v7 whose
+time is the instance's `t`) are bounded the same way. A temporal read no longer reads the entity's last write -
+the max modifiedAt over its whole history - except with `sysAttrs` or `orderBy`, and `lastN` is selected by MongoDB
+(`$topN` per entity, attribute and datasetId).
+
+2026-12-03, AMD Ryzen 9 8940HX, MongoDB 8.2.12 (container `mongo:8.2`, host network), release builds of `3c55871a`
+(before) and `2eef964a` (after), CPU idle states `deep`. One history, 30 days in the plugin's format, written with
+`mongosh` (4 176 000 instances, granularity `minutes`): type Fast, 10 entities updated every 10 s (259 200 instances
+per series); Medium, 100 entities every 5 minutes (8 640); Slow, 1 000 entities every hour (720). The broker on
+port 4040; each run a fresh broker that first read one whole Fast series, then each read warmed once and timed
+with `wrk -t1 -c1 -d5s`. The runs went before, after, after, before; each figure is the mean of its two runs (they
+differed by at most 10 %). Requests/s:
+
+| read | before | after | after / before |
+|---|---:|---:|---:|
+| `Fast:3` speed, 1 hour (360 instances) | 252 | 681 | x2.70 |
+| `Fast:3` speed, 1 day (8 640) | 48.1 | 56.7 | x1.18 |
+| `Fast:3` speed, 1 hour, `timeproperty=modifiedAt` | 259 | 396 | x1.53 |
+| `Fast:3` speed, `lastN=10` | 2.2 | 3.2 | x1.45 |
+| `Medium:42` temperature, 30 days (8 640) | 56.7 | 57.4 | x1.01 |
+| `type=Medium`, `q=temperature>29.5`, 7 days, `limit=20` | 4.0 | 4.2 | x1.05 |
+| `Slow:500` battery, 30 days (720) | 444 | 499 | x1.12 |
+| `type=Slow`, 1 day, `limit=20` | 29.5 | 60.2 | x2.04 |
+| timepoint of `Slow:500` | 1 055 | 1 062 | x1.01 |
+| timepoint of `type=Slow`, `limit=20` | 0.2 | 0.2 | x1.00 |
+
+Modify Attribute instance on `Fast:3` speed, 30 instances per run (60 per build, each a different one, all 204):
+median 5.13 ms before, 2.52 ms after (p90 6.64 / 3.03 ms).
+
+The buckets MongoDB reads for one hour of `Fast:3` speed (`explain`, executionStats), by how the window filters:
+
+| bucket span | instances | `o` and `t` (after) | `o` only (before) |
+|---|---:|---:|---:|
+| granularity `seconds` | 360 | 3 | 1 027 |
+| granularity `minutes` (the plugin's) | 360 | 3 | 1 061 |
+| granularity `hours` | 360 | 19 | 1 102 |
+| `bucketMaxSpanSeconds` 604 800 | 360 | 20 | 1 144 |
+
+- **A window on the observedAt reads its own buckets**: 3 instead of 1 061 for one hour, the read 2.7 times as
+  fast. A window covering the whole series reads every bucket either way (`Medium:42`, 30 days).
+- **`timeproperty=modifiedAt` is not bounded on `t`** in a history of layout 2 and reads every bucket; it is faster
+  by the last write not read.
+- **`lastN=10` still reads every instance in MongoDB**: `$topN` groups the whole window (259 200 instances): 306 ms.
+- **The timepoint of a type is 3 s for 1 000 entities**: it builds every entity at T before it pages.
+- **A broker's first big answers are slower** until its memory pools have grown: `Medium:42`, 30 days, at 38.5
+  requests/s on a fresh broker (debug build), 47.1 after one 37 MB answer. Every run above read one first.
+- Tried and dropped: the timepoint's latest instance per attribute in a MongoDB `$group` - 20 % slower than
+  taking the instances to the broker.
+
+**The bucket span.** The same 30 days written with `mongosh` (`insertMany` of 10 000, time order) into a
+collection of each span, the mean of the two runs' writes:
+
+| bucket span | instances/s | buckets | per bucket | data MiB | indexes MiB |
+|---|---:|---:|---:|---:|---:|
+| granularity `seconds` | 69 500 | 803 000 | 5 | 62 | 58-85 |
+| granularity `minutes` (the plugin's) | 91 000 | 45 600 | 92 | 24.5 | 3.7 |
+| granularity `hours` | 92 600 | 20 200 | 207 | 22.7 | 1.6 |
+| `bucketMaxSpanSeconds` 604 800 | 93 700 | 22 000 | 190 | 22.2 | 1.6 |
+
+A bucket closes at 1 000 measurements or MongoDB's size limit as well as at its span: the series updated every
+10 s fills a `minutes` bucket (1 hour) with 360, an `hours` bucket (24 hours) with 1 000. Beyond `hours` a longer
+span changes little.
+
 ### mongo-c-driver 2.5.7 against 2.2.2
 
 The same release build of coraine (`4ac22e50`), the driver swapped under the mongoc plugin (`LD_LIBRARY_PATH`;
