@@ -1,20 +1,15 @@
 # Performance and footprint
 
 Every number on this page was measured on one machine, from release builds, and
-each section says how. Measured on 2026-11-18: Service Execution, the clients curve
-(libmicrohttpd) and a spot check of every throughput scenario against the 0.5.0 numbers; on 2026-11-19 today's `main` with PGO, a profile of the queries and the two fixes it led to. Re-measured on 2026-10-10 for 0.5.0, the broker's own code
-profile-guided: the libmicrohttpd + `corDB` rows of the first throughput tables, the writes
-table (both `corDB` on disk) and "Profile-guided". Re-measured on 2026-10-05, after corDB's log
-became memory-mapped (a write's record is in the kernel before the response) and with the
-databases on the host network: the eight-core section, what persistence costs, and the
-libmicrohttpd + `mongoc` row. The rest of the per-core throughput, the container section
-included, is from 2026-09-30 to 10-02, corDB in RAM; everything else (size, RAM, start-up, the `corHttp` rows, the client
-curve, the database and eight-core sections) is from 2026-09-16 and says so. Nothing
-here is a vendor estimate or a figure carried over from an earlier version. The
-summary table is in the [README](https://github.com/SEAMWARE/coraine#footprint-and-speed);
-this is the working underneath it. What was tried and dropped, and the regressions
-and how they were found: [history](history/performance.md).
-
+each section says how. **Measured again for 0.9.0, 2026-12-04/05, coraine `main` with MongoDB 9.0:**
+start-up, the per-core throughput of all four builds (every `perfRun.sh` scenario), the writes and
+what batching is worth, the three-broker chain, core scaling, what the database costs (the cores of
+the deployment and how many mongod needs) and the eight-core section with its Orion-LD columns. Every
+other section keeps the date it was measured on and says it. Nothing here is a vendor estimate or a
+figure carried over from an earlier version. The summary table is in the
+[README](https://github.com/SEAMWARE/coraine#footprint-and-speed); this is the working underneath it.
+What was tried and dropped, the regressions and how they were found, and the numbers these replaced:
+[history](history/performance.md).
 
 ## Where these numbers come from
 
@@ -26,7 +21,7 @@ One machine, and a laptop one:
 | RAM | 60 GiB |
 | OS | Ubuntu 26.04, gcc 15.2.0, x86-64 |
 | Build | `CMAKE_BUILD_TYPE=Release` (`-O2`), stripped, `COR_FEATURE_ICU_COLLATION=OFF` |
-| Beside it | MongoDB (container) - 8.2 on the host network from 2026-10-05, 9.0 from 2026-12-04; the older `mongoc` figures (4.4, then 8.2, each section says when) went through a port mapping · PostgreSQL 16 + TimescaleDB (container, host network) for the eight-core section, PostgreSQL 18 + TimescaleDB 2.25 (host) before it |
+| Beside it | MongoDB in a container on the host network: 9.0.8 for every section measured 2026-12-04/05, 8.2 from 2026-10-05, the older `mongoc` figures (4.4, then 8.2) through a port mapping, each section says which · PostgreSQL 16 + TimescaleDB (container, host network) for the eight-core section, PostgreSQL 18 + TimescaleDB 2.25 (host) before it |
 
 Four builds are measured throughout — the two axes that change what a coraine
 process is made of:
@@ -318,26 +313,23 @@ to anything else** — with temporal history included.
 
 ## Start-up
 
-From `exec` to a served HTTP response:
+From `exec` to a served HTTP response (`GET /ngsi-ld/v1/types` answered), median of 15 starts:
 
 | Configuration | Ready in |
 |---------------|---------:|
-| libmicrohttpd + `corDB` | **9 ms** |
-| `corHttp` + `corDB` | 12 ms |
-| libmicrohttpd + `mongoc` | 26 ms |
-| `corHttp` + `mongoc` | 31 ms |
+| `corHttp` + `corDB` | **6.7 ms** |
+| libmicrohttpd + `corDB` | 8.2 ms |
+| `corHttp` + `mongoc` | 13.5 ms |
+| libmicrohttpd + `mongoc` | 15.4 ms |
 
-[corHttp](https://github.com/SEAMWARE-cor/corHttp)'s extra 3 ms was the connection pool it wrote up front;
-since corHttp#18 (a slot set up on first use) and corRest#58 (the listening loop set up last), `corHttp` +
-`corDB` with every feature but geo-queries is ready in **3.4-4.5 ms**, from 6.3-8.0 ms, and the port
-answers 0.11-0.15 ms after it opens, from 2.2-3.0 ms (median of 15, ABBA, 2026-11-12). Throughput did
-not change: perfRun ABBA x4, and broker CPU time per request, retrieve 8.8-10.2 µs before and 9.0-9.2
-after, PATCH 16.8-18.9 and 16.9-17.4 - noise. libmicrohttpd + `corDB` on the same build: 4.7 ms.
-mongoc's mongoc's
-extra 17 ms is the handshake with the database server. All four are fast enough
-that the broker is not something you keep warm — it is something you start.
-Scale-to-zero, per-test instances, one broker per tenant on a gateway: all of
-them stop being awkward at 12 ms and 17 MiB.
+*(2026-12-04 23:00 and 12-05 04:51, coraine `main` `46c2a0ad`, PGO release as installed by `make install_pgo`,
+`--troe none`, `corDB` with no `--dbDir`; `mongoc` against MongoDB 9.0.8 on the host network. Each start
+polled every 0.1 ms from `exec` (`startup.py` in the run's log directory); the first `mongoc` start of
+each set took 34.6 and 44.0 ms, the other fourteen 12.9-16.3 ms.)*
+
+mongoc's extra ~7 ms is the handshake with the database server. All four are fast enough that the
+broker is not something you keep warm — it is something you start. Scale-to-zero, per-test instances,
+one broker per tenant on a gateway: none of them is awkward at under 10 ms.
 
 ## Throughput — per core
 
@@ -348,31 +340,30 @@ only at `limit=1` - a figure quoted without its page size says little:
 
 | Response | req/s per core | **entities/s per core** |
 |---|---:|---:|
-| 1 entity | **84 634** | 84 634 |
-| 20 entities | 13 976 | **279 520** |
-| 100 entities | 3 126 | **312 600** |
+| 1 entity | **80 191** | 80 191 |
+| 20 entities | 13 991 | **279 820** |
+| 100 entities | 3 075 | **307 500** |
 
-*(libmicrohttpd + `corDB` on disk (`--dbDir`, the durable configuration), PGO release, coraine `main` `ae9645b4`, 2026-11-19 evening - the conditions in ["`main`, 2026-11-19 evening"](#main-2026-11-19-evening). The per-request cost is fixed, so the bigger the page the more of it is
-amortised — and the entities/s column is still climbing at 100.)*
+*(libmicrohttpd + `corDB` on disk (`--dbDir`, the durable configuration), PGO release, coraine `main`
+`46c2a0ad`, 2026-12-04 - the conditions in ["Every scenario, 2026-12-05"](#every-scenario-2026-12-05). The per-request cost is fixed, so the bigger the page the more of it
+is amortised.)*
 
 **All four builds, `limit=20`:**
 
 | Configuration | req/s per core | entities/s per core |
 |---------------|---------------:|--------------------:|
-| `corHttp` + `corDB` | **14 074** | **281 480** |
-| libmicrohttpd + `corDB` | 13 976 | 279 520 |
-| libmicrohttpd + `mongoc` | 7 248 | 144 960 |
-| `corHttp` + `mongoc` | 6 914 | 138 280 |
+| `corHttp` + `corDB` | **14 029** | **280 580** |
+| libmicrohttpd + `corDB` | 13 991 | 279 820 |
+| libmicrohttpd + `mongoc` | 7 151 | 143 020 |
+| `corHttp` + `mongoc` | 6 800 | 136 000 |
 
-*(All four 2026-11-19, coraine `main` `ae9645b4`, PGO release (each server its own profile-guided
-build), the median of three runs. `corDB` on disk (`--dbDir`); `mongoc` against MongoDB 8.2 in a
+*(All four 2026-12-04/05, coraine `main` `46c2a0ad`, PGO release (each server its own profile-guided
+build), the median of three runs. `corDB` on disk (`--dbDir`); `mongoc` against MongoDB 9.0.8 in a
 container on the host network, pinned to seven other physical cores, the load generator on the eight
-left. `corHttp` with `--httpLoops 1`. The conditions in ["`main`, 2026-11-19 evening"](#main-2026-11-19-evening).)*
-
-Every `perfRun.sh` scenario on `mongoc`, two cores, 2026-10-08: ["mongoc: every scenario"](#mongoc-every-scenario-2026-10-08).
+left. `corHttp` with `--httpLoops 1`. The conditions in ["Every scenario, 2026-12-05"](#every-scenario-2026-12-05).)*
 
 One core of a laptop CPU, going through MongoDB, still serves ~7 200 NGSI-LD
-queries a second, delivering 145 000 entities each second.
+queries a second, delivering 143 000 entities each second.
 
 ### Where a request runs
 
@@ -427,20 +418,21 @@ never yields): one core, 20 entities a batch - update **11 418** req/s (p99 4.5 
 **8 039**, delete **28 989** (2026-10-02, release build without PGO).
 
 **Forwarding** - three brokers chained, a GET on A forwarded to C through B (`test/perf/corChain.sh`),
-each broker on two cores, `corDB`, the built-in server, the release build with PGO (as the Docker
-image), deep idle states, two rounds (2026-10-02):
+each broker on its own two cores, `corDB`, PGO release, deep idle states (2026-12-05, one round each;
+the libmicrohttpd column is the same chain with libmicrohttpd as the HTTP server - its cor:// server is
+the same):
 
-| A -> B -> C | 1 caller req/s | p50 | 16 callers req/s | p50 | p99 |
-|---|---:|---:|---:|---:|---:|
-| HTTP all the way, small entity | 8 003-8 067 | 128 µs | 42 992-44 418 | 342-349 µs | 0.85-2.23 ms |
-| HTTP all the way, 20 attributes | 4 651-5 694 | 156-217 µs | 24 415-25 127 | 631-654 µs | 1.26-1.30 ms |
-| HTTP in front, cor:// between, small entity | 12 829-12 998 | 69 µs | 79 991-80 764 | 202-203 µs | 333-346 µs |
-| HTTP in front, cor:// between, 20 attributes | 6 578-8 653 | 112-157 µs | 39 703-40 871 | 373-383 µs | 784-810 µs |
-| cor:// end to end, small entity | 11 405-11 407 | 91 µs | 91 490-91 945 | 171-172 µs | 235-237 µs |
-| cor:// end to end, 20 attributes | 6 880-6 980 | 145-147 µs | 50 988-53 642 | 292-312 µs | 398-402 µs |
+| A -> B -> C | built-in: 1 caller req/s | p50 | 16 callers req/s | p50 | p99 | libmicrohttpd: 16 callers req/s |
+|---|---:|---:|---:|---:|---:|---:|
+| HTTP all the way, small entity | 8 264 | 130 µs | 41 477 | 371 µs | 1.15 ms | 24 158 |
+| HTTP all the way, 20 attributes | 4 661 | 216 µs | 25 205 | 639 µs | 1.24 ms | 18 569 |
+| HTTP in front, cor:// between, small entity | 11 161 | 91 µs | 78 193 | 207 µs | 401 µs | 42 395 |
+| HTTP in front, cor:// between, 20 attributes | 6 259 | 163 µs | 40 449 | 378 µs | 0.89 ms | 30 399 |
+| cor:// end to end, small entity | 11 033 | 95 µs | 88 337 | 177 µs | 247 µs | 89 187 |
+| cor:// end to end, 20 attributes | 6 403 | 157 µs | 46 387 | 341 µs | 477 µs | 47 274 |
 
 **The p99 at 16 callers over HTTP** is the loops' load, not their cost. In this closed-loop
-measurement each loop runs at ~90 % of its core, where a burst queues. At a fixed rate (release build
+measurement each loop runs at ~90 % of its core, where a burst queues. At a fixed rate (2026-10-02, release build
 without PGO, [corTools](https://github.com/SEAMWARE-cor/corTools)
 `corRequest --rate`, latency counted from when a request was due) and 16 connections, HTTP all the
 way: small entity at 20 000 req/s p50 174-176 µs, p99 0.23-1.85 ms; at 25 000, p99 0.27-0.81 ms;
@@ -453,18 +445,18 @@ attributes) the p99 goes to 12-24 ms.
 
 | Operation | req/s | **entities/s** | vs one at a time |
 |---|---:|---:|---:|
-| `PATCH` one attribute, 50 clients | 101 528 | 101 528 | — |
-| `PATCH`, 1 client | 48 861 | 48 861 | — |
-| batch update, 20 per request | 10 144 | **202 880** | **2.0×** |
-| merge (`PATCH /entities/{id}`), 50 clients | 76 114 | 76 114 | — |
-| create one entity | 59 954 | 59 954 | — |
-| batch create, 20 per request | 6 117 | **122 340** | **2.0×** |
-| delete one entity | 129 873 | 129 873 | — |
-| batch delete, 20 per request | 23 592 | **471 840** | **3.6×** |
+| `PATCH` one attribute, 50 clients | 96 935 | 96 935 | — |
+| `PATCH`, 1 client | 44 851 | 44 851 | — |
+| batch update, 20 per request | 9 929 | **198 580** | **2.0×** |
+| merge (`PATCH /entities/{id}`), 50 clients | 72 101 | 72 101 | — |
+| create one entity | 56 708 | 56 708 | — |
+| batch create, 20 per request | 6 033 | **120 660** | **2.1×** |
+| delete one entity | 119 462 | 119 462 | — |
+| batch delete, 20 per request | 23 415 | **468 300** | **3.9×** |
 
-*(2026-11-19, libmicrohttpd, `corDB` on disk (`--dbDir`, the durable configuration), PGO release,
-coraine `main` `ae9645b4`, 2026-11-19 evening - the conditions in ["`main`, 2026-11-19 evening"](#main-2026-11-19-evening). Deletes are measured against a store of 40 000 entities, refilled before every repeat -
-a delete consumes what it measures.)*
+*(2026-12-04, libmicrohttpd, `corDB` on disk (`--dbDir`, the durable configuration), PGO release,
+coraine `main` `46c2a0ad` - the conditions in ["Every scenario, 2026-12-05"](#every-scenario-2026-12-05). Deletes are measured against a store of 40 000 entities, refilled
+before every repeat - a delete consumes what it measures.)*
 
 Batching is worth two to four times per entity: one HTTP request, one
 URL-parameter parse, one `@context` resolution and one lock acquisition amortised
@@ -503,121 +495,52 @@ servers are queueing and the tail is the queue, not the server.
 
 The rate stays flat, down 3 % from 10 to 1000 clients, and the two libraries give the same numbers. The patch fixes the stall and costs nothing. At 1000 clients the tail is the queue: 1 000 connections on a core serving ~17 500 requests a second wait ~57 ms on average, and wrk's p99 catches the ones served last.
 
-### Spot check, 2026-11-18
+### Every scenario, 2026-12-05
 
-This check ran every `perfRun.sh` scenario on one core, libmicrohttpd + `corDB` on disk, with the same build as above (`-O2`, **no PGO**). The patched and the released libmicrohttpd ran in ABBA order, 2026-11-18 23:40 to 11-19 00:45. The two libraries agree on every scenario within the run-to-run spread. The largest difference is batch create's p99, 11 % higher with the patch, on runs that were 4 % apart. The table compares tonight's numbers with the PGO `--dbDir` column of "Profile-guided" below (coraine 0.5.0, 2026-10-10):
+Every `perfRun.sh` scenario on all four builds, one core, medians of three runs, requests/s. The last
+two columns compare with the tables these replaced (2026-11-19, `main` `ae9645b4`, MongoDB 8.2 - in the
+[history](history/performance.md)):
 
-| One core, libmicrohttpd, `corDB` on disk | 2026-11-18, no PGO | range of 4 runs | vs 0.5.0 PGO |
-|---|---:|---:|---:|
-| query, 1 entity | 76 589 | 75 517-77 234 | -7.4 % |
-| query, 20 entities | 11 128 | 10 911-11 304 | -11.5 % |
-| query, 100 entities | 2 433 | 2 395-2 459 | -11.5 % |
-| query, 20 entities, 200 connections | 11 080 | 10 932-11 160 | -11.2 % |
-| retrieve | 87 741 | 86 042-88 977 | -3.5 % |
-| PATCH, 1 connection | 43 294 | 36 785-46 199 | -11.0 % |
-| PATCH, 50 connections | 95 855 | 95 309-96 805 | -8.2 % |
-| create | 54 358 | 53 821-54 664 | -0.6 % |
-| create, 1 connection | 33 068 | 31 886-33 561 | -2.8 % |
-| merge | 70 852 | 69 001-72 313 | -9.8 % |
-| delete | 125 543 | 121 507-127 324 | -0.9 % |
-| batch update (20) | 8 792 | 8 708-8 871 | -12.3 % |
-| batch create (20) | 5 600 | 5 513-5 715 | -4.6 % |
-| batch delete (20) | 23 169 | 23 014-23 450 | -2.7 % |
-| PATCH, 1 subscriber | 21 266 | 21 045-21 550 | -3.5 % |
-| PATCH, ~210 subscriptions | 20 148 | 19 952-20 411 | -5.9 % |
+| One core | libmicrohttpd, `corDB` | `corHttp`, `corDB` | libmicrohttpd, `mongoc` | `corHttp`, `mongoc` | libmicrohttpd, `corDB`: vs 11-19 | libmicrohttpd, `mongoc`: vs 11-19 (MongoDB 8.2) |
+|---|---:|---:|---:|---:|---:|---:|
+| query, 1 entity | 80 191 | 77 692 | 19 367 | 17 268 | -5.2 % | -5.5 % |
+| query, 20 entities | 13 991 | 14 029 | 7 151 | 6 800 | +0.1 % | -1.3 % |
+| query, 100 entities | 3 075 | 3 116 | 1 564 | 1 556 | -1.6 % | -1.1 % |
+| query, 20 entities, 200 connections | 13 847 | 13 899 | 7 215 | 6 271 | -0.9 % | -3.2 % |
+| retrieve | 93 585 | 87 134 | 22 936 | 19 343 | -4.1 % | -1.6 % |
+| PATCH, 1 connection | 44 851 | 45 292 | 6 197 | 6 224 | -8.2 % | +25.6 % |
+| PATCH, 50 connections | 96 935 | 88 392 | 13 784 | 12 320 | -4.5 % | -3.5 % |
+| create | 56 708 | 55 220 | 23 151 | 18 577 | -5.4 % | -1.5 % |
+| create, 1 connection | 33 417 | 34 917 | 10 451 | 10 668 | -1.8 % | +15.5 % |
+| merge | 72 101 | 69 894 | 16 280 | 14 555 | -5.3 % | -1.4 % |
+| delete | 119 462 | 102 677 | 19 630 | 16 551 | -8.0 % | -1.8 % |
+| batch update (20) | 9 929 | 11 244 | 2 177 | 2 288 | -2.1 % | -2.8 % |
+| batch create (20) | 6 033 | 6 787 | 6 506 | 6 263 | -1.4 % | -3.3 % |
+| batch delete (20) | 23 415 | 30 901 | 8 339 | 8 328 | -0.8 % | +2.8 % |
+| PATCH, 1 subscriber | 21 220 | 40 650 | 8 182 | 8 110 | -4.6 % | -2.4 % |
+| PATCH, ~210 subscriptions | 19 957 | 36 642 | 7 794 | 7 754 | -5.9 % | -1.8 % |
+| PATCH, 10 subscribers (10 notifications a PATCH) | 2 910 | 6 211 | 3 298 | 3 169 | — | — |
 
-PGO is worth +1 % to +9 % on this build (see "Profile-guided"), which covers most of the gap, but not all of it: the queries are 11.5 % lower against PGO's +8 %, batch update 12.3 % lower against PGO's +7 %. The night of 2026-11-19 followed that up, below.
-
-### Where the queries went, 2026-11-19
-
-**Today's `main` with PGO.** coraine `main` (`edc2c52c`) and every library at its `main`, `make pgo PGO_RESTORE_DEBUG=0`, three perfRun runs, the same machine and configuration as the spot check (one core, libmicrohttpd, `corDB` `--dbDir`), 02:22-03:12. Medians, against 0.5.0's PGO `--dbDir` column of "Profile-guided":
-
-| One core, libmicrohttpd, `corDB` on disk | `main` PGO | range of 3 runs | vs 0.5.0 PGO |
-|---|---:|---:|---:|
-| query, 1 entity | 80 454 | 80 330-81 748 | -2.7 % |
-| query, 20 entities | 12 177 | 12 102-12 230 | -3.2 % |
-| query, 100 entities | 2 655 | 2 632-2 656 | -3.5 % |
-| query, 20 entities, 200 connections | 12 088 | 12 085-12 135 | -3.1 % |
-| retrieve | 92 041 | 91 372-94 242 | +1.2 % |
-| PATCH, 1 connection | 48 853 | 46 457-49 636 | +0.5 % |
-| PATCH, 50 connections | 103 491 | 102 838-106 632 | -0.9 % |
-| create | 59 683 | 59 014-59 887 | +9.1 % |
-| create, 1 connection | 35 910 | 33 341-35 947 | +5.5 % |
-| merge | 75 976 | 75 362-77 344 | -3.3 % |
-| delete | 122 217 | 119 895-126 273 | -3.5 % |
-| batch update (20) | 9 740 | 9 658-9 834 | -2.8 % |
-| batch create (20) | 5 796 | 5 736-5 841 | -1.3 % |
-| batch delete (20) | 23 697 | 23 337-23 860 | -0.5 % |
-| PATCH, 1 subscriber | 21 987 | 21 952-22 203 | -0.3 % |
-| PATCH, ~210 subscriptions | 20 979 | 20 441-21 039 | -2.0 % |
-
-The gap is down to ~3 % on the queries and batch update, with create 5-9 % faster. These are runs five weeks apart, not ABBA, so 3 % is within what the machine's day-to-day state can move. The 0.5.0 tables below stand.
-
-**coraine#589 checked.** `main` (`edc2c52c`) and #589's branch (`fe7019c7`, Service Execution), built the same way from clean trees, release without PGO, one core, 10 s queries interleaved: 11.1-11.5 k/s for both. #589 costs nothing on the query path.
-
-**Profile.** `perf record` of the broker on the query scenario (limit 20, 50 connections, entities of five attributes), PGO `main`:
-
-- `corTimeIso` **~7.7 %**: the response turned every createdAt/modifiedAt (entity and each attribute) into an ISO string, then stripped them, since the request did not ask for sysAttrs. 12 of the 13 strings per entity were thrown away.
-- libc float printing **~8 %**: corJson's render-size estimate printed every float to measure it, then the render printed it again.
-- the JSON render itself: `pushEscapedStringF` ~16 %, the size estimate (`escapedStringLen`) 6-7 %.
-
-Neither waste is new. 0.5.0's sources (corNgsild `5cfed34`, corJson `bd0c7b4`) do the same, so these explain where the time goes, not the 3 %.
-
-**Fixed: [corNgsild#128](https://github.com/SEAMWARE-cor/corNgsild/pull/128)** strips the system attributes before the ISO conversion, and **[corJson#17](https://github.com/SEAMWARE-cor/corJson/pull/17)** makes a float's size a bound instead of a second print (fuzzed against the printer over 9 million values, never below it). Measured together, perfRun on one core, libmicrohttpd, `corDB` `--dbDir`, release **without** PGO, ABBA order (A B B A, 2026-11-19 04:59-06:05). A = `main`, B = `main` + both PRs:
-
-| One core, libmicrohttpd, `corDB` on disk | A (`main`) | B (+ both) | gain | p99 A -> B |
-|---|---:|---:|---:|---:|
-| query, 1 entity | 79 004 | 83 941 | +6.2 % | 0.7 -> 0.6 ms |
-| query, 20 entities | 11 577 | 13 576 | **+17.3 %** | 4.2 -> 3.6 ms |
-| query, 100 entities | 2 517 | 2 976 | **+18.2 %** | 19.2 -> 16.2 ms |
-| query, 20 entities, 200 connections | 11 560 | 13 514 | **+16.9 %** | 17.7 -> 14.9 ms |
-| query, rare type in 300 000 entities, offset 1000 | 8 422 | 9 308 | +10.5 % | 5.8 -> 5.2 ms |
-| retrieve | 89 952 | 98 312 | +9.3 % | 0.6 -> 0.5 ms |
-| PATCH, 1 connection | 42 895 | 46 935 | +9.4 % | |
-| merge | 71 947 | 74 592 | +3.7 % | 1.0 -> 1.2 ms |
-| PATCH (50), create, delete, batches, subscriptions | | | -0.7 % to +4.4 %, the runs overlapping | unchanged |
-
-Both B runs beat both A runs on every query scenario. The writes don't render entities, so they don't change. The gain is on top of PGO's (the two are independent: one removes work, the other lays the remaining work out better), which puts the queries well past 0.5.0's numbers once the two PRs are in.
-
-### `main`, 2026-11-19 evening
-
-Every `perfRun.sh` scenario on all four builds, today's `main` after the query work of the night before
-(corNgsild#128, corJson#17) was merged. Medians of three runs, requests/s:
-
-| One core | libmicrohttpd, `corDB` | `corHttp`, `corDB` | libmicrohttpd, `mongoc` | `corHttp`, `mongoc` | libmicrohttpd, `corDB`: vs the night before |
-|---|---:|---:|---:|---:|---:|
-| query, 1 entity | 84 634 | 81 885 | 20 504 | 17 678 | +5.2 % |
-| query, 20 entities | 13 976 | 14 074 | 7 248 | 6 914 | +14.8 % |
-| query, 100 entities | 3 126 | 3 134 | 1 581 | 1 568 | +17.7 % |
-| query, 20 entities, 200 connections | 13 966 | 14 055 | 7 457 | 6 401 | +15.5 % |
-| retrieve | 97 566 | 92 473 | 23 312 | 19 660 | +6.0 % |
-| PATCH, 1 connection | 48 861 | 47 997 | 4 932 | 4 897 | +0.0 % |
-| PATCH, 50 connections | 101 528 | 94 385 | 14 278 | 12 358 | -1.9 % |
-| create | 59 954 | 58 089 | 23 495 | 18 924 | +0.5 % |
-| create, 1 connection | 34 027 | 37 029 | 9 049 | 9 321 | -5.2 % |
-| merge | 76 114 | 72 279 | 16 507 | 14 736 | +0.2 % |
-| delete | 129 873 | 110 834 | 19 984 | 16 798 | +6.3 % |
-| batch update (20) | 10 144 | 11 342 | 2 239 | 2 291 | +4.1 % |
-| batch create (20) | 6 117 | 6 983 | 6 725 | 6 432 | +5.5 % |
-| batch delete (20) | 23 592 | 30 548 | 8 115 | 7 791 | -0.4 % |
-| PATCH, 1 subscriber | 22 236 | 41 552 | 8 386 | 8 113 | +1.1 % |
-| PATCH, ~210 subscriptions | 21 215 | 37 834 | 7 938 | 7 743 | +1.1 % |
-
-The queries gained the 15-18 % the night's A/B measured; everything else is within the run-to-run
-spread. `corHttp` sends notifications at about twice libmicrohttpd's rate (PATCH, 1 subscriber), as in
-0.5.0.
+`corHttp` sends notifications at about twice libmicrohttpd's rate (PATCH, 1 subscriber), as before.
+Against 11-19, libmicrohttpd + `corDB` is lower on every scenario but one: +0.1 % to -8.2 %, the
+median -4.3 %; core scaling (below) -2.5 % on one core and -4.7 % on eight. The two dates are two weeks
+apart and not an A/B: a difference this even, reads and writes alike, is either the machine's state or
+something every request pays. On `mongoc`, where MongoDB does most of the work, PATCH with one connection
+gained 26 % and create with one connection 15 % ([MongoDB 9.0 against 8.2](#mongodb-90-against-82)); the
+rest is -5.5 % to +2.8 %.
 
 | | |
 |---|---|
-| Source | coraine `main` `ae9645b4`, every library at its `main` |
+| Source | coraine `main` `46c2a0ad` (main `8b881a4d` + the CPU log of `perfRun.sh`), every library at its `main` |
 | Builds | `make pgo PGO_RESTORE_DEBUG=0` + `make install_pgo`, once with libmicrohttpd and once with `COR_HTTP_SERVER=builtin`, each trained by `pgoTrain.sh` |
-| Machine | as in "Profile-guided"; idle states **deep**; no browser running |
+| Machine | AMD Ryzen 9 8940HX, governor `powersave`, idle states **deep**; no browser running |
 | Load | `perfRun.sh`, `PERF_BROKER_CORES=1` (the broker on CPU 0), 5 s x 3 per scenario, `PERF_RARE_ENTITIES=100 PERF_BIG_ENTITIES=1000` (those scenarios not reported); `--httpLoops 1` on `corHttp` |
-| Store | `corDB` on disk (`--dbDir`, the default `--dbSync`); `mongoc` against MongoDB 8.2 in a container on the host network, `--cpuset-cpus 1-7`, `PERF_RESERVED_CORES=7`, the load generator on CPUs 8-15 |
-| Runs | 2026-11-19 17:11-20:43: libmicrohttpd `corDB`, then `mongoc`, then `corHttp` `corDB`, then `mongoc`; each run waited for the load average to drop below 1.5 |
+| Store | `corDB` on disk (`--dbDir`, the default `--dbSync`); `mongoc` against MongoDB 9.0.8 (`mongo:9.0`) in a container on the host network, `--cpuset-cpus 1-7`, `PERF_RESERVED_CORES=7`, the load generator on CPUs 8-15 |
+| Runs | 2026-12-04 23:00 - 12-05 06:26: libmicrohttpd `corDB`, then `mongoc`, then `corHttp` `corDB`, then `mongoc`; each run waited for the load average to drop below 1.5 |
 
-**Core scaling** (`coreScale.sh`: `limit=20` queries on its own fixture, libmicrohttpd, `corDB` in RAM): 17 307 requests/s on one physical
-core, 32 873 on two, 58 007 on four, 102 302 on eight - 5.9 times one core's rate on eight.
+**Core scaling** (`coreScale.sh`: `limit=20` queries on its own fixture, libmicrohttpd, `corDB` in RAM,
+2026-12-05): 16 872 requests/s on one physical core, 30 850 on two, 55 783 on four,
+97 476 on eight - 5.8 times one core's rate on eight.
 
 ### Profile-guided: `make pgo`
 
@@ -1151,32 +1074,41 @@ rest of the machine. That is the right way to measure a broker core, and it
 quietly assumes a database that is never the limit. Here is the price of that
 assumption.
 
-**Cores of *deployment* behind one saturated broker core** — measured CPU of
-both processes, not assumed:
+**Cores of *deployment* behind one saturated broker core** — the CPU both processes used, measured
+(`perfRun.sh` with `PERF_CPU_LOG`: the broker's from `/proc`, mongod's from its container's cgroup),
+not assumed:
 
-| | `corDB` | `mongoc` |
-|---|---:|---:|
-| query, `limit=20` | **1.00** | 1.65 |
-| `GET /entities/{id}` | **1.00** | 2.27 |
-| `PATCH` | **1.00** | 3.61 |
-| batch update | **1.00** | **5.06** |
+| | `corDB` | `mongoc` | of which mongod |
+|---|---:|---:|---:|
+| query, `limit=20` | **1.00** | 1.64 | 0.64 |
+| `GET /entities/{id}` | **1.00** | 1.70 | 0.70 |
+| `PATCH` | **1.00** | 2.70 | 1.70 |
+| merge | **1.00** | 2.68 | 1.68 |
+| batch update (20) | **1.00** | 3.21 | 2.21 |
+
+*(The one-core `mongoc` runs of ["Every scenario, 2026-12-05"](#every-scenario-2026-12-05), libmicrohttpd, MongoDB
+9.0.8 with seven cores of its own; the median of three runs. The broker's core was busy 99.7-99.9 % in
+every one.)*
 
 **And the sweep that answers "how much does MongoDB need in order not to be the
 bottleneck?"** — broker fixed at one core, mongod's core budget narrowed with
-the container's cpuset:
+the container's cpuset (`docker update --cpuset-cpus`), requests/s and the cores mongod used:
 
-| mongod cores | query | `PATCH` | batch-20 |
-|---:|---:|---:|---:|
-| 1 | 4 978 | 4 491 | 544 |
-| 2 | 4 862 | 7 776 | 959 |
-| 3 | 4 517 | **8 553** | 1 243 |
-| 4 | 4 486 | 8 265 | **1 392** |
-| 5 | 4 838 | 8 148 | 1 390 |
-| 6 | 4 604 | 8 290 | 1 426 |
-| 7 | 4 499 | 8 193 | 1 388 |
+| mongod cores | query | `GET /entities/{id}` | `PATCH` | batch update (20) | mongod busy: query / PATCH / batch |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 7 384 | 26 351 | 11 329 | 1 419 | 0.50 / 1.00 / 0.99 |
+| 2 | 7 244 | 23 947 | 13 779 | 2 217 | 0.54 / 1.50 / 1.93 |
+| 3 | 7 217 | 24 621 | 13 797 | 2 194 | 0.57 / 1.56 / 2.05 |
+| 4 | 7 388 | 23 049 | 14 029 | 2 275 | 0.61 / 1.64 / 2.18 |
+| 5 | 7 007 | 23 461 | 14 204 | 2 208 | 0.59 / 1.70 / 2.14 |
+| 6 | 7 294 | 23 475 | 13 974 | 2 195 | 0.61 / 1.70 / 2.18 |
+| 7 | 7 151 | 22 936 | 13 784 | 2 177 | 0.64 / 1.70 / 2.21 |
 
-**Reads need one mongod core. Writes need three, and batch writes four.** Five
-cores of machine to do what `corDB` does on one.
+*(2026-12-05 02:43-04:30, one run per row; the row of 7 is the median of the three one-core runs above.)*
+
+**Reads need less than one mongod core. Writes need two** - a PATCH gets 11 329 a second
+with one, ~13 800-14 200 with two or more, and a batch update 1 419 against ~2 200: three cores of
+machine to do what `corDB` does on one, and the broker's core then serves a seventh of `corDB`'s PATCHes.
 
 ### One machine, eight cores, shared by everything
 
@@ -1184,56 +1116,63 @@ cores of machine to do what `corDB` does on one.
 
 | | coraine + MongoDB | coraine + MongoDB + TimescaleDB | coraine, corDB on disk | coraine, corDB on disk + history | coraine, ramDB | Orion-LD + MongoDB | Orion-LD + MongoDB + PostgreSQL |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| create | 43 811 | 25 605 | 117 299 | 83 325 | 201 907 | 6 508 | 5 009 |
-| create, 1 connection | 8 181 | 8 112 | 28 540 | 22 816 | 31 407 | 4 203 | 1 043 |
-| batch create (20) | 12 070 | 2 463 | 13 864 | 7 955 | 51 141 | 3 610 | 1 804 |
-| merge | 27 150 | 19 195 | 101 528 | 80 441 | 124 902 | 6 437 | 5 308 |
-| `PATCH` | 17 486 | 13 215 | 145 664 | 120 379 | 174 382 | 6 519 | 5 497 |
-| `PATCH`, 1 connection | 3 891 | 3 424 | 38 332 | 36 714 | 39 631 | 3 504 | 964 |
-| batch update (20) | 3 130 | 2 227 | 34 762 | 23 239 | 40 501 | 2 472 | 2 120 |
-| `DELETE` | 28 399 | 23 547 | 205 280 | 183 448 | 221 244 | 18 912 | 9 343 |
-| batch delete (20) | 7 351 | 6 278 | 67 070 | 48 329 | 69 480 | 3 163 | 2 467 |
-| `GET /entities/{id}` | 55 595 | 51 998 | 481 812 | 493 889 | 469 348 | 31 727 | 31 441 |
-| query, `limit=20` | 24 143 | 22 957 | 76 649 | 78 933 | 76 213 | 5 543 | 5 507 |
+| create | 49 226 | 27 938 | 151 403 | 93 759 | 228 096 | 6 344 | 4 979 |
+| create, 1 connection | 9 214 | 8 688 | 29 316 | 22 875 | 31 933 | 4 741 | 1 127 |
+| batch create (20) | 12 380 | 2 481 | 23 591 | 8 299 | 52 449 | 3 751 | 1 717 |
+| merge | 31 497 | 22 140 | 100 779 | 75 423 | 131 597 | 6 238 | 5 203 |
+| `PATCH` | 25 570 | 16 044 | 153 363 | 123 859 | 192 536 | 6 384 | 5 472 |
+| `PATCH`, 1 connection | 5 711 | 4 401 | 37 207 | 34 807 | 38 512 | 3 984 | 1 038 |
+| batch update (20) | 3 758 | 2 964 | 26 531 | 17 196 | 42 688 | 2 460 | 2 147 |
+| `DELETE` | 34 348 | 28 135 | 213 603 | 197 592 | 226 780 | 19 627 | 9 241 |
+| batch delete (20) | 7 893 | 6 822 | 90 695 | 58 428 | 114 054 | 3 184 | 2 723 |
+| `GET /entities/{id}` | 68 009 | 66 936 | 483 455 | 466 623 | 470 034 | 32 333 | 32 160 |
+| query, `limit=20` | 25 991 | 24 975 | 86 142 | 84 978 | 85 913 | 5 580 | 5 574 |
 
 **Latency, p50 / p95 / p99, ms:**
 
 | | coraine + MongoDB | coraine + MongoDB + TimescaleDB | coraine, corDB on disk | coraine, corDB on disk + history | coraine, ramDB | Orion-LD + MongoDB | Orion-LD + MongoDB + PostgreSQL |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| create | 1.08 / 1.44 / 2.37 | 1.59 / 13.9 / 28.5 | 0.32 / 8.38 / 15.6 | 0.42 / 16.4 / 35.9 | 0.23 / 0.37 / 0.45 | 6.86 / 14.6 / 19.3 | 9.41 / 18.3 / 25.4 |
-| create, 1 connection | 0.11 / 0.18 / 0.20 | 0.11 / 0.15 / 0.17 | 0.03 / 0.04 / 1.02 | 0.04 / 0.06 / 1.32 | 0.03 / 0.03 / 0.04 | 0.23 / 0.28 / 0.34 | 0.92 / 1.13 / 1.21 |
-| batch create (20) | 3.60 / 9.55 / 27.3 | 18.4 / 68.3 / 109 | 2.35 / 10.1 / 12.5 | 4.09 / 24.8 / 78.6 | 0.83 / 1.92 / 2.85 | 12.4 / 27.9 / 38.3 | 26.2 / 46.6 / 61.8 |
-| merge | 1.76 / 2.15 / 2.50 | 2.44 / 4.10 / 4.78 | 0.46 / 0.86 / 1.06 | 0.54 / 1.15 / 1.43 | 0.38 / 0.63 / 0.76 | 7.35 / 11.9 / 15.2 | 8.95 / 17.0 / 22.9 |
-| `PATCH` | 2.73 / 3.20 / 3.48 | 3.56 / 5.98 / 6.70 | 0.32 / 0.56 / 0.69 | 0.36 / 0.76 / 0.94 | 0.26 / 0.45 / 0.54 | 7.25 / 11.8 / 14.7 | 8.63 / 16.6 / 22.8 |
-| `PATCH`, 1 connection | 0.24 / 0.29 / 0.31 | 0.28 / 0.33 / 0.37 | 0.02 / 0.03 / 0.03 | 0.03 / 0.03 / 0.03 | 0.02 / 0.02 / 0.03 | 0.28 / 0.29 / 0.32 | 1.04 / 1.09 / 1.19 |
-| batch update (20) | 15.3 / 17.8 / 19.1 | 21.5 / 28.9 / 32.8 | 1.32 / 1.83 / 2.51 | 1.95 / 2.97 / 3.97 | 1.17 / 1.37 / 1.50 | 18.6 / 31.4 / 39.3 | 21.7 / 40.9 / 53.8 |
-| `DELETE` | 1.65 / 1.98 / 2.49 | 1.94 / 3.42 / 4.33 | 0.19 / 0.37 / 0.45 | 0.23 / 0.40 / 0.47 | 0.17 / 0.37 / 0.46 | 2.46 / 3.91 / 5.37 | 5.09 / 8.93 / 12.0 |
-| batch delete (20) | 5.71 / 13.3 / 15.9 | 6.93 / 14.8 / 19.2 | 0.66 / 0.86 / 0.96 | 0.92 / 1.34 / 1.49 | 0.57 / 0.80 / 1.18 | 13.7 / 27.0 / 35.9 | 16.5 / 38.1 / 75.2 |
-| `GET /entities/{id}` | 0.86 / 1.11 / 1.33 | 0.92 / 1.21 / 1.48 | 0.10 / 0.17 / 0.18 | 0.09 / 0.13 / 0.14 | 0.10 / 0.16 / 0.17 | 1.47 / 2.79 / 4.11 | 1.48 / 2.84 / 4.18 |
-| query, `limit=20` | 1.98 / 2.76 / 3.36 | 2.07 / 3.00 / 3.66 | 0.63 / 1.16 / 1.17 | 0.54 / 0.93 / 0.94 | 0.60 / 1.06 / 1.08 | 7.94 / 17.2 / 21.7 | 8.01 / 17.5 / 22.4 |
+| create | 0.95 / 1.38 / 2.42 | 1.42 / 12.3 / 23.0 | 0.26 / 1.71 / 2.28 | 0.45 / 2.03 / 17.4 | 0.21 / 0.34 / 0.53 | 7.09 / 13.8 / 18.3 | 9.46 / 20.1 / 25.6 |
+| create, 1 connection | 0.10 / 0.15 / 0.19 | 0.11 / 0.14 / 0.17 | 0.03 / 0.04 / 0.81 | 0.04 / 0.06 / 0.85 | 0.03 / 0.03 / 0.04 | 0.20 / 0.29 / 0.32 | 0.85 / 1.10 / 1.16 |
+| batch create (20) | 3.57 / 9.73 / 30.4 | 16.8 / 66.7 / 90.8 | 2.01 / 4.25 / 6.00 | 4.19 / 12.4 / 70.4 | 0.82 / 1.68 / 2.75 | 12.1 / 24.3 / 32.6 | 27.6 / 50.6 / 68.1 |
+| merge | 1.51 / 1.93 / 2.22 | 2.16 / 3.31 / 3.86 | 0.42 / 0.98 / 1.15 | 0.62 / 1.02 / 1.25 | 0.37 / 0.57 / 0.67 | 7.52 / 12.1 / 15.6 | 9.10 / 17.1 / 23.3 |
+| `PATCH` | 1.87 / 2.32 / 2.62 | 2.89 / 4.92 / 5.89 | 0.29 / 0.60 / 2.04 | 0.35 / 0.97 / 1.47 | 0.25 / 0.39 / 0.45 | 7.34 / 12.0 / 15.6 | 8.66 / 16.4 / 22.7 |
+| `PATCH`, 1 connection | 0.16 / 0.20 / 0.24 | 0.22 / 0.26 / 0.30 | 0.02 / 0.03 / 0.04 | 0.03 / 0.03 / 0.05 | 0.02 / 0.03 / 0.03 | 0.24 / 0.27 / 0.34 | 0.97 / 1.03 / 1.16 |
+| batch update (20) | 12.6 / 15.5 / 17.2 | 16.1 / 22.6 / 26.1 | 1.36 / 5.49 / 9.09 | 2.27 / 6.16 / 9.84 | 1.10 / 1.32 / 1.54 | 18.6 / 32.1 / 40.1 | 21.2 / 39.6 / 50.9 |
+| `DELETE` | 1.37 / 1.77 / 2.42 | 1.71 / 2.70 / 3.37 | 0.17 / 0.37 / 0.45 | 0.20 / 0.40 / 0.47 | 0.16 / 0.35 / 0.43 | 2.36 / 3.83 / 5.20 | 5.14 / 8.82 / 10.3 |
+| batch delete (20) | 5.60 / 9.86 / 13.1 | 6.66 / 11.6 / 14.9 | 0.48 / 0.64 / 0.75 | 0.78 / 0.99 / 1.11 | 0.36 / 0.55 / 0.69 | 14.1 / 26.1 / 33.3 | 16.2 / 32.6 / 42.1 |
+| `GET /entities/{id}` | 0.66 / 1.29 / 1.67 | 0.67 / 1.28 / 1.67 | 0.09 / 0.16 / 0.18 | 0.09 / 0.14 / 0.22 | 0.10 / 0.15 / 0.99 | 1.45 / 2.63 / 3.77 | 1.46 / 2.64 / 3.75 |
+| query, `limit=20` | 1.77 / 2.90 / 3.52 | 1.83 / 3.10 / 3.87 | 0.61 / 0.84 / 0.86 | 0.46 / 1.33 / 1.38 | 0.56 / 0.84 / 0.87 | 8.21 / 15.3 / 19.6 | 8.17 / 15.1 / 18.5 |
 
-Eight physical cores for the whole deployment - the broker, and the databases it needs (mongod 8.2 and
-PostgreSQL 16 + TimescaleDB as containers on the host network - no port mapping - pinned to the same
-cores); the load generator on the other eight, standing in for clients. 50 connections unless said,
-median of 3 × 5 s, `test/perf/perfRun.sh`, AMD Ryzen 9 8940HX, 2026-10-05 - the column coraine +
-MongoDB + TimescaleDB 2026-10-21, its history written by the writers (`--troeWriters`, 8); the reads,
-which no history touches, came out 3-6 % apart across the two dates. coraine a PGO release,
-corDB on disk with `--dbDir`, its log memory-mapped: a write's record is in the kernel before the
-response, so a broker that dies loses nothing it acknowledged, and a machine that dies at most the
-last 100 ms - MongoDB's default. Orion-LD 1.15.0-next, its release build (`-O3`), `-mongocOnly`.
+Eight physical cores for the whole deployment - the broker, and the databases it needs (mongod 9.0.8 and
+PostgreSQL 16.14 + TimescaleDB 2.29.2 as containers on the host network - no port mapping - pinned to the
+same cores); the load generator on the other eight, standing in for clients. 50 connections unless said,
+median of 3 × 5 s, `test/perf/perfRun.sh`, AMD Ryzen 9 8940HX, 2026-12-05 00:39-02:40, one run per
+column, in the order of the columns. coraine `main` `46c2a0ad`, a PGO release with libmicrohttpd; the
+history in TimescaleDB written by 8 writers (`--troeWriters 8`); corDB on disk with `--dbDir`, its log
+memory-mapped: a write's record is in the kernel before the response, so a broker that dies loses nothing
+it acknowledged, and a machine that dies at most the last 100 ms - MongoDB's default. Orion-LD
+1.15.0-next (`5665658a`), its release build (`-O3`), `-mongocOnly`, against the same mongod; with
+`-troe`, against the same PostgreSQL. The scenarios that wrote history wrote it: 2 407 146 rows in
+coraine's TimescaleDB database after its last scenario, 519 856 in Orion-LD's.
 
-- **History is where it shows.** In a database server it costs a write 1-80 % (coraine + MongoDB +
-  TimescaleDB: create 43 811 → 25 605, batch create (20) 12 070 → 2 463; Orion-LD + PostgreSQL 14-75 %);
-  in corDB 4-43 %, and coraine with corDB and its history outruns MongoDB without any on every write but
-  batch create (20) - and MongoDB + TimescaleDB 2.8-11×.
-- **Against Orion-LD with its history**: coraine with corDB and its history is 4.4-38× on every row,
+**Where the eight cores went**, coraine + MongoDB, broker + mongod, in cores: query, `limit=20`
+5.1 + 2.9; `GET /entities/{id}` 4.7 + 3.1; `PATCH` 3.3 + 4.7; batch update (20) 2.5 + 5.4 - on the writes
+MongoDB takes more of the machine than the broker.
+
+- **History is where it shows.** In a database server it costs a write 6-80 % (coraine +
+  MongoDB + TimescaleDB: create 49 226 → 27 938, batch create (20)
+  12 380 → 2 481; Orion-LD + PostgreSQL 13-76 %); in corDB
+  6-65 %, and coraine with corDB and its history outruns MongoDB without any on every write
+  but batch create (20) - and MongoDB + TimescaleDB 2.6-8.6×.
+- **Against Orion-LD with its history**: coraine with corDB and its history is 4.8-34× on every row,
   reads included.
-- **Persistence costs little:** ramDB, no disk at all, is 1.0-1.7× corDB on disk; 3.7× on batch
+- **Persistence costs little:** ramDB, no disk at all, is 1.0-1.6× corDB on disk; 2.2× on batch
   create, which grows the store fastest and so snapshots most.
-- **Reads** do not touch history in any configuration. corDB answers a retrieve 8.7× MongoDB's rate,
-  481 812 a second at a p99 of 0.18 ms.
-- **The tails of a write** follow the throughput: p99 of a batch update 3.97 ms (corDB + history) against
-  32.8 ms (MongoDB + TimescaleDB).
+- **Reads** do not touch history in any configuration. corDB answers a retrieve
+  7.1× MongoDB's rate, 483 455 a second at a p99 of 0.18 ms.
+- **The tails of a write** follow the throughput: p99 of a batch update 9.84 ms (corDB + history)
+  against 26.1 ms (MongoDB + TimescaleDB).
 
 ### TimescaleDB: the write path
 
@@ -1854,51 +1793,6 @@ MongoDB 8.2.12 local, the database dropped before each run; the create rows a ru
 | create, with `speed` | 58 874 | 56 426 | -4.2 % | 16.99 -> 17.72 (+0.74) |
 
 The p50 of `q=speed==1234`: 3.85 s -> 8.6 ms.
-
-### mongoc: every scenario, 2026-10-08
-
-`test/perf/perfRun.sh mongoc` on `main` `6493d6c2` (with the `{type, createdAt, _id}` index), three runs
-(2026-10-08 23:21 - 2026-10-09 00:08, between them the runs of the commit before - above):
-
-| | |
-|---|---|
-| Build | `make release`, every library release (no `COR_T_ON` marker in the broker or `mongoc.so`), no PGO, libmicrohttpd |
-| Machine | AMD Ryzen 9 8940HX, governor `powersave`, idle states deep |
-| MongoDB | 8.2.12 in a container (`mongo:8.2`) through a port mapping (`-p 27017:27017`), not pinned |
-| Load | `PERF_BROKER_CORES=2` (broker on CPUs 0-1, wrk on 2-15), `PERF_DURATION=4s`, `PERF_REPEATS=3`; the delete scenarios' wrk ceiling cut from 60 s to 3 s as in "The request arena's sizes" |
-
-Requests/s; the spread is (largest - smallest) / mean of the three:
-
-| scenario | run 1 | run 2 | run 3 | spread | p99 ms, runs 1 / 2 / 3 |
-|---|---:|---:|---:|---:|---:|
-| query `limit=1`, c50 | 27 106 | 28 446 | 29 033 | 6.8 % | 3.75 / 3.62 / 3.18 |
-| query `limit=20`, c50 | 11 264 | 11 416 | 11 438 | 1.5 % | 7.33 / 7.17 / 6.86 |
-| query `limit=20`, c200 | 10 822 | 11 353 | 11 405 | 5.2 % | 21.96 / 20.81 / 21.25 |
-| query `limit=100`, c50 | 3 088 | 3 193 | 3 230 | 4.5 % | 35.28 / 27.17 / 36.34 |
-| `GET /entities/{id}`, c50 | 33 741 | 35 531 | 35 721 | 5.7 % | 3.62 / 3.25 / 3.21 |
-| `PATCH .../attrs`, c50 | 17 266 | 18 335 | 18 199 | 6.0 % | 4.14 / 3.83 / 3.88 |
-| `PATCH .../attrs`, c1 | 3 178 | 3 182 | 3 468 | 8.9 % | 2.03 / 0.99 / 0.67 |
-| merge, c50 | 21 426 | 22 665 | 22 987 | 7.0 % | 3.87 / 3.50 / 3.99 |
-| batch update (20), c50 | 1 551 | 1 649 | 1 707 | 9.5 % | 44.49 / 33.98 / 32.89 |
-| create, c50 | 30 825 | 33 287 | 33 651 | 8.7 % | 4.14 / 4.13 / 3.68 |
-| create, c1 | 6 808 | 7 410 | 7 410 | 8.4 % | 1.75 / 1.10 / 0.26 |
-| batch create (20), c50 | 6 005 | 6 222 | 6 682 | 10.7 % | 26.91 / 53.19 / 40.31 |
-| `DELETE`, c50 | 23 421 | 25 563 | 26 005 | 10.3 % | 6.50 / 4.64 / 4.52 |
-| batch delete (20), c50 | 3 091 | 3 165 | 3 251 | 5.0 % | 24.55 / 26.45 / 25.32 |
-| `PATCH`, 1 subscriber, c50 | 11 051 | 11 721 | 11 873 | 7.1 % | 9.28 / 9.07 / 7.10 |
-| `PATCH`, ~210 subscriptions, c50 | 10 871 | 11 277 | 11 357 | 4.4 % | 8.70 / 8.26 / 7.95 |
-| 100 000 entities, 1 % type: `limit=20` | 11 377 | 11 369 | 11 499 | 1.1 % | 7.06 / 6.95 / 6.92 |
-| 100 000, 1 %: `limit=100` | 3 157 | 3 177 | 3 200 | 1.4 % | 28.00 / 29.10 / 34.09 |
-| 100 000, 1 %: `limit=20&offset=500` | 3 653 | 3 928 | 3 910 | 7.2 % | 20.20 / 20.09 / 20.07 |
-| 300 000 entities, 1 % type: `limit=20` | 11 383 | 11 495 | 11 426 | 1.0 % | 6.93 / 7.07 / 7.76 |
-| 300 000, 1 %: `limit=20&offset=1000` | 1 953 | 1 960 | 1 750 | 11.1 % | 34.22 / 32.98 / 39.03 |
-| 300 000, 0.1 % type: `limit=20` | 11 219 | 11 491 | 11 265 | 2.4 % | 7.00 / 7.07 / 6.95 |
-| 300 000, 0.1 %: `limit=20&offset=200` | 6 649 | 7 022 | 6 801 | 5.5 % | 10.92 / 10.87 / 11.12 |
-
-Two broker cores and an unpinned MongoDB behind a port mapping: not the conditions of the per-core
-tables above (one core, PGO, MongoDB on the host network and pinned), and not to be compared with them.
-One run of the commit before, in this session, ended at the delete pool's fill (`curl` exit 52, an empty
-reply) and was run again; the runs of `main` did not.
 
 ### What automatic EntityMaps cost
 

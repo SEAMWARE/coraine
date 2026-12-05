@@ -431,14 +431,46 @@ wrkRun() {                      # wrkRun <label> <wrk args...>  -> "<requests/s>
     END { if (p99x != "") p99 = p99x; printf "%.0f %.0f %.0f %.0f", rps, p99, p50, p95 }'
 }
 
+#
+# PERF_CPU_LOG - a file: for every measured scenario, one line with the CPU the broker and the database
+# used over its timed repeats, as cores busy (CPU seconds / wall seconds):
+#
+#   <label> broker <cores> db <cores> wall <seconds>
+#
+# "What the database costs" divides the two: the cores of deployment behind one saturated broker core.
+# The broker's CPU from /proc/<pid>/stat; the database's from its container's cgroup (PERF_CPU_CONTAINER,
+# a docker container name - its cpu.stat), "-" without one. Unset: nothing is measured.
+#
+CPU_LOG=${PERF_CPU_LOG:-}
+CPU_CGROUP=
+if [ -n "$CPU_LOG" ] && [ -n "${PERF_CPU_CONTAINER:-}" ]; then
+  CPU_CGROUP=/sys/fs/cgroup/system.slice/docker-$(docker inspect -f '{{.Id}}' "$PERF_CPU_CONTAINER").scope/cpu.stat
+  [ -r "$CPU_CGROUP" ] || { echo "perfRun.sh: no cgroup cpu.stat for container $PERF_CPU_CONTAINER ($CPU_CGROUP)" >&2; exit 1; }
+fi
+cpuMark() {                     # "<broker CPU us> <db CPU us> <wall us>"
+  local b d
+  b=$(awk '{print ($14 + $15) * 1000000 / '"$(getconf CLK_TCK)"'}' "/proc/$brokerPid/stat" 2>/dev/null || echo 0)
+  d=$([ -n "$CPU_CGROUP" ] && awk '/^usage_usec/{print $2}' "$CPU_CGROUP" || echo 0)
+  echo "$b $d $(( $(date +%s%N) / 1000 ))"
+}
+cpuLog() {                      # cpuLog <label> <mark before>
+  [ -n "$CPU_LOG" ] || return 0
+  local now; now=$(cpuMark)
+  awk -v l="$1" -v a="$2" -v z="$now" -v c="$CPU_CGROUP" 'BEGIN {
+    split(a, x, " "); split(z, y, " "); w = y[3] - x[3]
+    printf "%s broker %.3f db %s wall %.1f\n", l, (y[1] - x[1]) / w, (c == "") ? "-" : sprintf("%.3f", (y[2] - x[2]) / w), w / 1000000 }' >> "$CPU_LOG"
+}
+
 # median of REPEATS runs - a single wrk run on a shared runner is a rumour
 measure() {
-  local url="$1" conns="$2" rpsList=() t
+  local url="$1" conns="$2" rpsList=() t mark
   t=$(wrkThreads "$conns")
   wrkRun "warmup $url" "${loadPin[@]}" wrk "${authH[@]}" --latency -t"$t" -c"$conns" -d2s -s "$SCRIPTDIR/latency.lua" "$url" > /dev/null
+  [ -z "$CPU_LOG" ] || mark=$(cpuMark)
   for _ in $(seq 1 "$REPEATS"); do
     rpsList+=( "$(wrkRun "-t$t -c$conns $url" "${loadPin[@]}" wrk "${authH[@]}" --latency -t"$t" -c"$conns" -d"$DURATION" -s "$SCRIPTDIR/latency.lua" "$url")" )
   done
+  cpuLog "-c$conns ${url#*/ngsi-ld/v1}" "${mark:-}"
   median "-t$t -c$conns $url" "${rpsList[@]}"
 }
 
@@ -450,12 +482,14 @@ measure() {
 # no way to say "PATCH, with this body".
 #
 measureScript() {
-  local script="$1" conns="$2" rpsList=() t
+  local script="$1" conns="$2" rpsList=() t mark
   t=$(wrkThreads "$conns")
   PERF_ENTITIES="$ENTITIES" PERF_BATCH="${PERF_BATCH:-20}" wrkRun "warmup $(basename "$script")" "${loadPin[@]}" wrk "${authH[@]}" --latency -t"$t" -c"$conns" -d2s -s "$script" "http://localhost:$LOAD_PORT" > /dev/null
+  [ -z "$CPU_LOG" ] || mark=$(cpuMark)
   for _ in $(seq 1 "$REPEATS"); do
     rpsList+=( "$(PERF_ENTITIES="$ENTITIES" PERF_BATCH="${PERF_BATCH:-20}" wrkRun "-t$t -c$conns -s $(basename "$script")" "${loadPin[@]}" wrk "${authH[@]}" --latency -t"$t" -c"$conns" -d"$DURATION" -s "$script" "http://localhost:$LOAD_PORT")" )
   done
+  cpuLog "-c$conns $(basename "$script")" "${mark:-}"
   median "-t$t -c$conns -s $(basename "$script")" "${rpsList[@]}"
 }
 

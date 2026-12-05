@@ -129,7 +129,7 @@ It is read from the command line only: `CORAINE_VERSION` is listed by `-U`, and 
 nothing - the broker starts.
 
     coraine -V
-    # coraine 0.8.0
+    # coraine 0.9.0
     # features: SUBSCRIPTIONS=1 REGISTRATIONS=1 GEOQ=1 ... ICU_COLLATION=0 ...
     # httpServer: mhd
     # httpServers: mhd
@@ -1310,7 +1310,7 @@ tenant waits for every row queued before it.
 
 It changes nothing with `--troe corDB` (the store records the history at the write itself, under its
 lock) or `--troe none`. Cost with `timescale`: 1-6 % fewer writes a second
-([Performance](performance.md#-troesync-handed-over-before-the-response)).
+([Performance](performance.md#--troesync-handed-over-before-the-response)).
 
     coraine --database corDB --troe timescale --troeSync
 

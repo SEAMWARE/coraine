@@ -27,7 +27,7 @@ startup as shared libraries:
 The core broker speaks NGSI-LD; the plugins decide *where data lives*, *what extra
 endpoints exist* and *how the broker talks to the world*.
 
-- **Product version:** 0.8 (0.8.0, 2026-11-27) — see the [release notes](https://github.com/SEAMWARE/coraine/releases)
+- **Product version:** 0.9 (0.9.0, 2026-12-05) — see the [release notes](https://github.com/SEAMWARE/coraine/releases)
   and the [changelog](CHANGELOG.md)
 - **Spec:** ETSI GS CIM 009 v1.9.1 (NGSI-LD) — fully implemented
 - **Language / build:** C, CMake (wrapped by a convenience `makefile`)
@@ -78,7 +78,7 @@ broker answers NGSI-LD on port 1026 (or install the Debian package - [Install wi
 
 ```sh
 docker run --rm -p 1026:1026 \
-    quay.io/seamware/coraine:0.8.0 --database corDB
+    quay.io/seamware/coraine:0.9.0 --database corDB
 ```
 
 Then, from another terminal — create an entity and read it back:
@@ -186,17 +186,17 @@ physical core and the load generator kept off it.
 
 | Build | Disk added | RAM idle | RAM · 100 k entities | Start-up | req/s per core | entities/s per core |
 |-------|-----------:|---------:|---------------------:|---------:|---------------:|--------------------:|
-| `corHttp` + `corDB` | **4.8 MiB** | 17 MiB | 354 MiB | 12 ms | **14 074** | **281 480** |
-| `corHttp` + `mongoc` | 11.6 MiB | 24 MiB | 45 MiB *+ mongod* | 31 ms | 6 914 | 138 280 |
-| libmicrohttpd + `corDB` | 12.6 MiB | **13 MiB** | 358 MiB | **9 ms** | 13 976 | 279 520 |
-| libmicrohttpd + `mongoc` | 19.3 MiB | 20 MiB | 68 MiB *+ mongod* | 26 ms | 7 248 | 144 960 |
+| `corHttp` + `corDB` | **4.8 MiB** | 17 MiB | 354 MiB | **6.7 ms** | **14 029** | **280 580** |
+| `corHttp` + `mongoc` | 11.6 MiB | 24 MiB | 45 MiB *+ mongod* | 13.5 ms | 6 800 | 136 000 |
+| libmicrohttpd + `corDB` | 12.6 MiB | **13 MiB** | 358 MiB | 8.2 ms | 13 991 | 279 820 |
+| libmicrohttpd + `mongoc` | 19.3 MiB | 20 MiB | 68 MiB *+ mongod* | 15.4 ms | 7 151 | 143 020 |
 
 <sub>AMD Ryzen 9 8940HX laptop, 16 physical cores, Ubuntu 26.04, release build,
 `COR_FEATURE_ICU_COLLATION=OFF`. `GET /entities?type=Vehicle&limit=20`, 20
 entities per response. **Disk added** counts only what a bare `ubuntu:26.04`
 does not already carry (2026-10-21). `mongod` adds 1.02–1.15 GiB resident and cores of its
-own; `corDB` adds nothing. Rates: all four 2026-11-19 (`main`, PGO release, `corDB` on disk with
-`--dbDir`, MongoDB 8.2 on the host network), the other columns 2026-09-16. Measured **natively** - in a container see below.</sub>
+own; `corDB` adds nothing. Start-up and rates: all four 2026-12-04/05 (`main`, PGO release, `corDB` on
+disk with `--dbDir`, MongoDB 9.0 on the host network), the RAM columns 2026-09-16. Measured **natively** - in a container see below.</sub>
 
 Six things worth taking from that table:
 
@@ -209,25 +209,25 @@ Six things worth taking from that table:
   `corRest`, `corJsonld`, `corTree`, `corAlloc` and the rest are *in* that binary.
 - **`--database corDB --dbDir <dir> --troe corDB` needs no other service at all** —
   the store and its temporal history on disk, in the same process. On eight cores
-  the history costs a write 4-43 % (PATCH: 120 379/s against 145 664 without it);
-  in TimescaleDB it costs coraine + MongoDB 1-80 % (PATCH: 13 215/s against 17 486).
-- **The page size is the claim.** 13 976 requests/s per core at `limit=20` is
-  **279 520 entities/s per core**; at `limit=1` it is 84 634 of each; at
-  `limit=100` it is **312 600 entities/s**. A requests/s figure without the
+  the history costs a write 6-65 % (PATCH: 123 859/s against 153 363 without it);
+  in TimescaleDB it costs coraine + MongoDB 6-80 % (PATCH: 16 044/s against 25 570).
+- **The page size is the claim.** 13 991 requests/s per core at `limit=20` is
+  **279 820 entities/s per core**; at `limit=1` it is 80 191 of each; at
+  `limit=100` it is **307 500 entities/s**. A requests/s figure without the
   response size beside it means nothing.
 - **Batching is worth two to four times per entity.** A `PATCH` one at a time
-  is 101 528 entities/s per core; twenty per request is 202 880. Creates:
-  59 954 against 122 340. Deletes: 129 873 against **471 840** (`corDB` on
-  disk, `--dbDir`, 2026-11-19).
+  is 96 935 entities/s per core; twenty per request is 198 580. Creates:
+  56 708 against 120 660. Deletes: 119 462 against **468 300** (`corDB` on
+  disk, `--dbDir`, 2026-12-04).
 - **In a container it depends on the network setup.** With `--net=host` there
   is no measurable difference. With a port mapping (`docker run -p`, the usual
   way) expect **5-15% less**, and up to **30% less for a single client** waiting
   on each answer - the mapped port is one more hop per request.
-- **The database is the bill.** One broker core doing batch updates through
-  MongoDB needs **four mongod cores behind it** before MongoDB stops being the
-  limit — five cores of machine to do what `corDB` does on one. On eight cores
-  shared by everything a configuration needs, `corDB` on disk serves 145 664
-  PATCH/s and `mongoc` 17 486 (2026-10-05).
+- **The database is the bill.** One broker core doing writes through MongoDB
+  needs **two mongod cores behind it** before MongoDB stops being the limit —
+  three cores of machine to do what `corDB` does on one, for a seventh of its
+  PATCHes. On eight cores shared by everything a configuration needs, `corDB`
+  on disk serves 153 363 PATCH/s and `mongoc` 25 570 (MongoDB 9.0, 2026-12-05).
 
 📊 **[Performance and footprint](doc/performance.md)** has the rest: what is
 inside the binary, the smallest build, the per-client latency curve, what MongoDB costs in cores
