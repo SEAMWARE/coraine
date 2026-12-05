@@ -461,12 +461,12 @@ Content-Length: 171
 HTTP/1.1 400 Bad Request
 Date: REGEX(.*)
 Content-Type: application/json
-Content-Length: 172
+Content-Length: 165
 
 {
-  "detail": "an empty object is not valid NGSI-LD input",
+  "detail": "'entities[].type' is mandatory",
   "status": 400,
-  "title": "Empty Structure",
+  "title": "Invalid Subscription",
   "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
 }
 
@@ -573,12 +573,12 @@ Content-Length: 163
 HTTP/1.1 400 Bad Request
 Date: REGEX(.*)
 Content-Type: application/json
-Content-Length: 172
+Content-Length: 168
 
 {
-  "detail": "an empty object is not valid NGSI-LD input",
+  "detail": "'notification.endpoint' must not be empty",
   "status": 400,
-  "title": "Empty Structure",
+  "title": "Empty Object",
   "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
 }
 
@@ -589,12 +589,12 @@ Content-Length: 172
 HTTP/1.1 400 Bad Request
 Date: REGEX(.*)
 Content-Type: application/json
-Content-Length: 172
+Content-Length: 159
 
 {
-  "detail": "an empty object is not valid NGSI-LD input",
+  "detail": "'notification' must not be empty",
   "status": 400,
-  "title": "Empty Structure",
+  "title": "Empty Object",
   "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
 }
 

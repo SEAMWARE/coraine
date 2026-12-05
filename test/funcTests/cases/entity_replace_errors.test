@@ -276,12 +276,12 @@ Content-Length: 165
 HTTP/1.1 400 Bad Request
 Date: REGEX(.*)
 Content-Type: application/json
-Content-Length: 172
+Content-Length: 174
 
 {
-  "detail": "an empty object is not valid NGSI-LD input",
+  "detail": "Entity 'id' is mandatory for ReplaceEntity",
   "status": 400,
-  "title": "Empty Structure",
+  "title": "Missing Entity Id",
   "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
 }
 

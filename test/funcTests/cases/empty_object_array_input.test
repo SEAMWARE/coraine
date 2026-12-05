@@ -5,15 +5,15 @@
 #
 # Copyright 2026 Seamware
 #
-# An empty object {} or empty array [] is valid JSON but carries no NGSI-LD
-# content, so it is rejected (400) anywhere in an incoming write body — the
-# whole body, a batch array, or a nested attribute value. The check runs on the
-# raw tree BEFORE JSON-LD expansion (which would otherwise silently drop the
-# empty object, like it drops null). A JsonProperty's `json` value is exempt
-# (opaque raw JSON — an empty {} / [] there is legitimate).
+# An empty array [] is valid JSON but no value in NGSI-LD - as JSON null is none - so it is rejected (400)
+# anywhere in an incoming write body: the whole body, a batch array, a nested attribute value. The check
+# runs on the raw tree, before the JSON-LD expansion, and knows no NGSI-LD. An empty object {} is admitted
+# there (JSON-LD takes it): as an attribute's value, at any depth, it is stored and returned as sent; as a
+# whole body it is an entity without id, refused by the entity's own check. A JsonProperty's `json` is
+# exempt from the empty-array rule (opaque raw JSON).
 #
 --NAME--
-Empty object / array rejected anywhere in incoming write body (json exempt)
+Empty array rejected anywhere in an incoming write body, an empty object a value (json exempt)
 
 --TAGS--
 validation
@@ -24,8 +24,8 @@ coraineStart
 
 --RUN--
 
-echo "01. Whole body is {} — 400"
-echo "=========================="
+echo "01. Whole body is {} — 400, no entity id"
+echo "=========================================="
 corCurl --url /ngsi-ld/v1/entities --payload '{}'
 echo
 echo
@@ -45,9 +45,37 @@ echo
 echo
 
 
-echo "04. Nested empty Property value {} — 400"
-echo "========================================"
+echo "04. Empty Property value {} — 201, an empty object is a value"
+echo "============================================================="
 corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:ngsi-ld:E1","type":"T","P":{"type":"Property","value":{}}}'
+echo
+echo
+
+
+echo "04b. An empty object inside a Property value - 201"
+echo "=================================================="
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:ngsi-ld:E3","type":"T","P":{"type":"Property","value":{"a":{},"b":{"c":{}},"d":1}}}'
+echo
+echo
+
+
+echo "04c. GET E1 and E3 - the empty objects as sent"
+echo "=============================================="
+corCurl --url '/ngsi-ld/v1/entities?type=T&id=urn:ngsi-ld:E1,urn:ngsi-ld:E3'
+echo
+echo
+
+
+echo "04d. PATCH E3's attribute with an empty object inside - 204"
+echo "==========================================================="
+corCurl --url /ngsi-ld/v1/entities/urn:ngsi-ld:E3/attrs -X PATCH --payload '{"P":{"type":"Property","value":{"a":{},"d":2}}}'
+echo
+echo
+
+
+echo "04e. GET E3 - as patched"
+echo "========================"
+corCurl --url /ngsi-ld/v1/entities/urn:ngsi-ld:E3
 echo
 echo
 
@@ -81,17 +109,17 @@ echo
 
 
 --EXPECT--
-01. Whole body is {} — 400
-==========================
+01. Whole body is {} — 400, no entity id
+==========================================
 HTTP/1.1 400 Bad Request
 Date: REGEX(.*)
 Content-Type: application/json
-Content-Length: 172
+Content-Length: 173
 
 {
-  "detail": "an empty object is not valid NGSI-LD input",
+  "detail": "Entity 'id' is mandatory for CreateEntity",
   "status": 400,
-  "title": "Empty Structure",
+  "title": "Missing Entity Id",
   "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
 }
 
@@ -129,18 +157,87 @@ Content-Length: 171
 
 
 
-04. Nested empty Property value {} — 400
-========================================
-HTTP/1.1 400 Bad Request
+04. Empty Property value {} — 201, an empty object is a value
+=============================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/entities/urn:ngsi-ld:E1
+Content-Length: 0
+
+
+
+
+04b. An empty object inside a Property value - 201
+==================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/entities/urn:ngsi-ld:E3
+Content-Length: 0
+
+
+
+
+04c. GET E1 and E3 - the empty objects as sent
+==============================================
+HTTP/1.1 200 OK
 Date: REGEX(.*)
 Content-Type: application/json
-Content-Length: 172
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 316
+
+[
+  {
+    "P": {
+      "type": "Property",
+      "value": {}
+    },
+    "id": "urn:ngsi-ld:E1",
+    "type": "T"
+  },
+  {
+    "P": {
+      "type": "Property",
+      "value": {
+        "a": {},
+        "b": {
+          "c": {}
+        },
+        "d": 1
+      }
+    },
+    "id": "urn:ngsi-ld:E3",
+    "type": "T"
+  }
+]
+
+
+
+04d. PATCH E3's attribute with an empty object inside - 204
+===========================================================
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+
+
+04e. GET E3 - as patched
+========================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 131
 
 {
-  "detail": "an empty object is not valid NGSI-LD input",
-  "status": 400,
-  "title": "Empty Structure",
-  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+  "P": {
+    "type": "Property",
+    "value": {
+      "a": {},
+      "d": 2
+    }
+  },
+  "id": "urn:ngsi-ld:E3",
+  "type": "T"
 }
 
 

@@ -269,12 +269,12 @@ Content-Length: 181
 HTTP/1.1 400 Bad Request
 Date: REGEX(.*)
 Content-Type: application/json
-Content-Length: 172
+Content-Length: 142
 
 {
-  "detail": "an empty object is not valid NGSI-LD input",
+  "detail": "type",
   "status": 400,
-  "title": "Empty Structure",
+  "title": "Mandatory field missing",
   "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
 }
 
@@ -349,12 +349,12 @@ Content-Length: 153
 HTTP/1.1 400 Bad Request
 Date: REGEX(.*)
 Content-Type: application/json
-Content-Length: 172
+Content-Length: 142
 
 {
-  "detail": "an empty object is not valid NGSI-LD input",
+  "detail": "type",
   "status": 400,
-  "title": "Empty Structure",
+  "title": "Mandatory field missing",
   "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
 }
 
