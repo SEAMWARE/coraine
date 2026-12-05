@@ -1310,7 +1310,7 @@ tenant waits for every row queued before it.
 
 It changes nothing with `--troe corDB` (the store records the history at the write itself, under its
 lock) or `--troe none`. Cost with `timescale`: 1-6 % fewer writes a second
-([Performance](performance.md#-troesync-handed-over-before-the-response)).
+([Performance](performance.md#--troesync-handed-over-before-the-response)).
 
     coraine --database corDB --troe timescale --troeSync
 

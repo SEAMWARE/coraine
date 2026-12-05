@@ -212,6 +212,11 @@ retrieve serves it without the query. And 12 fixes.
   which refuse to start and on which kernels, and that a host's kernel upgrade can stop a running `mongo:8.0`.
 - Performance: the timepoint query of a type on `--troe mongoc`, before and after it rebuilt only its page - a page
   of 20 of 1 000 entities 2 662 -> 19 ms (MongoDB 9.0.8), and what a dense series still costs (139 ms an entity).
+- Performance measured again for 0.9.0, on MongoDB 9.0: start-up, every `perfRun.sh` scenario on all four builds, the
+  writes and batching, the three-broker chain, core scaling, the cores a deployment needs with `mongoc` (now measured,
+  the broker's and mongod's CPU per scenario) and how many mongod needs (two for writes, from four), and the eight-core
+  tables with Orion-LD. The tables they replace are in the history. `perfRun.sh`: `PERF_CPU_LOG` and
+  `PERF_CPU_CONTAINER` log those CPU figures.
 
 ---
 
