@@ -977,12 +977,12 @@ Content-Length: 171
 HTTP/1.1 400 Bad Request
 Date: REGEX(.*)
 Content-Type: application/json
-Content-Length: 172
+Content-Length: 211
 
 {
-  "detail": "an empty object is not valid NGSI-LD input",
+  "detail": "'information' element must have at least one of 'entities', 'attributeNames'",
   "status": 400,
-  "title": "Empty Structure",
+  "title": "Invalid Registration",
   "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
 }
 
@@ -1227,12 +1227,12 @@ Content-Length: 175
 HTTP/1.1 400 Bad Request
 Date: REGEX(.*)
 Content-Type: application/json
-Content-Length: 172
+Content-Length: 176
 
 {
-  "detail": "an empty object is not valid NGSI-LD input",
+  "detail": "'information[].entities' must be an array",
   "status": 400,
-  "title": "Empty Structure",
+  "title": "Invalid Registration",
   "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
 }
 

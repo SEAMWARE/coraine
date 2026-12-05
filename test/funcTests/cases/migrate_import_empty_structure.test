@@ -1,0 +1,211 @@
+#
+# FILE            migrate_import_empty_structure.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# coraine-import refuses what the API refuses: an empty array in an entity (no value, as JSON null is none),
+# at any depth of a Property's value - the same 400 reason. An empty object is a value on both paths: an
+# imported one is stored as it was, and written back unchanged through the API. Inside a JsonProperty's json
+# both take {} and [] verbatim. Issue #670.
+#
+# REQUIRE_DB: mongoc corDB
+#
+--NAME--
+Migration import - an empty array refused as the API refuses it, an empty object a value on both
+
+--TAGS--
+migrate
+
+--INIT--
+corDbDrop
+rm -rf /tmp/corTest-migrate-empty
+mkdir -p /tmp/corTest-migrate-empty
+
+--RUN--
+
+#
+# 01. Import a stream: an empty object inside a value, an empty array, an empty value, a JsonProperty holding both, a plain entity
+# 02. Start the broker on the store
+# 03. GET the entities - all but E2, the empty objects as they were
+# 04. PATCH E1's attribute with its imported value, unchanged - 204
+# 05. POST E2's entity through the API - the same 400 the import reported
+# 06. POST an entity whose JsonProperty holds {} and [] through the API - 201
+#
+
+D=/tmp/corTest-migrate-empty
+V=https://uri.etsi.org/ngsi-ld/default-context
+cat > $D/stream.ndjson <<EOF
+{"kind":"header","format":"coraine-migration","version":1,"source":"test"}
+{"kind":"entity","data":{"id":"urn:E1","type":"$V/T","$V/p":{"type":"Property","value":{"$V/a":{},"$V/c":1}}}}
+{"kind":"entity","data":{"id":"urn:E2","type":"$V/T","$V/p":{"type":"Property","value":{"$V/a":[]}}}}
+{"kind":"entity","data":{"id":"urn:E3","type":"$V/T","$V/p":{"type":"Property","value":{}}}}
+{"kind":"entity","data":{"id":"urn:E4","type":"$V/T","$V/j":{"type":"JsonProperty","json":{"a":{},"b":[],"c":1}}}}
+{"kind":"entity","data":{"id":"urn:E5","type":"$V/T","$V/p":{"type":"Property","value":{"$V/c":2}}}}
+EOF
+
+echo "01. Import a stream: an empty object inside a value, an empty array, an empty value, a JsonProperty holding both, a plain entity"
+echo "================================================================================================================================"
+coraineImport --file $D/stream.ndjson
+echo "exit code: $?"
+echo
+echo
+
+
+echo "02. Start the broker on the store"
+echo "================================="
+coraineStart
+echo "started"
+echo
+echo
+
+
+echo "03. GET the entities - all but E2, the empty objects as they were"
+echo "================================================================="
+corCurl --url '/ngsi-ld/v1/entities?type=T'
+echo
+echo
+
+
+echo "04. PATCH E1's attribute with its imported value, unchanged - 204"
+echo "================================================================="
+corCurl --url /ngsi-ld/v1/entities/urn:E1/attrs -X PATCH --payload '{"p": {"type": "Property", "value": {"a": {}, "c": 1}}}'
+echo
+echo
+
+
+echo "05. POST E2's entity through the API - the same 400 the import reported"
+echo "======================================================================="
+payload='{
+  "id": "urn:E2",
+  "type": "T",
+  "p": { "type": "Property", "value": { "a": [] } }
+}'
+corCurl --url /ngsi-ld/v1/entities --payload "$payload"
+echo
+echo
+
+
+echo "06. POST an entity whose JsonProperty holds {} and [] through the API - 201"
+echo "=========================================================================="
+payload='{
+  "id": "urn:E6",
+  "type": "T",
+  "j": { "type": "JsonProperty", "json": { "a": {}, "b": [] } }
+}'
+corCurl --url /ngsi-ld/v1/entities --payload "$payload"
+echo
+echo
+
+
+--EXPECT--
+01. Import a stream: an empty object inside a value, an empty array, an empty value, a JsonProperty holding both, a plain entity
+================================================================================================================================
+/tmp/corTest-migrate-empty/stream.ndjson:3: entity: an empty array is not valid NGSI-LD input
+import of /tmp/corTest-migrate-empty/stream.ndjson:
+  entities                        4 imported,      1 refused
+  subscriptions                   0 imported,      0 refused
+  registrations                   0 imported,      0 refused
+  temporal entity events          0 imported,      0 refused
+  temporal instances              0 imported,      0 refused
+exit code: 1
+
+
+02. Start the broker on the store
+=================================
+started
+
+
+03. GET the entities - all but E2, the empty objects as they were
+=================================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 551
+
+[
+  {
+    "id": "urn:E1",
+    "p": {
+      "type": "Property",
+      "value": {
+        "a": {},
+        "c": 1
+      }
+    },
+    "type": "T"
+  },
+  {
+    "id": "urn:E3",
+    "p": {
+      "type": "Property",
+      "value": {}
+    },
+    "type": "T"
+  },
+  {
+    "id": "urn:E4",
+    "j": {
+      "json": {
+        "a": {},
+        "b": [],
+        "c": 1
+      },
+      "type": "JsonProperty"
+    },
+    "type": "T"
+  },
+  {
+    "id": "urn:E5",
+    "p": {
+      "type": "Property",
+      "value": {
+        "c": 2
+      }
+    },
+    "type": "T"
+  }
+]
+
+
+
+04. PATCH E1's attribute with its imported value, unchanged - 204
+=================================================================
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+
+
+05. POST E2's entity through the API - the same 400 the import reported
+=======================================================================
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 171
+
+{
+  "detail": "an empty array is not valid NGSI-LD input",
+  "status": 400,
+  "title": "Empty Structure",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+
+06. POST an entity whose JsonProperty holds {} and [] through the API - 201
+==========================================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/entities/urn:E6
+Content-Length: 0
+
+
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop
+rm -rf /tmp/corTest-migrate-empty

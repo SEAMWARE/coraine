@@ -350,9 +350,9 @@ Content-Type: application/json
 Content-Length: REGEX(\d+)
 
 {
-  "detail": "an empty object is not valid NGSI-LD input",
+  "detail": "'notification' must not be empty",
   "status": 400,
-  "title": "Empty Structure",
+  "title": "Empty Object",
   "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
 }
 
