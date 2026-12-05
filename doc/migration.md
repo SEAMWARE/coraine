@@ -162,6 +162,22 @@ inside a compound value are the application's own JSON and are not checked.
 An Orion-LD database stores names expanded (core terms short), so the Orion-LD reader writes them as
 they are. A reader for a source that does not expand names expands them itself (below).
 
+## What the API refuses, the import refuses
+
+Every record goes through the checks a request body goes through, before anything else: a member
+named twice in one JSON object, and an **empty object `{}` or empty array `[]`** anywhere in it - an
+entity's Property value at any depth included - refuse the record, with the API's own reason:
+
+```
+stream.ndjson:2: entity: an empty object is not valid NGSI-LD input
+```
+
+An empty array is no value in NGSI-LD (JSON-LD), as JSON null is none, so neither the API nor the
+import stores one. The one exception is a JsonProperty's `json`: JSON taken verbatim, `{}` and `[]`
+included, by both. Orion-LD stored a Property value as it was sent, empty parts included; such an
+entity is refused and has to be fixed in the stream: the empty member left out, or the attribute made
+a JsonProperty if the value is JSON to keep as it is.
+
 ## How the writer writes
 
 `coraine-import` loads the DB and TRoE plugins, brings the stores and the caches the create routines

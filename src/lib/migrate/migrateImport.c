@@ -33,6 +33,7 @@
 #include "corRest/CorRestState.h"                         // corRest
 
 #include "corNgsild/CorNgsild.h"                          // corNgsild
+#include "corNgsild/ldHooks.h"                            // ldRawInputCheck
 
 #include "db/Tenant.h"                                    // Tenant, tenant0, tenantGetOrCreate
 #include "troe/TroeDriver.h"                              // troe
@@ -162,6 +163,13 @@ static bool recordImport(MigrateState* msP, char* line)
     migrateHistoryFlush(msP);
 
   corRest.requestStartTime = nowNs();
+
+  //
+  // The API's structural checks on the raw tree, before anything expands it: no duplicate member, no empty
+  // {} or [] (an empty array is no value, as JSON null is none). What the API refuses, the import refuses
+  //
+  if ((dataP != NULL) && (ldRawInputCheck(dataP, true) == false))
+    return migrateFail(msP, (MigrateKind) kind, "%s", migrateProblem());
 
   switch ((MigrateKind) kind)
   {
