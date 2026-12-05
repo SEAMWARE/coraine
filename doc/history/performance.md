@@ -25,7 +25,7 @@ curve, the database and eight-core sections) is from 2026-09-16 and says so. Not
 here is a vendor estimate or a figure carried over from an earlier version. The
 summary table is in the [README](https://github.com/SEAMWARE/coraine#footprint-and-speed);
 this is the working underneath it. What was tried and dropped, and the regressions
-and how they were found: [history](history/performance.md).
+and how they were found: [history](performance.md).
 
 
 #### Start-up before (2026-09-16; the corHttp note 2026-11-12)
