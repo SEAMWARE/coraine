@@ -214,8 +214,9 @@ Not for a container (the process that detaches is the container's main process) 
 unit of `Type=simple` (the package's) - a unit of `Type=forking` runs it.
 [Installation](installation.md#running-the-broker-foreground-or-daemon-and-where-the-log-goes) has the whole picture.
 
-    coraine --daemon --logTo file --logDir ~/coraine-log --database corDB --dbDir ~/coraine-db
-    grep -- '--daemon: detached' ~/coraine-log/coraine.log      # the pid
+    mkdir -p ~/coraine/log ~/coraine/db && touch ~/coraine/.trackerignore   # see --dbDir: the file indexer
+    coraine --daemon --logTo file --logDir ~/coraine/log --database corDB --dbDir ~/coraine/db
+    grep -- '--daemon: detached' ~/coraine/log/coraine.log      # the pid
 
 ### `--logLines`
 
@@ -1563,6 +1564,12 @@ user can write to, or --database ramDB for a store in RAM only`. An empty `--dbD
 `coraine-import` while a broker runs on it, does not start - `corDB: --dbDir '<dir>' is in use by another process
 (a broker, or coraine-import) - one --dbDir is one process's`, exit code 1. With `--troe corDB` the history is kept here
 too.
+
+The default is outside `$HOME`. **A `--dbDir` of your own under `$HOME` on a desktop: put an empty
+`.trackerignore` in a directory above it** (not in it). A desktop's file indexer (GNOME's `localsearch`) reads
+every snapshot corDB writes under `$HOME`, on the broker's cores: batch update (20) on 8 cores 28 566 requests/s
+at p99 9.04 ms watched, 38 287 at 2.34 ms with the marker. [corDB on disk](installation.md#cordb-on-disk) has
+the details.
 
     coraine --database corDB                     # /var/lib/coraine/db
     coraine --database corDB --dbDir /var/lib/coraine
