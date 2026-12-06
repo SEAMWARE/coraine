@@ -4,6 +4,47 @@ What was tried for speed and dropped, regressions and how they were found, and t
 of the changes behind today's numbers. The numbers as they are now are in
 [Performance and footprint](../performance.md). Newest first.
 
+## 2026-12-06 - batch update reads its entities at once; corDB copies them under its lock
+
+Batch update and batch upsert (`?options=update`) read the entities of a batch one at a time - twenty
+read locks for a batch of twenty. They now read them in one call to the store (`dbEntitiesRetrieve`):
+corDB's bulk retrieve, one read lock, and since `SEAMWARE-cor/corDB#59` the entities are copied under it and
+their inherited system times put back after it, out of the lock. Batch update (20), corDB on disk, 8 cores,
+50 connections, the `--dbDir` skipped by the file indexer:
+
+| build | requests/s | p99 |
+|---|---:|---:|
+| 0.9.1 | 38 290 | 2.34 ms |
+| + one bulk read (coraine only) | 35 400 | 2.16 ms |
+| + the system times put back out of the lock (corDB#59) | **42 480** | **2.08 ms** |
+| + a store lock that spins before it blocks | 48 890 | 3.28 ms |
+
+*(A loop of batch update alone: the broker on CPUs 0-7, `--troe none`, 100 entities of five attributes,
+`wrk` (`batchUpdate.lua`) on CPUs 8-15, 3 × 10 s, two starts of each build, 2026-12-06.)* The bulk read alone gave less throughput and a
+lower p99: corDB's bulk retrieve then held its one lock for all twenty copies, the system times put back
+under it too. The spinning lock was dropped: +15 % throughput on the previous row, but a p99 of 3.28 ms and more
+CPU per request.
+
+`perfRun.sh`, one run each (2026-12-06, 0.9.1 00:59-01:32, the change 01:33-02:06): batch update (20)
+35 258 → **38 292** (p99 3.09 → 2.26 ms), with history 20 940 → **21 638** (p99 4.44 → 4.04 ms); every other
+row within 2.3 %. The eight-core table's corDB-on-disk columns are the change's run.
+
+#### The two corDB-on-disk columns before (0.9.1, 2026-12-06, requests/s)
+
+| | coraine, corDB on disk | coraine, corDB on disk + history |
+|---|---:|---:|
+| create | 153 563 | 93 482 |
+| create, 1 connection | 29 806 | 22 967 |
+| batch create (20) | 23 699 | 8 654 |
+| merge | 103 136 | 75 648 |
+| `PATCH` | 157 239 | 125 116 |
+| `PATCH`, 1 connection | 37 133 | 35 467 |
+| batch update (20) | 35 258 | 20 940 |
+| `DELETE` | 214 401 | 197 063 |
+| batch delete (20) | 88 139 | 58 993 |
+| `GET /entities/{id}` | 470 793 | 474 941 |
+| query, `limit=20` | 85 121 | 86 344 |
+
 ## 2026-12-06 - batch update on corDB on disk: a desktop's file indexer, not the code
 
 The eight-core table of 2026-12-05 had batch update (20), corDB on disk, at 26 531 requests/s and a p99 of
