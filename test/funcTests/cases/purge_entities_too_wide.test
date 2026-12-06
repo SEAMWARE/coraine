@@ -1,0 +1,184 @@
+#
+# FILE            purge_entities_too_wide.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# Purge Entities (DELETE /entities) - TS 104 175 clause 10.2.12.4: at least one of (a) a selector of Entity Types,
+# (b) a list of Attribute names, (c) an NGSI-LD Query, (d) a GeoQuery, (e) local scope - "If none of the above is
+# provided, then an error of type BadRequestData shall be raised (too wide query)". Entity ids, an idPattern or a
+# scopeQ alone are not on the list (ETSI 060_11). drop and keep are lists of Attribute names.
+#
+#   * idPattern only, scopeQ only, id only                 -> 400, nothing purged
+#   * type + attrs                                         -> only the entities with one of those attributes
+#   * id + drop                                            -> that attribute of that entity
+#
+--NAME--
+Purge Entities - too wide without type, attrs, drop, keep, q, a GeoQuery or local; attrs selects
+
+--TAGS--
+purge validation
+
+--INIT--
+corDbDrop
+coraineStart
+
+--RUN--
+
+echo "01. urn:B1 (name, height, scope /CompanyA) and urn:B2 (name)"
+echo "============================================================"
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:B1","type":"Building","scope":"/CompanyA","name":{"type":"Property","value":"B1"},"height":{"type":"Property","value":10}}' | head -1
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:B2","type":"Building","name":{"type":"Property","value":"B2"}}' | head -1
+echo
+echo
+
+
+echo "02. DELETE /entities?idPattern=urn:.* - 400 too wide"
+echo "===================================================="
+corCurl -X DELETE --url '/ngsi-ld/v1/entities?idPattern=urn:.*'
+echo
+echo
+
+
+echo "03. DELETE /entities?scopeQ=/CompanyA/# - 400 too wide"
+echo "======================================================"
+corCurl -X DELETE --url '/ngsi-ld/v1/entities?scopeQ=/CompanyA/%23' | grep -E '^HTTP/|"type": "https://uri.etsi.org/ngsi-ld/errors/'
+echo
+echo
+
+
+echo "04. DELETE /entities?id=urn:B1 - 400 too wide"
+echo "============================================="
+corCurl -X DELETE --url '/ngsi-ld/v1/entities?id=urn:B1' | grep -E '^HTTP/|"type": "https://uri.etsi.org/ngsi-ld/errors/'
+echo
+echo
+
+
+echo "05. Both entities are still there"
+echo "================================="
+corCurl --url '/ngsi-ld/v1/entities?type=Building&options=keyValues&orderBy=id&local=true'
+echo
+echo
+
+
+echo "06. DELETE /entities?type=Building&attrs=height - only urn:B1 has height: it goes, urn:B2 stays"
+echo "=============================================================================================="
+corCurl -X DELETE --url '/ngsi-ld/v1/entities?type=Building&attrs=height'
+corCurl --url '/ngsi-ld/v1/entities?type=Building&options=keyValues&orderBy=id&local=true'
+echo
+echo
+
+
+echo "07. DELETE /entities?id=urn:B2&drop=name - drop is a list of Attribute names: 204, name dropped"
+echo "==============================================================================================="
+corCurl -X DELETE --url '/ngsi-ld/v1/entities?id=urn:B2&drop=name'
+corCurl --url '/ngsi-ld/v1/entities/urn:B2?options=keyValues'
+echo
+echo
+
+
+--EXPECT--
+01. urn:B1 (name, height, scope /CompanyA) and urn:B2 (name)
+============================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+02. DELETE /entities?idPattern=urn:.* - 400 too wide
+====================================================
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 325
+
+{
+  "detail": "Purge Entities requires at least one of 'type', 'attrs', 'drop', 'keep', 'q', a GeoQuery or 'local=true' - entity ids, an idPattern or a scopeQ alone are not enough (§ 10.2.12.4, too wide query)",
+  "status": 400,
+  "title": "Query Too Broad",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+
+03. DELETE /entities?scopeQ=/CompanyA/# - 400 too wide
+======================================================
+HTTP/1.1 400 Bad Request
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+
+
+04. DELETE /entities?id=urn:B1 - 400 too wide
+=============================================
+HTTP/1.1 400 Bad Request
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+
+
+05. Both entities are still there
+=================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 187
+
+[
+  {
+    "height": 10,
+    "id": "urn:B1",
+    "name": "B1",
+    "scope": "/CompanyA",
+    "type": "Building"
+  },
+  {
+    "id": "urn:B2",
+    "name": "B2",
+    "type": "Building"
+  }
+]
+
+
+
+06. DELETE /entities?type=Building&attrs=height - only urn:B1 has height: it goes, urn:B2 stays
+==============================================================================================
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 73
+
+[
+  {
+    "id": "urn:B2",
+    "name": "B2",
+    "type": "Building"
+  }
+]
+
+
+
+07. DELETE /entities?id=urn:B2&drop=name - drop is a list of Attribute names: 204, name dropped
+===============================================================================================
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 43
+
+{
+  "id": "urn:B2",
+  "type": "Building"
+}
+
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop

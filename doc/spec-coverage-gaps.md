@@ -178,12 +178,12 @@ Legend: `[ ]` no test asserts it, `[~]` partially asserted. Tick as covered.
 - [ ] **[10.2.11]** Invalid (unparseable) JSON payload yields InvalidRequest — No test sends unparseable JSON to PUT /attrs/{attrId} to assert 400 InvalidRequest (distinct from BadRequestData).
 - [ ] **[10.2.11]** Exclusive registration not supporting Replace Attribute yields Conflict — No test sets up an exclusive CSR whose operations exclude replaceAttrs and PUTs /attrs/{attrId} to assert 409 Conflict.
 - [ ] **[10.2.11]** Distributed operation error returns 207 Multi-Status with UpdateResult — No test makes a Replace Attribute PUT match a registration that returns an error and asserts a 207 Multi-Status UpdateResult body.
-- [ ] **[10.2.12]** Purge by id pattern (idPattern regex) — idPattern is implemented (purgeEntities.c filter.idPattern) and named in the 400 error message, but no test purges using idPattern.
+- [~] **[10.2.12]** Purge by id pattern (idPattern regex) — `purge_entities_too_wide.test` asserts that idPattern alone is refused (too wide); no test purges with idPattern AND a type.
 - [ ] **[10.2.12]** Purge filtered by NGSI-LD Query (q) over a Property value — q-filtered purge over a Property value is implemented (filter.qExpr) but never asserted; test comment mentions step 07 'q filter' but no such step exists.
 - [ ] **[10.2.12]** Purge filtered by q equality operator — No purge test exercises the q == operator.
 - [ ] **[10.2.12]** Purge filtered by NGSI-LD GeoQuery near/within/etc. — GeoQuery purge is implemented (filter.geoRel/geometry/coordinates) but no test purges with a geoquery.
 - [ ] **[10.2.12]** CSR matches but does not support purgeEntity, complete failure → 409 Conflict — No test where an exclusive/redirect CSR lacks purgeEntity op; implementation collects a Conflict into errors[] → 207 (not a bare 409), and this path is wholly untested.
-- [ ] **[10.2.12]** CSR does not support purgeEntity but some parts succeeded → partial success — No test exercises the 207 BatchOperationResult partial-success path (errors[] + success[]) for purge.
+- [~] **[10.2.12]** CSR does not support purgeEntity but some parts succeeded → partial success — the 207 BatchOperationResult of a partial purge (local success, a failing source; a source's own 207 taken over) is asserted by `distop_purge_entity_errors.test`; a registration lacking purgeEntity is not.
 
 ### entity-maps (26)
 
@@ -742,11 +742,11 @@ Legend: `[ ]` no test asserts it, `[~]` partially asserted. Tick as covered.
 - [ ] **[10.2.12]** Purge filtered by q inequality operator — No purge test exercises the q != operator.
 - [ ] **[10.2.12]** Purge filtered by q range/comparison operators (>, <, >=, <=) — No purge test exercises q comparison operators.
 - [ ] **[10.2.12]** Purge filtered by q existence / non-existence — No purge test exercises q attribute existence/non-existence.
-- [ ] **[10.2.12]** Purge filtered by Scope query — scopeQ purge is implemented (filter.scopeExpr) but no test purges with a scope query.
+- [~] **[10.2.12]** Purge filtered by Scope query — `purge_entities_too_wide.test` asserts that scopeQ alone is refused (too wide); no test purges with scopeQ AND a type.
 - [~] **[10.2.12]** Combined restrictions are ANDed (all conditions must hold) — Only id+drop / id+keep combos are tested (and that is attr-list semantics, not selection AND); no test verifies that e.g. type AND q together narrow the purged set vs each alone.
 - [~] **[10.2.12]** Term-to-URI expansion of type and attribute names — Short names (Vehicle, humidity, temp) implicitly expand via core context, but no test asserts a custom-@context short name and its expanded IRI select the same entity/attr for purge.
 - [ ] **[10.2.12]** @context reference honored for expansion — No purge test supplies a Link/@context to drive term expansion of type/attr/q names.
-- [ ] **[10.2.12]** Only Entity ids provided (no further restriction) → 400 BadRequestData — Implementation treats id alone as a valid restrictive filter (hasRestrictiveFilter returns true for idV), so id-only does NOT 400 — divergence from this spec item is untested either way; no test asserts id-only behaviour.
+- [x] **[10.2.12]** Only Entity ids provided (no further restriction) → 400 BadRequestData — `purge_entities_too_wide.test`: id, idPattern or scopeQ alone answer 400; id + drop is accepted (drop and keep are lists of Attribute names).
 - [ ] **[10.2.12]** Attr list with only system attributes → 400 BadRequestData — No test for a drop/keep list containing only system attributes triggering 400; note drop/keep are not even counted as restrictive filters in hasRestrictiveFilter.
 - [ ] **[10.2.12]** q referencing only system attributes → 400 BadRequestData — No test for a q over only system attributes triggering BadRequestData.
 - [ ] **[10.2.12]** Invalid Entity id URI in id list → 400 BadRequestData — No purge test supplies an invalid URI in the id list to verify 400 BadRequestData.

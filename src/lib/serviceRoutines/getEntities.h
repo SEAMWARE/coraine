@@ -12,6 +12,9 @@
 
 #include <stdbool.h>                              // bool
 
+#include "corAlloc/CorAllocStruct.h"                 // CorAlloc
+#include "corNgsild/LdQ.h"                          // LdQNode
+
 
 
 // -----------------------------------------------------------------------------
@@ -64,5 +67,13 @@ extern bool getEntities(void);
 //
 struct LdEntityMap;
 extern bool bindEntityMapFilters(struct LdEntityMap* mapP);
+
+// -----------------------------------------------------------------------------
+//
+// attrsSelection - `attrs` as a selection: an existence term per attribute, in OR, AND the q given (NULL: none)
+//
+extern LdQNode* attrsSelection(LdQNode* qP, char** attrsV, CorAlloc* kaP);
+
+
 
 #endif  // GET_ENTITIES_H

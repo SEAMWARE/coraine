@@ -2925,7 +2925,7 @@ bool getEntities(void)
 // before it cuts the page; selected after the page was cut (the projection below), an entity with one of them past
 // the first page was lost: `?attrs=A` answered [] while A was on the 21st entity.
 //
-static LdQNode* attrsSelection(LdQNode* qP, char** attrsV, CorAlloc* kaP)
+LdQNode* attrsSelection(LdQNode* qP, char** attrsV, CorAlloc* kaP)
 {
   int n = 0;
 

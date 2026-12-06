@@ -61,6 +61,7 @@
 #include "corLog/corLog.h"                           // COR_T
 #include "coraineTraceLevels.h"                     // CtDistOpRequest
 
+#include "serviceRoutines/getEntities.h"             // attrsSelection
 #include "serviceRoutines/purgeEntities.h"           // Own interface
 
 
@@ -222,20 +223,120 @@ static int partialPurge(Tenant* tenantP, const char* entityId, char** dropV, cha
 
 // -----------------------------------------------------------------------------
 //
-// hasRestrictiveFilter - § 5.6.21.4: at least one filter or ?local=true
+// hasRestrictiveFilter - § 10.2.12.4: at least one of a CLOSED list, else BadRequestData (too wide query)
+//
+//   a. selector of Entity Types                          -> type
+//   b. list of Attribute names                           -> attrs, drop, keep
+//   c. NGSI-LD Query                                     -> q
+//   d. NGSI-LD GeoQuery                                  -> georel + geometry + coordinates
+//   e. local scope                                       -> local=true (the caller's test)
+//
+// id, idPattern and scopeQ narrow the set but are not on the list: "it is not possible to purge a set of
+// entities by only specifying desired Entity identifiers" (§ 10.2.12.3) - as for Query Entities (§ 10.4.3.4).
 //
 static bool hasRestrictiveFilter(void)
 {
-  if (corNgsild.idV        != NULL) return true;
-  if (corNgsild.idPattern  != NULL) return true;
-  if (corNgsild.typeV      != NULL) return true;
-  if (corNgsild.typeExpr   != NULL) return true;
-  if (corNgsild.qExpr      != NULL) return true;
-  if (corNgsild.scopeExpr  != NULL) return true;
-  if (corNgsild.geoRel     != NULL) return true;
-  if (corNgsild.geometry   != NULL) return true;
-  if (corNgsild.coordinates != NULL) return true;
+  if (corNgsild.typeV       != NULL) return true;
+  if (corNgsild.typeExpr    != NULL) return true;
+  if (corNgsild.attrsV      != NULL) return true;
+  if (corNgsild.dropV       != NULL) return true;
+  if (corNgsild.keepV       != NULL) return true;
+  if (corNgsild.qExpr       != NULL) return true;
+  if ((corNgsild.geoRel != NULL) && (corNgsild.geometry != NULL) && (corNgsild.coordinates != NULL)) return true;
   return false;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// successAdd - an entity id into success[], once
+//
+static void successAdd(CorNode* successArrayP, const char* entityId)
+{
+  for (CorNode* p = successArrayP->value.head; p != NULL; p = p->next)
+  {
+    if ((p->type == CorString) && (strcmp(p->value.s, entityId) == 0))
+      return;
+  }
+
+  corTreeChildAdd(successArrayP, corTreeString(corRest.kallocP, NULL, entityId));
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// forwardErrorAdd - a registration's failure as EntityErrors (§ 5.2.6.8.2): "entityId - Entity ID corresponding
+// to the Entity in error". The entities are the ones the request names (id=); a purge naming none (type, q, ...)
+// does not know which of the source's entities it would have reached - then the registration stands in for them.
+//
+static void forwardErrorAdd(CorNode* errorsArrayP, const char* regId, int status, const char* type, const char* title, const char* detail)
+{
+  if ((corNgsild.idV == NULL) || (corNgsild.idV[0] == NULL))
+  {
+    ldDistOpBatchErrorAdd(errorsArrayP, regId, status, type, title, detail, regId);
+    return;
+  }
+
+  for (int ix = 0; corNgsild.idV[ix] != NULL; ix++)
+    ldDistOpBatchErrorAdd(errorsArrayP, corNgsild.idV[ix], status, type, title, detail, regId);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// forwardResultAdd - what one registration's source answered, into success[] / errors[]
+//
+// A BatchOperationResult (its 207) names the entities itself: its success[] and errors[] are taken over, each
+// error with the registration. Any other 2xx names none: the ids the request names, if any, were purged there.
+//
+static void forwardResultAdd(CorNode* successArrayP, CorNode* errorsArrayP, const char* regId, LdDistOpBatchResult* resP)
+{
+  int upCode = resP->statusCode;
+
+  if ((upCode >= 200) && (upCode < 300))
+  {
+    CorNode* okP  = (resP->responseTree != NULL) ? corTreeLookup(resP->responseTree, "success") : NULL;
+    CorNode* errP = (resP->responseTree != NULL) ? corTreeLookup(resP->responseTree, "errors")  : NULL;
+
+    if ((okP != NULL) && (okP->type == CorArray))
+    {
+      for (CorNode* p = okP->value.head; p != NULL; p = p->next)
+      {
+        if (p->type == CorString)
+          successAdd(successArrayP, p->value.s);
+      }
+    }
+    else if ((upCode != 207) && (corNgsild.idV != NULL))
+    {
+      for (int ix = 0; corNgsild.idV[ix] != NULL; ix++)
+        successAdd(successArrayP, corNgsild.idV[ix]);
+    }
+
+    if ((errP != NULL) && (errP->type == CorArray))
+    {
+      CorNode* nextP;
+      for (CorNode* p = errP->value.head; p != NULL; p = nextP)
+      {
+        nextP = p->next;
+        if (p->type != CorObject)
+          continue;
+        if (corTreeLookup(p, "registrationId") == NULL)
+          corTreeChildAdd(p, corTreeString(corRest.kallocP, "registrationId", regId));
+        p->next = NULL;
+        corTreeChildAdd(errorsArrayP, p);
+      }
+    }
+    return;
+  }
+
+  if (upCode == 404)
+    return;
+
+  forwardErrorAdd(errorsArrayP, regId, (upCode >= 400) ? upCode : 502, LD_ERROR_INTERNAL_ERROR, "Forward failed",
+                  ldDistOpForwardFailureReason(upCode, resP->errorDetail));
 }
 
 
@@ -254,7 +355,7 @@ bool purgeEntities(void)
   if (!corNgsild.local && !hasRestrictiveFilter())
   {
     ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Query Too Broad",
-            "Purge Entities requires at least one of id, type, idPattern, q, geoquery, scopeQ — or ?local=true");
+            "Purge Entities requires at least one of 'type', 'attrs', 'drop', 'keep', 'q', a GeoQuery or 'local=true' - entity ids, an idPattern or a scopeQ alone are not enough (§ 10.2.12.4, too wide query)");
     return true;
   }
 
@@ -345,8 +446,7 @@ bool purgeEntities(void)
           char detail[256];
           snprintf(detail, sizeof(detail),
                    "%s registration does not support purgeEntity", modeTag[g]);
-          ldDistOpBatchErrorAdd(errorsArrayP, csr->regId, 409,
-                                LD_ERROR_CONFLICT, "Operation not supported by the registration", detail, csr->regId);
+          forwardErrorAdd(errorsArrayP, csr->regId, 409, LD_ERROR_CONFLICT, "Operation not supported by the registration", detail);
           continue;
         }
 
@@ -366,16 +466,7 @@ bool purgeEntities(void)
       ldDistOpSendMulti(items, itemCount, CorVerbDelete, ownAlias, results);
 
       for (int i = 0; i < itemCount; i++)
-      {
-        int upCode = results[i].statusCode;
-        if (upCode >= 200 && upCode < 300)
-          corTreeChildAdd(successArrayP, corTreeString(corRest.kallocP, NULL, items[i].csr->regId));
-        else if (upCode != 404)
-          ldDistOpBatchErrorAdd(errorsArrayP, items[i].csr->regId, (upCode >= 400) ? upCode : 502,
-                                LD_ERROR_INTERNAL_ERROR, "Forward failed",
-                                ldDistOpForwardFailureReason(upCode, results[i].errorDetail),
-                                items[i].csr->regId);
-      }
+        forwardResultAdd(successArrayP, errorsArrayP, items[i].csr->regId, &results[i]);
     }
 
     ldRegCacheMatchRelease(exclV,  exclN);
@@ -395,7 +486,7 @@ bool purgeEntities(void)
     filter.typeV       = corNgsild.typeV;
     filter.typeExpr    = corNgsild.typeExpr;
     filter.scopeExpr   = corNgsild.scopeExpr;
-    filter.qExpr       = corNgsild.qExpr;
+    filter.qExpr       = (corNgsild.attrsV != NULL) ? attrsSelection(corNgsild.qExpr, corNgsild.attrsV, &corRest.kalloc) : corNgsild.qExpr;
     filter.geoRel      = corNgsild.geoRel;
     filter.geometry    = corNgsild.geometry;
     filter.coordinates = corNgsild.coordinates;
@@ -423,7 +514,7 @@ bool purgeEntities(void)
         {
           int pr = partialPurge(tenantP, entityId, corNgsild.dropV, corNgsild.keepV);
           if (pr == DB_OK)
-            corTreeChildAdd(successArrayP, corTreeString(corRest.kallocP, NULL, entityId));
+            successAdd(successArrayP, entityId);
           else if (pr != DB_NOT_FOUND)
             ldDistOpBatchErrorAdd(errorsArrayP, entityId, 500,
                                   LD_ERROR_INTERNAL_ERROR, "Internal Error",
@@ -439,7 +530,7 @@ bool purgeEntities(void)
           int dr = db.entityDelete(tenantP, entityId);
           if (dr == DB_OK)
           {
-            corTreeChildAdd(successArrayP, corTreeString(corRest.kallocP, NULL, entityId));
+            successAdd(successArrayP, entityId);
             if (tenantP->subCacheP != NULL && preImage != NULL)
               ldNotifyDeferDelete((LdSubCache*) tenantP->subCacheP, preImage, corRest.requestStartTime);
           }
