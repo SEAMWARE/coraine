@@ -1,0 +1,156 @@
+#
+# FILE            troe_timescale_temporal_orderby_id_only.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# A temporal query orders by id only. TS 104 175 § 11.3.3.4: "If the ordering parameter is present and refers an
+# entity name other than id, then an error of type BadRequestData shall be raised" - TS 104 176 table 8.2.3.1-1
+# limits orderBy to id as well. An entity's history has no one value of an attribute to order by.
+#
+#   * orderBy=id, id;asc, id;desc                                   -> 200, in that order
+#   * orderBy=createdAt, name, name.createdAt, name.subProperty,
+#     name;asc, name;desc, type,name, id,name                       -> 400 BadRequestData (ETSI 021_40)
+#   * POST /temporal/entityOperations/query?orderBy=name            -> 400 BadRequestData
+#
+--NAME--
+TRoE timescale - a temporal query orders by id only, any other orderBy is BadRequestData (§ 11.3.3.4)
+
+--TAGS--
+troe timescale postgres temporal query orderby validation
+
+--INIT--
+corDbDrop
+corTroeInit
+coraineStart --troe timescale --troeSync
+
+--RUN--
+
+echo "01. Create urn:B2, urn:B1, urn:B3 - in that order"
+echo "================================================="
+for n in 2 1 3; do
+  payload='{"id": "urn:B'$n'", "type": "Building", "name": {"type": "Property", "value": "B'$n'"}}'
+  corCurl --url /ngsi-ld/v1/entities --payload "$payload" | head -1
+done
+echo
+echo
+
+
+echo "02. orderBy=id and orderBy=id;asc - B1, B2, B3"
+echo "=============================================="
+for o in 'id' 'id;asc'; do
+  corCurl --url "/ngsi-ld/v1/temporal/entities?type=Building&orderBy=$o&local=true&timerel=after&timeAt=1970-01-01T00:00:00Z&timeproperty=createdAt" --out raw | grep -oE '"id": "urn:B[0-9]"'
+done
+echo
+echo
+
+
+echo "03. orderBy=id;desc - B3, B2, B1"
+echo "================================"
+corCurl --url '/ngsi-ld/v1/temporal/entities?type=Building&orderBy=id;desc&local=true&timerel=after&timeAt=1970-01-01T00:00:00Z&timeproperty=createdAt' --out raw | grep -oE '"id": "urn:B[0-9]"'
+echo
+echo
+
+
+echo "04. orderBy=name - 400 BadRequestData"
+echo "====================================="
+corCurl --url '/ngsi-ld/v1/temporal/entities?type=Building&orderBy=name&local=true&timerel=after&timeAt=1970-01-01T00:00:00Z&timeproperty=createdAt'
+echo
+echo
+
+
+echo "05. orderBy=createdAt, name.createdAt, name.subProperty, name;asc, name;desc, type,name, id,name - 400 each"
+echo "=========================================================================================================="
+for o in 'createdAt' 'name.createdAt' 'name.subProperty' 'name;asc' 'name;desc' 'type,name' 'id,name'; do
+  echo "orderBy=$o:"
+  corCurl --url "/ngsi-ld/v1/temporal/entities?type=Building&orderBy=$o&local=true&timerel=after&timeAt=1970-01-01T00:00:00Z&timeproperty=createdAt" | grep -E '^HTTP/|"type": "https://uri.etsi.org/ngsi-ld/errors/'
+done
+echo
+echo
+
+
+echo "06. POST /temporal/entityOperations/query?orderBy=name - 400 BadRequestData"
+echo "==========================================================================="
+payload='{"type": "Query", "entities": [{"type": "Building"}], "temporalQ": {"timerel": "after", "timeAt": "1970-01-01T00:00:00Z", "timeproperty": "createdAt"}}'
+corCurl --url '/ngsi-ld/v1/temporal/entityOperations/query?orderBy=name&local=true' --payload "$payload" | grep -E '^HTTP/|"type": "https://uri.etsi.org/ngsi-ld/errors/'
+echo
+echo
+
+
+--EXPECT--
+01. Create urn:B2, urn:B1, urn:B3 - in that order
+=================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+02. orderBy=id and orderBy=id;asc - B1, B2, B3
+==============================================
+"id": "urn:B1"
+"id": "urn:B2"
+"id": "urn:B3"
+"id": "urn:B1"
+"id": "urn:B2"
+"id": "urn:B3"
+
+
+03. orderBy=id;desc - B3, B2, B1
+================================
+"id": "urn:B3"
+"id": "urn:B2"
+"id": "urn:B1"
+
+
+04. orderBy=name - 400 BadRequestData
+=====================================
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 246
+
+{
+  "detail": "a temporal query orders by 'id' only (§ 11.3.3.4) - 'https://uri.etsi.org/ngsi-ld/default-context/name' is not 'id'",
+  "status": 400,
+  "title": "Invalid orderBy",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+
+05. orderBy=createdAt, name.createdAt, name.subProperty, name;asc, name;desc, type,name, id,name - 400 each
+==========================================================================================================
+orderBy=createdAt:
+HTTP/1.1 400 Bad Request
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+orderBy=name.createdAt:
+HTTP/1.1 400 Bad Request
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+orderBy=name.subProperty:
+HTTP/1.1 400 Bad Request
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+orderBy=name;asc:
+HTTP/1.1 400 Bad Request
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+orderBy=name;desc:
+HTTP/1.1 400 Bad Request
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+orderBy=type,name:
+HTTP/1.1 400 Bad Request
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+orderBy=id,name:
+HTTP/1.1 400 Bad Request
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+
+
+06. POST /temporal/entityOperations/query?orderBy=name - 400 BadRequestData
+===========================================================================
+HTTP/1.1 400 Bad Request
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop
+corTroeDrop
