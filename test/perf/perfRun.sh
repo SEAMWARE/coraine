@@ -129,6 +129,30 @@ DB_DIR=${PERF_DB_DIR:-}
 [ -n "$DB_DIR" ] && BROKER_ARGS="$BROKER_ARGS --dbDir $DB_DIR"
 
 #
+# A desktop's file indexer (GNOME's localsearch, tracker-miner-fs before it) reads every new file in
+# the directories it watches - all of $HOME by default - and a corDB snapshot is a new file every
+# 64 MiB of log: read on the broker's cores while it is measured. It skips a directory holding
+# .trackerignore, .git, .hg or .nomedia, and everything below it. The --dbDir itself takes no file
+# of a stranger (corDB counts it as data): the marker goes in a directory above it.
+#
+indexerWatches() {
+  pgrep -x localsearch-3 > /dev/null || pgrep -x localsearch > /dev/null || pgrep -x tracker-miner-f > /dev/null || return 1
+  local d
+  d=$(realpath -m "$1")
+  case "$d" in "$HOME"/*) ;; *) return 1 ;; esac
+  while [ "$d" != "$HOME" ] && [ "$d" != / ]; do
+    for m in .trackerignore .git .hg .nomedia; do [ -e "$d/$m" ] && return 1; done
+    d=$(dirname "$d")
+  done
+  return 0
+}
+
+if [ -n "$DB_DIR" ] && indexerWatches "$DB_DIR"; then
+  echo "perfRun.sh: WARNING: the file indexer watches PERF_DB_DIR ($DB_DIR) - it reads every corDB snapshot on the" \
+       "broker's cores (batch update -25 %, p99 x3.9). Put a .trackerignore in a directory above it." >&2
+fi
+
+#
 # PERF_TROE - the temporal store (default none: current state only). corDB: history in the corDB
 # store itself (needs PERF_DB corDB - the db argument).
 #

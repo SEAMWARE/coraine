@@ -4,6 +4,69 @@ What was tried for speed and dropped, regressions and how they were found, and t
 of the changes behind today's numbers. The numbers as they are now are in
 [Performance and footprint](../performance.md). Newest first.
 
+## 2026-12-06 - batch update on corDB on disk: a desktop's file indexer, not the code
+
+The eight-core table of 2026-12-05 had batch update (20), corDB on disk, at 26 531 requests/s and a p99 of
+9.09 ms; on 2026-10-05 it was 34 762 at 2.51 ms. The hunt, in order:
+
+- **Builds.** The 10-05 sources rebuilt (coraine `2a20bcf8`, corDB `75fdf8d`) and run 12-05: 26 144/s,
+  p99 8.51 ms - as slow as `main`. Not the code since 10-05.
+- **Starts.** The same build, started again and again, gave either ~37 000/s at p99 ~2.4 ms or ~27 000
+  at ~9 ms, and nothing in between. A start with `--dbLockPrefer reads` gave the fast figure; with it, and
+  without it, both figures came back - a start that fell on the fast side, not the lock.
+- **Dropped on the way**, each measured with no change: the log's reservation zero-filled instead of
+  `fallocate`; the log's memory mapping prefaulted (`MADV_POPULATE_WRITE`) before the lock; `fdatasync`.
+  The minor page faults per request rose in the slow starts, but as a result: the stalls came after a
+  snapshot had been written and dropped.
+- **The cause.** The broker's cores also ran GNOME's file indexer, `localsearch` (nice 19, it watches all
+  of `$HOME`). corDB on disk writes a snapshot, a new file, every 64 MiB of log - about once a second under
+  batch updates - and the indexer read each one. The `--dbDir` was in `~/perf-logs-*`, which it watches;
+  10-05's was, most likely, inside a git tree, which it skips. The indexer took ~2 s of CPU per 9 s
+  measured with snapshots, 0.41 s without, none with a `.trackerignore` above the `--dbDir`. A start was
+  fast or slow by whether the indexer was busy then. Same build (0.9.1), same ext4 file system, four starts
+  each: watched 28 566/s at p99 9.04 ms, with `.trackerignore` 38 287 at 2.34 ms, tmpfs 36 045 at 3.76 ms.
+
+`perfRun.sh` now warns when `PERF_DB_DIR` is watched, and the two corDB-on-disk columns of the eight-core
+table were measured again (2026-12-06, 0.9.1, `--dbDir` skipped by the indexer): batch update (20) 35 258
+(p99 3.09 ms), with history 20 940 (p99 4.44 ms); every other row within 4.3 % of 12-05. On one core
+(libmicrohttpd, one run against 12-05's median of three) the rows were -1.5 to +3.7 % apart, `PATCH` with one
+connection +7.5 %, batch update (20) +1.8 % - the one-core table stays.
+
+#### The two corDB-on-disk columns before (2026-12-05, the `--dbDir` watched by the indexer)
+
+| | coraine, corDB on disk | coraine, corDB on disk + history |
+|---|---:|---:|
+| create | 151 403 | 93 759 |
+| create, 1 connection | 29 316 | 22 875 |
+| batch create (20) | 23 591 | 8 299 |
+| merge | 100 779 | 75 423 |
+| `PATCH` | 153 363 | 123 859 |
+| `PATCH`, 1 connection | 37 207 | 34 807 |
+| batch update (20) | 26 531 | 17 196 |
+| `DELETE` | 213 603 | 197 592 |
+| batch delete (20) | 90 695 | 58 428 |
+| `GET /entities/{id}` | 483 455 | 466 623 |
+| query, `limit=20` | 86 142 | 84 978 |
+
+**Latency, p50 / p95 / p99, ms:**
+
+| | coraine, corDB on disk | coraine, corDB on disk + history |
+|---|---:|---:|
+| create | 0.26 / 1.71 / 2.28 | 0.45 / 2.03 / 17.4 |
+| create, 1 connection | 0.03 / 0.04 / 0.81 | 0.04 / 0.06 / 0.85 |
+| batch create (20) | 2.01 / 4.25 / 6.00 | 4.19 / 12.4 / 70.4 |
+| merge | 0.42 / 0.98 / 1.15 | 0.62 / 1.02 / 1.25 |
+| `PATCH` | 0.29 / 0.60 / 2.04 | 0.35 / 0.97 / 1.47 |
+| `PATCH`, 1 connection | 0.02 / 0.03 / 0.04 | 0.03 / 0.03 / 0.05 |
+| batch update (20) | 1.36 / 5.49 / 9.09 | 2.27 / 6.16 / 9.84 |
+| `DELETE` | 0.17 / 0.37 / 0.45 | 0.20 / 0.40 / 0.47 |
+| batch delete (20) | 0.48 / 0.64 / 0.75 | 0.78 / 0.99 / 1.11 |
+| `GET /entities/{id}` | 0.09 / 0.16 / 0.18 | 0.09 / 0.14 / 0.22 |
+| query, `limit=20` | 0.61 / 0.84 / 0.86 | 0.46 / 1.33 / 1.38 |
+
+The bullets under the table said history costs corDB 6-65 %, ramDB is 1.0-1.6× corDB on disk, a retrieve
+7.1× MongoDB's rate at 483 455 a second, a batch update's p99 9.84 ms with history.
+
 ## 2026-12-05 - 0.9.0: the throughput, the database's cost and the eight cores measured again on MongoDB 9.0
 
 Every throughput section measured again for 0.9.0 (coraine `main` `46c2a0ad`, PGO, MongoDB 9.0.8; the
