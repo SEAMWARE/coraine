@@ -806,7 +806,8 @@ bool postEntityBatchMerge(void)
     // same-id fragments accumulate. Phase 2/3 — persist the change-sets.
     // The merge engine lives in the broker; the driver only fetches and writes.
     //
-    db.entityBulkRetrieve(tenantP, localFragsArr, targetsV);
+    // DB_ERR: the store could not say - an entity it left NULL is no "not found" but a 500 of its own
+    int retrieveR = db.entityBulkRetrieve(tenantP, localFragsArr, targetsV);
 
     //
     // Requests to the DDS side go FIRST - per fragment, now that its Entity is
@@ -871,7 +872,7 @@ bool postEntityBatchMerge(void)
     {
       if (targetsV[fi] == NULL)
       {
-        resultsV[fi] = DB_NOT_FOUND;
+        resultsV[fi] = (retrieveR == DB_OK) ? DB_NOT_FOUND : DB_ERR;
         continue;
       }
 

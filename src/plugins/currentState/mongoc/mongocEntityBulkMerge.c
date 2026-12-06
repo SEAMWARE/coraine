@@ -150,9 +150,18 @@ int mongocEntityBulkRetrieve(Tenant* tenantP, CorNode* fragmentsArr, CorNode** t
     }
   }
 
+  //
+  // A failed fetch is a database error, as entityRetrieve's - not "none of them exists" (a batch update
+  // answered 404 for entities the database did not answer about)
+  //
   bson_error_t cursorError;
+  int          result = DB_OK;
+
   if (mongoc_cursor_error(cursor, &cursorError))
+  {
     COR_E("mongoc: entityBulkRetrieve $in fetch failed: %s", cursorError.message);
+    result = DB_ERR;
+  }
 
   mongoc_cursor_destroy(cursor);
   bson_destroy(&filter);
@@ -160,7 +169,7 @@ int mongocEntityBulkRetrieve(Tenant* tenantP, CorNode* fragmentsArr, CorNode** t
   mongoc_collection_destroy(collP);
   mongoc_client_pool_push(poolP, clientP);
 
-  return DB_OK;
+  return result;
 }
 
 

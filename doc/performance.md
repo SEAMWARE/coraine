@@ -1145,40 +1145,41 @@ machine to do what `corDB` does on one, and the broker's core then serves a seve
 
 | | coraine + MongoDB | coraine + MongoDB + TimescaleDB | coraine, corDB on disk | coraine, corDB on disk + history | coraine, ramDB | Orion-LD + MongoDB | Orion-LD + MongoDB + PostgreSQL |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| create | 49 226 | 27 938 | 153 563 | 93 482 | 228 096 | 6 344 | 4 979 |
-| create, 1 connection | 9 214 | 8 688 | 29 806 | 22 967 | 31 933 | 4 741 | 1 127 |
-| batch create (20) | 12 380 | 2 481 | 23 699 | 8 654 | 52 449 | 3 751 | 1 717 |
-| merge | 31 497 | 22 140 | 103 136 | 75 648 | 131 597 | 6 238 | 5 203 |
-| `PATCH` | 25 570 | 16 044 | 157 239 | 125 116 | 192 536 | 6 384 | 5 472 |
-| `PATCH`, 1 connection | 5 711 | 4 401 | 37 133 | 35 467 | 38 512 | 3 984 | 1 038 |
-| batch update (20) | 3 758 | 2 964 | 35 258 | 20 940 | 42 688 | 2 460 | 2 147 |
-| `DELETE` | 34 348 | 28 135 | 214 401 | 197 063 | 226 780 | 19 627 | 9 241 |
-| batch delete (20) | 7 893 | 6 822 | 88 139 | 58 993 | 114 054 | 3 184 | 2 723 |
-| `GET /entities/{id}` | 68 009 | 66 936 | 470 793 | 474 941 | 470 034 | 32 333 | 32 160 |
-| query, `limit=20` | 25 991 | 24 975 | 85 121 | 86 344 | 85 913 | 5 580 | 5 574 |
+| create | 49 226 | 27 938 | 152 661 | 94 967 | 228 096 | 6 344 | 4 979 |
+| create, 1 connection | 9 214 | 8 688 | 29 441 | 22 920 | 31 933 | 4 741 | 1 127 |
+| batch create (20) | 12 380 | 2 481 | 23 160 | 8 322 | 52 449 | 3 751 | 1 717 |
+| merge | 31 497 | 22 140 | 102 449 | 75 307 | 131 597 | 6 238 | 5 203 |
+| `PATCH` | 25 570 | 16 044 | 157 596 | 124 983 | 192 536 | 6 384 | 5 472 |
+| `PATCH`, 1 connection | 5 711 | 4 401 | 37 360 | 35 226 | 38 512 | 3 984 | 1 038 |
+| batch update (20) | 3 758 | 2 964 | 38 292 | 21 638 | 42 688 | 2 460 | 2 147 |
+| `DELETE` | 34 348 | 28 135 | 217 486 | 191 476 | 226 780 | 19 627 | 9 241 |
+| batch delete (20) | 7 893 | 6 822 | 89 551 | 59 249 | 114 054 | 3 184 | 2 723 |
+| `GET /entities/{id}` | 68 009 | 66 936 | 475 175 | 451 267 | 470 034 | 32 333 | 32 160 |
+| query, `limit=20` | 25 991 | 24 975 | 86 197 | 85 160 | 85 913 | 5 580 | 5 574 |
 
 **Latency, p50 / p95 / p99, ms:**
 
 | | coraine + MongoDB | coraine + MongoDB + TimescaleDB | coraine, corDB on disk | coraine, corDB on disk + history | coraine, ramDB | Orion-LD + MongoDB | Orion-LD + MongoDB + PostgreSQL |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| create | 0.95 / 1.38 / 2.42 | 1.42 / 12.3 / 23.0 | 0.24 / 1.66 / 2.10 | 0.46 / 2.10 / 15.9 | 0.21 / 0.34 / 0.53 | 7.09 / 13.8 / 18.3 | 9.46 / 20.1 / 25.6 |
-| create, 1 connection | 0.10 / 0.15 / 0.19 | 0.11 / 0.14 / 0.17 | 0.03 / 0.04 / 0.72 | 0.04 / 0.06 / 0.82 | 0.03 / 0.03 / 0.04 | 0.20 / 0.29 / 0.32 | 0.85 / 1.10 / 1.16 |
-| batch create (20) | 3.57 / 9.73 / 30.4 | 16.8 / 66.7 / 90.8 | 1.96 / 4.26 / 5.99 | 3.98 / 11.4 / 68.1 | 0.82 / 1.68 / 2.75 | 12.1 / 24.3 / 32.6 | 27.6 / 50.6 / 68.1 |
-| merge | 1.51 / 1.93 / 2.22 | 2.16 / 3.31 / 3.86 | 0.46 / 0.66 / 0.77 | 0.60 / 1.07 / 1.28 | 0.37 / 0.57 / 0.67 | 7.52 / 12.1 / 15.6 | 9.10 / 17.1 / 23.3 |
-| `PATCH` | 1.87 / 2.32 / 2.62 | 2.89 / 4.92 / 5.89 | 0.30 / 0.58 / 0.71 | 0.35 / 0.80 / 1.03 | 0.25 / 0.39 / 0.45 | 7.34 / 12.0 / 15.6 | 8.66 / 16.4 / 22.7 |
+| create | 0.95 / 1.38 / 2.42 | 1.42 / 12.3 / 23.0 | 0.25 / 1.67 / 2.15 | 0.44 / 2.00 / 17.3 | 0.21 / 0.34 / 0.53 | 7.09 / 13.8 / 18.3 | 9.46 / 20.1 / 25.6 |
+| create, 1 connection | 0.10 / 0.15 / 0.19 | 0.11 / 0.14 / 0.17 | 0.03 / 0.04 / 0.73 | 0.04 / 0.06 / 0.80 | 0.03 / 0.03 / 0.04 | 0.20 / 0.29 / 0.32 | 0.85 / 1.10 / 1.16 |
+| batch create (20) | 3.57 / 9.73 / 30.4 | 16.8 / 66.7 / 90.8 | 2.10 / 4.35 / 6.04 | 4.11 / 11.8 / 70.0 | 0.82 / 1.68 / 2.75 | 12.1 / 24.3 / 32.6 | 27.6 / 50.6 / 68.1 |
+| merge | 1.51 / 1.93 / 2.22 | 2.16 / 3.31 / 3.86 | 0.48 / 0.76 / 0.88 | 0.60 / 1.13 / 1.35 | 0.37 / 0.57 / 0.67 | 7.52 / 12.1 / 15.6 | 9.10 / 17.1 / 23.3 |
+| `PATCH` | 1.87 / 2.32 / 2.62 | 2.89 / 4.92 / 5.89 | 0.29 / 0.53 / 0.64 | 0.36 / 0.68 / 0.84 | 0.25 / 0.39 / 0.45 | 7.34 / 12.0 / 15.6 | 8.66 / 16.4 / 22.7 |
 | `PATCH`, 1 connection | 0.16 / 0.20 / 0.24 | 0.22 / 0.26 / 0.30 | 0.02 / 0.03 / 0.03 | 0.03 / 0.03 / 0.04 | 0.02 / 0.03 / 0.03 | 0.24 / 0.27 / 0.34 | 0.97 / 1.03 / 1.16 |
-| batch update (20) | 12.6 / 15.5 / 17.2 | 16.1 / 22.6 / 26.1 | 1.28 / 2.00 / 3.09 | 2.17 / 3.18 / 4.44 | 1.10 / 1.32 / 1.54 | 18.6 / 32.1 / 40.1 | 21.2 / 39.6 / 50.9 |
-| `DELETE` | 1.37 / 1.77 / 2.42 | 1.71 / 2.70 / 3.37 | 0.21 / 0.33 / 0.39 | 0.22 / 0.35 / 0.41 | 0.16 / 0.35 / 0.43 | 2.36 / 3.83 / 5.20 | 5.14 / 8.82 / 10.3 |
-| batch delete (20) | 5.60 / 9.86 / 13.1 | 6.66 / 11.6 / 14.9 | 0.50 / 0.66 / 0.78 | 0.76 / 0.97 / 1.07 | 0.36 / 0.55 / 0.69 | 14.1 / 26.1 / 33.3 | 16.2 / 32.6 / 42.1 |
-| `GET /entities/{id}` | 0.66 / 1.29 / 1.67 | 0.67 / 1.28 / 1.67 | 0.10 / 0.16 / 0.18 | 0.09 / 0.14 / 1.51 | 0.10 / 0.15 / 0.99 | 1.45 / 2.63 / 3.77 | 1.46 / 2.64 / 3.75 |
-| query, `limit=20` | 1.77 / 2.90 / 3.52 | 1.83 / 3.10 / 3.87 | 0.55 / 1.30 / 1.36 | 0.53 / 0.99 / 1.01 | 0.56 / 0.84 / 0.87 | 8.21 / 15.3 / 19.6 | 8.17 / 15.1 / 18.5 |
+| batch update (20) | 12.6 / 15.5 / 17.2 | 16.1 / 22.6 / 26.1 | 1.19 / 1.75 / 2.26 | 2.11 / 3.09 / 4.04 | 1.10 / 1.32 / 1.54 | 18.6 / 32.1 / 40.1 | 21.2 / 39.6 / 50.9 |
+| `DELETE` | 1.37 / 1.77 / 2.42 | 1.71 / 2.70 / 3.37 | 0.20 / 0.33 / 0.39 | 0.22 / 0.36 / 0.43 | 0.16 / 0.35 / 0.43 | 2.36 / 3.83 / 5.20 | 5.14 / 8.82 / 10.3 |
+| batch delete (20) | 5.60 / 9.86 / 13.1 | 6.66 / 11.6 / 14.9 | 0.48 / 0.68 / 0.81 | 0.76 / 0.97 / 1.10 | 0.36 / 0.55 / 0.69 | 14.1 / 26.1 / 33.3 | 16.2 / 32.6 / 42.1 |
+| `GET /entities/{id}` | 0.66 / 1.29 / 1.67 | 0.67 / 1.28 / 1.67 | 0.10 / 0.14 / 0.21 | 0.10 / 0.15 / 0.18 | 0.10 / 0.15 / 0.99 | 1.45 / 2.63 / 3.77 | 1.46 / 2.64 / 3.75 |
+| query, `limit=20` | 1.77 / 2.90 / 3.52 | 1.83 / 3.10 / 3.87 | 0.40 / 0.93 / 0.96 | 0.60 / 0.84 / 0.88 | 0.56 / 0.84 / 0.87 | 8.21 / 15.3 / 19.6 | 8.17 / 15.1 / 18.5 |
 
 Eight physical cores for the whole deployment - the broker, and the databases it needs (mongod 9.0.8 and
 PostgreSQL 16.14 + TimescaleDB 2.29.2 as containers on the host network - no port mapping - pinned to the
 same cores); the load generator on the other eight, standing in for clients. 50 connections unless said,
 median of 3 × 5 s, `test/perf/perfRun.sh`, AMD Ryzen 9 8940HX, 2026-12-05 00:39-02:40, one run per
-column, in the order of the columns - the two corDB-on-disk columns 2026-12-06 00:59-01:32, coraine 0.9.1
-(`46c2a0ad` and a check in the import, nothing these requests run), their `--dbDir` in a directory the
+column, in the order of the columns - the two corDB-on-disk columns 2026-12-06 01:33-02:06, coraine 0.9.1
+with batch update's entities read at once and corDB copying them under its lock (`perf/batch-one-read`,
+`SEAMWARE-cor/corDB#59`), their `--dbDir` in a directory the
 desktop's file indexer skips ([A desktop's file indexer reads corDB's snapshots](#a-desktops-file-indexer-reads-cordbs-snapshots)).
 coraine `main` `46c2a0ad`, a PGO release with libmicrohttpd; the
 history in TimescaleDB written by 8 writers (`--troeWriters 8`); corDB on disk with `--dbDir`, its log
@@ -1195,15 +1196,15 @@ MongoDB takes more of the machine than the broker.
 - **History is where it shows.** In a database server it costs a write 6-80 % (coraine +
   MongoDB + TimescaleDB: create 49 226 → 27 938, batch create (20)
   12 380 → 2 481; Orion-LD + PostgreSQL 13-76 %); in corDB
-  5-64 %, and coraine with corDB and its history outruns MongoDB without any on every write
-  but batch create (20) - and MongoDB + TimescaleDB 2.6-8.6×.
-- **Against Orion-LD with its history**: coraine with corDB and its history is 5.0-34× on every row,
+  6-64 %, and coraine with corDB and its history outruns MongoDB without any on every write
+  but batch create (20) - and MongoDB + TimescaleDB 2.6-8.7×.
+- **Against Orion-LD with its history**: coraine with corDB and its history is 4.8-34× on every row,
   reads included.
-- **Persistence costs little:** ramDB, no disk at all, is 1.0-1.5× corDB on disk; 2.2× on batch
+- **Persistence costs little:** ramDB, no disk at all, is 1.0-1.5× corDB on disk; 2.3× on batch
   create, which grows the store fastest and so snapshots most.
 - **Reads** do not touch history in any configuration. corDB answers a retrieve
-  6.9× MongoDB's rate, 470 793 a second at a p99 of 0.18 ms.
-- **The tails of a write** follow the throughput: p99 of a batch update 4.44 ms (corDB + history)
+  7.0× MongoDB's rate, 475 175 a second at a p99 of 0.21 ms.
+- **The tails of a write** follow the throughput: p99 of a batch update 4.04 ms (corDB + history)
   against 26.1 ms (MongoDB + TimescaleDB).
 
 ### TimescaleDB: the write path

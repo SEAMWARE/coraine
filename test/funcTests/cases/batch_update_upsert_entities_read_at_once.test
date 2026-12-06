@@ -1,0 +1,260 @@
+#
+# FILE            batch_update_upsert_entities_read_at_once.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# Batch Update and Batch Upsert (?options=update) read the entities they name in one call to the store
+# (dbEntitiesRetrieve: corDB's bulk retrieve, one read lock; mongoc's, one {_id: {$in}} query) - before,
+# one retrieve per entity. Every entity of a batch is still what it was by itself: one that exists is
+# updated, one that does not is an error of its own (update) or created (upsert), one named twice gets
+# both fragments, and the system times come back - the entity's and each attribute's createdAt kept,
+# modifiedAt moved on. The entity read is what the notification is made of: corDB copies it under its
+# lock and puts the inherited times back after it, so a notification with sysAttrs has every createdAt.
+#
+--NAME--
+Batch update and upsert - the entities read at once, each still updated, missing or created on its own
+
+--TAGS--
+batch update upsert entityOperations createdAt
+
+--INIT--
+corDbDrop
+ftClientStart
+coraineStart
+
+--RUN--
+
+#
+# An entity's createdAt, and every attribute's, as "id attr createdAt" lines
+#
+created() {
+  for id in "$@"; do
+    curl -s "localhost:$CB_PORT/ngsi-ld/v1/entities/$id?options=sysAttrs" | \
+      python3 -c 'import json,sys; e=json.load(sys.stdin); print(e["id"], "-", e["createdAt"]); [print(e["id"], k, v["createdAt"]) for k, v in sorted(e.items()) if isinstance(v, dict) and "createdAt" in v]'
+  done
+}
+
+#
+# Values and whether modifiedAt moved past createdAt, entity and attributes
+#
+state() {
+  for id in "$@"; do
+    curl -s "localhost:$CB_PORT/ngsi-ld/v1/entities/$id?options=sysAttrs" | \
+      python3 -c 'import json,sys; e=json.load(sys.stdin); print(e["id"], "modified:", e["modifiedAt"] > e["createdAt"]); [print("  ", k, v.get("value"), "modified:", v["modifiedAt"] > v["createdAt"]) for k, v in sorted(e.items()) if isinstance(v, dict) and "createdAt" in v]'
+  done
+}
+
+
+echo "01. Batch Create E1, E2, E3 - a and b"
+echo "====================================="
+corCurl --url /ngsi-ld/v1/entityOperations/create --payload '[
+  { "id": "urn:E1", "type": "T", "a": { "type": "Property", "value": 1 }, "b": { "type": "Property", "value": 1 } },
+  { "id": "urn:E2", "type": "T", "a": { "type": "Property", "value": 2 }, "b": { "type": "Property", "value": 2 } },
+  { "id": "urn:E3", "type": "T", "a": { "type": "Property", "value": 3 }, "b": { "type": "Property", "value": 3 } }
+]'
+created urn:E1 urn:E2 urn:E3 > /tmp/corTest-batch-read-at-once.created
+sleep 0.01
+echo
+echo
+
+
+echo "01b. A subscription to E1's a, notification with sysAttrs"
+echo "========================================================="
+corCurl --url /ngsi-ld/v1/subscriptions --payload '{ "id": "urn:S1", "type": "Subscription", "entities": [ { "id": "urn:E1", "type": "T" } ],
+  "watchedAttributes": [ "a" ], "notification": { "sysAttrs": true, "attributes": [ "a", "b" ], "endpoint": { "uri": "http://localhost:'$FT_CLIENT_PORT'/notify" } } }'
+echo
+echo
+
+
+echo "02. Batch Update: E1 (a), E2 (a), urn:E9 that does not exist, E3 (a), E1 again (c added)"
+echo "========================================================================================"
+corCurl --url /ngsi-ld/v1/entityOperations/update --payload '[
+  { "id": "urn:E1", "type": "T", "a": { "type": "Property", "value": 11 } },
+  { "id": "urn:E2", "type": "T", "a": { "type": "Property", "value": 12 } },
+  { "id": "urn:E9", "type": "T", "a": { "type": "Property", "value": 19 } },
+  { "id": "urn:E3", "type": "T", "a": { "type": "Property", "value": 13 } },
+  { "id": "urn:E1", "type": "T", "c": { "type": "Property", "value": 21 } }
+]'
+echo
+echo
+
+
+echo "03. E1, E2, E3 - a updated, b as it was, E1's c added; urn:E9 still does not exist"
+echo "================================================================================="
+state urn:E1 urn:E2 urn:E3
+corCurl --url /ngsi-ld/v1/entities/urn:E9
+echo
+echo
+
+
+echo "04. Batch Upsert ?options=update: E2 (b), urn:E4 new, E3 (b)"
+echo "============================================================"
+corCurl --url "/ngsi-ld/v1/entityOperations/upsert?options=update" --payload '[
+  { "id": "urn:E2", "type": "T", "b": { "type": "Property", "value": 32 } },
+  { "id": "urn:E4", "type": "T", "a": { "type": "Property", "value": 4 } },
+  { "id": "urn:E3", "type": "T", "b": { "type": "Property", "value": 33 } }
+]'
+echo
+echo
+
+
+echo "05. E2, E3 - b updated, a kept; E4 created"
+echo "=========================================="
+state urn:E2 urn:E3 urn:E4
+echo
+echo
+
+
+echo "06. Every createdAt of E1, E2, E3 (entity and the attributes a and b) - as after the create"
+echo "=========================================================================================="
+created urn:E1 urn:E2 urn:E3 | command grep -v ' c ' > /tmp/corTest-batch-read-at-once.now
+diff /tmp/corTest-batch-read-at-once.created /tmp/corTest-batch-read-at-once.now && echo "createdAt: all kept ($(wc -l < /tmp/corTest-batch-read-at-once.now) of them)"
+echo
+echo
+
+
+echo "07. E1 in the notification of step 02 - the createdAt of a and b as stored at the create"
+echo "========================================================================================"
+ftClientWait 1
+curl -s "$(ftClientUrl $FT_CLIENT_PORT /dump)" | python3 -c '
+import json, sys
+def walk(n):
+    if isinstance(n, dict):
+        if n.get("id") == "urn:E1":
+            yield n
+        for v in n.values(): yield from walk(v)
+    elif isinstance(n, list):
+        for v in n: yield from walk(v)
+    elif isinstance(n, str) and n[:1] in "[{":
+        try: yield from walk(json.loads(n))
+        except ValueError: pass
+for e in walk(json.load(sys.stdin)):
+    [print(e["id"], k, v.get("createdAt", "NO createdAt")) for k, v in sorted(e.items()) if isinstance(v, dict) and k in ("a", "b")]
+' > /tmp/corTest-batch-read-at-once.notified
+command grep '^urn:E1 [ab] ' /tmp/corTest-batch-read-at-once.created | diff - /tmp/corTest-batch-read-at-once.notified && echo "notified createdAt: all as stored ($(wc -l < /tmp/corTest-batch-read-at-once.notified) of them)"
+echo
+echo
+
+
+--EXPECT--
+01. Batch Create E1, E2, E3 - a and b
+=====================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 39
+
+[
+  "urn:E1",
+  "urn:E2",
+  "urn:E3"
+]
+
+
+
+01b. A subscription to E1's a, notification with sysAttrs
+=========================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/subscriptions/urn:S1
+Content-Length: 0
+
+
+
+
+02. Batch Update: E1 (a), E2 (a), urn:E9 that does not exist, E3 (a), E1 again (c added)
+========================================================================================
+HTTP/1.1 207 Multi-Status
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 322
+
+{
+  "errors": [
+    {
+      "entityId": "urn:E9",
+      "error": {
+        "detail": "entity does not exist",
+        "status": 404,
+        "title": "Entity not found",
+        "type": "https://uri.etsi.org/ngsi-ld/errors/ResourceNotFound"
+      }
+    }
+  ],
+  "success": [
+    "urn:E1",
+    "urn:E2",
+    "urn:E3"
+  ]
+}
+
+
+
+03. E1, E2, E3 - a updated, b as it was, E1's c added; urn:E9 still does not exist
+=================================================================================
+urn:E1 modified: True
+   a 11 modified: True
+   b 1 modified: False
+   c 21 modified: False
+urn:E2 modified: True
+   a 12 modified: True
+   b 2 modified: False
+urn:E3 modified: True
+   a 13 modified: True
+   b 3 modified: False
+HTTP/1.1 404 Not Found
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 158
+
+{
+  "detail": "entity 'urn:E9' not found",
+  "status": 404,
+  "title": "Entity not found",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/ResourceNotFound"
+}
+
+
+
+04. Batch Upsert ?options=update: E2 (b), urn:E4 new, E3 (b)
+============================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 15
+
+[
+  "urn:E4"
+]
+
+
+
+05. E2, E3 - b updated, a kept; E4 created
+==========================================
+urn:E2 modified: True
+   a 12 modified: True
+   b 32 modified: True
+urn:E3 modified: True
+   a 13 modified: True
+   b 33 modified: True
+urn:E4 modified: False
+   a 4 modified: False
+
+
+06. Every createdAt of E1, E2, E3 (entity and the attributes a and b) - as after the create
+==========================================================================================
+createdAt: all kept (9 of them)
+
+
+07. E1 in the notification of step 02 - the createdAt of a and b as stored at the create
+========================================================================================
+notified createdAt: all as stored (2 of them)
+
+
+--TEARDOWN--
+coraineStop
+ftClientStop
+corDbDrop
+rm -f /tmp/corTest-batch-read-at-once.*
