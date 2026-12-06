@@ -335,7 +335,7 @@ Smaller, alongside:
 #### Migrating from Orion-LD
 
 Built: `coraine-import` converts an Orion-LD database to coraine's - entities, subscriptions,
-registrations and the temporal history, MongoDB for `mongoc` and the files of a persistent corDB
+registrations and the temporal history, MongoDB for `mongoc` and corDB's files
 ([Migrating a database to coraine](migration.md)).
 
 **The longer road** (ETSI TC DATA): a broker saves its data to a **neutral format** - possibly a set

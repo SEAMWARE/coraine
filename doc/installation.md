@@ -103,18 +103,18 @@ keeps each run's `.deb` files as artifacts (`debs-<dist>-<arch>`), for an instal
 repository:
 
 ```sh
-sudo apt install ./coraine_0.9.1+ubuntu24.04_amd64.deb      # apt resolves the dependencies
+sudo apt install ./coraine_0.10.0+ubuntu24.04_amd64.deb      # apt resolves the dependencies
 ```
 
 Versions, `<dist>` being `ubuntu26.04`, `ubuntu24.04` or `debian13`:
 
 | Version | What |
 |---------|------|
-| `0.9.1+<dist>` | the release 0.9.1 |
-| `0.9.1+<dist>.<N>` | a package revision: the release 0.9.1 built again with a fix of c³'s, the broker the same (`MANIFEST.txt` names c³'s commit) |
-| `0.9.1+<dist>.<YYYYMMDD>.git<sha8>` | a build of a later commit of `main` (component `testing`) |
+| `0.10.0+<dist>` | the release 0.10.0 |
+| `0.10.0+<dist>.<N>` | a package revision: the release 0.10.0 built again with a fix of c³'s, the broker the same (`MANIFEST.txt` names c³'s commit) |
+| `0.10.0+<dist>.<YYYYMMDD>.git<sha8>` | a build of a later commit of `main` (component `testing`) |
 
-Each sorts after the one above it and before the next release (`0.9.1+<dist>`); builds of commits sort
+Each sorts after the one above it and before the next release (`0.10.0+<dist>`); builds of commits sort
 by date. `apt upgrade` installs a package revision over its release, and a build of a commit over both.
 
 ### The coraine package
@@ -1338,7 +1338,7 @@ The memory measured, every 100 ms, is the process's anonymous and shared memory 
 in `/proc/self/status`), so it includes every library the broker links; a request pays one comparison
 for it. File-backed pages are not counted - the executable, the libraries and the `corDB` log, which is
 memory-mapped and grows to 1 GiB a segment: they are page cache the kernel writes back and reclaims
-before it kills a process, and counting them would refuse writes on a persistent `corDB` for the size
+before it kills a process, and counting them would refuse writes on `corDB` for the size
 of its log.
 
 Metrics: `ngsild_memory_budget_bytes`, `ngsild_memory_used_bytes` (what is compared with the budget),
@@ -1347,7 +1347,7 @@ Metrics: `ngsild_memory_budget_bytes`, `ngsild_memory_used_bytes` (what is compa
 
 ## A store that cannot write its log
 
-A persistent `corDB` (`--dbDir`) keeps every write in its log on the disk. When the log cannot be
+`corDB` keeps every write in its log on the disk. When the log cannot be
 written - the disk full, a file-size limit, an I/O error - the store **pauses**: from then on every
 request that writes is refused, before anything is applied, so that nothing is answered 201 or 204
 that a restart would lose. The broker goes on serving reads:
