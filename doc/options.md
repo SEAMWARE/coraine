@@ -1555,7 +1555,9 @@ The directory the store is kept in, created (with its parents) if missing. Insid
 the default one, each with its log segments (`log-<N>.cor`) and its latest snapshot (`snap-<N>.cor`). At
 start every tenant directory is loaded - the snapshot, then the log after it. A store written by a newer
 release (a storage format above this build's) stops the start and is left as it is. A directory that cannot
-be created stops the start: `corDB: --dbDir '<dir>': <reason>`. With `--troe corDB` the history is kept here
+be created stops the start: `corDB: --dbDir '<dir>': <reason>`. One `--dbDir` is one process's: a second broker, or
+`coraine-import` while a broker runs on it, does not start - `corDB: --dbDir '<dir>' is in use by another process
+(a broker, or coraine-import) - one --dbDir is one process's`, exit code 1. With `--troe corDB` the history is kept here
 too. `--dbSync`, `--dbSyncInterval`, `--dbSnapshotEvery` and `--dbCompress` act only with it.
 
     coraine --database corDB --dbDir /var/lib/coraine
