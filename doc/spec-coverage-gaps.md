@@ -225,7 +225,7 @@ Legend: `[ ]` no test asserts it, `[~]` partially asserted. Tick as covered.
 
 - [ ] **[8.6]** Subscription localOnly=true matches only locally stored Entities — No subscription test sets localOnly=true; no assertion that notifications are generated solely from local changes and not from distributed/remote source data.
 - [ ] **[8.6]** localOnly in RegistrationManagementInfo forces local scope when contacting the registered Source — No behavioral test that a CSR carrying management.localOnly makes the broker send a local scope (e.g. Via/local flag) to the registered source so it does not cascade into its own registry. Only validation of the field's type exists, not the forwarding behavior.
-- [ ] **[8.6]** ordering parameter requires local scope; otherwise BadRequestData (400) — No test uses the TS 104-175 'ordering' URL parameter; the broker/tests only have 'orderBy' (sort), whose distributed restriction test (troe_timescale_temporal_orderby_restrictions.test) returns 200 not a local-scope-required 400. The spec's ordering-requires-local-scope → BadRequestData(400) rule, and its acceptance under local scope, is unimplemented/untested.
+- [x] **[8.6]** ordering parameter requires local scope; otherwise BadRequestData (400) — `orderby_local_scope.test` (Query Entities, batch query, temporal query; GET and POST).
 
 ### multi-attr-datasetId (2)
 
@@ -356,8 +356,8 @@ Legend: `[ ]` no test asserts it, `[~]` partially asserted. Tick as covered.
 - [ ] **[11.3.3]** Invalid URI in id list -> BadRequestData — No temporal test sends an invalid URI in the id list and asserts 400 BadRequestData.
 - [ ] **[11.3.3]** Syntactically invalid q -> BadRequestData — No temporal test sends a syntactically malformed q (e.g. q=speed>>) and asserts 400.
 - [ ] **[11.3.3]** Syntactically invalid geoquery -> BadRequestData — No temporal test sends malformed georel/geometry/coordinates and asserts 400 (the non-temporal geoQ validation tests exist but not on /temporal/entities).
-- [ ] **[11.3.3]** orderBy present without local scope -> BadRequestData — Implementation DIVERGES: orderBy without local scope returns 200 (orderby_restrictions.test asserts this), not the spec-mandated 400. Either the impl or the test needs aligning to 11.3.3-16; no test asserts the 400 behaviour.
-- [ ] **[11.3.3]** orderBy refers to member other than id -> BadRequestData — Implementation DIVERGES: orderBy=speed and orderBy=name.createdAt return 200 (test asserts acceptance of any member), not the spec-mandated 400 for non-id ordering.
+- [x] **[11.3.3]** orderBy present without local scope -> BadRequestData — `orderby_local_scope.test` steps 06 and 07 (GET and POST temporal query without local=true: 400).
+- [x] **[11.3.3]** orderBy refers to member other than id -> BadRequestData — `troe_timescale_temporal_orderby_id_only.test`: id, id;asc, id;desc order; createdAt, an attribute, a sub-attribute path, type,name and id,name answer 400 (GET and POST).
 - [~] **[11.3.3]** q checked against instances within temporal interval only — q=speed>20 keeps V1 (whose value REACHED 30 in history) implying q evaluated over the series, but no test isolates a case where the snapshot value would FAIL while an in-interval instance PASSES (or vice versa) combined with a timerel window to prove interval-scoping of q.
 - [~] **[11.3.3]** Distributed query forwarded to exclusive/redirect/inclusive CSRs supporting queryTemporal — Only the INCLUSIVE mode is covered (CB+CP1 union merge per 8.5). Exclusive and redirect CSR modes for queryTemporal are not tested.
 
