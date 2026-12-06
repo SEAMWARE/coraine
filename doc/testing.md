@@ -259,7 +259,9 @@ corDB runs with `--dbDir` (the durable configuration); both run with `--troe non
 The nightly's `performance` job (also in the pre-release campaign) builds the broker as the image is
 built (`make pgo`), runs `test/perf/perfRun.sh` on corDB and mongoc, and compares every metric with the
 median of the last 5 recorded runs **on the same CPU model** (`test/perf/perfCompare.py`). The runner's
-CPU model is in the job log and the job summary.
+CPU model is in the job log and the job summary. corDB is measured on disk, in a `--dbDir` perfRun.sh
+makes under `/tmp`; its runs before 2026-12-06 were corDB in RAM (ramDB's store, today) and are not
+compared with.
 
 It **warns, it never fails**. GitHub hands out machines of different speed under one label, and of one
 CPU model too: on 2026-11-03 the job reported a 66 % collapse on a commit that changed no code, with

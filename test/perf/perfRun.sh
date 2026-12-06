@@ -125,13 +125,16 @@ esac
 # restarts the broker to start from an empty store, and a persistent store comes back from its
 # files - the fixture then got 409 for every entity it creates.
 #
-# corDB is always on disk (--dbDir defaults to /var/lib/coraine/db): perfRun.sh corDB needs PERF_DB_DIR,
-# outside $HOME or below a .trackerignore (doc/performance.md, the file indexer). corDB in RAM is ramDB.
+# corDB is always on disk (--dbDir defaults to /var/lib/coraine/db - a store perfRun.sh would empty). Without
+# PERF_DB_DIR, perfRun.sh corDB gives the broker a directory of its own under ${TMPDIR:-/tmp}, removed at
+# the end. A PERF_DB_DIR goes outside $HOME or below a .trackerignore (doc/performance.md, the file
+# indexer). corDB in RAM is ramDB.
 #
 DB_DIR=${PERF_DB_DIR:-}
+OWN_DB_DIR=""
 if [ "$DB" = corDB ] && [ -z "$DB_DIR" ] && [ -z "${PERF_BROKER_CMD:-}" ]; then
-  echo "perfRun.sh: corDB is on disk - set PERF_DB_DIR (its --dbDir, emptied at every reset), or measure ramDB for corDB in RAM" >&2
-  exit 1
+  OWN_DB_DIR=$(mktemp -d "${TMPDIR:-/tmp}/perfRun-corDB.XXXXXX")
+  DB_DIR="$OWN_DB_DIR/db"
 fi
 [ -n "$DB_DIR" ] && BROKER_ARGS="$BROKER_ARGS --dbDir $DB_DIR"
 
@@ -357,8 +360,8 @@ MONGO_DB=${PERF_MONGO_DB:-corperf}
 
 dropMongo() {
   #
-  # corDB keeps its entities in RAM, so the restart above is the whole of it.
-  # Anything else is asked by name, because a broker being COMPARED against
+  # ramDB keeps its entities in RAM, so the restart above is the whole of it; corDB's
+  # --dbDir is emptied by dropDbDir. Anything else is asked by name, because a broker being COMPARED against
   # keeps its entities in its own database and would otherwise pile each
   # repeat onto the last one's work.
   #
@@ -389,7 +392,7 @@ resetStore() {
   fixture
 }
 
-trap stopBroker EXIT
+trap 'stopBroker; [ -n "$OWN_DB_DIR" ] && rm -rf "$OWN_DB_DIR"' EXIT
 dropMongo          # whatever a previous run left behind is not this run's store
 dropDbDir
 startBroker
