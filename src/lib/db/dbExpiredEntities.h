@@ -13,6 +13,7 @@
 #include <stdbool.h>                                 // bool
 
 #include "corTree/CorNode.h"                         // CorNode
+#include "corNgsild/LdQ.h"                           // LdQNode
 
 #include "db/Tenant.h"                               // Tenant
 
@@ -55,17 +56,24 @@ extern void dbExpiredEntityDispatchPending(void);
 // simply skip it. entityP is in storage format; expiresAt sits at top level in
 // either the nanosecond-integer or the ISO form.
 //
-extern bool dbExpiredEntityIs(Tenant* tenantP, CorNode* entityP);
+// A live Entity loses its expired Attribute instances (an Attribute's own
+// expiresAt, per datasetId) from entityP, and is deferred too: the
+// post-response hook removes them from storage. *prunedP (prunedP may be NULL)
+// tells whether any went.
+//
+extern bool dbExpiredEntityIs(Tenant* tenantP, CorNode* entityP, bool* prunedP);
 
 
 
 // -----------------------------------------------------------------------------
 //
-// dbExpiredEntityFilter - drop expired Entities from a query result array
+// dbExpiredEntityFilter - drop expired Entities (and Attributes) from a query result array
 //
 // Each one removed is deferred for deletion. Runs before pagination, counting
 // and any distributed merge, so an expired Entity is invisible to all of them.
+// qExpr (or NULL): the query's q, asked again of an Entity that lost an
+// Attribute - the store matched it with the expired Attribute still there.
 //
-extern void dbExpiredEntityFilter(Tenant* tenantP, CorNode* arrayP);
+extern void dbExpiredEntityFilter(Tenant* tenantP, CorNode* arrayP, LdQNode* qExpr);
 
 #endif  // CORAINE_DBEXPIREDENTITIES_H_

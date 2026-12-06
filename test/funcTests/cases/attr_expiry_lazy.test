@@ -1,0 +1,234 @@
+#
+# FILE            attr_expiry_lazy.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# Transient Attributes: an expired Attribute (instance) is neither served nor kept (TS 104 175 clause 5.2.4).
+#
+# "expiresAt is defined as the system temporal Property at which a certain Entity or Attribute shall become
+# invalid and may be automatically removed from the Context Broker."
+#
+# As for transient Entities (entity_expiry_lazy.test) there is no clean-up thread: the read that walks over an
+# expired Attribute instance leaves it out of the response, and the post-response hook removes it from storage.
+# A datasetId instance expires on its own; the other instances of the Attribute stay. q does not match an
+# expired Attribute. The Attribute routes (/entities/{id}/attrs/{attrId}) honour the Entity's own expiresAt too.
+#
+# Step 10: the store matched q on the expired Attribute; the broker asks q again of what is left.
+# Step 07 tells "deleted" from "hidden": the count comes from the database.
+#
+--NAME--
+An expired Attribute is not served, and is deleted after the response
+
+--TAGS--
+entity attribute expiry
+
+--INIT--
+corDbDrop
+coraineStart
+
+--RUN--
+
+echo "01. urn:A1: x (no expiresAt), y (expired 2020), z (expires 2099), w (default live, urn:ds:old expired)"
+echo "====================================================================================================="
+payload='{
+  "id": "urn:A1",
+  "type": "T",
+  "x": { "type": "Property", "value": 1 },
+  "y": { "type": "Property", "value": 2, "expiresAt": "2020-01-01T00:00:00Z" },
+  "z": { "type": "Property", "value": 3, "expiresAt": "2099-01-01T00:00:00Z" },
+  "w": [
+    { "type": "Property", "value": 4 },
+    { "type": "Property", "value": 5, "datasetId": "urn:ds:old", "expiresAt": "2020-01-01T00:00:00Z" }
+  ]
+}'
+corCurl --url /ngsi-ld/v1/entities --payload "$payload" | head -1
+echo
+echo
+
+
+echo "02. Stored: count of q=y is 1"
+echo "============================="
+corCurl --url '/ngsi-ld/v1/entities?type=T&q=y&count=true&limit=0' | grep -i "ngsild-results-count"
+echo
+echo
+
+
+echo "03. GET /entities/urn:A1 - no y, no urn:ds:old instance of w"
+echo "============================================================"
+corCurl --url '/ngsi-ld/v1/entities/urn:A1?options=concise'
+echo
+echo
+
+
+echo "04. GET /entities?type=T - the same"
+echo "==================================="
+corCurl --url '/ngsi-ld/v1/entities?type=T&options=keyValues'
+echo
+echo
+
+
+echo "05. GET /entities/urn:A1/attrs/y - 404"
+echo "======================================"
+corCurl --url '/ngsi-ld/v1/entities/urn:A1/attrs/y' | grep -E '^HTTP/|"type": "https://uri.etsi.org/ngsi-ld/errors/'
+echo
+echo
+
+
+echo "06. GET /entities?type=T&q=y - no match"
+echo "======================================="
+corCurl --url '/ngsi-ld/v1/entities?type=T&q=y'
+echo
+echo
+
+
+echo "07. Gone from storage, not merely hidden: count of q=y is 0"
+echo "==========================================================="
+corCurl --url '/ngsi-ld/v1/entities?type=T&q=y&count=true&limit=0' | grep -i "ngsild-results-count"
+echo
+echo
+
+
+echo "08. sysAttrs: z keeps its expiresAt"
+echo "==================================="
+corCurl --url '/ngsi-ld/v1/entities/urn:A1/attrs/z?options=sysAttrs,concise' | grep -E '"value"|"expiresAt"'
+echo
+echo
+
+
+echo "09. urn:A2, expired as an Entity: GET /entities/urn:A2/attrs/speed - 404"
+echo "========================================================================"
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:A2","type":"T","expiresAt":"2020-01-01T00:00:00Z","speed":{"type":"Property","value":20}}' | head -1
+corCurl --url '/ngsi-ld/v1/entities/urn:A2/attrs/speed' | grep -E '^HTTP/|"type": "https://uri.etsi.org/ngsi-ld/errors/'
+echo
+echo
+
+
+echo "10. urn:A3 with v expired, read first by q=v: the store matches it, the broker drops it - no match"
+echo "================================================================================================="
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:A3","type":"T3","v":{"type":"Property","value":1,"expiresAt":"2020-01-01T00:00:00Z"},"u":{"type":"Property","value":2}}' | head -1
+corCurl --url '/ngsi-ld/v1/entities?type=T3&q=v'
+corCurl --url '/ngsi-ld/v1/entities?type=T3&options=keyValues'
+echo
+echo
+
+
+--EXPECT--
+01. urn:A1: x (no expiresAt), y (expired 2020), z (expires 2099), w (default live, urn:ds:old expired)
+=====================================================================================================
+HTTP/1.1 201 Created
+
+
+02. Stored: count of q=y is 1
+=============================
+NGSILD-Results-Count: 1
+
+
+03. GET /entities/urn:A1 - no y, no urn:ds:old instance of w
+============================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: REGEX(\d+)
+
+{
+  "id": "urn:A1",
+  "type": "T",
+  "w": 4,
+  "x": 1,
+  "z": {
+    "expiresAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+    "value": 3
+  }
+}
+
+
+
+04. GET /entities?type=T - the same
+===================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 84
+
+[
+  {
+    "id": "urn:A1",
+    "type": "T",
+    "w": 4,
+    "x": 1,
+    "z": 3
+  }
+]
+
+
+
+05. GET /entities/urn:A1/attrs/y - 404
+======================================
+HTTP/1.1 404 Not Found
+  "type": "https://uri.etsi.org/ngsi-ld/errors/ResourceNotFound"
+
+
+06. GET /entities?type=T&q=y - no match
+=======================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 3
+
+[]
+
+
+
+07. Gone from storage, not merely hidden: count of q=y is 0
+===========================================================
+NGSILD-Results-Count: 0
+
+
+08. sysAttrs: z keeps its expiresAt
+===================================
+  "expiresAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+  "value": 3
+
+
+09. urn:A2, expired as an Entity: GET /entities/urn:A2/attrs/speed - 404
+========================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 404 Not Found
+  "type": "https://uri.etsi.org/ngsi-ld/errors/ResourceNotFound"
+
+
+10. urn:A3 with v expired, read first by q=v: the store matches it, the broker drops it - no match
+=================================================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 3
+
+[]
+
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 61
+
+[
+  {
+    "id": "urn:A3",
+    "type": "T3",
+    "u": 2
+  }
+]
+
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop

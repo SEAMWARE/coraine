@@ -76,9 +76,8 @@ echo "================================================="
 echo "  speed:       no attr-expiresAt → set to entity-level 2099-01-01"
 echo "  later:       attr expiresAt 2150 (further) → shortened to 2099-01-01"
 echo "  earlier:     attr expiresAt 2050 (earlier) → kept as 2050-01-01"
-echo "  prehistoric: attr expiresAt 1968 (pre-1970, earlier) → kept as 1968-01-01"
-echo "               (signed int64 ns: 1968 < 2099; an unsigned compare would"
-echo "                mis-rank 1968 as huge and wrongly shorten it to 2099)"
+echo "  prehistoric: attr expiresAt 1968 → expired: CP1 does not serve it (§ 5.2.4, transient Attribute)"
+echo "               (an unsigned compare would rank 1968 as huge - live, served, shortened to 2099)"
 echo
 corCurl --url '/ngsi-ld/v1/entities/urn:V1?options=sysAttrs'
 echo
@@ -101,9 +100,8 @@ HTTP/1.1 201 Created
   speed:       no attr-expiresAt → set to entity-level 2099-01-01
   later:       attr expiresAt 2150 (further) → shortened to 2099-01-01
   earlier:     attr expiresAt 2050 (earlier) → kept as 2050-01-01
-  prehistoric: attr expiresAt 1968 (pre-1970, earlier) → kept as 1968-01-01
-               (signed int64 ns: 1968 < 2099; an unsigned compare would
-                mis-rank 1968 as huge and wrongly shorten it to 2099)
+  prehistoric: attr expiresAt 1968 → expired: CP1 does not serve it (§ 5.2.4, transient Attribute)
+               (an unsigned compare would rank 1968 as huge - live, served, shortened to 2099)
 
 HTTP/1.1 200 OK
 Date: REGEX(.*)
@@ -130,13 +128,6 @@ Content-Length: REGEX(\d+)
     "value": 99
   },
   "modifiedAt": "REGEX(20[23]\d-.*Z)",
-  "prehistoric": {
-    "createdAt": "REGEX(20[23]\d-.*Z)",
-    "expiresAt": "1968-01-01T00:00:00Z",
-    "modifiedAt": "REGEX(20[23]\d-.*Z)",
-    "type": "Property",
-    "value": 5
-  },
   "speed": {
     "createdAt": "REGEX(20[23]\d-.*Z)",
     "expiresAt": "2099-01-01T00:00:00Z",

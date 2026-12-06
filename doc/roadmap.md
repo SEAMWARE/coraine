@@ -1246,10 +1246,12 @@ talking to a broker is.
 
 Medium term (KZ, 2026-10-14). Discussed in ETSI before it is built.
 
-**Today.** A transient Entity (entity-level `expiresAt`, § 5.2.4) expires lazily
-(`dbExpiredEntities.c`): once past its `expiresAt` it is never served, and it is
-deleted by the first read that walks over it. An expired Entity that no read
-reaches stays in the store.
+**Today.** A transient Entity (entity-level `expiresAt`, § 5.2.4) and a transient
+Attribute (an Attribute instance's own `expiresAt`, per datasetId) expire lazily
+(`dbExpiredEntities.c`): once past its `expiresAt` it is never served (nor matched
+by q), and it is removed from storage after the first read that walks over it,
+without a notification or a TRoE instance. An expired Entity or Attribute that no
+read reaches stays in the store.
 
 **Where it shows.** A DataChannel (a CKAN resource read in mode `once`) writes the
 rows the source has. A row deleted at the source leaves its entities in the

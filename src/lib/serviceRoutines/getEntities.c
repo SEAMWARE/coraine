@@ -2038,7 +2038,7 @@ static CorNode** mapSliceAssemble(LdEntityMap* mapP, LdEntityMapEntry** sliceV, 
           db.entityRetrieve(tP, entryP->entityId, &partialP);
 
         // § 5.2.4: an Entity whose expiresAt has passed is gone (and deleted after the response)
-        if ((partialP != NULL) && dbExpiredEntityIs(tP, partialP))
+        if ((partialP != NULL) && dbExpiredEntityIs(tP, partialP, NULL))
           partialP = NULL;
       }
       else if (mapSrcV != NULL)
@@ -3271,7 +3271,7 @@ static bool queryEntities(PagePosition* posP)
   // from. The pages fetch the entities, and drop an expired one (entityMapServe).
   //
   if (idsOnly == false)
-    dbExpiredEntityFilter((Tenant*) corNgsild.tenantP, arrayP);
+    dbExpiredEntityFilter((Tenant*) corNgsild.tenantP, arrayP, filter.qExpr);
 
   // § 6.4.7.2: whether the LOCAL query came back empty (before any
   // distributed merge / post-filter touches arrayP). An empty local page
