@@ -4,6 +4,252 @@ What was tried for speed and dropped, regressions and how they were found, and t
 of the changes behind today's numbers. The numbers as they are now are in
 [Performance and footprint](../performance.md). Newest first.
 
+## 2026-12-06 - 0.9.0/0.9.1: Service Execution, authorization, the gateways and the footprint measured again
+
+Service Execution (setups 1-3 and 4 on MongoDB 2026-12-05, 4 on corDB 2026-12-06), the one-sitting
+authorization run (2026-12-06), the decision in the broker or a gateway, and the connector's footprint
+(2026-12-05) measured again on 0.9.0's code and 0.9.1 - the conditions in
+[Performance and footprint](../performance.md). The tables they replaced, as they stood:
+
+#### Service Execution before (2026-11-18)
+
+**Setup 1 - one broker, one core:**
+
+| one core | corDB | | | MongoDB + TimescaleDB | | |
+|---|---:|---:|---:|---:|---:|---:|
+| | **per core** | p50 | p99 | rate | p50 | p99 |
+| **service**, 16 clients | **59 900 /s** | 0.25 ms | 1.4 ms | 5 900 /s | 2.7 ms | 5.1 ms |
+| service, 64 | 59 700 /s | 1.0 ms | 2.9 ms | 6 100 /s | 10.4 ms | 17.1 ms |
+| service, 256 | 58 300 /s | 4.2 ms | 9.1 ms | 5 900 /s | 42.8 ms | 51.7 ms |
+| **action**, 16 clients | **43 000 /s** | 0.35 ms | 2.0 ms | 2 360 /s | 6.7 ms | 9.0 ms |
+| action, 64 | 42 100 /s | 1.4 ms | 3.5 ms | 2 340 /s | 26.9 ms | 34.3 ms |
+| action, 256 | 42 000 /s | 5.7 ms | 12.8 ms | ~2 300 /s | 108 ms | 130 ms |
+
+On MongoDB the broker does not fill its core (0.6-0.9 of it): MongoDB and TimescaleDB set the pace, and
+their CPU is not counted here (setups 3 and 4 count it).
+
+**Setups 2-4 - two brokers, one core each.** Rate, and per core of the pair:
+
+| | **2** corDB, cor:// | | **4** corDB, HTTP | | **4** corDB, HTTP, A with 8 workers | | **3** MongoDB, cor:// | | **4** MongoDB, HTTP | |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| | rate | per core | rate | per core | rate | per core | rate | per core | rate | per core |
+| **service**, 16 clients | **18 750 /s** | 15 600 | 16 970 /s | 12 200 | **27 000 /s** | 14 300 | 4 540 /s | 2 660 | 4 580 /s | 2 570 |
+| service, 64 | 18 900 /s | 15 400 | 16 300 /s | 12 200 | 29 200 /s | 15 500 | 4 700 /s | 2 750 | 4 500 /s | 2 550 |
+| service, 256 | 19 150 /s | 15 300 | 16 600 /s | 12 000 | 30 500 /s | 15 900 | 4 710 /s | 2 840 | 4 520 /s | 2 540 |
+| **action**, 16 clients | **12 100 /s** | 7 450 | 5 960 /s | 4 970 | **13 000 /s** | 7 780 | 1 870 /s | 1 390 | 1 870 /s | 1 290 |
+| action, 64 | 11 900 /s | 7 460 | 4 810 /s | 4 130 | 11 800 /s | 7 430 | 1 810 /s | 1 350 | 1 120 /s | 1 150 |
+| action, 256 | 11 800 /s | 7 360 | 4 600 /s | 3 950 | 11 600 /s | 7 500 | 1 800 /s | 1 340 | 1 080 /s | 1 120 |
+
+| latency (p50 / p99) | 2 corDB, cor:// | 4 corDB, HTTP | 4 HTTP, 8 workers | 3 MongoDB, cor:// | 4 MongoDB, HTTP |
+|---|---|---|---|---|---|
+| service, 16 clients | 0.82 / 4.1 ms | 0.93 / 3.5 ms | 0.54 / 2.4 ms | 3.4 / 6.8 ms | 3.3 / 6.8 ms |
+| action (the 202), 16 clients | 1.3 / 3.9 ms | 1.1 / 76 ms | 0.73 / 164 ms | 8.4 / 12.8 ms | 8.4 / 12.2 ms |
+| the drain after a 10 s run, actions, 16 / 256 clients | 0.01 / 0.01 s | 12.4 / 22.6 s | 4.6 / 8.3 s | 0.02 / 0.3 s | 0.02 / 9.1 s |
+| the database servers' CPU (cores), service / action | - | - | - | 4.0 / 2.8 | 4.0 / 2.8 |
+
+- **cor:// is the faster link, and keeps up**: an action is completed on A as fast as A accepts it (the
+  drain stays at milliseconds). Over HTTP the reports fall behind: A accepts the actions faster than B's
+  reports come in, and they complete up to 22 s after the last one was accepted - the rate above counts the
+  completions, not the 202s.
+- **Over HTTP A needs workers.** corDB on one core gives a broker one worker (`--connectionPoolSize 0`: a
+  store that never waits); A's invocations wait for B, and B's reports wait for A's one worker. With 8
+  (`--connectionPoolSize 8`) HTTP passes cor:// for services (30 500/s against 19 150/s - on the HTTP client
+  side many requests are in flight at once, on cor:// one connection carries them) and equals it for actions.
+- **Two brokers cost** a quarter of setup 1 per core for services (15 600 against 59 900) and a sixth for
+  actions (7 450 against 43 000): each call crosses a transport twice, and an action's reports a third time.
+- **On MongoDB the database is the bottleneck**: four of the machine's cores in mongod and the TimescaleDB
+  server for 4 600 services a second - more than both brokers together.
+
+*(2026-11-18 22:57-23:40, release `-O2` (no PGO), coraine `fe7019c7` (#589) with corNgsild#127, libmicrohttpd
+1.0.10 with the stack's two patches, MongoDB 4.4.30 (the `mongo:4.4` container) and PostgreSQL 18.6 +
+TimescaleDB 2.25.1 on the same machine (not pinned - on the load generator's cores); A on CPU 0, B on CPU 1, wrk (8 threads) on 2-15; medians of 3
+runs of 10 s, each from empty stores; `test/perf/sePerf.sh` (setup 1) and `test/perf/sePerf2.sh` (2-4).
+Machine as in "Profile-guided".)*
+
+#### Security off and on, one sitting, before (2026-10-13 18:06-20:36, release `-O2`, coraine `main` `c44d4b4e`)
+
+| requests/s | none (median of 3) | the 3 none runs | `token` | `p1` | `p10` | `p20` | `n2` | `n10` | `n20` |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `query_c50` | 11 447 | -0.7 .. +1.7 % | 11 401 (-0.4 %) | 11 451 (+0.0 %) | 11 296 (-1.3 %) | 11 327 (-1.0 %) | 10 399 (-9.2 %) | 10 322 (-9.8 %) | 10 219 (-10.7 %) |
+| `query_c200` | 11 346 | -1.5 .. +1.0 % | 11 336 (-0.1 %) | 11 244 (-0.9 %) | 11 190 (-1.4 %) | 11 229 (-1.0 %) | 10 367 (-8.6 %) | 10 347 (-8.8 %) | 10 150 (-10.5 %) |
+| `query_l1_c50` | 79 029 | -2.9 .. +1.9 % | 77 726 (-1.6 %) | 75 136 (-4.9 %) | 74 059 (-6.3 %) | 74 800 (-5.4 %) | 71 065 (-10.1 %) | 71 141 (-10.0 %) | 70 611 (-10.7 %) |
+| `query_l100_c50` | 2 476 | -16.4 .. +0.3 % | 2 511 (+1.4 %) | 2 492 (+0.6 %) | 2 483 (+0.3 %) | 2 480 (+0.2 %) | 2 284 (-7.8 %) | 2 273 (-8.2 %) | 2 235 (-9.7 %) |
+| `retrieve_c50` | 89 975 | -3.8 .. +1.4 % | 86 909 (-3.4 %) | 85 018 (-5.5 %) | 83 954 (-6.7 %) | 84 864 (-5.7 %) | 80 203 (-10.9 %) | 80 372 (-10.7 %) | 81 253 (-9.7 %) |
+| `patch_c50` | 110 348 | -0.3 .. +2.4 % | 108 029 (-2.1 %) | 103 062 (-6.6 %) | 100 993 (-8.5 %) | 100 970 (-8.5 %) | 95 376 (-13.6 %) | 96 704 (-12.4 %) | 95 327 (-13.6 %) |
+| `patch_c1` | 49 268 | -1.8 .. +1.1 % | 49 289 (+0.0 %) | 47 025 (-4.6 %) | 42 663 (-13.4 %) | 46 712 (-5.2 %) | 45 940 (-6.8 %) | 43 825 (-11.0 %) | 46 799 (-5.0 %) |
+| `batch20_c50` | 11 183 | -8.7 .. +0.2 % | 11 171 (-0.1 %) | 10 915 (-2.4 %) | 10 824 (-3.2 %) | 10 767 (-3.7 %) | 9 955 (-11.0 %) | 9 686 (-13.4 %) | 9 625 (-13.9 %) |
+| `create_c50` | 66 576 | -0.1 .. +0.1 % | 64 317 (-3.4 %) | 63 047 (-5.3 %) | 60 138 (-9.7 %) | 60 310 (-9.4 %) | 60 890 (-8.5 %) | 59 892 (-10.0 %) | 59 526 (-10.6 %) |
+| `create_c1` | 36 350 | -0.4 .. +2.0 % | 35 576 (-2.1 %) | 34 637 (-4.7 %) | 33 646 (-7.4 %) | 33 390 (-8.1 %) | 32 962 (-9.3 %) | 33 240 (-8.6 %) | 33 590 (-7.6 %) |
+| `batch20create_c50` | 7 807 | -0.3 .. +0.7 % | 7 623 (-2.4 %) | 7 713 (-1.2 %) | 7 622 (-2.4 %) | 7 545 (-3.4 %) | 7 235 (-7.3 %) | 7 145 (-8.5 %) | 7 109 (-8.9 %) |
+| `merge_c50` | 79 120 | -1.2 .. +3.1 % | 77 533 (-2.0 %) | 76 722 (-3.0 %) | 76 827 (-2.9 %) | 75 312 (-4.8 %) | 73 515 (-7.1 %) | 71 459 (-9.7 %) | 71 848 (-9.2 %) |
+| `delete_c50` | 129 156 | -0.2 .. +1.3 % | 125 729 (-2.7 %) | 121 446 (-6.0 %) | 116 133 (-10.1 %) | 113 273 (-12.3 %) | 113 234 (-12.3 %) | 111 476 (-13.7 %) | 105 177 (-18.6 %) |
+| `batch20delete_c50` | 25 300 | -2.3 .. +0.5 % | 24 811 (-1.9 %) | 24 481 (-3.2 %) | 24 688 (-2.4 %) | 24 604 (-2.8 %) | 21 532 (-14.9 %) | 20 958 (-17.2 %) | 20 449 (-19.2 %) |
+| `patch_subs_c50` | 22 323 | -0.7 .. +1.3 % | 21 977 (-1.5 %) | 21 907 (-1.9 %) | 21 604 (-3.2 %) | 21 519 (-3.6 %) | 21 000 (-5.9 %) | 21 067 (-5.6 %) | 21 014 (-5.9 %) |
+| `patch_manysubs_c50` | 20 858 | -0.2 .. +2.0 % | 20 794 (-0.3 %) | 20 520 (-1.6 %) | 20 447 (-2.0 %) | 20 018 (-4.0 %) | 20 136 (-3.5 %) | 19 941 (-4.4 %) | 19 924 (-4.5 %) |
+| `patch_10subs_c50` | 2 995 | -0.1 .. +1.2 % | 2 919 (-2.5 %) | 2 967 (-0.9 %) | 2 993 (-0.1 %) | 2 979 (-0.5 %) | 2 938 (-1.9 %) | 2 910 (-2.8 %) | 2 912 (-2.8 %) |
+| `rare_l20_c50` | 8 045 | -1.3 .. +0.6 % | 7 889 (-1.9 %) | 7 996 (-0.6 %) | 7 954 (-1.1 %) | 7 905 (-1.7 %) | 7 545 (-6.2 %) | 7 443 (-7.5 %) | 7 369 (-8.4 %) |
+| `rare_l100_c50` | 1 764 | -0.2 .. +0.5 % | 1 726 (-2.2 %) | 1 773 (+0.5 %) | 1 766 (+0.1 %) | 1 759 (-0.3 %) | 1 661 (-5.8 %) | 1 647 (-6.6 %) | 1 627 (-7.8 %) |
+| `rare_l20_o500_c50` | 561 | -0.9 .. +1.4 % | 549 (-2.1 %) | 551 (-1.8 %) | 563 (+0.4 %) | 554 (-1.2 %) | 567 (+1.1 %) | 555 (-1.1 %) | 533 (-5.0 %) |
+| `big_r1_l20_c50` | 8 097 | -0.9 .. +0.5 % | 8 052 (-0.6 %) | 7 916 (-2.2 %) | 8 029 (-0.8 %) | 7 944 (-1.9 %) | 7 579 (-6.4 %) | 7 522 (-7.1 %) | 7 419 (-8.4 %) |
+| `big_r1_l20_o1000_c50` | 146 | -4.8 .. +1.4 % | 145 (-0.7 %) | 148 (+1.4 %) | 147 (+0.7 %) | 146 (+0.0 %) | 146 (+0.0 %) | 145 (-0.7 %) | 144 (-1.4 %) |
+| `big_r01_l20_c50` | 2 427 | -6.6 .. +0.0 % | 2 413 (-0.6 %) | 2 413 (-0.6 %) | 2 387 (-1.6 %) | 2 435 (+0.3 %) | 2 368 (-2.4 %) | 2 357 (-2.9 %) | 2 371 (-2.3 %) |
+| `big_r01_l20_o200_c50` | 49 | +0.0 .. +4.1 % | 50 (+2.0 %) | 50 (+2.0 %) | 50 (+2.0 %) | 49 (+0.0 %) | 49 (+0.0 %) | 50 (+2.0 %) | 50 (+2.0 %) |
+
+| µs per request, added to none's | none | `token` | `p1` | `p10` | `p20` | `n2` | `n10` | `n20` |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `patch_c50` | 9.06 | +0.19 | +0.64 | +0.84 | +0.84 | +1.42 | +1.28 | +1.43 |
+| `merge_c50` | 12.64 | +0.26 | +0.40 | +0.38 | +0.64 | +0.96 | +1.36 | +1.28 |
+| `retrieve_c50` | 11.11 | +0.39 | +0.65 | +0.80 | +0.67 | +1.35 | +1.33 | +1.19 |
+| `query_l1_c50` - 1 entity | 12.65 | +0.21 | +0.66 | +0.85 | +0.72 | +1.42 | +1.40 | +1.51 |
+| `create_c50` | 15.02 | +0.53 | +0.84 | +1.61 | +1.56 | +1.40 | +1.68 | +1.78 |
+| `query_c50` - 20 entities | 87.36 | +0.35 | -0.03 | +1.17 | +0.93 | +8.80 | +9.52 | +10.50 |
+| `batch20_c50` - 20 entries | 89.42 | +0.10 | +2.20 | +2.97 | +3.45 | +11.03 | +13.82 | +14.47 |
+| `query_l100_c50` - 100 entities | 403.88 | -5.63 | -2.59 | -1.14 | -0.65 | +33.95 | +36.07 | +43.55 |
+
+- **Receiving the token**: +0.2-0.5 µs per request (`token`; `patch_c50` -2.1 %, `retrieve_c50` -3.4 %). On
+  libmicrohttpd without the header patch it was ~1.0 µs (run 2 below: -10.2 %).
+- **Per request (`pN`)**: +0.4-0.9 µs on a one-entity request at 1, 10 and 20 policies, the token's
+  reception included - `patch_c50` -6.6 / -8.5 / -8.5 %, `retrieve_c50` -5.5 / -6.7 / -5.7 %, `merge_c50`
+  -3.0 / -2.9 / -4.8 %, `query_l1_c50` -4.9 / -6.3 / -5.4 %; `create_c50` +0.8-1.6 µs (-5.3 / -9.7 / -9.4 %).
+  From 10 policies to 20 adds nothing measurable but on the deletes (below): an `other<K>` is not evaluated
+  for a request of another type.
+  A request that carries more work - a 20-entity page, a batch, a deep page - pays the same per request:
+  `query_c50` 0 to -1.3 %, `batch20_c50` -2.4 to -3.7 %.
+- **On the entity (`nN`)**: +1.0-1.5 µs on a one-entity request (`patch_c50` -13.6 / -12.4 / -13.6 %,
+  `retrieve_c50` -10.9 / -10.7 / -9.7 %, `merge_c50` -7.1 / -9.7 / -9.2 %), and **0.3-0.7 µs for each further
+  entity**: a 20-entity page +8.8-10.5 µs (`query_c50` -9.2 to -10.7 %), 100 entities +34-44 µs
+  (`query_l100_c50` -7.8 to -9.7 %), a 20-entry batch update +11.0-14.5 µs (`batch20_c50` -11.0 to -13.9 %) -
+  each entry's stored types read before its write. `batch20delete_c50` -14.9 / -17.2 / -19.2 %. 2, 10 or 20
+  policies: within 3.0 points of each other on every scenario but `delete_c50` (6.2), `rare_l20_o500_c50`
+  (6.1), `patch_c1` (6.0) and `batch20delete_c50` (4.3).
+- **Deletes grow with the policies**, per request and on the entity: `delete_c50` -6.0 / -10.1 / -12.3 % at
+  `p1` / `p10` / `p20`, -12.3 / -13.7 / -18.6 % at `n2` / `n10` / `n20`; `batch20delete_c50` on the entity
+  (above). Not looked into.
+- **Notifications**: per request, a notification is not decided - `patch_subs_c50` -1.9 / -3.2 / -3.6 %, the
+  PATCH's own decision. On the entity each is decided for its subscription's owner: `patch_subs_c50` -5.6 to
+  -5.9 %, `patch_manysubs_c50` -3.5 to -4.5 %, `patch_10subs_c50` (ten per PATCH) -1.9 to -2.8 %.
+- **Latency**, `patch_c50` p50 / p99: none 421-431 / 469-493 µs, `pN` 460-471 / 517-540 µs, `nN` 491-499 /
+  550-580 µs.
+- **The control**: the three no-auth runs are within -3.8 to +3.1 % of their median on every scenario but five,
+  where one of them is off: `batch20_c50` (the first, -8.7 %), `query_l100_c50` (the third, -16.4 %),
+  `big_r01_l20_c50` (the first, -6.6 %), `big_r1_l20_o1000_c50` (the first, -4.8 %), `big_r01_l20_o200_c50`
+  (49 / 49 / 51 requests/s). The median leaves each out.
+  `patch_c1`'s -13.4 % at `p10` (-4.6 % at `p1`, -5.2 % at `p20`) and -11.0 % at `n10` (-6.8 / -5.0 %) are the
+  single-connection spread
+  ([Latency depends on how deep the CPU sleeps](../performance.md#latency-depends-on-how-deep-the-cpu-sleeps)).
+- **Against the sections below** (the same harness, libmicrohttpd without the header patch, before the decision
+  skips of [A decision skips what it already knows](../performance.md#a-decision-skips-what-it-already-knows)): `patch_c50` at
+  `p20` -14.0 % (run 2) -> -8.5 %, at `n20` -19.9 % ([the stored types alone](../performance.md#the-stored-entitys-types-alone-dbdriverentitytypes)) -> -13.6 %.
+
+#### The decision in the broker or in a gateway, before (2026-10-14)
+
+**Placement** (`test/perf/gatewayCompare.sh`): the broker on physical core 0, APISIX - one nginx worker - on core
+1, OPA - `GOMAXPROCS=1` - on core 2, and the load generator on cores 3-15, in **every** configuration
+(`PERF_RESERVED_CORES=2`), so that the load is the same whether a gateway runs or not. APISIX's
+`client_body_buffer_size` is `1m` (below). AMD Ryzen 9 8940HX, 16 cores / 32 threads; coraine main of
+2026-10-13 (release build, corDB in RAM, `--troe none`), libmicrohttpd 1.0.10; 2026-10-14, Chrome closed.
+
+#### Requests a second
+
+`perfRun.sh`'s scenarios, the median of its repeats; the percentages against the mean of the two runs without
+security (they differ by 4 % or less in 20 of the 24 scenarios; `patch_c1`, `delete_c50` and
+`rare_l20_o500_c50` by 11-19 %):
+
+| scenario | none | `--auth fdsc` | APISIX | APISIX + OPA | APISIX + ngsild-pep | none again | fdsc | APISIX | ngsild-pep | OPA |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `query_c50` | 11 293 | 11 045 | 11 142 | 2 854 | 11 051 | 11 412 | -2.7 % | -1.9 % | -2.7 % | -74.9 % |
+| `query_c200` | 11 333 | 11 170 | 11 082 | 2 710 | 11 042 | 11 363 | -1.6 % | -2.3 % | -2.7 % | -76.1 % |
+| `query_l1_c50` | 70 155 | 64 203 | 40 309 | 2 694 | 32 727 | 68 473 | -7.4 % | -41.8 % | -52.8 % | -96.1 % |
+| `query_l100_c50` | 2 453 | 2 469 | 2 486 | 2 312 | 2 449 | 2 496 | -0.2 % | +0.5 % | -1.0 % | -6.6 % |
+| `retrieve_c50` | 78 619 | 72 615 | 36 338 | 2 890 | 34 174 | 77 761 | -7.1 % | -53.5 % | -56.3 % | -96.3 % |
+| `patch_c50` | 106 194 | 98 928 | 40 724 | 2 069 | 34 185 | 110 952 | -8.9 % | -62.5 % | -68.5 % | -98.1 % |
+| `patch_c1` | 44 270 | 37 388 | 18 256 | 1 668 | 16 302 | 39 555 | -10.8 % | -56.4 % | -61.1 % | -96.0 % |
+| `batch20_c50` | 10 256 | 10 053 | 11 003 | 1 720 | 11 103 | 10 025 | -0.9 % | +8.5 % | +9.5 % | -83.0 % |
+| `create_c50` | 57 819 | 53 374 | 37 976 | 2 780 | 28 546 | 59 612 | -9.1 % | -35.3 % | -51.4 % | -95.3 % |
+| `create_c1` | 30 038 | 28 043 | 16 240 | 1 868 | 13 699 | 30 671 | -7.6 % | -46.5 % | -54.9 % | -93.8 % |
+| `batch20create_c50` | 7 628 | 7 364 | 7 811 | 1 200 | 7 722 | 7 794 | -4.5 % | +1.3 % | +0.1 % | -84.4 % |
+| `merge_c50` | 72 385 | 68 367 | 40 873 | 2 996 | 33 357 | 71 934 | -5.3 % | -43.4 % | -53.8 % | -95.8 % |
+| `delete_c50` | 105 001 | 113 491 | 39 030 | 3 057 | 31 466 | 118 911 | +1.4 % | -65.1 % | -71.9 % | -97.3 % |
+| `batch20delete_c50` | 24 659 | 23 596 | 25 042 | 2 048 | 24 255 | 24 725 | -4.4 % | +1.4 % | -1.8 % | -91.7 % |
+| `patch_subs_c50` | 21 139 | 20 192 | 21 262 | 2 158 | 20 729 | 21 606 | -5.5 % | -0.5 % | -3.0 % | -89.9 % |
+| `patch_manysubs_c50` | 19 968 | 18 818 | 19 336 | 2 134 | 19 808 | 20 106 | -6.1 % | -3.5 % | -1.1 % | -89.3 % |
+| `patch_10subs_c50` | 2 941 | 2 805 | 2 886 | 2 077 | 2 920 | 3 003 | -5.6 % | -2.9 % | -1.7 % | -30.1 % |
+| `rare_l20_c50` | 7 865 | 7 767 | 7 728 | 3 006 | 7 653 | 8 015 | -2.2 % | -2.7 % | -3.6 % | -62.1 % |
+| `rare_l100_c50` | 1 713 | 1 732 | 1 726 | 1 681 | 1 732 | 1 768 | -0.5 % | -0.8 % | -0.5 % | -3.4 % |
+| `rare_l20_o500_c50` | 476 | 470 | 419 | 432 | 431 | 573 | -10.4 % | -20.1 % | -17.8 % | -17.6 % |
+| `big_r1_l20_c50` | 8 039 | 7 906 | 7 721 | 3 065 | 7 759 | 8 123 | -2.2 % | -4.5 % | -4.0 % | -62.1 % |
+| `big_r1_l20_o1000_c50` | 144 | 146 | 118 | 135 | 127 | 149 | -0.3 % | -19.5 % | -13.3 % | -7.8 % |
+| `big_r01_l20_c50` | 2 459 | 2 405 | 2 422 | 2 180 | 2 357 | 2 453 | -2.1 % | -1.4 % | -4.0 % | -11.2 % |
+| `big_r01_l20_o200_c50` | 49 | 50 | 45 | 49 | 44 | 50 | +1.0 % | -9.1 % | -11.1 % | -1.0 % |
+
+#### What a request costs each process
+
+CPU time a request, in µs: 10 s of retrieve, then 10 s of PATCH, at 50 connections, each process's core read
+from `/proc/stat` (busy ticks over requests; `<label>-cost.json`):
+
+| configuration | retrieve: broker | APISIX | OPA | PATCH: broker | APISIX | OPA |
+|---|---:|---:|---:|---:|---:|---:|
+| none | 7.5 | - | - | 8.8 | - | - |
+| `--auth fdsc` | 8.3 | - | - | 9.4 | - | - |
+| APISIX | 7.0 | 24.9 | - | 8.8 | 25.5 | - |
+| APISIX + OPA | 12.7 | 212.7 | 324.2 | 16.3 | 208.8 | 495.8 |
+| APISIX + ngsild-pep | 4.6 | 29.3 | - | 7.4 | 29.3 | - |
+| none again | 7.4 | - | - | 8.5 | - | - |
+
+- **In the broker** the decision costs 0.8 µs on a retrieve and 0.6-0.9 µs on a PATCH: -5 % to -11 % of the
+  requests a second on the one-entity scenarios (`delete_c50` within the spread), up to -7 % on queries and
+  notifications.
+- **APISIX alone** takes 25 µs a request on its core: one nginx worker carries about 40 000 requests a second,
+  so every scenario the broker serves faster than that (retrieve, PATCH, create, merge, delete) is APISIX's
+  number behind it, -35 % to -65 %. The scenarios slower than that (queries, batches, notifications) do not
+  notice it.
+- **ngsild-pep** adds 4 µs to APISIX's 25: the decision in the gateway costs about what it costs in the
+  broker, plus the request's way across the FFI line. Up to -25 % against APISIX alone where APISIX is the
+  limit - the most on a create, whose body the plugin hands over; within the spread elsewhere.
+- **APISIX + OPA** takes 210 µs in APISIX and 320-500 µs in OPA a request: about 3 000 requests a second
+  at most, -75 % to -98 % where the broker is faster than that.
+- The broker's own µs a request behind a gateway (4.6-16 µs) moves with the rate it is offered: at the lower
+  rates a request finds it less warm.
+
+#### Run 1 - the request body on disk
+
+The first run (08:14-09:50) used APISIX's default `client_body_buffer_size`. A body larger than it (8 KiB here)
+goes to a temporary file, and the request takes 41 ms more: `batch20create_c50` (20 entities, 11.6 KB a
+request) was 1 153 a second through APISIX, with and without a plugin (p50 41.0 ms), against 7 764 direct.
+One 11.6 KB create: 0.5 ms direct, 41 ms through APISIX, 0.7 ms with `client_body_buffer_size 1m`. With
+`1m` (run 3): 7 811 through APISIX, 7 722 with ngsild-pep. Every other scenario of run 1 was within the
+spread of run 3. Run 2 is not used: another APISIX was listening on the same port (host networking) and took
+part of the load; `gatewayCompare.sh` now refuses to start when a port it needs is in use.
+
+#### The connector's provider side and coraine, before
+
+| process | what it is | idle MiB | 10 000 entities MiB |
+|---|---|---:|---:|
+| Scorpio java-4.1.10 | the broker | 303 | 1 157 |
+| PostGIS 16 | Scorpio's database | 46 | 166 |
+| Trusted Issuers List 0.9.1 | which issuers may issue which credentials | 297 | 295 |
+| Credentials Config Service 3.4.2 | which credentials each service takes | 365 | 364 |
+| VCVerifier 6.23.1 | the token: a credential exchanged for a JWT | 14 | 14 |
+| APISIX 3.17.0 (one worker) | the gateway | 31 | 32 |
+| OPA 1.11.0 | the policy decision | 19 | 16 |
+| odrl-pap 1.7.1 | the policies' API | 26 | 26 |
+| PostgreSQL 16 | the TIL's, the CCS's and the PAP's database | 69 | 71 |
+| **the connector's provider side** | 9 processes | **1 170** | **2 141** |
+| **coraine** | the broker, `--auth fdsc`, `/policy` | **31** | **67** |
+
+| | the connector's provider side | coraine |
+|---|---:|---:|
+| until the broker answers | 4.2 s (from `docker compose up`, images pulled) | 0.54 s |
+| 10 000 entities in | 3.3 s | 0.2 s |
+| the store on disk | 126 MiB (`pg_database_size`) | 8.0 MiB (`du` of `--dbDir`) |
+| images, compressed (amd64) | Scorpio 281, APISIX 132, OPA 35, odrl-pap 44, VCVerifier 14, CCS 191, TIL 168, PostgreSQL 16-alpine 111, PostGIS 203 MiB | 69 MiB (`quay.io/seamware/coraine:0.5.0`) |
+
+coraine does not do what the TIL, the CCS and VCVerifier do (rows 3-5), and the PostgreSQL of row 9 stays for
+the TIL: the 31 and 67 MiB stand for the broker and its database, the gateway, OPA and the PAP, rows 1-2 and
+6-8 (425 MiB idle, 1 397 MiB with the entities). Since data-space-connector 10.11.0 the CCS is disabled by
+default and VCVerifier serves its API. APISIX's chart default is one nginx worker a core (`worker_processes: auto`); with one worker the
+row is the smallest it can be.
+
 ## 2026-12-06 - batch update on corDB on disk: a desktop's file indexer, not the code
 
 The eight-core table of 2026-12-05 had batch update (20), corDB on disk, at 26 531 requests/s and a p99 of
