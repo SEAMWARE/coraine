@@ -41,6 +41,7 @@
 #if COR_FEATURE_AUTH
 #include "auth/auth.h"                               // authEntityStoredCheck
 #endif
+#include "serviceRoutines/distWriteRespond.h"         // entityWriteRespond
 #include "serviceRoutines/entityTypeSelected.h"      // entityTypeSelected
 #include "serviceRoutines/deleteEntity.h"            // Own interface
 
@@ -247,24 +248,7 @@ bool deleteEntity(void)
     return true;
   }
 
-  CorNode* successArrayP = corTreeArray(corRest.kallocP, "success");
-  if (anySucceeded)
-    corTreeChildAdd(successArrayP, corTreeString(corRest.kallocP, NULL, entityId));
-
-  CorNode* respBodyP = corTreeObject(corRest.kallocP, NULL);
-  corTreeChildAdd(respBodyP, successArrayP);
-  corTreeChildAdd(respBodyP, errorsArrayP);
-
-  corRest.out.responseTree   = respBodyP;
-
-  // § 6.3.5 / § 7.3.x — single authoritative source → its single-source code
-  // (504/502/409), distributed over several sources → 207. See patchEntity.
-  if (anySucceeded)
-    corRest.out.httpStatusCode = 207;
-  else if (singleAuthoritative && errorsCount == 1)
-    corRest.out.httpStatusCode = (forwardFailCount == 1) ? (forwardTimedOut ? 504 : 502) : 409;
-  else
-    corRest.out.httpStatusCode = 207;
-
+  // TS 104 176 clause 6.3.5: one source holding it all failed - its error; otherwise 207, a BatchOperationResult
+  entityWriteRespond(entityId, anySucceeded, errorsArrayP, singleAuthoritative, forwardFailCount, forwardTimedOut);
   return true;
 }

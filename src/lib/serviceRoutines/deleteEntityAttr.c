@@ -63,6 +63,7 @@
 #if COR_FEATURE_AUTH
 #include "auth/auth.h"                               // authEntityStoredCheck
 #endif
+#include "serviceRoutines/distWriteRespond.h"         // attrWriteRespond
 #include "serviceRoutines/entityTypeSelected.h"      // entityTypeSelected
 #include "serviceRoutines/deleteEntityAttr.h"        // Own interface
 #include "serviceRoutines/attrPathEntityMember.h"    // attrPathEntityMember
@@ -231,6 +232,9 @@ bool deleteEntityAttr(void)
 
   CorNode* errorsArrayP = corTreeArray(corRest.kallocP, "errors");
   bool    anySucceeded = false;
+  bool    singleAuthoritative = false;   // exactly one exclusive/redirect source, no inclusive
+  int     forwardFailCount    = 0;       // forwarded entries that failed (non-2xx, non-404)
+  bool    forwardTimedOut     = false;   // that failed forward was a broker per-CSR timeout
 
   const char* ownAlias = ldCsourceAliasForTenant(tenantP->name, &corRest.kalloc);
 
@@ -256,6 +260,8 @@ bool deleteEntityAttr(void)
     int inclN  = ldRegCacheMatchForRetrieveScoped((LdRegCache*) tenantP->regCacheP,
                                                   entityId, NULL, NULL,
                                                   LdRegModeInclusive, &inclV);
+
+    singleAuthoritative = ((exclN + redirN) == 1) && (inclN == 0);
 
     LdDistOpGroup groups[] = {
       { exclV,  exclN,  "exclusive", true  },
@@ -298,10 +304,15 @@ bool deleteEntityAttr(void)
         if (detach[items[i].modeIdx]) localApply = false;
       }
       else if (sc != 404)
-        ldDistOpBatchErrorAdd(errorsArrayP, entityId, (sc >= 400) ? sc : 502,
-                              LD_ERROR_INTERNAL_ERROR, "Forward failed",
+      {
+        bool to = items[i].timedOut;   // § 6.3.5: honest per-source 504 on timeout
+        ldDistOpBatchErrorAdd(errorsArrayP, entityId, to ? 504 : ((sc >= 400) ? sc : 502),
+                              LD_ERROR_INTERNAL_ERROR, to ? "Forward timed out" : "Forward failed",
                               ldDistOpForwardFailureReason(sc, items[i].errorDetail),
                               items[i].csr->regId);
+        forwardFailCount++;
+        if (to) forwardTimedOut = true;
+      }
     }
 
     ldRegCacheMatchRelease(exclV,  exclN);
@@ -324,7 +335,7 @@ bool deleteEntityAttr(void)
 
     if (rr == DB_NOT_FOUND)
     {
-      if (!anySucceeded)
+      if ((anySucceeded == false) && (errorsArrayP->value.head == NULL))   // a failed forward is the answer, not the local copy's 404
       {
         ldError(404, LD_ERROR_RESOURCE_NOT_FOUND, "Entity not found",
                 "entity '%s' not found", entityId);
@@ -341,7 +352,7 @@ bool deleteEntityAttr(void)
     {
       if (corTreeLookup(targetEntity, attrIri) == NULL)
       {
-        if (!anySucceeded)
+        if ((anySucceeded == false) && (errorsArrayP->value.head == NULL))   // a failed forward is the answer, not the local copy's 404
         {
           ldError(404, LD_ERROR_RESOURCE_NOT_FOUND, "Attribute not found",
                   "attribute '%s' not found in entity '%s'", attrWild, entityId);
@@ -360,7 +371,7 @@ bool deleteEntityAttr(void)
 
         bool changed = applyLocalDelete(targetEntity, attrIri);
 
-        if (!changed && !anySucceeded)
+        if (!changed && !anySucceeded && (errorsArrayP->value.head == NULL))
         {
           // The entity and the attribute both exist, but the requested
           // instance is absent: either a datasetId that no instance carries,
@@ -542,15 +553,6 @@ bool deleteEntityAttr(void)
     return true;
   }
 
-  CorNode* successArrayP = corTreeArray(corRest.kallocP, "success");
-  if (anySucceeded)
-    corTreeChildAdd(successArrayP, corTreeString(corRest.kallocP, NULL, entityId));
-
-  CorNode* respBodyP = corTreeObject(corRest.kallocP, NULL);
-  corTreeChildAdd(respBodyP, successArrayP);
-  corTreeChildAdd(respBodyP, errorsArrayP);
-
-  corRest.out.responseTree   = respBodyP;
-  corRest.out.httpStatusCode = anySucceeded ? 207 : 409;
+  attrWriteRespond(attrIri, anySucceeded, errorsArrayP, singleAuthoritative, forwardFailCount, forwardTimedOut);
   return true;
 }

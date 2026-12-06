@@ -24,16 +24,17 @@ ftClientStart --port 7718 --status 204
 
 #
 # TS 104-176 § 6.3.5 / § 7.3.x — the response code of a distributed single-entity
-# write (merge / replace / replace-attr / delete). The distributed-op result is a
-# BatchOperationResult; § 6.3.5 refines the STATUS CODE when the whole operation is
-# served by a SINGLE authoritative source (one exclusive/redirect, nothing local):
+# write (merge / replace / replace-attr / delete). § 6.3.5: when the whole operation is
+# served by a SINGLE authoritative source (one exclusive/redirect, nothing local) and
+# it fails, "the following errors shall be returned" - a ProblemDetails of:
 #
 #   - 504 Gateway Timeout - the single source fails to respond in time
 #   - 502 Bad Gateway      - the single forwarded request fails for any other reason
 #   - 409 Conflict         - the single source does not support the op (§ 10.2.3.4)
 #
 # When the entity is distributed over several sources, an all-failed outcome is a
-# plain 207 Multi-Status. Partial success is always 207. Full success is 204.
+# plain 207 Multi-Status with a BatchOperationResult (an UpdateResult for one
+# attribute). Partial success is always 207. Full success is 204.
 #
 # Mocks: 7716 sleeps 2s (CSR timeout 200ms → times out); 7717 answers 500;
 # 7718 answers 204 (live); http://localhost:9 refuses the connection.
@@ -215,22 +216,13 @@ Content-Length: 0
 HTTP/1.1 504 Gateway Timeout
 Date: REGEX(.*)
 Content-Type: application/json
-Content-Length: 324
+Content-Length: 203
 
 {
-  "errors": [
-    {
-      "entityId": "urn:W1",
-      "error": {
-        "detail": "forward failed: Request timeout",
-        "status": 504,
-        "title": "Forward timed out",
-        "type": "https://uri.etsi.org/ngsi-ld/errors/InternalError"
-      },
-      "registrationId": "urn:CSR:W1"
-    }
-  ],
-  "success": []
+  "detail": "the Context Source did not answer in time: forward failed: Request timeout",
+  "status": 504,
+  "title": "Gateway Timeout",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/InternalError"
 }
 
 
@@ -240,22 +232,13 @@ Content-Length: 324
 HTTP/1.1 504 Gateway Timeout
 Date: REGEX(.*)
 Content-Type: application/json
-Content-Length: 324
+Content-Length: 203
 
 {
-  "errors": [
-    {
-      "entityId": "urn:W1",
-      "error": {
-        "detail": "forward failed: Request timeout",
-        "status": 504,
-        "title": "Forward timed out",
-        "type": "https://uri.etsi.org/ngsi-ld/errors/InternalError"
-      },
-      "registrationId": "urn:CSR:W1"
-    }
-  ],
-  "success": []
+  "detail": "the Context Source did not answer in time: forward failed: Request timeout",
+  "status": 504,
+  "title": "Gateway Timeout",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/InternalError"
 }
 
 
@@ -275,22 +258,13 @@ Content-Length: 0
 HTTP/1.1 502 Bad Gateway
 Date: REGEX(.*)
 Content-Type: application/json
-Content-Length: 317
+Content-Length: 152
 
 {
-  "errors": [
-    {
-      "entityId": "urn:W2",
-      "error": {
-        "detail": "forward returned status 500",
-        "status": 500,
-        "title": "Forward failed",
-        "type": "https://uri.etsi.org/ngsi-ld/errors/InternalError"
-      },
-      "registrationId": "urn:CSR:W2"
-    }
-  ],
-  "success": []
+  "detail": "forward returned status 500",
+  "status": 502,
+  "title": "Bad Gateway",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/InternalError"
 }
 
 
@@ -310,22 +284,13 @@ Content-Length: 0
 HTTP/1.1 502 Bad Gateway
 Date: REGEX(.*)
 Content-Type: application/json
-Content-Length: 323
+Content-Length: 158
 
 {
-  "errors": [
-    {
-      "entityId": "urn:W3",
-      "error": {
-        "detail": "forward failed: Connection failed",
-        "status": 502,
-        "title": "Forward failed",
-        "type": "https://uri.etsi.org/ngsi-ld/errors/InternalError"
-      },
-      "registrationId": "urn:CSR:W3"
-    }
-  ],
-  "success": []
+  "detail": "forward failed: Connection failed",
+  "status": 502,
+  "title": "Bad Gateway",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/InternalError"
 }
 
 
@@ -345,22 +310,13 @@ Content-Length: 0
 HTTP/1.1 409 Conflict
 Date: REGEX(.*)
 Content-Type: application/json
-Content-Length: 365
+Content-Length: 203
 
 {
-  "errors": [
-    {
-      "entityId": "urn:NU",
-      "error": {
-        "detail": "exclusive registration does not support mergeEntity",
-        "status": 409,
-        "title": "Operation not supported by the registration",
-        "type": "https://uri.etsi.org/ngsi-ld/errors/Conflict"
-      },
-      "registrationId": "urn:CSR:NU"
-    }
-  ],
-  "success": []
+  "detail": "exclusive registration does not support mergeEntity",
+  "status": 409,
+  "title": "Operation not supported by the registration",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/Conflict"
 }
 
 
