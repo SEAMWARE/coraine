@@ -386,10 +386,10 @@ coraine --database corDB --troe none
 coraine --database corDB --troe none --logTo both --logDir .
 
 # In the background, from a shell (absolute paths: the daemon's working directory is /)
-mkdir -p ~/coraine-log ~/coraine-db
-coraine --daemon --logTo file --logDir ~/coraine-log --database corDB --dbDir ~/coraine-db --troe none
-grep -- '--daemon: detached' ~/coraine-log/coraine.log      # the pid
-kill "$(sed -n 's/^.*--daemon: detached, pid //p' ~/coraine-log/coraine.log)"
+mkdir -p ~/coraine/log ~/coraine/db && touch ~/coraine/.trackerignore   # the file indexer skips ~/coraine (see corDB on disk)
+coraine --daemon --logTo file --logDir ~/coraine/log --database corDB --dbDir ~/coraine/db --troe none
+grep -- '--daemon: detached' ~/coraine/log/coraine.log      # the pid
+kill "$(sed -n 's/^.*--daemon: detached, pid //p' ~/coraine/log/coraine.log)"
 
 # Docker: the image runs the broker in the foreground, logging to stdout - no --daemon in a container
 # (the process that detaches is the container's main process: the container stops with it)
@@ -626,6 +626,29 @@ every 100 ms, with a snapshot as the log grows. A clean stop (SIGTERM) loses not
 neither does `kill -9`, a crash or an OOM kill: the log is memory-mapped, so a record is in
 the kernel's page cache before the response. A power cut loses at most the last unsynced
 interval.
+
+> [!WARNING]
+> **On a desktop, keep `--dbDir` out of `$HOME`, or mark a directory above it for the file indexer.**
+> A desktop's file indexer (GNOME's `localsearch`, installed with its file manager) watches all of
+> `$HOME` and reads every new file there. corDB on disk writes a new snapshot every 64 MiB of log -
+> about once a second under heavy writes - and the indexer reads each one, on the broker's cores. Batch
+> update (20) on 8 cores, the same build and directory, four starts each: **28 566 requests/s at p99
+> 9.04 ms** watched, **38 287 at 2.34 ms** with the marker - and with the indexer, one start is fast and
+> the next slow, by whether it is busy then.
+>
+> Either keep `--dbDir` outside `$HOME` (the package's unit uses `/var/lib/coraine/db`), or put an empty
+> `.trackerignore` in a directory **above** it - not in the `--dbDir` itself, which takes corDB's files
+> only. A `.git`, `.hg` or `.nomedia` there does the same.
+>
+> ```sh
+> mkdir -p ~/coraine/db && touch ~/coraine/.trackerignore
+> coraine --database corDB --dbDir ~/coraine/db
+> ```
+>
+> A Docker bind mount from `$HOME` is watched the same way; a named volume is not. A server install has
+> no file indexer. `.trackerignore` is GNOME's marker: another desktop's indexer (KDE's Baloo) is avoided
+> by a `--dbDir` outside `$HOME`. [Performance](performance.md#a-desktops-file-indexer-reads-cordbs-snapshots)
+> has the measurement.
 
 | Option | Default | Meaning |
 |--------|---------|---------|
