@@ -1,0 +1,126 @@
+#
+# FILE            notification_attributes_keep_entity_system_times.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# A subscription with notification.sysAttrs and notification.attributes: the notified Entity has its
+# own createdAt and modifiedAt (TS 104-175 § 5.2.6.7.3 sysAttrs: "the system generated attributes
+# createdAt and modifiedAt ... are included in the response payload body"). notification.attributes
+# picks Attributes; the Entity's own members are no Attributes. The projection kept id, type and scope
+# only and dropped the Entity's createdAt and modifiedAt - with no notification.attributes they were
+# there. The Entity's expiresAt likewise. Both subscriptions are here, the second as the control.
+#
+--NAME--
+Notification with sysAttrs and notification.attributes - the Entity's createdAt and modifiedAt kept
+
+--TAGS--
+subscriptions notification sysAttrs createdAt
+
+--INIT--
+corDbDrop
+ftClientStart
+coraineStart
+
+--RUN--
+
+#
+# The notified Entity's own members and its attributes' names, of the last notification from subscription $1
+# (the dump read once - reading it empties it)
+#
+notified() {
+  python3 -c '
+import json, sys
+last = [n["body"] for n in json.load(open("/tmp/corTest-notif-systimes.dump")) if n["body"]["subscriptionId"] == sys.argv[1]][-1]
+for e in last["data"]:
+    print(sys.argv[1], "entity members:", sorted(k for k, v in e.items() if not isinstance(v, dict)))
+    print(sys.argv[1], "attributes:    ", sorted(k for k, v in e.items() if isinstance(v, dict)))
+' "$1"
+}
+
+
+echo "01. Subscriptions S1 (sysAttrs, attributes [a]) and S2 (sysAttrs, no attributes) to type T"
+echo "=========================================================================================="
+corCurl --url /ngsi-ld/v1/subscriptions --payload '{ "id": "urn:S1", "type": "Subscription", "entities": [ { "type": "T" } ], "watchedAttributes": [ "a" ],
+  "notification": { "sysAttrs": true, "attributes": [ "a" ], "endpoint": { "uri": "http://localhost:'$FT_CLIENT_PORT'/notify" } } }'
+corCurl --url /ngsi-ld/v1/subscriptions --payload '{ "id": "urn:S2", "type": "Subscription", "entities": [ { "type": "T" } ], "watchedAttributes": [ "a" ],
+  "notification": { "sysAttrs": true, "endpoint": { "uri": "http://localhost:'$FT_CLIENT_PORT'/notify" } } }'
+echo
+echo
+
+
+echo "02. Create E1 (a, b, scope), PATCH its a"
+echo "========================================"
+corCurl --url /ngsi-ld/v1/entities --payload '{ "id": "urn:E1", "type": "T", "scope": "/X",
+  "a": { "type": "Property", "value": 1 }, "b": { "type": "Property", "value": 1 } }'
+ftClientWait 2
+corCurl --url /ngsi-ld/v1/entities/urn:E1/attrs -X PATCH --payload '{ "a": { "type": "Property", "value": 2 } }'
+ftClientWait 4
+curl -s "$(ftClientUrl $FT_CLIENT_PORT /dump)" > /tmp/corTest-notif-systimes.dump
+echo
+echo
+
+
+echo "03. S1's notification - id, type, scope, createdAt, modifiedAt; attribute a only"
+echo "================================================================================"
+notified urn:S1
+echo
+echo
+
+
+echo "04. S2's notification, the control - the same members; attributes a and b"
+echo "========================================================================="
+notified urn:S2
+echo
+echo
+
+
+--EXPECT--
+01. Subscriptions S1 (sysAttrs, attributes [a]) and S2 (sysAttrs, no attributes) to type T
+==========================================================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/subscriptions/urn:S1
+Content-Length: 0
+
+
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/subscriptions/urn:S2
+Content-Length: 0
+
+
+
+
+02. Create E1 (a, b, scope), PATCH its a
+========================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/entities/urn:E1
+Content-Length: 0
+
+
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+
+
+03. S1's notification - id, type, scope, createdAt, modifiedAt; attribute a only
+================================================================================
+urn:S1 entity members: ['createdAt', 'id', 'modifiedAt', 'scope', 'type']
+urn:S1 attributes:     ['a']
+
+
+04. S2's notification, the control - the same members; attributes a and b
+=========================================================================
+urn:S2 entity members: ['createdAt', 'id', 'modifiedAt', 'scope', 'type']
+urn:S2 attributes:     ['a', 'b']
+
+
+--TEARDOWN--
+coraineStop
+ftClientStop
+corDbDrop
+rm -f /tmp/corTest-notif-systimes.dump
