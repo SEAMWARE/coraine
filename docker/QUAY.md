@@ -18,11 +18,12 @@ plugins chosen at startup.
 
 ## Quick start — no external services
 
-The broker ships with an in-memory storage backend, so a single container is a complete,
-working NGSI-LD endpoint. Nothing to install, nothing to connect:
+The broker ships with its own store (corDB: in memory, kept on disk in `/var/lib/coraine/db`), so a single
+container is a complete, working NGSI-LD endpoint. Nothing to install, nothing to connect - the volume keeps
+the data beyond the container:
 
 ```sh
-docker run --rm -p 1026:1026 quay.io/seamware/coraine:0.9.1 --database corDB
+docker run --rm -p 1026:1026 -v coraine-db:/var/lib/coraine/db quay.io/seamware/coraine:0.9.1 --database corDB
 ```
 
 ```sh

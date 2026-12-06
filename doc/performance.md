@@ -30,7 +30,9 @@ process is made of:
   with no external dependency at all; or `COR_HTTP_SERVER=mhd`, the external
   libmicrohttpd.
 - **Current-state DB** — `--database corDB`, entities in this process's own RAM;
-  or `--database mongoc`, entities in a MongoDB server.
+  or `--database mongoc`, entities in a MongoDB server. "corDB in RAM" in a figure is corDB with no
+  `--dbDir`, as it ran before 0.10.0 - the store `--database ramDB` is (the same code, built without
+  the disk); since 0.10.0 corDB is always on disk, and "corDB on disk" is that.
 
 TRoE is `none` unless a row says otherwise, and the `admin` API plugin (23 KiB)
 is not loaded.
@@ -71,8 +73,9 @@ and slow the next.
 The indexer skips a directory holding `.trackerignore`, `.git`, `.hg` or `.nomedia`, and everything
 below it. Every corDB-on-disk figure here from 2026-12-06 on has its `--dbDir` in such a directory, and
 `test/perf/perfRun.sh` warns when `PERF_DB_DIR` is watched. The `--dbDir` itself takes no file but
-corDB's: the marker goes in a directory above it. A server install has no file indexer; on a desktop,
-[corDB on disk](installation.md#cordb-on-disk) warns about it.
+corDB's: the marker goes in a directory above it. A server install has no file indexer, and the default
+`--dbDir`, `/var/lib/coraine/db`, is outside `$HOME`; on a desktop, [corDB on disk](installation.md#cordb-on-disk) warns
+about a `--dbDir` of one's own under `$HOME`.
 
 ### Every rate here is per core
 

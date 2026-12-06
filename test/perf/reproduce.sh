@@ -22,7 +22,7 @@
 #
 # What is measured, and what is not:
 #
-#   - corDB, coraine's in-memory store. Entities live in the broker's own RAM,
+#   - ramDB, corDB in RAM only. Entities live in the broker's own RAM,
 #     and there is NO persistence: a restart loses them. These are the numbers of
 #     the broker - parsing, validation, storage, rendering, HTTP - with no
 #     database server in the picture. A broker writing to MongoDB is bound by
@@ -173,7 +173,7 @@ startBroker() {
   local cpus=$1
   docker rm -f "$NAME" > /dev/null 2>&1 || true
   docker run -d --name "$NAME" --network host --cpuset-cpus "$cpus" "$IMAGE" \
-         --port "$PORT" --database corDB --troe none > /dev/null
+         --port "$PORT" --database ramDB --troe none > /dev/null
   for _ in $(seq 1 100); do
     curl -sf "$BASE/types" > /dev/null && return 0
     sleep 0.1
@@ -318,7 +318,7 @@ cat <<EOF
 | Image | $DIGEST |
 | CPU | $(awk -F: '/model name/ {sub(/^ /, "", $2); print $2; exit}' /proc/cpuinfo) |
 | Kernel | $(uname -r) |
-| Store | corDB - in memory, no persistence |
+| Store | ramDB - corDB in RAM only, no persistence |
 | Method | broker pinned to N physical cores; wrk -t$WRK_THREADS -c$CONNS on other cores; median of $REPEATS x ${DURATION}s; every response 2xx; writes verified against the store |
 
 | Scenario | Cores | Requests/s | Entities/s | p99 (us) |

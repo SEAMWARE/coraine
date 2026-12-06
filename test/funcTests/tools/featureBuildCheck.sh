@@ -133,9 +133,9 @@ for cfg in "${CONFIGS[@]}"; do
   # mongoc, which needs a MongoDB (every functest job has one; corTest's COR_MONGO_HOST/PORT)
   #
   case "$label" in
-    MONGOC=OFF) dbArgs=() ;;
+    MONGOC=OFF) dbArgs=(--dbDir "$d.db") ;;                # corDB, the default store: on disk, a directory of its own
     CORDB=OFF)  dbArgs=(--dbName featureBuild --dbHost "${COR_MONGO_HOST:-localhost}" --dbPort "${COR_MONGO_PORT:-27017}") ;;
-    *)          dbArgs=(--database corDB) ;;
+    *)          dbArgs=(--database corDB --dbDir "$d.db") ;;
   esac
   SEAMWARE_PLUGIN_DIR="$P" "$d/src/app/coraine/coraine" \
       --port "$PORT" "${dbArgs[@]}" --troe none > "$d.run.log" 2>&1 &
