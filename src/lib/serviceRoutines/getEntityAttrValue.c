@@ -44,6 +44,7 @@
 #include "corNgsild/ldTermId.h"                          // ldNodeRename
 
 #include "db/DbDriver.h"                             // db, DB_OK, DB_NOT_FOUND
+#include "db/dbExpiredEntities.h"                    // dbExpiredEntityIs
 #include "db/Tenant.h"                               // Tenant
 
 #if COR_FEATURE_AUTH
@@ -77,6 +78,10 @@ static bool entityAttrValueRetrieve(const char* entityId)
 
   CorNode* entityP = NULL;
   int     r       = db.entityRetrieve(tenantP, entityId, &entityP);
+
+  // § 5.2.4: an expired Entity is not there; an expired Attribute instance leaves entityP (both deleted after the response)
+  if ((r == DB_OK) && dbExpiredEntityIs(tenantP, entityP, NULL))
+    r = DB_NOT_FOUND;
 
   if (r == DB_NOT_FOUND || entityP == NULL)
   {
