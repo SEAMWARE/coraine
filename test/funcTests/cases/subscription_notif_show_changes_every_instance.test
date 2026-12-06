@@ -1,0 +1,348 @@
+#
+# FILE            subscription_notif_show_changes_every_instance.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# notification.showChanges on an Attribute with several instances (datasetIds): every instance a change
+# wrote carries its own previous value - TS 104 175 clause 10.5.7 (a deleted Attribute: "a previous value
+# or object has to be provided" with showChanges, and the datasetId of a deleted instance).
+#
+#   * DELETE /entities/{id}/attrs/{attr}?deleteAll=true  -> one null marker per instance, each with its
+#                                                          datasetId and its previousValue (ETSI 046_22_15)
+#   * PATCH of one instance (datasetId)                  -> only that instance gets a previousValue
+#   * DELETE /entities/{id}, entityDeleted + showChanges -> one marker per instance, each with its
+#                                                          datasetId and its previousValue
+#
+# REQUIRE_FEATURE: SUBSCRIPTIONS
+#
+--NAME--
+notification.showChanges - a previous value for every instance written, deleteAll and entity delete included
+
+--TAGS--
+subscription delete
+
+--INIT--
+corDbDrop
+ftClientStart
+coraineStart
+
+--RUN--
+
+echo "01. E1 with name in three instances (default, urn:ds:fr, urn:ds:de)"
+echo "==================================================================="
+payload='{
+  "id": "urn:E1",
+  "type": "Building",
+  "name": [
+    { "type": "Property", "value": "Eiffel Tower" },
+    { "type": "Property", "value": "Tour Eiffel", "datasetId": "urn:ds:fr" },
+    { "type": "Property", "value": "Eiffelturm",  "datasetId": "urn:ds:de" }
+  ]
+}'
+corCurl --url /ngsi-ld/v1/entities --payload "$payload"
+echo
+echo
+
+
+echo "02. S1: attributeUpdated + attributeDeleted on name, showChanges"
+echo "================================================================"
+sub='{
+  "id": "urn:S1",
+  "type": "Subscription",
+  "entities": [{"id": "urn:E1", "type": "Building"}],
+  "watchedAttributes": ["name"],
+  "notificationTrigger": ["attributeUpdated", "attributeDeleted"],
+  "notification": {
+    "showChanges": true,
+    "endpoint": {"uri": "http://localhost:'$FT_CLIENT_PORT'/notify"}
+  }
+}'
+corCurl --url /ngsi-ld/v1/subscriptions --payload "$sub"
+echo
+echo
+
+
+echo "03. PATCH name@urn:ds:fr to 'La Tour Eiffel'"
+echo "============================================"
+payload='{ "name": { "type": "Property", "value": "La Tour Eiffel", "datasetId": "urn:ds:fr" } }'
+corCurl -X PATCH --url /ngsi-ld/v1/entities/urn:E1/attrs --payload "$payload"
+echo
+echo
+
+
+echo "04. The notification: previousValue on urn:ds:fr only"
+echo "====================================================="
+ftClientWait 1
+ftClientDump
+echo
+echo
+
+
+echo "05. DELETE name?deleteAll=true"
+echo "=============================="
+corCurl -X DELETE --url "/ngsi-ld/v1/entities/urn:E1/attrs/name?deleteAll=true"
+echo
+echo
+
+
+echo "06. The notification: three null markers, each with its datasetId and previousValue"
+echo "==================================================================================="
+ftClientWait 1
+ftClientDump
+echo
+echo
+
+
+echo "07. E2 with name in two instances (default, urn:ds:fr), S2: entityDeleted, showChanges"
+echo "======================================================================================"
+payload='{
+  "id": "urn:E2",
+  "type": "Building",
+  "name": [
+    { "type": "Property", "value": "Arc de Triomphe" },
+    { "type": "Property", "value": "Arc de Triomphe de l Etoile", "datasetId": "urn:ds:fr" }
+  ]
+}'
+corCurl --url /ngsi-ld/v1/entities --payload "$payload"
+sub='{
+  "id": "urn:S2",
+  "type": "Subscription",
+  "entities": [{"id": "urn:E2", "type": "Building"}],
+  "notificationTrigger": ["entityDeleted"],
+  "notification": {
+    "showChanges": true,
+    "endpoint": {"uri": "http://localhost:'$FT_CLIENT_PORT'/notify"}
+  }
+}'
+corCurl --url /ngsi-ld/v1/subscriptions --payload "$sub"
+echo
+echo
+
+
+echo "08. DELETE E2"
+echo "============="
+corCurl -X DELETE --url /ngsi-ld/v1/entities/urn:E2
+echo
+echo
+
+
+echo "09. The notification: a marker per instance, each with its datasetId and previousValue"
+echo "======================================================================================"
+ftClientWait 1
+ftClientDump
+echo
+echo
+
+
+#
+# Nothing else arrives
+#
+ftClientSettle
+ftClientDump
+echo
+
+--EXPECT--
+01. E1 with name in three instances (default, urn:ds:fr, urn:ds:de)
+===================================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/entities/urn:E1
+Content-Length: 0
+
+
+
+
+02. S1: attributeUpdated + attributeDeleted on name, showChanges
+================================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/subscriptions/urn:S1
+Content-Length: 0
+
+
+
+
+03. PATCH name@urn:ds:fr to 'La Tour Eiffel'
+============================================
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+
+
+04. The notification: previousValue on urn:ds:fr only
+=====================================================
+[
+  {
+    "body": {
+      "data": [
+        {
+          "id": "urn:E1",
+          "name": [
+            {
+              "type": "Property",
+              "value": "Eiffel Tower"
+            },
+            {
+              "datasetId": "urn:ds:de",
+              "type": "Property",
+              "value": "Eiffelturm"
+            },
+            {
+              "datasetId": "urn:ds:fr",
+              "previousValue": "Tour Eiffel",
+              "type": "Property",
+              "value": "La Tour Eiffel"
+            }
+          ],
+          "type": "Building"
+        }
+      ],
+      "id": "REGEX(urn:ngsi-ld:Notification:.*)",
+      "notifiedAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "subscriptionId": "urn:S1",
+      "type": "Notification"
+    },
+    "headers": {
+      "Content-Length": "REGEX(\d+)",
+      "Content-Type": "application/json",
+      "Host": "localhost:7701",
+      "Link": "<https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel=\"http://www.w3.org/ns/json-ld#context\"; type=\"application/ld+json\"",
+      "User-Agent": "REGEX(Coraine/.*)"
+    },
+    "url": "/notify",
+    "verb": "POST"
+  }
+]
+
+
+05. DELETE name?deleteAll=true
+==============================
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+
+
+06. The notification: three null markers, each with its datasetId and previousValue
+===================================================================================
+[
+  {
+    "body": {
+      "data": [
+        {
+          "id": "urn:E1",
+          "name": [
+            {
+              "previousValue": "Eiffel Tower",
+              "type": "Property",
+              "value": "urn:ngsi-ld:null"
+            },
+            {
+              "datasetId": "urn:ds:de",
+              "previousValue": "Eiffelturm",
+              "type": "Property",
+              "value": "urn:ngsi-ld:null"
+            },
+            {
+              "datasetId": "urn:ds:fr",
+              "previousValue": "La Tour Eiffel",
+              "type": "Property",
+              "value": "urn:ngsi-ld:null"
+            }
+          ],
+          "type": "Building"
+        }
+      ],
+      "id": "REGEX(urn:ngsi-ld:Notification:.*)",
+      "notifiedAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "subscriptionId": "urn:S1",
+      "type": "Notification"
+    },
+    "headers": {
+      "Content-Length": "REGEX(\d+)",
+      "Content-Type": "application/json",
+      "Host": "localhost:7701",
+      "Link": "<https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel=\"http://www.w3.org/ns/json-ld#context\"; type=\"application/ld+json\"",
+      "User-Agent": "REGEX(Coraine/.*)"
+    },
+    "url": "/notify",
+    "verb": "POST"
+  }
+]
+
+
+07. E2 with name in two instances (default, urn:ds:fr), S2: entityDeleted, showChanges
+======================================================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/entities/urn:E2
+Content-Length: 0
+
+
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/subscriptions/urn:S2
+Content-Length: 0
+
+
+
+
+08. DELETE E2
+=============
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+
+
+09. The notification: a marker per instance, each with its datasetId and previousValue
+======================================================================================
+[
+  {
+    "body": {
+      "data": [
+        {
+          "deletedAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+          "id": "urn:E2",
+          "name": [
+            {
+              "previousValue": "Arc de Triomphe",
+              "type": "Property",
+              "value": "urn:ngsi-ld:null"
+            },
+            {
+              "datasetId": "urn:ds:fr",
+              "previousValue": "Arc de Triomphe de l Etoile",
+              "type": "Property",
+              "value": "urn:ngsi-ld:null"
+            }
+          ],
+          "type": "Building"
+        }
+      ],
+      "id": "REGEX(urn:ngsi-ld:Notification:.*)",
+      "notifiedAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "subscriptionId": "urn:S2",
+      "type": "Notification"
+    },
+    "headers": {
+      "Content-Length": "REGEX(\d+)",
+      "Content-Type": "application/json",
+      "Host": "localhost:7701",
+      "Link": "<https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel=\"http://www.w3.org/ns/json-ld#context\"; type=\"application/ld+json\"",
+      "User-Agent": "REGEX(Coraine/.*)"
+    },
+    "url": "/notify",
+    "verb": "POST"
+  }
+]
+
+
+[]
+--TEARDOWN--
+coraineStop
+ftClientStop
+corDbDrop
