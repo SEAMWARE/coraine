@@ -214,8 +214,9 @@ Not for a container (the process that detaches is the container's main process) 
 unit of `Type=simple` (the package's) - a unit of `Type=forking` runs it.
 [Installation](installation.md#running-the-broker-foreground-or-daemon-and-where-the-log-goes) has the whole picture.
 
-    coraine --daemon --logTo file --logDir ~/coraine-log --database corDB --dbDir ~/coraine-db
-    grep -- '--daemon: detached' ~/coraine-log/coraine.log      # the pid
+    mkdir -p ~/coraine/log ~/coraine/db && touch ~/coraine/.trackerignore   # see --dbDir: the file indexer
+    coraine --daemon --logTo file --logDir ~/coraine/log --database corDB --dbDir ~/coraine/db
+    grep -- '--daemon: detached' ~/coraine/log/coraine.log      # the pid
 
 ### `--logLines`
 
@@ -1557,6 +1558,11 @@ start every tenant directory is loaded - the snapshot, then the log after it. A 
 release (a storage format above this build's) stops the start and is left as it is. A directory that cannot
 be created stops the start: `corDB: --dbDir '<dir>': <reason>`. With `--troe corDB` the history is kept here
 too. `--dbSync`, `--dbSyncInterval`, `--dbSnapshotEvery` and `--dbCompress` act only with it.
+
+**On a desktop, keep it out of `$HOME`, or put an empty `.trackerignore` in a directory above it** (not in
+it). A desktop's file indexer (GNOME's `localsearch`) reads every snapshot corDB writes under `$HOME`, on
+the broker's cores: batch update (20) on 8 cores 28 566 requests/s at p99 9.04 ms watched, 38 287 at
+2.34 ms with the marker. [corDB on disk](installation.md#cordb-on-disk) has the details.
 
     coraine --database corDB --dbDir /var/lib/coraine
     # a POST, a stop, a start on the same directory: the Entity is back

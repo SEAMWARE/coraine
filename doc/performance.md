@@ -71,7 +71,8 @@ and slow the next.
 The indexer skips a directory holding `.trackerignore`, `.git`, `.hg` or `.nomedia`, and everything
 below it. Every corDB-on-disk figure here from 2026-12-06 on has its `--dbDir` in such a directory, and
 `test/perf/perfRun.sh` warns when `PERF_DB_DIR` is watched. The `--dbDir` itself takes no file but
-corDB's: the marker goes in a directory above it.
+corDB's: the marker goes in a directory above it. A server install has no file indexer; on a desktop,
+[corDB on disk](installation.md#cordb-on-disk) warns about it.
 
 ### Every rate here is per core
 
