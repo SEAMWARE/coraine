@@ -132,8 +132,10 @@ typedef int  (*DbEntityBulkUpdateFunc)(Tenant* tenantP, CorNode* entitiesArr, in
 //
 // DbEntityBulkRetrieveFunc - fetch the current DB-form trees for a batch of
 // fragments in one round-trip where the driver supports it (mongoc: one $in).
-// Also the fetch of a page of an EntityMap (getEntities.c, entityMapServe): the
-// fragments are { "id" } only, and each tree is what entityRetrieve returns.
+// Also the fetch of a page of an EntityMap (getEntities.c, entityMapServe) and of
+// the entities of a batch update or upsert (dbEntitiesRetrieve): the fragments are
+// { "id" } only, and each tree is what entityRetrieve returns. DB_ERR: the store
+// could not say - a slot left NULL is then not "not found".
 // targetsV is a caller-allocated, zeroed CorNode*[N] parallel to fragmentsArr;
 // each slot receives the request-arena tree of the current entity, or stays
 // NULL when the id does not exist. Fragments that share an id share ONE target

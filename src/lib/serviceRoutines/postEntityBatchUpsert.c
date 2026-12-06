@@ -71,6 +71,7 @@
 #include "corNgsild/ldEntityAttrsSet.h"               // ldEntityAttrsSet
 #include "corNgsild/ldEntityMerge.h"                  // LdMergeReport
 #include "db/dbChanges.h"                              // dbChangesAdd, dbChangesFinish
+#include "db/dbEntitiesRetrieve.h"                     // dbEntitiesRetrieve
 #include "corNgsild/ldSubscriptionNotify.h"           // LdNotifyEntityCreate, LdNotifyEntityUpdate
 #include "corNgsild/ldNotifyDefer.h"                  // ldNotifyDefer
 #include "bridge/channelCache.h"                      // channelOutCount
@@ -736,6 +737,17 @@ bool postEntityBatchUpsert(void)
   }
 
   //
+  // The batch's entities, all of them, in one read of the store (dbEntitiesRetrieve)
+  //
+  CorNode** retrievedV = (CorNode**) corAlloc(&corRest.kalloc, sizeof(CorNode*) * gN);
+  int*      retrieveRV = (int*)      corAlloc(&corRest.kalloc, sizeof(int)      * gN);
+
+  for (int gi = 0; gi < gN; gi++)
+    allIdV[gi] = groups[gi].id;
+
+  bool retrieved = dbEntitiesRetrieve(tenantP, allIdV, gN, retrievedV, retrieveRV);
+
+  //
   // Loop 1 - chop, and send.
   //
   for (int gi = 0; gi < gN; gi++)
@@ -744,11 +756,10 @@ bool postEntityBatchUpsert(void)
     CorNode* groupErrorsP = corTreeArray(corRest.kallocP, NULL);
 
     groupErrorsV[gi]   = groupErrorsP;
-    allIdV[gi]         = g->id;
     anySuccessV[gi]    = false;
     wasCreatedV[gi]    = false;
 
-    if (db.entityRetrieve == NULL)
+    if (retrieved == false)
     {
       addBatchError(groupErrorsP, g->id, 500,
                     LD_ERROR_INTERNAL_ERROR, "Internal Error",
@@ -756,8 +767,8 @@ bool postEntityBatchUpsert(void)
       continue;
     }
 
-    CorNode* existingDb = NULL;
-    int r = db.entityRetrieve(tenantP, g->id, &existingDb);
+    CorNode* existingDb = retrievedV[gi];
+    int      r          = retrieveRV[gi];
 
     bool exists = (r == DB_OK && existingDb != NULL);
     if (!exists && r != DB_NOT_FOUND && r != DB_OK)
