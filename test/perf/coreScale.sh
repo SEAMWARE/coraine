@@ -25,7 +25,7 @@
 # core count - something has to drive the load. For numbers beyond half your
 # cores, run the load generator on another machine.
 #
-# corDB by design, not by convenience. With mongoc, mongod runs on the same
+# ramDB (corDB in RAM only) by design, not by convenience. With mongoc, mongod runs on the same
 # machine and takes cores of its own, so the curve would describe A BROKER AND A
 # DATABASE SHARING ONE HOST and would bend where MongoDB stopped scaling rather
 # than where the broker did. Both are real questions; this script answers "does
@@ -73,7 +73,7 @@ n=1
 while [ "$n" -le "$maxCores" ]; do
   brokerCpus=$(IFS=,; echo "${cpus[*]:0:n}")
 
-  taskset -c "$brokerCpus" coraine --port "$PORT" --database corDB --troe none \
+  taskset -c "$brokerCpus" coraine --port "$PORT" --database ramDB --troe none \
           --connectionPoolSize 32 > /tmp/coreScale.log 2>&1 &
   pid=$!
   until (exec 3<>/dev/tcp/127.0.0.1/"$PORT") 2>/dev/null; do

@@ -74,7 +74,7 @@
 #   [etc/bridges.json  etc/dds-types/ - with dds: its default configuration]  env
 #
 # `. <dir>/install/env` puts bin/ on PATH and points the broker at plugins/ and etc/ (SEAMWARE_PLUGIN_DIR,
-# CORAINE_CONTEXTSOURCEEXTRAS); then `coraine --database corDB` runs the broker just built (by its
+# CORAINE_CONTEXTSOURCEEXTRAS); then `coraine --database ramDB` runs the broker just built (by its
 # --name, when given; it reads the same CORAINE_* environment variables whatever it is called).
 #
 # What the switches mean: doc/building-details.md (features), doc/performance.md (pgo),
@@ -721,12 +721,13 @@ echo "coraine-build: done - $INST"
 echo
 echo "Run it:"
 echo "  . $INST/env"
-echo "  $NAME --database corDB"
-[ -z "$IMAGE" ] || echo "  or: $ENGINE run --rm -p 1026:1026 $IMAGE --database corDB"
+echo "  $NAME --database ramDB                          # in RAM only: a restart starts empty"
+echo "  $NAME --database corDB --dbDir /srv/coraine/db     # on disk: a directory you can write (default /var/lib/coraine/db), not under \$HOME on a desktop"
+[ -z "$IMAGE" ] || echo "  or: $ENGINE run --rm -p 1026:1026 -v coraine-db:/var/lib/coraine/db $IMAGE --database corDB"
 if [ "$IMAGE_FILE" = 1 ]; then
   echo
   echo "The image as a file: $DIR/image.tar.gz ($(( $(stat -c %s "$DIR/image.tar.gz") / 1048576 )) MiB) - on another machine:"
   echo "  docker load -i image.tar.gz      (or: podman load -i image.tar.gz)"
-  echo "  docker run --rm -p 1026:1026 $IMAGE --database corDB"
+  echo "  docker run --rm -p 1026:1026 -v coraine-db:/var/lib/coraine/db $IMAGE --database corDB"
 fi
 [ ! -f "$INST/etc/tune.env" ] || echo "  (what --tune chose: $INST/etc/tune.env - TUNE_DBLOCKPREFER, TUNE_ALLOCATOR: --dbLockPrefer and the allocator to preload (LD_PRELOAD), see doc/extreme-performance.md)"

@@ -145,7 +145,7 @@ Usage: coraine  [--usage/-u (usage)]
                 [--high-availability/-ha <keep the caches in sync with the other broker instances: 'mongo' (MongoDB change streams - needs mongoc on a replica set); an <ip:port> (the haaux server) is refused - not implemented yet>]
 
                 Database (corDB) plugin options:
-                [--dbDir/-dbDir <persistent store directory (none: in RAM only)>]
+                [--dbDir/-dbDir <the store's directory (RAM only: --database ramDB)>]
                 [--dbSync/-dbSync <interval|request|none - when a write reaches the disk>]
                 [--dbSyncInterval/-dbSyncInterval <ms between two syncs of the log>]
                 [--dbSnapshotEvery/-dbSnapshotEvery <MiB of log after which a tenant is snapshotted>]
@@ -371,7 +371,7 @@ Usage: coraine  [--usage/-u (usage)]
   --healthPort            (-healthPort)         CORAINE_HEALTHPORT            Optional   UShort   0
   --healthStallTimeout    (-healthStallTimeout) CORAINE_HEALTHSTALLTIMEOUT    Optional   Int      30
   --high-availability     (-ha)                 CORAINE_HIGH_AVAILABILITY     Optional   String   -
-  --dbDir                 (-dbDir)              CORAINE_DBDIR                 Optional   String   -
+  --dbDir                 (-dbDir)              CORAINE_DBDIR                 Optional   String   /var/lib/coraine/db
   --dbSync                (-dbSync)             CORAINE_DBSYNC                Optional   String   interval
   --dbSyncInterval        (-dbSyncInterval)     CORAINE_DBSYNCINTERVAL        Optional   Int      100
   --dbSnapshotEvery       (-dbSnapshotEvery)    CORAINE_DBSNAPSHOTEVERY       Optional   Int      64

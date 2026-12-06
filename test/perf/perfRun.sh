@@ -125,8 +125,39 @@ esac
 # restarts the broker to start from an empty store, and a persistent store comes back from its
 # files - the fixture then got 409 for every entity it creates.
 #
+# corDB is always on disk (--dbDir defaults to /var/lib/coraine/db): perfRun.sh corDB needs PERF_DB_DIR,
+# outside $HOME or below a .trackerignore (doc/performance.md, the file indexer). corDB in RAM is ramDB.
+#
 DB_DIR=${PERF_DB_DIR:-}
+if [ "$DB" = corDB ] && [ -z "$DB_DIR" ] && [ -z "${PERF_BROKER_CMD:-}" ]; then
+  echo "perfRun.sh: corDB is on disk - set PERF_DB_DIR (its --dbDir, emptied at every reset), or measure ramDB for corDB in RAM" >&2
+  exit 1
+fi
 [ -n "$DB_DIR" ] && BROKER_ARGS="$BROKER_ARGS --dbDir $DB_DIR"
+
+#
+# A desktop's file indexer (GNOME's localsearch, tracker-miner-fs before it) reads every new file in
+# the directories it watches - all of $HOME by default - and a corDB snapshot is a new file every
+# 64 MiB of log: read on the broker's cores while it is measured. It skips a directory holding
+# .trackerignore, .git, .hg or .nomedia, and everything below it. The --dbDir itself takes no file
+# of a stranger (corDB counts it as data): the marker goes in a directory above it.
+#
+indexerWatches() {
+  pgrep -x localsearch-3 > /dev/null || pgrep -x localsearch > /dev/null || pgrep -x tracker-miner-f > /dev/null || return 1
+  local d
+  d=$(realpath -m "$1")
+  case "$d" in "$HOME"/*) ;; *) return 1 ;; esac
+  while [ "$d" != "$HOME" ] && [ "$d" != / ]; do
+    for m in .trackerignore .git .hg .nomedia; do [ -e "$d/$m" ] && return 1; done
+    d=$(dirname "$d")
+  done
+  return 0
+}
+
+if [ -n "$DB_DIR" ] && indexerWatches "$DB_DIR"; then
+  echo "perfRun.sh: WARNING: the file indexer watches PERF_DB_DIR ($DB_DIR) - it reads every corDB snapshot on the" \
+       "broker's cores (batch update -25 %, p99 x3.9). Put a .trackerignore in a directory above it." >&2
+fi
 
 #
 # PERF_TROE - the temporal store (default none: current state only). corDB: history in the corDB
@@ -152,6 +183,21 @@ if [[ "$BROKER_CMD" == *"{CPUS}"* ]]; then
 fi
 
 command -v wrk >/dev/null || { echo "perfRun.sh: wrk is not installed" >&2; exit 1; }
+
+#
+# The notification receiver of the PATCH-with-subscriptions scenarios: corTestClient of the corLibs
+# beside this checkout, else the one on the PATH. Looked for here, before any measuring - a missing one
+# found at those scenarios ended the run 11 minutes in, and with nothing printed (set -e and a failed
+# cd inside the assignment).
+#
+if [ -n "${PERF_RECEIVER:-}" ]; then
+  RECEIVER=$PERF_RECEIVER
+elif [ -x "$SCRIPTDIR/../../../corLibs/bin/corTestClient" ]; then
+  RECEIVER=$SCRIPTDIR/../../../corLibs/bin/corTestClient
+else
+  RECEIVER=$(command -v corTestClient || true)
+fi
+[ -n "$RECEIVER" ] && [ -x "$RECEIVER" ] || { echo "perfRun.sh: no notification receiver (corTestClient) at '$RECEIVER' - set PERF_RECEIVER" >&2; exit 1; }
 
 #
 # The caller measures one database after another on the SAME port, and a broker
@@ -670,10 +716,8 @@ PERF_BATCH=20 measureConsuming "$SCRIPTDIR/batchDelete.lua" 50 ; read -r batch20
 # generator. Unless notifications arrived, the scenario failed: a PATCH that notified nobody is the
 # number of patch_c50 under another name.
 #
-RECEIVER=${PERF_RECEIVER:-$(cd "$SCRIPTDIR/../../../corLibs/bin" 2>/dev/null && pwd)/corTestClient}
 RECEIVER_PORT=${PERF_RECEIVER_PORT:-7799}
 
-[ -x "$RECEIVER" ] || { echo "perfRun.sh: no notification receiver at $RECEIVER (PERF_RECEIVER)" >&2; exit 1; }
 "${loadPin[@]}" "$RECEIVER" --port "$RECEIVER_PORT" --discard --traceLevels "" --foreground > /dev/null 2>&1 &
 receiverPid=$!
 for _ in $(seq 1 50); do curl "${authH[@]}" -s -o /dev/null "http://localhost:$RECEIVER_PORT/count" && break; sleep 0.1; done

@@ -1,0 +1,121 @@
+#
+# FILE            cordb_dbdir_one_process.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# One --dbDir is one process's. Two processes on it - a second broker, or coraine-import beside a running
+# broker - would each append to the same logs and write snapshots over each other's, and nothing said so.
+# corDB now holds the directory (flock, for as long as the process runs): a second process is refused at
+# start, exit 1, the directory named, and the first goes on as it was. Once the first stops, the directory
+# is free again. (A broker killed with -9 leaves no lock behind - the kernel lets it go:
+# cordb_persist_kill.test restarts on the same --dbDir.)
+#
+# REQUIRE_DB: corDB
+#
+--NAME--
+corDB - one --dbDir, one process: a second broker and coraine-import beside a broker refused
+
+--TAGS--
+corDB persistence cli
+
+--INIT--
+rm -rf /tmp/corTest-cordb_dbdir_one_process
+coraineStart --dbDir /tmp/corTest-cordb_dbdir_one_process
+
+--RUN--
+
+#
+# 01. The broker on the --dbDir: E1 created
+# 02. A second broker on the same --dbDir (another port): exit 1, the directory named
+# 03. coraine-import on the same --dbDir while the broker runs: exit 1, the directory named
+# 04. The first broker as it was: E1 there, E2 created
+# 05. The first broker stopped: a new one starts on the --dbDir, E1 and E2 in it - and not E9, refused in 03
+#
+
+D=/tmp/corTest-cordb_dbdir_one_process
+
+# refused - the output of a start ($@) of at most 10 s: its exit code (124: it started) and the refusal
+refused() {
+  timeout 10 "$@" > /tmp/corTest-cordb_dbdir_one_process.out 2>&1
+  echo "exit: $?"
+  grep -o "corDB: --dbDir '[^']*' is in use by another process (a broker, or coraine-import) - one --dbDir is one process's" /tmp/corTest-cordb_dbdir_one_process.out
+  rm -f /tmp/corTest-cordb_dbdir_one_process.out
+}
+
+
+echo "01. The broker on the --dbDir: E1 created"
+echo "========================================="
+corCurl --url /ngsi-ld/v1/entities --payload '{"id": "urn:E1", "type": "T", "p": {"type": "Property", "value": 1}}' | head -1
+echo
+echo
+
+
+echo "02. A second broker on the same --dbDir (another port): exit 1, the directory named"
+echo "=================================================================================="
+refused $COR_BROKER --port $CP1_PORT $(corStoreArgs CB --dbDir $D)
+echo
+echo
+
+
+echo "03. coraine-import on the same --dbDir while the broker runs: exit 1, the directory named"
+echo "========================================================================================"
+printf '%s\n' '{"kind":"header","format":"coraine-migration","version":1,"source":"orion-ld"}' \
+  '{"kind":"entity","tenant":"","data":{"id":"urn:E9","type":"https://uri.etsi.org/ngsi-ld/default-context/T"}}' > /tmp/corTest-cordb_dbdir_one_process.ndjson
+refused $COR_IMPORT --database corDB --dbDir $D --file /tmp/corTest-cordb_dbdir_one_process.ndjson
+echo
+echo
+
+
+echo "04. The first broker as it was: E1 there, E2 created"
+echo "===================================================="
+corCurl --url /ngsi-ld/v1/entities/urn:E1 | head -1
+corCurl --url /ngsi-ld/v1/entities --payload '{"id": "urn:E2", "type": "T", "p": {"type": "Property", "value": 2}}' | head -1
+echo
+echo
+
+
+echo "05. The first broker stopped: a new one starts on the --dbDir, E1 and E2 in it - and not E9, refused in 03"
+echo "==========================================================================================================="
+coraineStop
+coraineStart --dbDir $D
+corCurl --url '/ngsi-ld/v1/entities?type=T&options=keyValues' | sed -n '/^\[/,$p' | python3 -c 'import json,sys; print(sorted(e["id"] for e in json.load(sys.stdin)))'
+corCurl --url /ngsi-ld/v1/entities/urn:E9 | head -1
+echo
+echo
+
+
+--EXPECT--
+01. The broker on the --dbDir: E1 created
+=========================================
+HTTP/1.1 201 Created
+
+
+02. A second broker on the same --dbDir (another port): exit 1, the directory named
+==================================================================================
+exit: 1
+corDB: --dbDir '/tmp/corTest-cordb_dbdir_one_process' is in use by another process (a broker, or coraine-import) - one --dbDir is one process's
+
+
+03. coraine-import on the same --dbDir while the broker runs: exit 1, the directory named
+========================================================================================
+exit: 1
+corDB: --dbDir '/tmp/corTest-cordb_dbdir_one_process' is in use by another process (a broker, or coraine-import) - one --dbDir is one process's
+
+
+04. The first broker as it was: E1 there, E2 created
+====================================================
+HTTP/1.1 200 OK
+HTTP/1.1 201 Created
+
+
+05. The first broker stopped: a new one starts on the --dbDir, E1 and E2 in it - and not E9, refused in 03
+===========================================================================================================
+['urn:E1', 'urn:E2']
+HTTP/1.1 404 Not Found
+
+
+--TEARDOWN--
+coraineStop
+rm -rf /tmp/corTest-cordb_dbdir_one_process /tmp/corTest-cordb_dbdir_one_process.*

@@ -209,7 +209,7 @@ stripped file grows and shrinks in 4 KiB pages: a switch whose code is under a p
 
 `--pgo`. Built instrumented, trained on
 [`test/perf/pgoTrain.sh`](https://github.com/SEAMWARE/coraine/blob/main/test/perf/pgoTrain.sh) - perfRun's
-request shapes on corDB in RAM and on disk with history, a write that notifies, the three-broker
+request shapes on corDB on disk, without and with history, a write that notifies, the three-broker
 forwarding chain over HTTP and cor:// - and rebuilt with the profile, the libraries with it. +1-10 % per
 core against Release ([Profile-guided](performance.md#profile-guided-make-pgo)). The training needs `curl`
 and `wrk`; `coraine-build --pgo` checks for `python3` too, which only `--tune` runs. libmicrohttpd only.

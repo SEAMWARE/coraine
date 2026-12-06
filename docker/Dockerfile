@@ -344,5 +344,6 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
 ENTRYPOINT ["coraine-start"]
 
 # Overridable. Default is the Mongo backend, matching the dev/test default;
-# pass --database corDB to run with no external services.
+# pass --database corDB to run with no external services (its store in /var/lib/coraine/db -
+# mount a volume there to keep it; --database ramDB for RAM only).
 CMD ["--database", "mongoc", "--troe", "none", "--apiPlugins", "admin"]

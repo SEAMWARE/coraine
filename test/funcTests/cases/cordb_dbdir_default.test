@@ -1,0 +1,109 @@
+#
+# FILE            cordb_dbdir_default.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# corDB is always on disk: --dbDir defaults to /var/lib/coraine/db (the package's directory). A user who
+# cannot write /var/lib is refused at start with the default named and the two ways out - a --dbDir of
+# their own, or --database ramDB for a store in RAM only. An empty --dbDir is refused, not read as "in RAM":
+# that is ramDB. The disk options (--dbSync, --dbSyncInterval, --dbSnapshotEvery, --dbCompress) act on the
+# --dbDir, given or not - they were refused without one when corDB without --dbDir was in RAM only.
+#
+# The broker runs as a user who cannot write /var/lib: this one, or - for a run as root, as in a CI
+# container - the user nobody. Each run is under `timeout 10`: a broker that started shows exit 124.
+#
+--NAME--
+corDB: --dbDir defaults to /var/lib/coraine/db - refused where it cannot be written, an empty one refused
+
+--TAGS--
+cli config cordb persist
+
+--INIT--
+rm -rf /tmp/corTest_cordbDbDirDefault
+
+--RUN--
+
+#
+# 01. No --dbDir, a user who cannot write /var/lib: exit 1 - the default named, a --dbDir or ramDB
+# 02. --dbDir '': exit 1 - corDB keeps its store on disk, ramDB is in RAM
+# 03. --dbSync sometimes with --dbDir - refused for its value
+# 04. --dbDir given, --dbSync request --dbSyncInterval 50 --dbSnapshotEvery 8 --dbCompress: it starts, the store on disk
+#
+
+D=/tmp/corTest_cordbDbDirDefault
+
+# asUser <cmd> - the command as a user who cannot write /var/lib
+asUser() {
+  if [ "$(id -u)" = 0 ]; then setpriv --reuid=65534 --regid=65534 --clear-groups -- "$@"; else "$@"; fi
+}
+
+# run <args> - the broker's exit code, and its corDB lines with the file/line prefix cut ($AS: asUser, or nothing)
+run() {
+  $AS timeout 10 $COR_BROKER --port $((CB_PORT + 3270)) --database $COR_PLUGIN_DIR/db/currentState/corDB.so --troe none "$@" > $D.out 2>&1
+  echo "exit: $?"
+  grep "corDB: " $D.out | sed 's/^.*corDB: /corDB: /'
+  rm -f $D.out
+}
+
+
+echo "01. No --dbDir, a user who cannot write /var/lib: exit 1 - the default named, a --dbDir or ramDB"
+echo "================================================================================================"
+asUser test -w /var/lib && echo "/var/lib is writable for this user - the step cannot show the refusal"
+AS=asUser run
+echo
+echo
+
+
+echo "02. --dbDir '': exit 1 - corDB keeps its store on disk, ramDB is in RAM"
+echo "======================================================================"
+run --dbDir ''
+echo
+echo
+
+
+echo "03. --dbSync sometimes with --dbDir - refused for its value"
+echo "==========================================================="
+run --dbDir $D --dbSync sometimes
+echo
+echo
+
+
+echo "04. --dbDir given, --dbSync request --dbSyncInterval 50 --dbSnapshotEvery 8 --dbCompress: it starts, the store on disk"
+echo "======================================================================================================================"
+run --dbDir $D --dbSync request --dbSyncInterval 50 --dbSnapshotEvery 8 --dbCompress
+ls $D
+echo
+echo
+
+
+--TEARDOWN--
+rm -rf /tmp/corTest_cordbDbDirDefault /tmp/corTest_cordbDbDirDefault.out
+
+--EXPECT--
+01. No --dbDir, a user who cannot write /var/lib: exit 1 - the default named, a --dbDir or ramDB
+================================================================================================
+exit: 1
+corDB: --dbDir '/var/lib/coraine/db' (the default): Permission denied - give a --dbDir this user can write to, or --database ramDB for a store in RAM only
+
+
+02. --dbDir '': exit 1 - corDB keeps its store on disk, ramDB is in RAM
+======================================================================
+exit: 1
+corDB: --dbDir '' - corDB keeps its store on disk; --database ramDB is the store in RAM only
+
+
+03. --dbSync sometimes with --dbDir - refused for its value
+===========================================================
+exit: 1
+corDB: --dbSync 'sometimes': interval, request or none
+
+
+04. --dbDir given, --dbSync request --dbSyncInterval 50 --dbSnapshotEvery 8 --dbCompress: it starts, the store on disk
+======================================================================================================================
+exit: 124
+_
+_storageFormat
+
+

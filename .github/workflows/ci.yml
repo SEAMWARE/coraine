@@ -435,7 +435,7 @@ jobs:
           set -x
           which coraine && coraine --version
           ls -l /opt/seamware/plugins/db/currentState/ /opt/seamware/plugins/troe/temporal/
-          coraine --port 1026 --database corDB --troe none --apiPlugins admin \
+          coraine --port 1026 --database corDB --dbDir /tmp/coraine-smoke-db --troe none --apiPlugins admin \
                   > /tmp/smoke.log 2>&1 &
           for i in $(seq 1 15); do
             curl -sf http://localhost:1026/ngsi-ld/v1/types >/dev/null && break
