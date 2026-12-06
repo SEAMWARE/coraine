@@ -40,6 +40,10 @@ overwriting the store. Batch update and upsert read their entities in one call t
   `--dbDir` is refused. In a container the store is in the container: `-v coraine-db:/var/lib/coraine/db`
   keeps it. The disk options (`--dbSync`, `--dbSyncInterval`, `--dbSnapshotEvery`, `--dbCompress`) no
   longer need a `--dbDir` given. ([`--dbDir`](doc/options.md#--dbdir))
+- `test/perf/perfRun.sh corDB` measures corDB on disk: without `PERF_DB_DIR` it gives the broker a `--dbDir`
+  of its own under `/tmp`, emptied at every reset and removed at the end. The nightly's performance job
+  compares corDB's runs only with those on disk, from 2026-12-06 on - the ones before measured corDB in RAM
+  (`perfRun.sh ramDB`, today).
 
 ### Fixed
 
@@ -57,6 +61,10 @@ overwriting the store. Batch update and upsert read their entities in one call t
   gone. The second process is now refused at start, exit code 1:
   `corDB: --dbDir '<dir>' is in use by another process (a broker, or coraine-import) - one --dbDir is one process's`.
   ([`--dbDir`](doc/options.md#--dbdir))
+- `notification.showChanges` on an Attribute with several instances (datasetIds): every instance a change
+  wrote carries its own previous value. A `deleteAll`, or an update of one instance, notified none at all,
+  and an Entity deletion's notification had a null marker for one instance only - now one per instance,
+  each with its `datasetId` and its previous value (TS 104 175 clause 10.5.7; ETSI 046_22_15).
 
 ### Documentation
 
