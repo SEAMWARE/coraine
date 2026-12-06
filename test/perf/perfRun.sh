@@ -178,6 +178,21 @@ fi
 command -v wrk >/dev/null || { echo "perfRun.sh: wrk is not installed" >&2; exit 1; }
 
 #
+# The notification receiver of the PATCH-with-subscriptions scenarios: corTestClient of the corLibs
+# beside this checkout, else the one on the PATH. Looked for here, before any measuring - a missing one
+# found at those scenarios ended the run 11 minutes in, and with nothing printed (set -e and a failed
+# cd inside the assignment).
+#
+if [ -n "${PERF_RECEIVER:-}" ]; then
+  RECEIVER=$PERF_RECEIVER
+elif [ -x "$SCRIPTDIR/../../../corLibs/bin/corTestClient" ]; then
+  RECEIVER=$SCRIPTDIR/../../../corLibs/bin/corTestClient
+else
+  RECEIVER=$(command -v corTestClient || true)
+fi
+[ -n "$RECEIVER" ] && [ -x "$RECEIVER" ] || { echo "perfRun.sh: no notification receiver (corTestClient) at '$RECEIVER' - set PERF_RECEIVER" >&2; exit 1; }
+
+#
 # The caller measures one database after another on the SAME port, and a broker
 # does not release its port the instant it is signalled: SIGTERM starts a
 # shutdown that closes the store and the database connection first. The nightly
@@ -694,10 +709,8 @@ PERF_BATCH=20 measureConsuming "$SCRIPTDIR/batchDelete.lua" 50 ; read -r batch20
 # generator. Unless notifications arrived, the scenario failed: a PATCH that notified nobody is the
 # number of patch_c50 under another name.
 #
-RECEIVER=${PERF_RECEIVER:-$(cd "$SCRIPTDIR/../../../corLibs/bin" 2>/dev/null && pwd)/corTestClient}
 RECEIVER_PORT=${PERF_RECEIVER_PORT:-7799}
 
-[ -x "$RECEIVER" ] || { echo "perfRun.sh: no notification receiver at $RECEIVER (PERF_RECEIVER)" >&2; exit 1; }
 "${loadPin[@]}" "$RECEIVER" --port "$RECEIVER_PORT" --discard --traceLevels "" --foreground > /dev/null 2>&1 &
 receiverPid=$!
 for _ in $(seq 1 50); do curl "${authH[@]}" -s -o /dev/null "http://localhost:$RECEIVER_PORT/count" && break; sleep 0.1; done
