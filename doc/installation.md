@@ -1338,7 +1338,7 @@ The memory measured, every 100 ms, is the process's anonymous and shared memory 
 in `/proc/self/status`), so it includes every library the broker links; a request pays one comparison
 for it. File-backed pages are not counted - the executable, the libraries and the `corDB` log, which is
 memory-mapped and grows to 1 GiB a segment: they are page cache the kernel writes back and reclaims
-before it kills a process, and counting them would refuse writes on a persistent `corDB` for the size
+before it kills a process, and counting them would refuse writes on `corDB` for the size
 of its log.
 
 Metrics: `ngsild_memory_budget_bytes`, `ngsild_memory_used_bytes` (what is compared with the budget),
@@ -1347,7 +1347,7 @@ Metrics: `ngsild_memory_budget_bytes`, `ngsild_memory_used_bytes` (what is compa
 
 ## A store that cannot write its log
 
-A persistent `corDB` (`--dbDir`) keeps every write in its log on the disk. When the log cannot be
+`corDB` keeps every write in its log on the disk. When the log cannot be
 written - the disk full, a file-size limit, an I/O error - the store **pauses**: from then on every
 request that writes is refused, before anything is applied, so that nothing is answered 201 or 204
 that a restart would lose. The broker goes on serving reads:

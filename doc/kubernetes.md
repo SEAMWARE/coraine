@@ -1,7 +1,7 @@
 # Kubernetes
 
 What a coraine deployment on Kubernetes needs: the image, the memory settings, the probes, the stop,
-and the metrics. Two example manifests - `mongoc` as a Deployment, a persistent `corDB` as a
+and the metrics. Two example manifests - `mongoc` as a Deployment, `corDB` as a
 StatefulSet. Every option used here is described in [Installation & Administration](installation.md).
 
 ## The image
@@ -29,7 +29,7 @@ variable - `CORAINE_` + the long option in upper case (see
 
 Over 90 % of the budget the broker refuses the writes that grow memory, over 100 % every request but
 deletes and monitoring (`/version`, `/metrics`, `/admin/*`) - 503 + `Retry-After` - instead of growing
-until the kernel kills it - with `corDB`, a kill takes the store's RAM with it, and a persistent store then has to be
+until the kernel kills it - with `corDB`, a kill takes the store's RAM with it, and the store then has to be
 loaded again. What counts against the budget is the broker's anonymous and shared memory: not the
 `corDB` log, which is memory-mapped, file-backed page cache that the kernel reclaims.
 
@@ -40,8 +40,8 @@ budget, see [Response size](installation.md#response-size)), so one query no lon
 limit between two samples.
 
 Sizing with `corDB`: 2 047 bytes of RSS per entity of five attributes - 100 000 entities, 231 MiB
-(0.6.0, `corDB` in RAM, a release build, 2026-10-23 - [Performance](performance.md#the-stored-trees)).
-Entities that are larger, a persistent `--dbDir` (the log is page cache) and the requests in flight add
+(0.6.0, `corDB` in RAM - `ramDB` since 0.9.1 - a release build, 2026-10-23 - [Performance](performance.md#the-stored-trees)).
+Entities that are larger, the `--dbDir` (the log is page cache) and the requests in flight add
 to it.
 
 With a CPU limit, the broker's HTTP event loops and its worker pool follow the CPUs the container may
@@ -83,7 +83,7 @@ shares the one PostgreSQL; a 503 for it would take all of them out at once.
 `/ready` answers 503 while the store loads at startup, while the current-state store does not answer
 its ping, over the hard memory budget, while stuck, and from SIGTERM on. No
 `startupProbe` is needed: the health port opens before the store loads, so `/live` answers 200 through
-a long load of a persistent `corDB`, and `/ready` turns 200 when it is done.
+a long load of `corDB`'s store, and `/ready` turns 200 when it is done.
 
 A `tcpSocket` probe on the health port works too (it connects and closes; the broker closes it
 unanswered) but tells only that the port is open.
@@ -96,7 +96,7 @@ which is exempt from the memory budget.
 On SIGTERM the broker answers `/ready` with 503, stops taking requests, lets the requests in flight
 finish, and closes the store.
 
-A persistent `corDB` (`--dbDir`) then syncs every tenant's log and cuts it to its records - from then on
+`corDB` then syncs every tenant's log and cuts it to its records - from then on
 every acknowledged write is on the disk - and writes a snapshot per tenant. The snapshot only makes the
 next start faster: it loads the snapshot instead of replaying the log. A broker killed during its
 snapshots (`terminationGracePeriodSeconds` over, then SIGKILL) has lost nothing; it replays the log on
@@ -121,7 +121,7 @@ metadata:
 or, with the Prometheus Operator, a `ServiceMonitor` on the Service's `api` port and path `/metrics`.
 The memory budget is there as `ngsild_memory_budget_bytes`, `ngsild_memory_used_bytes`,
 `ngsild_memory_resident_bytes` and `ngsild_requests_refused_memory_total`.
-A persistent `corDB` that cannot write its log (a full volume) pauses writes: `ngsild_store_paused` is 1
+A `corDB` that cannot write its log (a full volume) pauses writes: `ngsild_store_paused` is 1
 and `ngsild_requests_refused_store_paused_total` counts the 503s; `/ready` answers 503 meanwhile
 ([A store that cannot write its log](installation.md#a-store-that-cannot-write-its-log)).
 
