@@ -23,7 +23,7 @@ container is a complete, working NGSI-LD endpoint. Nothing to install, nothing t
 the data beyond the container:
 
 ```sh
-docker run --rm -p 1026:1026 -v coraine-db:/var/lib/coraine/db quay.io/seamware/coraine:0.9.1 --database corDB
+docker run --rm -p 1026:1026 -v coraine-db:/var/lib/coraine/db quay.io/seamware/coraine:0.10.0 --database corDB
 ```
 
 ```sh
@@ -49,7 +49,7 @@ container means the container itself, so it has to be pointed at the database:
 docker network create ngsild
 docker run -d --name mongo --network ngsild mongo:9.0
 docker run -d --name broker --network ngsild -p 1026:1026 \
-    quay.io/seamware/coraine:0.9.1 \
+    quay.io/seamware/coraine:0.10.0 \
         --database mongoc --dbHost mongo --dbName cor
 ```
 
@@ -58,7 +58,7 @@ docker run -d --name broker --network ngsild -p 1026:1026 \
 `--usage` lists everything, including the arguments of whichever plugins are loaded:
 
 ```sh
-docker run --rm quay.io/seamware/coraine:0.9.1 \
+docker run --rm quay.io/seamware/coraine:0.10.0 \
     --database mongoc --apiPlugins admin --usage
 ```
 
@@ -84,7 +84,7 @@ switch it on with `--distributed`:
 
 ```sh
 docker run -d --name b1 --network ngsild -p 1026:1026 \
-    quay.io/seamware/coraine:0.9.1 --database corDB --distributed
+    quay.io/seamware/coraine:0.10.0 --database corDB --distributed
 ```
 
 Without it, registrations are still stored and discoverable, but nothing is ever

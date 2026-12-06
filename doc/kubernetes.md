@@ -7,7 +7,7 @@ StatefulSet. Every option used here is described in [Installation & Administrati
 ## The image
 
 `quay.io/seamware/coraine:<version>-<date>-<commit>` - one immutable tag per merge to `main`, for
-example `0.9.1` (a release) or `0.9.1-post-<date>-<commit>` (a merge after 0.9.1). There is no `latest` tag: name the tag you tested. The images are
+example `0.10.0` (a release) or `0.10.0-post-<date>-<commit>` (a merge after 0.10.0). There is no `latest` tag: name the tag you tested. The images are
 multi-arch (linux/amd64 and linux/arm64): the same tag pulls the image for the node's architecture;
 `<tag>-amd64` and `<tag>-arm64` pin one. The arm64 image is built without the DDS bridge.
 
@@ -40,7 +40,7 @@ budget, see [Response size](installation.md#response-size)), so one query no lon
 limit between two samples.
 
 Sizing with `corDB`: 2 047 bytes of RSS per entity of five attributes - 100 000 entities, 231 MiB
-(0.6.0, `corDB` in RAM - `ramDB` since 0.9.1 - a release build, 2026-10-23 - [Performance](performance.md#the-stored-trees)).
+(0.6.0, `corDB` in RAM - `ramDB` since 0.10.0 - a release build, 2026-10-23 - [Performance](performance.md#the-stored-trees)).
 Entities that are larger, the `--dbDir` (the log is page cache) and the requests in flight add
 to it.
 
@@ -155,7 +155,7 @@ spec:
     spec:
       containers:
         - name: coraine
-          image: quay.io/seamware/coraine:0.9.1
+          image: quay.io/seamware/coraine:0.10.0
           args:
             - --database
             - mongoc
@@ -224,7 +224,7 @@ spec:
       terminationGracePeriodSeconds: 120
       containers:
         - name: coraine
-          image: quay.io/seamware/coraine:0.9.1
+          image: quay.io/seamware/coraine:0.10.0
           args:
             - --database
             - corDB
