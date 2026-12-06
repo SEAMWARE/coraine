@@ -116,10 +116,10 @@ echo
 HTTP/1.1 400 Bad Request
 Date: REGEX(.*)
 Content-Type: application/json
-Content-Length: 229
+Content-Length: 325
 
 {
-  "detail": "Purge Entities requires at least one of id, type, idPattern, q, geoquery, scopeQ — or ?local=true",
+  "detail": "Purge Entities requires at least one of 'type', 'attrs', 'drop', 'keep', 'q', a GeoQuery or 'local=true' - entity ids, an idPattern or a scopeQ alone are not enough (§ 10.2.12.4, too wide query)",
   "status": 400,
   "title": "Query Too Broad",
   "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
