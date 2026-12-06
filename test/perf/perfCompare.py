@@ -80,6 +80,12 @@ try:
         if line:
             rec = json.loads(line)
             if (rec.get("db") == db) and (rec.get("cpu") == machine):
+                #
+                # corDB without --dbDir was in RAM until 0.10.0 (2026-12-06); from then on corDB is on
+                # disk - the runs before measured another store (ramDB's, today)
+                #
+                if (db == "corDB") and (rec.get("date", "") < "2026-12-06"):
+                    continue
                 history.append(rec)
 except FileNotFoundError:
     pass
