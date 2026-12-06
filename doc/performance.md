@@ -30,7 +30,9 @@ process is made of:
   with no external dependency at all; or `COR_HTTP_SERVER=mhd`, the external
   libmicrohttpd.
 - **Current-state DB** — `--database corDB`, entities in this process's own RAM;
-  or `--database mongoc`, entities in a MongoDB server.
+  or `--database mongoc`, entities in a MongoDB server. "corDB in RAM" in a figure is corDB with no
+  `--dbDir`, as it ran before 0.10.0 - the store `--database ramDB` is (the same code, built without
+  the disk); since 0.10.0 corDB is always on disk, and "corDB on disk" is that.
 
 TRoE is `none` unless a row says otherwise, and the `admin` API plugin (23 KiB)
 is not loaded.

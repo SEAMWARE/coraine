@@ -28,7 +28,7 @@ XP=$((CB_PORT + 3250))
 # refused <args> - the broker started with them: what it says, its exit code, and whether it served
 #
 refused() {
-  timeout 10 $COR_BROKER --port $XP --database corDB --troe none "$@" > $D/out 2>&1
+  timeout 10 $COR_BROKER --port $XP --database ramDB --troe none "$@" > $D/out 2>&1
   echo "exit code: $?"
   cat $D/out
   echo "served: $(curl -s -o /dev/null -w '%{http_code}' "localhost:$XP/ngsi-ld/v1/entities?type=T")"
@@ -38,7 +38,7 @@ refused() {
 # run - the broker started without the option, stopped (SIGTERM) once it serves; the lines that name -fg
 #
 run() {
-  $COR_BROKER --port $XP --database corDB --troe none > $D/out 2>&1 &
+  $COR_BROKER --port $XP --database ramDB --troe none > $D/out 2>&1 &
   local pid=$!
   for i in $(seq 1 100); do
     [ "$(curl -s -o /dev/null -w '%{http_code}' "localhost:$XP/ngsi-ld/v1/entities?type=T")" = 200 ] && break

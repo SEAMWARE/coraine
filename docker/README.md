@@ -1,7 +1,8 @@
 # coraine in Docker
 
-The image runs the broker with no external service required (`--database corDB`),
-or against MongoDB (`--database mongoc`, the default).
+The image runs the broker with no external service required (`--database corDB`, its own store, kept in
+`/var/lib/coraine/db` inside the container - a volume there keeps it beyond the container; `--database ramDB`
+for RAM only), or against MongoDB (`--database mongoc`, the default).
 
 ## Build
 
@@ -44,8 +45,8 @@ context.
 ## Run
 
 ```sh
-# In-memory, nothing else needed
-docker run --rm -p 1026:1026 coraine:local --database corDB --apiPlugins admin
+# Its own store, nothing else needed - the volume keeps the data
+docker run --rm -p 1026:1026 -v coraine-db:/var/lib/coraine/db coraine:local --database corDB --apiPlugins admin
 
 # Against MongoDB
 docker run --rm -p 1026:1026 coraine:local --database mongoc --dbHost mongo

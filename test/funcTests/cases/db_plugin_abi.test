@@ -53,9 +53,9 @@ run() {
 
 echo "01. The plugins as installed carry the broker's stamp - each one loads"
 echo "======================================================================"
-echo -n "corDB.so, none.so - ";           run $COR_BROKER --database $COR_PLUGIN_DIR/db/currentState/corDB.so --troe $COR_PLUGIN_DIR/troe/temporal/none.so
+echo -n "corDB.so, none.so - ";           run $COR_BROKER --database $COR_PLUGIN_DIR/db/currentState/corDB.so --dbDir $D/db --troe $COR_PLUGIN_DIR/troe/temporal/none.so
 echo -n "ramDB.so, troe/ramDB.so - ";    run $COR_BROKER --database $COR_PLUGIN_DIR/db/currentState/ramDB.so --troe $COR_PLUGIN_DIR/troe/temporal/ramDB.so
-echo -n "corDB.so, --troe corDB - ";     run $COR_BROKER --database $COR_PLUGIN_DIR/db/currentState/corDB.so --troe corDB
+echo -n "corDB.so, --troe corDB - ";     run $COR_BROKER --database $COR_PLUGIN_DIR/db/currentState/corDB.so --dbDir $D/db --troe corDB
 echo -n "mongoc.so, none.so - ";          run $COR_BROKER --database $COR_PLUGIN_DIR/db/currentState/mongoc.so --dbHost $COR_MONGO_HOST --dbPort $COR_MONGO_PORT --dbName corTest_dbPluginAbi --troe $COR_PLUGIN_DIR/troe/temporal/none.so
 #
 # timescale: refused or not is decided at the load, before it connects - its connection is no part of this

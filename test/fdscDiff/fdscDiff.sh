@@ -113,8 +113,8 @@ broker() {   # broker <name> <options...> - on the host, or from the image
   fi
 }
 
-broker plain   --port 1027 --database corDB
-broker coraine --port 1028 --database corDB --auth fdsc --fdscDiscovery "$VERIFIER/services/data-service/.well-known/openid-configuration" \
+broker plain   --port 1027 --database ramDB
+broker coraine --port 1028 --database ramDB --auth fdsc --fdscDiscovery "$VERIFIER/services/data-service/.well-known/openid-configuration" \
                --fdscPap "$PAP" --fdscOrganization did:web:provider --fdscRefresh 2
 
 TOKEN=$(python3 "$TOOLS/ftJwt.py" sign --key "$FDSC_DIFF_WORK/k1.pem" --iss "$VERIFIER")

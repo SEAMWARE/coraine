@@ -22,7 +22,7 @@ The image runs on amd64 and arm64 under the same tag. An in-memory store, no ext
 services — the broker answers NGSI-LD on 1026:
 
 ```sh
-docker run --rm -p 1026:1026 \
+docker run --rm -p 1026:1026 -v coraine-db:/var/lib/coraine/db \
     quay.io/seamware/coraine:{{VERSION}} --database corDB
 ```
 

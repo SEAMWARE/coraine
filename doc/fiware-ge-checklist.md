@@ -31,7 +31,7 @@ Last verified against the repository: **2026-09-16**.
 | Signed harmonized [Entity CLA](https://fiware.github.io/contribution-requirements/entity-cla.pdf) | ⛔ | A PDF to sign, not a commit |
 | Codebase available on GitHub | ✅ | `github.com/SEAMWARE/coraine`, public |
 | Appropriate open-source licence | ✅ | Apache 2.0 — `LICENSE` at the root, detected by GitHub as `Apache-2.0`, SPDX header in every source file |
-| **Instantiable directly in a running state by any competent developer, without referring to other dependent technologies** | ✅ | `coraine --database corDB` — one process, 4.8 MiB of added files, no database server, ready ~12 ms after `exec`. See the note below |
+| **Instantiable directly in a running state by any competent developer, without referring to other dependent technologies** | ✅ | `coraine --database ramDB` — one process, 4.8 MiB of added files, no database server, ready ~12 ms after `exec` (measured as corDB in RAM, which ramDB is); `--database corDB` keeps the store on disk too, in `/var/lib/coraine/db` or a `--dbDir`. See the note below |
 | Dockerfile available within the codebase | ✅ | `docker/Dockerfile`, plus `docker-compose.yml` and `docker-compose-distops.yml` |
 | Basic documentation in Markdown, complete enough for usage | ✅ | all of `doc/`, published on Read the Docs |
 | — a Quick Start guide | ✅ | README § Quick start |

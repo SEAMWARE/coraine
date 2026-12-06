@@ -125,7 +125,14 @@ esac
 # restarts the broker to start from an empty store, and a persistent store comes back from its
 # files - the fixture then got 409 for every entity it creates.
 #
+# corDB is always on disk (--dbDir defaults to /var/lib/coraine/db): perfRun.sh corDB needs PERF_DB_DIR,
+# outside $HOME or below a .trackerignore (doc/performance.md, the file indexer). corDB in RAM is ramDB.
+#
 DB_DIR=${PERF_DB_DIR:-}
+if [ "$DB" = corDB ] && [ -z "$DB_DIR" ] && [ -z "${PERF_BROKER_CMD:-}" ]; then
+  echo "perfRun.sh: corDB is on disk - set PERF_DB_DIR (its --dbDir, emptied at every reset), or measure ramDB for corDB in RAM" >&2
+  exit 1
+fi
 [ -n "$DB_DIR" ] && BROKER_ARGS="$BROKER_ARGS --dbDir $DB_DIR"
 
 #

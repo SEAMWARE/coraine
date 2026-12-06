@@ -73,11 +73,11 @@ Overflow.
 
 ## Quick start
 
-A published image, an in-memory store, no external services. One command, and the
+A published image, its own store (corDB), no external services. One command, and the
 broker answers NGSI-LD on port 1026 (or install the Debian package - [Install with apt](#install-with-apt)):
 
 ```sh
-docker run --rm -p 1026:1026 \
+docker run --rm -p 1026:1026 -v coraine-db:/var/lib/coraine/db \
     quay.io/seamware/coraine:0.9.1 --database corDB
 ```
 
@@ -98,9 +98,10 @@ curl localhost:1026/ngsi-ld/v1/entities/urn:ngsi-ld:Sensor:1
 #  "temperature":{"type":"Property","value":21.5}}
 ```
 
-That is the whole broker — `corDB` keeps entities in RAM, so nothing else has to
-be installed or configured. Swap in `--database mongoc --dbHost <host>` when the
-data should outlive the process; see [Running](#running).
+That is the whole broker — `corDB` keeps entities in the broker's memory and on disk,
+in `/var/lib/coraine/db` (the volume keeps them beyond the container), so nothing else
+has to be installed or configured. `--database mongoc --dbHost <host>` puts them in
+MongoDB instead; see [Running](#running).
 
 Building it yourself instead — the dependency stack, the system packages, the make
 targets — is [Building from source](doc/building.md).
@@ -262,7 +263,7 @@ full list and the honest state of each.
 
 | Category | Selected with | Active at a time | Bundled |
 |----------|---------------|------------------|---------|
-| **Current-state DB** | `--database` / `-db` | one | `mongoc` (default), `corDB` (in RAM, or on disk with `--dbDir`), `ramDB` (corDB in RAM only - the fastest; a restart starts empty) |
+| **Current-state DB** | `--database` / `-db` | one | `mongoc` (default), `corDB` (on disk, `--dbDir`, default `/var/lib/coraine/db`), `ramDB` (corDB in RAM only - the fastest; a restart starts empty) |
 | **History DB (TRoE)** | `--troe` | one | `none` (default), `corDB`, `timescale` |
 | **API services** | `--apiPlugins` / `-api` | any number | `admin` |
 | **Bridge** (a foreign transport) | `--bridges` | any number | `dds`, `mqtt`, `modbus`, `opcua`, `ckan` (their own repos); `cep` - corCep's rule engine, in process ([doc](doc/cep-plugin.md)); HTTP/HTTPS and `cor://` are built in, not bridges |
@@ -298,8 +299,8 @@ Default listen port is **1026**. Plugins default to `mongoc` (DB) + `none` (TRoE
 no API plugins.
 
 ```sh
-# In-memory, pretty JSON, admin API on — zero external services:
-coraine --database corDB --troe none --apiPlugins admin -pp 2
+# In RAM only (ramDB), pretty JSON, admin API on — zero external services:
+coraine --database ramDB --troe none --apiPlugins admin -pp 2
 
 # Default (Mongo) on a custom port:
 coraine --port 1027 --database mongoc
@@ -332,7 +333,7 @@ coraine speaks NGSI-LD under `/ngsi-ld/v1`. Start a broker that needs nothing el
 create an entity, and read it back:
 
 ```sh
-coraine --database corDB --troe none --apiPlugins admin -pp 2 &
+coraine --database ramDB --troe none --apiPlugins admin -pp 2 &
 
 curl -X POST http://localhost:1026/ngsi-ld/v1/entities \
   -H 'Content-Type: application/json' \

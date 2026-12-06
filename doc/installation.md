@@ -3,7 +3,7 @@
 ## What coraine needs
 
 coraine is a single binary plus the plugins it loads at startup. A working broker
-with the in-memory store needs **no external service at all**. The MongoDB backend
+with its own store (corDB, on disk) needs **no external service at all**. The MongoDB backend
 needs a MongoDB server; the TimescaleDB temporal backend needs PostgreSQL with the
 TimescaleDB extension.
 
@@ -147,7 +147,7 @@ by date. `apt upgrade` installs a package revision over its release, and a build
 coraine-build --list-features
 coraine-build --features REGISTRATIONS=OFF,SERVICE_EXECUTION=OFF ~/coraine-small
 . ~/coraine-small/install/env
-coraine --database corDB
+coraine --database ramDB          # in RAM only - or corDB with a --dbDir you can write (corDB on disk)
 ```
 
 What the package installs, and nothing else:
@@ -256,8 +256,8 @@ The default listen port is **1026**, the default plugins are `mongoc` (current s
 and `none` (temporal), and no API plugins are loaded.
 
 ```sh
-# In-memory, pretty JSON, admin API on - no external service required
-coraine --database corDB --troe none --apiPlugins admin -pp 2
+# In RAM only (ramDB), pretty JSON, admin API on - no external service required
+coraine --database ramDB --troe none --apiPlugins admin -pp 2
 
 # MongoDB on a custom port
 coraine --port 1027 --database mongoc --dbHost localhost
@@ -379,11 +379,11 @@ coraine: -fg / --foreground was removed in 0.8.0: the broker runs in the foregro
 ### Examples
 
 ```sh
-# A terminal: the foreground, the log on the screen (Ctrl-C is the ordered shutdown)
-coraine --database corDB --troe none
+# A terminal: the foreground, the log on the screen (Ctrl-C is the ordered shutdown) - ramDB, in RAM only
+coraine --database ramDB --troe none
 
 # A terminal, the log kept as well - in ./coraine.log
-coraine --database corDB --troe none --logTo both --logDir .
+coraine --database ramDB --troe none --logTo both --logDir .
 
 # In the background, from a shell (absolute paths: the daemon's working directory is /)
 mkdir -p ~/coraine-log ~/coraine-db
@@ -393,7 +393,7 @@ kill "$(sed -n 's/^.*--daemon: detached, pid //p' ~/coraine-log/coraine.log)"
 
 # Docker: the image runs the broker in the foreground, logging to stdout - no --daemon in a container
 # (the process that detaches is the container's main process: the container stops with it)
-docker run --rm -p 1026:1026 coraine:local --database corDB
+docker run --rm -p 1026:1026 -v coraine-db:/var/lib/coraine/db coraine:local --database corDB
 docker logs <container>
 ```
 
@@ -620,8 +620,8 @@ the ones most deployments set.
 
 ### corDB on disk
 
-`corDB` keeps the store in the broker's memory. With **`--dbDir <directory>`** it also keeps
-it on disk and survives a restart: every write appends its effect to a log, synced
+`corDB` keeps the store in the broker's memory, and on disk in **`--dbDir`** (default
+`/var/lib/coraine/db`), so it survives a restart: every write appends its effect to a log, synced
 every 100 ms, with a snapshot as the log grows. A clean stop (SIGTERM) loses nothing, and
 neither does `kill -9`, a crash or an OOM kill: the log is memory-mapped, so a record is in
 the kernel's page cache before the response. A power cut loses at most the last unsynced
@@ -629,16 +629,19 @@ interval.
 
 | Option | Default | Meaning |
 |--------|---------|---------|
-| `--dbDir` | none: in RAM only | the directory - one subdirectory per tenant, and the [storage format](#storage-format) |
+| `--dbDir` | `/var/lib/coraine/db` | the directory - one subdirectory per tenant, and the [storage format](#storage-format) |
 | `--dbSync` | `interval` | `interval`: synced every `--dbSyncInterval` ms; `request`: a write answers once its record is on the disk; `none`: written, never synced |
 | `--dbSyncInterval` | 100 | ms between two syncs |
 | `--dbSnapshotEvery` | 64 | MiB of log after which a tenant is snapshotted (and at least as much as its last snapshot) |
 | `--dbCompress` | off | the snapshots and the finished log segments compressed (zstd, loaded only then - libzstd is already in the image); the open segment never. A store written with it is read with or without it |
 
-`--dbSync`, `--dbSyncInterval`, `--dbSnapshotEvery` and `--dbCompress` act on the disk: given without
-`--dbDir` (on the command line, in the configuration file or in the environment), the broker does not
-start - each one is named (`corDB: --dbSync without --dbDir - the store is in RAM only, there is no disk
-for it to act on`). As `ramDB` refuses `--dbDir`, an option it does not have.
+A user who cannot write `/var/lib` - a broker started by hand, not the package's unit - gives a `--dbDir`
+of their own; the default is refused, with the way out: `corDB: --dbDir '/var/lib/coraine/db' (the
+default): Permission denied - give a --dbDir this user can write to, or --database ramDB for a store in
+RAM only`. In a container the broker writes `/var/lib/coraine/db` inside it: a volume there
+(`-v coraine-db:/var/lib/coraine/db`) keeps the store beyond the container. An empty `--dbDir` is refused -
+in RAM only is `ramDB`, below. One `--dbDir` is one process's: a second broker or `coraine-import` on it does
+not start.
 
 What it costs: [Performance](performance.md), "corDB on disk". How it works:
 [corDB's persistence](https://github.com/SEAMWARE-cor/corDB/blob/main/doc/persistence.md).
@@ -1817,7 +1820,7 @@ curl -s localhost:1026/ngsi-ld/v1/entities/urn:ngsi-ld:SanityCheck:1
 curl -si -X DELETE localhost:1026/ngsi-ld/v1/entities/urn:ngsi-ld:SanityCheck:1
 ```
 
-With `--database corDB` the same steps apply; the Entity lives in memory instead.
+With `--database corDB` the same steps apply; the Entity lives in corDB's store, in `--dbDir`, instead.
 
 ### List of running processes
 

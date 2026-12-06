@@ -49,21 +49,21 @@ stopAfter() {
 
 echo "01. SIGTERM while start-up waits for a TRoE server that is not there"
 echo "===================================================================="
-stopAfter TERM --database corDB --troe timescale --troeHost 127.0.0.1 --troePort 1
+stopAfter TERM --database ramDB --troe timescale --troeHost 127.0.0.1 --troePort 1
 echo
 echo
 
 
 echo "02. SIGINT likewise"
 echo "==================="
-stopAfter INT --database corDB --troe timescale --troeHost 127.0.0.1 --troePort 1
+stopAfter INT --database ramDB --troe timescale --troeHost 127.0.0.1 --troePort 1
 echo
 echo
 
 
 echo "03. A broker that serves shuts down in order - no start-up message"
 echo "=================================================================="
-stopAfter TERM --database corDB --troe none
+stopAfter TERM --database ramDB --troe none
 echo
 echo
 
