@@ -18,7 +18,7 @@ The published image (and `make pgo`):
 | compiler optimisation | `-O2`, **profile-guided** (PGO) | trained on [`test/perf/pgoTrain.sh`](https://github.com/SEAMWARE/coraine/blob/main/test/perf/pgoTrain.sh): perfRun's request shapes on corDB (in RAM, and on disk with history), a write that notifies, the three-broker forwarding chain over HTTP and cor:// - every kind of work, none of it in your proportions |
 | memory allocator | glibc's `malloc` | the C library |
 | corDB's store lock | `--dbLockPrefer reads` - readers first when readers and writers both wait | glibc's rwlock default |
-| HTTP server | libmicrohttpd, `--connectionPoolSize` the cores (corDB in RAM) or 32 | [building details](building-details.md) |
+| HTTP server | libmicrohttpd, `--connectionPoolSize` the cores (ramDB, corDB in RAM) or 32 | [building details](building-details.md) |
 | corDB on disk | `--dbSync interval` (every 100 ms), a snapshot every 64 MiB of log | [corDB's README](https://github.com/SEAMWARE-cor/corDB) |
 
 `make tune` changes the first three - the ones that are a property of the WORKLOAD, not of the

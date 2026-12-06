@@ -58,7 +58,7 @@ run() {
 
 echo "01. --database corDB --high-availability mongo - exit 1: corDB's store is nobody else's"
 echo "========================================================================================"
-run --database corDB --high-availability mongo
+run --database corDB --dbDir /tmp/corTest-ha_refused-db --high-availability mongo
 echo
 echo
 
@@ -86,6 +86,7 @@ echo
 
 --TEARDOWN--
 corDbDrop
+rm -rf /tmp/corTest-ha_refused-db
 
 --EXPECT--
 01. --database corDB --high-availability mongo - exit 1: corDB's store is nobody else's

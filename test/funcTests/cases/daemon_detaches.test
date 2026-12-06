@@ -27,7 +27,7 @@ XP=$((CB_PORT + 3230))
 
 echo "01. --daemon with the default --logTo (stdout) - refused"
 echo "========================================================"
-timeout 10 $COR_BROKER --daemon --port $XP --database corDB --troe none 2>&1
+timeout 10 $COR_BROKER --daemon --port $XP --database ramDB --troe none 2>&1
 echo "exit code: $?"
 echo
 echo
@@ -35,7 +35,7 @@ echo
 
 echo "02. -bg --logTo both - refused"
 echo "=============================="
-timeout 10 $COR_BROKER -bg --logTo both --logDir $D/log --port $XP --database corDB --troe none 2>&1
+timeout 10 $COR_BROKER -bg --logTo both --logDir $D/log --port $XP --database ramDB --troe none 2>&1
 echo "exit code: $?"
 echo
 echo
@@ -43,7 +43,7 @@ echo
 
 echo "03. --daemon --logTo file with -fg - refused"
 echo "============================================"
-timeout 10 $COR_BROKER --daemon -fg --logTo file --logDir $D/log --port $XP --database corDB --troe none 2>&1
+timeout 10 $COR_BROKER --daemon -fg --logTo file --logDir $D/log --port $XP --database ramDB --troe none 2>&1
 echo "exit code: $?"
 echo
 echo
@@ -53,7 +53,7 @@ echo "04. --daemon --logTo file - the command returns 0, the broker serves on"
 echo "======================================================================="
 # timeout: a command that does not return must fail the test, not hang the suite (corTest has no time limit);
 # the daemon, in its own session, is not the one it signals
-timeout 10 $COR_BROKER --daemon --logTo file --logDir $D/log --port $XP --database corDB --troe none &
+timeout 10 $COR_BROKER --daemon --logTo file --logDir $D/log --port $XP --database ramDB --troe none &
 parent=$!
 wait $parent
 echo "exit code: $?"

@@ -58,7 +58,7 @@ plugin layout1  1
 
 echo "01. The plugins as installed carry the broker's layout - they load"
 echo "=================================================================="
-run --database corDB --troe none --apiPlugins admin --transports ws
+run --database corDB --dbDir $D/db --troe none --apiPlugins admin --transports ws
 echo
 echo
 
@@ -73,40 +73,40 @@ echo
 
 echo "03. A TRoE plugin likewise"
 echo "=========================="
-run --database corDB --troe $D/noLayout.so
-run --database corDB --troe $D/layout1.so
+run --database corDB --dbDir $D/db --troe $D/noLayout.so
+run --database corDB --dbDir $D/db --troe $D/layout1.so
 echo
 echo
 
 
 echo "04. An API plugin likewise"
 echo "=========================="
-run --database corDB --apiPlugins $D/noLayout.so
-run --database corDB --apiPlugins $D/layout1.so
+run --database corDB --dbDir $D/db --apiPlugins $D/noLayout.so
+run --database corDB --dbDir $D/db --apiPlugins $D/layout1.so
 echo
 echo
 
 
 echo "05. A bridge plugin likewise"
 echo "============================"
-run --database corDB --bridges $D/noLayout.so
-run --database corDB --bridges $D/layout1.so
+run --database corDB --dbDir $D/db --bridges $D/noLayout.so
+run --database corDB --dbDir $D/db --bridges $D/layout1.so
 echo
 echo
 
 
 echo "06. An auth plugin likewise"
 echo "==========================="
-run --database corDB --auth $D/noLayout.so
-run --database corDB --auth $D/layout1.so
+run --database corDB --dbDir $D/db --auth $D/noLayout.so
+run --database corDB --dbDir $D/db --auth $D/layout1.so
 echo
 echo
 
 
 echo "07. A transport plugin likewise"
 echo "==============================="
-run --database corDB --transports $D/noLayout.so
-run --database corDB --transports $D/layout1.so
+run --database corDB --dbDir $D/db --transports $D/noLayout.so
+run --database corDB --dbDir $D/db --transports $D/layout1.so
 echo
 echo
 

@@ -6,7 +6,7 @@ Functional tests run through `corTest` (installed by the `corLibs` umbrella into
 `~/git/corLibs/bin/corTest`):
 
 ```sh
-make test                    # whole suite (mongoc; use corTest -db corDB for in-memory)
+make test                    # whole suite (mongoc; corTest -db corDB for corDB, -db ramDB for corDB in RAM)
 ```
 
 Tests live under `test/funcTests/`.
