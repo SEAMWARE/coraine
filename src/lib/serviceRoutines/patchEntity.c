@@ -36,6 +36,7 @@
 #include "corNgsild/ldSubscriptionNotify.h"           // LdNotifyEntityUpdate
 #include "corNgsild/ldNotifyDefer.h"                  // ldNotifyDefer
 #include "bridge/bridgeServiceSync.h"                 // bridgeRequestsBeforeWrite, bridgeRequestsWritten, BridgeSyncDone
+#include "serviceRoutines/distWriteRespond.h"         // entityWriteRespond
 #include "serviceRoutines/AttrsNotWritten.h"          // AttrsNotWritten
 #if COR_FEATURE_CHANNEL_CHECKS
 #include "bridge/channelCheck.h"                     // channelChecksBeforeWrite
@@ -565,29 +566,7 @@ bool patchEntity(void)
     return true;
   }
 
-  CorNode* successArrayP = corTreeArray(corRest.kallocP, "success");
-  if (anySucceeded)
-    corTreeChildAdd(successArrayP, corTreeString(corRest.kallocP, NULL, entityId));
-
-  CorNode* respBodyP = corTreeObject(corRest.kallocP, NULL);
-  corTreeChildAdd(respBodyP, successArrayP);
-  corTreeChildAdd(respBodyP, errorsArrayP);
-
-  corRest.out.responseTree   = respBodyP;
-
-  //
-  // § 6.3.5 / § 7.3.x status code for the all-failed case:
-  //   - single authoritative source (one exclusive/redirect, nothing local) →
-  //     its single-source code: 504 on a broker timeout, 502 on any other
-  //     gateway failure, or 409 when the op is unsupported (Conflict, § 10.2.3.4)
-  //   - distributed over several sources → 207 Multi-Status
-  //
-  if (anySucceeded)
-    corRest.out.httpStatusCode = 207;
-  else if (singleAuthoritative && errorsCount == 1)
-    corRest.out.httpStatusCode = (forwardFailCount == 1) ? (forwardTimedOut ? 504 : 502) : 409;
-  else
-    corRest.out.httpStatusCode = 207;
-
+  // TS 104 176 clause 6.3.5: one source holding it all failed - its error; otherwise 207, a BatchOperationResult
+  entityWriteRespond(entityId, anySucceeded, errorsArrayP, singleAuthoritative, forwardFailCount, forwardTimedOut);
   return true;
 }

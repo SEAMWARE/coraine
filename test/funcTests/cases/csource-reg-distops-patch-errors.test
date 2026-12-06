@@ -24,7 +24,7 @@ ftClientStart --port 7712 --status 503
 #
 # ftClient is the right tool here — we're inducing error states:
 #   - exclusive CSR that refuses mergeEntity (claims entity but
-#     operations excludes mergeEntity) → 409 Conflict
+#     operations excludes mergeEntity) → 409 Conflict, a ProblemDetails (TS 104 176 clause 6.3.5)
 #   - dead endpoint (503) paired with a live one → 207 Multi-Status
 #
 # No receive-side state to verify; only the outbound behaviour matters.
@@ -115,22 +115,13 @@ Content-Length: 0
 HTTP/1.1 409 Conflict
 Date: REGEX(.*)
 Content-Type: application/json
-Content-Length: 370
+Content-Length: 203
 
 {
-  "errors": [
-    {
-      "entityId": "urn:V1",
-      "error": {
-        "detail": "exclusive registration does not support mergeEntity",
-        "status": 409,
-        "title": "Operation not supported by the registration",
-        "type": "https://uri.etsi.org/ngsi-ld/errors/Conflict"
-      },
-      "registrationId": "urn:CSR:NoMerge"
-    }
-  ],
-  "success": []
+  "detail": "exclusive registration does not support mergeEntity",
+  "status": 409,
+  "title": "Operation not supported by the registration",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/Conflict"
 }
 
 

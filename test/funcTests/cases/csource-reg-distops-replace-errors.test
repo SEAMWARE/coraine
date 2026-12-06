@@ -23,7 +23,7 @@ ftClientStart --port 7712 --status 503
 
 #
 # ftClient mocks only — we're inducing error states:
-#   - exclusive CSR that refuses replaceEntity → 409 Conflict
+#   - exclusive CSR that refuses replaceEntity → 409 Conflict, a ProblemDetails (TS 104 176 clause 6.3.5)
 #   - dead endpoint (503) paired with a live one → 207 Multi-Status
 #
 # No receive-side state to verify; only the outbound behaviour matters.
@@ -114,22 +114,13 @@ Content-Length: 0
 HTTP/1.1 409 Conflict
 Date: REGEX(.*)
 Content-Type: application/json
-Content-Length: 371
+Content-Length: 205
 
 {
-  "errors": [
-    {
-      "entityId": "urn:V1",
-      "error": {
-        "detail": "exclusive registration does not support replaceEntity",
-        "status": 409,
-        "title": "Operation not supported by the registration",
-        "type": "https://uri.etsi.org/ngsi-ld/errors/Conflict"
-      },
-      "registrationId": "urn:CSR:NoRepl"
-    }
-  ],
-  "success": []
+  "detail": "exclusive registration does not support replaceEntity",
+  "status": 409,
+  "title": "Operation not supported by the registration",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/Conflict"
 }
 
 

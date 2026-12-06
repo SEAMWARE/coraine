@@ -1,0 +1,227 @@
+#
+# FILE            distop_purge_entity_errors.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# REQUIRE_FEATURE: REGISTRATIONS
+#
+# Purge Entities over Context Sources - the 207's BatchOperationResult names ENTITIES. An EntityError's entityId is
+# the "Entity ID corresponding to the Entity in error" (TS 104 175 clause 5.2.6.8.2), success[] holds entity ids.
+#
+#   * a failing source, the request naming urn:V1 (type + id)  -> errors[0].entityId urn:V1, with the
+#                                                                 registration (ETSI D017_02_02)
+#   * a source answering its own 207 (CP1, whose own source fails) -> its success[] and errors[] taken over,
+#                                                                 each error keeping its registration
+#   * a failing source, the request naming no entity (type)    -> the registration stands in for the entities
+#
+# (A purge where nothing succeeded and one source failed answers that source's error, not a 207 - ldRenderHook
+# flattens it, as for every single-entity distributed write.)
+#
+# Mock: 7717 answers 500.
+#
+--NAME--
+Distributed Purge Entities - errors and successes name the entities, a source's 207 taken over
+
+--TAGS--
+distop registration purge 207
+
+--INIT--
+corDbDrop
+corDbDrop -role CP1
+coraineStart -dist
+coraineStart -role CP1 -dist
+ftClientStart --port 7717 --status 500
+
+--RUN--
+
+echo "01. CB: urn:V1 (Vehicle) locally; an inclusive registration urn:CSR:F of Vehicles on a source answering 500"
+echo "==========================================================================================================="
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:V1","type":"Vehicle","speed":{"type":"Property","value":1}}' | head -1
+payload='{
+  "id": "urn:CSR:F",
+  "type": "ContextSourceRegistration",
+  "mode": "inclusive",
+  "operations": ["purgeEntity"],
+  "endpoint": "http://localhost:7717",
+  "information": [ { "entities": [ { "type": "Vehicle" } ] } ]
+}'
+corCurl --url /ngsi-ld/v1/csourceRegistrations --payload "$payload" | head -1
+echo
+echo
+
+
+echo "02. DELETE /entities?type=Vehicle&id=urn:V1 - purged locally, the source fails: errors[0].entityId is urn:V1"
+echo "==========================================================================================================="
+corCurl -X DELETE --url '/ngsi-ld/v1/entities?type=Vehicle&id=urn:V1'
+echo
+echo
+
+
+echo "03. urn:V3 locally; DELETE /entities?type=Vehicle - no entity named: the registration stands in for them"
+echo "========================================================================================================="
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:V3","type":"Vehicle","speed":{"type":"Property","value":3}}' | head -1
+corCurl -X DELETE --url '/ngsi-ld/v1/entities?type=Vehicle'
+echo
+echo
+
+
+echo "04. CB drops urn:CSR:F; CP1: urn:V2 (Vehicle) and its own inclusive registration urn:CSR:F2 on the 500 source"
+echo "============================================================================================================="
+corCurl -X DELETE --url /ngsi-ld/v1/csourceRegistrations/urn:CSR:F | head -1
+corCurl --port $CP1_PORT --url /ngsi-ld/v1/entities --payload '{"id":"urn:V2","type":"Vehicle","speed":{"type":"Property","value":2}}' | head -1
+payload='{
+  "id": "urn:CSR:F2",
+  "type": "ContextSourceRegistration",
+  "mode": "inclusive",
+  "operations": ["purgeEntity"],
+  "endpoint": "http://localhost:7717",
+  "information": [ { "entities": [ { "type": "Vehicle" } ] } ]
+}'
+corCurl --port $CP1_PORT --url /ngsi-ld/v1/csourceRegistrations --payload "$payload" | head -1
+echo
+echo
+
+
+echo "05. CB: an inclusive registration urn:CSR:CP1 of Vehicles on CP1"
+echo "================================================================"
+payload='{
+  "id": "urn:CSR:CP1",
+  "type": "ContextSourceRegistration",
+  "mode": "inclusive",
+  "operations": ["purgeEntity"],
+  "endpoint": "http://localhost:'$CP1_PORT'",
+  "information": [ { "entities": [ { "type": "Vehicle" } ] } ]
+}'
+corCurl --url /ngsi-ld/v1/csourceRegistrations --payload "$payload" | head -1
+echo
+echo
+
+
+echo "06. DELETE /entities?type=Vehicle&id=urn:V2 on CB - CP1 answers 207: its success (urn:V2) and its error (urn:CSR:F2)"
+echo "==================================================================================================================="
+corCurl -X DELETE --url '/ngsi-ld/v1/entities?type=Vehicle&id=urn:V2'
+echo
+echo
+
+
+echo "07. CP1: urn:V2 is gone"
+echo "======================="
+corCurl --port $CP1_PORT --url '/ngsi-ld/v1/entities/urn:V2?local=true' | head -1
+echo
+echo
+
+
+--EXPECT--
+01. CB: urn:V1 (Vehicle) locally; an inclusive registration urn:CSR:F of Vehicles on a source answering 500
+===========================================================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+02. DELETE /entities?type=Vehicle&id=urn:V1 - purged locally, the source fails: errors[0].entityId is urn:V1
+===========================================================================================================
+HTTP/1.1 207 Multi-Status
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 332
+
+{
+  "errors": [
+    {
+      "entityId": "urn:V1",
+      "error": {
+        "detail": "forward returned status 500",
+        "status": 500,
+        "title": "Forward failed",
+        "type": "https://uri.etsi.org/ngsi-ld/errors/InternalError"
+      },
+      "registrationId": "urn:CSR:F"
+    }
+  ],
+  "success": [
+    "urn:V1"
+  ]
+}
+
+
+
+03. urn:V3 locally; DELETE /entities?type=Vehicle - no entity named: the registration stands in for them
+=========================================================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 207 Multi-Status
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 335
+
+{
+  "errors": [
+    {
+      "entityId": "urn:CSR:F",
+      "error": {
+        "detail": "forward returned status 500",
+        "status": 500,
+        "title": "Forward failed",
+        "type": "https://uri.etsi.org/ngsi-ld/errors/InternalError"
+      },
+      "registrationId": "urn:CSR:F"
+    }
+  ],
+  "success": [
+    "urn:V3"
+  ]
+}
+
+
+
+04. CB drops urn:CSR:F; CP1: urn:V2 (Vehicle) and its own inclusive registration urn:CSR:F2 on the 500 source
+=============================================================================================================
+HTTP/1.1 204 No Content
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+05. CB: an inclusive registration urn:CSR:CP1 of Vehicles on CP1
+================================================================
+HTTP/1.1 201 Created
+
+
+06. DELETE /entities?type=Vehicle&id=urn:V2 on CB - CP1 answers 207: its success (urn:V2) and its error (urn:CSR:F2)
+===================================================================================================================
+HTTP/1.1 207 Multi-Status
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 333
+
+{
+  "errors": [
+    {
+      "entityId": "urn:V2",
+      "error": {
+        "detail": "forward returned status 500",
+        "status": 500,
+        "title": "Forward failed",
+        "type": "https://uri.etsi.org/ngsi-ld/errors/InternalError"
+      },
+      "registrationId": "urn:CSR:F2"
+    }
+  ],
+  "success": [
+    "urn:V2"
+  ]
+}
+
+
+
+07. CP1: urn:V2 is gone
+=======================
+HTTP/1.1 404 Not Found
+
+
+--TEARDOWN--
+ftClientStop --port 7717
+coraineStop
+coraineStop -role CP1
+corDbDrop
+corDbDrop -role CP1

@@ -1,0 +1,243 @@
+#
+# FILE            distop_attr_write_update_result.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# REQUIRE_FEATURE: REGISTRATIONS
+#
+# A write of ONE attribute - PATCH, PUT and DELETE /entities/{id}/attrs/{attrId} - with a failing Context Source
+# answers 207 with an UpdateResult (TS 104 176 tables 7.5.3.2, 7.5.3.3, 7.5.3.4; TS 104 175 clause 5.2.6.8.4):
+# updated[] holds the attribute when the broker's own copy was written, notUpdated[] one NotUpdatedDetails per
+# failed source - not the BatchOperationResult of /entities/{id} (ETSI D005_02, D006_03, D009_02).
+#
+# The attribute held by ONE exclusive source that does not answer in time: 504 Gateway Timeout, a ProblemDetails
+# (TS 104 176 clause 6.3.5) - not the 404 of the broker's own copy, which never held the attribute (ETSI D006_01_exc
+# when its mock starved).
+#
+# Mocks: 7717 answers 500; 7716 sleeps 2 s (the registration's timeout is 200 ms).
+#
+--NAME--
+Distributed write of one attribute, a failing source - 207 with an UpdateResult
+
+--TAGS--
+distop registration attrs 207
+
+--INIT--
+corDbDrop
+coraineStart -dist
+ftClientStart --port 7717 --status 500
+ftClientStart --port 7716 --status 204 --delay 2000
+
+--RUN--
+
+echo "01. urn:E1 with speed, locally; an inclusive registration of urn:E1 on a source answering 500"
+echo "============================================================================================="
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:E1","type":"T","speed":{"type":"Property","value":1}}' | head -1
+payload='{
+  "id": "urn:CSR:F",
+  "type": "ContextSourceRegistration",
+  "mode": "inclusive",
+  "endpoint": "http://localhost:7717",
+  "operations": ["updateAttrs", "replaceAttrs", "deleteAttrs"],
+  "information": [ { "entities": [ { "id": "urn:E1", "type": "T" } ] } ]
+}'
+corCurl --url /ngsi-ld/v1/csourceRegistrations --payload "$payload" | head -1
+echo
+echo
+
+
+echo "02. PATCH /entities/urn:E1/attrs/speed - local copy written, the source fails: 207 UpdateResult"
+echo "=============================================================================================="
+corCurl -X PATCH --url /ngsi-ld/v1/entities/urn:E1/attrs/speed --payload '{"type":"Property","value":2}'
+echo
+echo
+
+
+echo "03. PUT /entities/urn:E1/attrs/speed - 207 UpdateResult"
+echo "======================================================="
+corCurl -X PUT --url /ngsi-ld/v1/entities/urn:E1/attrs/speed --payload '{"type":"Property","value":3}'
+echo
+echo
+
+
+echo "04. DELETE /entities/urn:E1/attrs/speed - 207 UpdateResult"
+echo "=========================================================="
+corCurl -X DELETE --url /ngsi-ld/v1/entities/urn:E1/attrs/speed
+echo
+echo
+
+
+echo "05. The local copy: speed written by 02 and 03, deleted by 04"
+echo "============================================================="
+corCurl --url '/ngsi-ld/v1/entities/urn:E1?local=true&options=keyValues'
+echo
+echo
+
+
+echo "06. urn:E2 locally without speed; an EXCLUSIVE registration of urn:E2/speed on a source too slow (timeout 200 ms)"
+echo "==================================================================================================================="
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:E2","type":"T","name":{"type":"Property","value":"E2"}}' | head -1
+payload='{
+  "id": "urn:CSR:S",
+  "type": "ContextSourceRegistration",
+  "mode": "exclusive",
+  "endpoint": "http://localhost:7716",
+  "management": { "timeout": 200 },
+  "operations": ["updateAttrs", "deleteAttrs"],
+  "information": [ { "entities": [ { "id": "urn:E2", "type": "T" } ], "propertyNames": ["speed"] } ]
+}'
+corCurl --url /ngsi-ld/v1/csourceRegistrations --payload "$payload" | head -1
+echo
+echo
+
+
+echo "07. DELETE /entities/urn:E2/attrs/speed - the single source times out: 504, not the local 404"
+echo "============================================================================================="
+corCurl -X DELETE --url /ngsi-ld/v1/entities/urn:E2/attrs/speed
+echo
+echo
+
+
+echo "08. PATCH /entities/urn:E2/attrs/speed - the same: 504"
+echo "======================================================"
+corCurl -X PATCH --url /ngsi-ld/v1/entities/urn:E2/attrs/speed --payload '{"type":"Property","value":5}'
+echo
+echo
+
+
+--EXPECT--
+01. urn:E1 with speed, locally; an inclusive registration of urn:E1 on a source answering 500
+=============================================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+02. PATCH /entities/urn:E1/attrs/speed - local copy written, the source fails: 207 UpdateResult
+==============================================================================================
+HTTP/1.1 207 Multi-Status
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 300
+
+{
+  "notUpdated": [
+    {
+      "attributeName": "https://uri.etsi.org/ngsi-ld/default-context/speed",
+      "reason": "forward returned status 500",
+      "registrationId": "urn:CSR:F",
+      "statusCode": 500
+    }
+  ],
+  "updated": [
+    "https://uri.etsi.org/ngsi-ld/default-context/speed"
+  ]
+}
+
+
+
+03. PUT /entities/urn:E1/attrs/speed - 207 UpdateResult
+=======================================================
+HTTP/1.1 207 Multi-Status
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 300
+
+{
+  "notUpdated": [
+    {
+      "attributeName": "https://uri.etsi.org/ngsi-ld/default-context/speed",
+      "reason": "forward returned status 500",
+      "registrationId": "urn:CSR:F",
+      "statusCode": 500
+    }
+  ],
+  "updated": [
+    "https://uri.etsi.org/ngsi-ld/default-context/speed"
+  ]
+}
+
+
+
+04. DELETE /entities/urn:E1/attrs/speed - 207 UpdateResult
+==========================================================
+HTTP/1.1 207 Multi-Status
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 300
+
+{
+  "notUpdated": [
+    {
+      "attributeName": "https://uri.etsi.org/ngsi-ld/default-context/speed",
+      "reason": "forward returned status 500",
+      "registrationId": "urn:CSR:F",
+      "statusCode": 500
+    }
+  ],
+  "updated": [
+    "https://uri.etsi.org/ngsi-ld/default-context/speed"
+  ]
+}
+
+
+
+05. The local copy: speed written by 02 and 03, deleted by 04
+=============================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 36
+
+{
+  "id": "urn:E1",
+  "type": "T"
+}
+
+
+
+06. urn:E2 locally without speed; an EXCLUSIVE registration of urn:E2/speed on a source too slow (timeout 200 ms)
+===================================================================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+07. DELETE /entities/urn:E2/attrs/speed - the single source times out: 504, not the local 404
+=============================================================================================
+HTTP/1.1 504 Gateway Timeout
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 203
+
+{
+  "detail": "the Context Source did not answer in time: forward failed: Request timeout",
+  "status": 504,
+  "title": "Gateway Timeout",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/InternalError"
+}
+
+
+
+08. PATCH /entities/urn:E2/attrs/speed - the same: 504
+======================================================
+HTTP/1.1 504 Gateway Timeout
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 203
+
+{
+  "detail": "the Context Source did not answer in time: forward failed: Request timeout",
+  "status": 504,
+  "title": "Gateway Timeout",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/InternalError"
+}
+
+
+
+--TEARDOWN--
+ftClientStop --port 7717
+ftClientStop --port 7716
+coraineStop
+corDbDrop
