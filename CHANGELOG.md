@@ -12,6 +12,70 @@ one per pull request; `tools/changelog.sh` prints the coming release's section w
 
 ---
 
+## 0.10.0 — 2026-12-06
+
+corDB keeps its store on disk, always: `--dbDir` defaults to `/var/lib/coraine/db`, and the store in RAM
+only is `--database ramDB`. **Upgrading:** a broker started with `--database corDB` and no `--dbDir` was
+in RAM only - give it `--database ramDB` to keep it that way, or let it keep its store in
+`/var/lib/coraine/db` (in a container: `-v coraine-db:/var/lib/coraine/db`). One `--dbDir` is now one
+process's: a second broker, or `coraine-import` beside a running broker, is refused instead of
+overwriting the store. Batch update and upsert read their entities in one call to the store.
+
+### Faster
+
+- Batch update and batch upsert (`?options=update`) read the entities of a batch in one call to the
+  store - corDB: one read lock, the entities copied under it and their system times put back after it;
+  MongoDB: one `{_id: {$in}}` query - where they read them one at a time. Batch update (20), corDB on
+  disk, 8 cores, 50 connections (`perfRun.sh`): 35 258 → 38 292 requests/s, p99 3.09 → 2.26 ms; with
+  history 20 940 → 21 638. ([Performance](doc/performance.md#one-machine-eight-cores-shared-by-everything))
+
+### Changed behaviour
+
+- **corDB is always on disk: `--dbDir` defaults to `/var/lib/coraine/db`.** `--database corDB` without
+  `--dbDir` was in RAM only, and a restart started empty; it now keeps the store in `/var/lib/coraine/db`
+  (the package's directory, outside `$HOME`). In RAM only is `--database ramDB` - the same store, built
+  without the disk. A user who cannot write `/var/lib` gives a `--dbDir` of their own, or uses ramDB: the
+  default is refused with the way out, `corDB: --dbDir '/var/lib/coraine/db' (the default): Permission
+  denied - give a --dbDir this user can write to, or --database ramDB for a store in RAM only`. An empty
+  `--dbDir` is refused. In a container the store is in the container: `-v coraine-db:/var/lib/coraine/db`
+  keeps it. The disk options (`--dbSync`, `--dbSyncInterval`, `--dbSnapshotEvery`, `--dbCompress`) no
+  longer need a `--dbDir` given. ([`--dbDir`](doc/options.md#--dbdir))
+
+### Fixed
+
+- A notification of a subscription with `notification.sysAttrs` and `notification.attributes` has the
+  Entity's own `createdAt` and `modifiedAt` - the attribute projection removed them, and kept only `id`,
+  `type` and `scope`.
+- `test/perf/perfRun.sh` run from a copy not beside `corLibs` (with no `PERF_RECEIVER`) ended 11 minutes
+  in, at the scenarios with subscriptions, with nothing printed and no JSON. It now looks for the
+  notification receiver before measuring - beside the checkout, else `corTestClient` on the PATH - and
+  says so when there is none.
+- On MongoDB, a batch update, upsert or merge whose read of the entities failed answers 500 for them -
+  it answered 404 "entity does not exist" for entities the database did not answer about.
+- Two processes on one corDB `--dbDir` - a second broker, or `coraine-import` beside a running broker -
+  wrote the same logs and snapshots over each other's: after a restart an acknowledged Entity could be
+  gone. The second process is now refused at start, exit code 1:
+  `corDB: --dbDir '<dir>' is in use by another process (a broker, or coraine-import) - one --dbDir is one process's`.
+  ([`--dbDir`](doc/options.md#--dbdir))
+
+### Documentation
+
+- The eight-core table's corDB-on-disk columns measured again with the `--dbDir` out of reach of the
+  desktop's file indexer: batch update (20) 35 258 requests/s at p99 3.09 ms, 20 940 with history (they
+  were 26 531 and 17 196 with the indexer reading every snapshot). A new section says why, and
+  `test/perf/perfRun.sh` warns when `PERF_DB_DIR` is watched by the indexer.
+  ([Performance](doc/performance.md#a-desktops-file-indexer-reads-cordbs-snapshots))
+- A warning in [corDB on disk](doc/installation.md#cordb-on-disk) and at `--dbDir`: on a desktop, a
+  `--dbDir` under `$HOME` has its snapshots read by the file indexer on the broker's cores (batch update
+  (20), 8 cores: 28 566 requests/s at p99 9.04 ms against 38 287 at 2.34 ms) - keep it out of `$HOME` or
+  put a `.trackerignore` above it. The daemon examples no longer put the `--dbDir` in a watched directory.
+- Performance measured again on 0.9.0's code and 0.9.1: Service Execution (every setup), the one-sitting
+  authorization run (none, a token, 1-20 policies per request and on the entity), the decision in the broker
+  against APISIX, APISIX + OPA and APISIX + ngsild-pep, and the connector's footprint beside coraine's.
+  ([Performance](doc/performance.md))
+
+---
+
 ## 0.9.1 — 2026-12-05
 
 Empty JSON structures, settled for a migration from Orion-LD: an empty object `{}` is a value - stored and
