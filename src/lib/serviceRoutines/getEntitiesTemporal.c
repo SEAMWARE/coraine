@@ -1458,11 +1458,25 @@ static bool temporalQuery(bool mapCreate)
     return true;
   }
 
-  // § 5.7.4.4 / § 4.23 — orderBy on multi-entity temporal queries can
-  // address any entity member: id, type, scope, an attribute name, an
-  // attribute sub-property like "name.createdAt", etc. No restriction
-  // applied here — the back end orders the local result and federated
-  // sources are best-effort merged in arrival order.
+  //
+  // § 11.3.3.4: "If the ordering parameter is present and refers an entity name other than id, then an error of
+  // type BadRequestData shall be raised" - TS 104 176 table 8.2.3.1-1 also limits orderBy to id. An entity's
+  // history has no one value of an attribute to order by. id;asc and id;desc are fine.
+  //
+  for (int i = 0; i < corNgsild.orderByCount; i++)
+  {
+    char** segV = corNgsild.orderByV[i].pathSegV;
+    bool   isId = (corNgsild.orderByV[i].pathSegN == 1) && (segV != NULL) &&
+                  ((strcmp(segV[0], "id") == 0) || (strcmp(segV[0], "@id") == 0));
+
+    if (isId == false)
+    {
+      ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid orderBy",
+              "a temporal query orders by 'id' only (§ 11.3.3.4) - '%s' is not 'id'",
+              (corNgsild.orderByV[i].attrName != NULL) ? corNgsild.orderByV[i].attrName : "");
+      return true;
+    }
+  }
 
   if (troe.entityTemporalQuery == NULL)
   {
