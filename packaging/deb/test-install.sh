@@ -57,8 +57,11 @@ for f in /usr/bin/coraine /usr/bin/coraine-import; do
 done
 ldd /opt/seamware/lib/libmicrohttpd.so.12 | grep -q libgnutls || fail "the bundled libmicrohttpd has no TLS (libgnutls)"
 ldconfig -p | grep -q '/opt/seamware/lib/libmicrohttpd' && fail "the bundled libmicrohttpd is visible system-wide"
-[ -f /usr/share/doc/coraine/libmicrohttpd/COPYING ] && ls /usr/share/doc/coraine/libmicrohttpd/libmicrohttpd-*.tar.gz > /dev/null \
-  || fail "the bundled libmicrohttpd's licence or source is not in /usr/share/doc/coraine/libmicrohttpd"
+# in the package, not on disk: Ubuntu's minimal images exclude /usr/share/doc (all but copyright) from dpkg
+dpkg-deb -c "$deb" > /tmp/contents.txt
+grep -q '/usr/share/doc/coraine/libmicrohttpd/COPYING$' /tmp/contents.txt && grep -q '/usr/share/doc/coraine/libmicrohttpd/libmicrohttpd-.*\.tar\.gz$' /tmp/contents.txt \
+  || fail "the package has not the bundled libmicrohttpd's licence and source (/usr/share/doc/coraine/libmicrohttpd)"
+grep -q 'LGPL-2.1' /usr/share/doc/coraine/copyright || fail "the copyright file does not cover the bundled libmicrohttpd"
 coraine --version
 [ -f /usr/share/c3/www/index.html ] || fail "c3's pages are not in /usr/share/c3/www"
 

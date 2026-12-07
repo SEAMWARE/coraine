@@ -273,7 +273,8 @@ for p in coraine coraine-dev coraine-cep; do
     echo "License: Apache-2.0"
     echo
     echo "Files: opt/seamware/lib/libmicrohttpd* opt/seamware/include/microhttpd.h opt/seamware/lib/pkgconfig/libmicrohttpd.pc"
-    echo "Copyright: Christian Grothoff, Evgeny Grin (Karlson2k) and the GNU libmicrohttpd contributors"
+    echo "Copyright: 2006-2021 Christian Grothoff and other contributing authors"
+    echo " 2014-2023 Evgeny Grin (Karlson2k)"
     echo "License: LGPL-2.1+"
     echo "Comment: GNU libmicrohttpd $MHD_VERSION (https://www.gnu.org/software/libmicrohttpd/), built from source,"
     echo " MODIFIED by Seamware. The release tarball and the patches applied: /usr/share/doc/coraine/libmicrohttpd."
