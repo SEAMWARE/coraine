@@ -14,3 +14,16 @@
 #
 018_03_02  expects 404 for an existing entity without the attribute asked for - 200 (#644)
 020_08_01  expects 404 for an existing entity without the attribute asked for (temporal) - 200 (#644)
+#
+# A temporal query's orderBy takes only id (TS 104 175 11.3.3.4; coraine#694): anything else is a 400. The suite's
+# 021_23 still orders by attributes, createdAt and names and expects 200 - suite MR !405 rewrites it to id only
+# (and adds 021_40). Remove these lines once !405 is merged on develop.
+#
+021_23_01  orders a temporal query by an attribute - 400, orderBy is id only (#694, suite !405)
+021_23_03  orders a temporal query by createdAt - 400, orderBy is id only (#694, suite !405)
+021_23_04  orders a temporal query by name and createdAt - 400, orderBy is id only (#694, suite !405)
+021_23_05  orders a temporal query by a sub-attribute - 400, orderBy is id only (#694, suite !405)
+021_23_06  orders a temporal query ascending by an attribute - 400, orderBy is id only (#694, suite !405)
+021_23_07  orders a temporal query descending by an attribute - 400, orderBy is id only (#694, suite !405)
+021_23_08  orders a temporal query by several keys - 400, orderBy is id only (#694, suite !405)
+021_23_09  orders a temporal query by a complex orderBy - 400, orderBy is id only (#694, suite !405)
