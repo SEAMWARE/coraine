@@ -18,6 +18,7 @@
 #
 #   BUILD_KIND      pgo (default - what the image ships) | release (no training: quicker)
 #   MONGOC_VERSION  the mongo-c driver bundled where the distribution has no v2 (docker/Dockerfile's)
+#   MHD_VERSION     the libmicrohttpd bundled on every distribution (docker/Dockerfile's, ci-env.sh's)
 #   DEB_MAINTAINER  the Maintainer field
 #
 # Copyright 2026 Seamware
@@ -30,6 +31,7 @@ OUT=$(mkdir -p "${2:?usage: build.sh <coraine-src.tar.xz> <out-dir>}" && cd "$2"
 HERE=$(cd "$(dirname "$0")" && pwd)
 BUILD_KIND=${BUILD_KIND:-pgo}
 MONGOC_VERSION=${MONGOC_VERSION:-2.5.7}
+MHD_VERSION=${MHD_VERSION:-1.0.10}
 MAINTAINER=${DEB_MAINTAINER:-Ken Zangelin <ken.zangelin@seamware.com>}
 
 die() { echo "build.sh: $*" >&2; exit 1; }
@@ -52,13 +54,17 @@ CODENAME=$VERSION_CODENAME
 ARCH=$(dpkg --print-architecture)
 
 #
-# Build dependencies - the coraine-dev Depends below are the same list
+# Build dependencies - the coraine-dev Depends below are the same list. Not libmicrohttpd-dev: the
+# distributions' is 1.0.0 (Ubuntu 24.04) or 1.0.1 (Ubuntu 26.04, Debian 13), from before the request-smuggling
+# fixes of 1.0.4/1.0.5 - the packages carry their own (below). libgnutls28-dev only builds that one (--https).
+# patchelf on every distribution: coraine-build points the broker at the bundled libmicrohttpd with it.
 #
 export DEBIAN_FRONTEND=noninteractive
-DEV_DEPS="build-essential cmake pkgconf python3 curl wrk xz-utils libssl-dev libgeos-dev libmosquitto-dev libpq-dev libmicrohttpd-dev libzstd-dev libsasl2-dev zlib1g-dev"
-if [ "$BUNDLE" = 0 ]; then DEV_DEPS="$DEV_DEPS libmongoc-dev"; else DEV_DEPS="$DEV_DEPS patchelf"; fi
+DEV_DEPS="build-essential cmake pkgconf python3 curl wrk xz-utils libssl-dev libgeos-dev libmosquitto-dev libpq-dev libzstd-dev libsasl2-dev zlib1g-dev patchelf"
+if [ "$BUNDLE" = 0 ]; then DEV_DEPS="$DEV_DEPS libmongoc-dev"; fi
 apt-get update
-apt-get install -y --no-install-recommends $DEV_DEPS git ca-certificates file patchelf dpkg-dev lintian binutils
+apt-get install -y --no-install-recommends $DEV_DEPS libgnutls28-dev git ca-certificates file dpkg-dev lintian binutils
+[ ! -e /usr/include/microhttpd.h ] || die "the distribution's libmicrohttpd-dev is installed - the build would take it, not the bundled one"
 
 WORK=/tmp/coraine-deb
 rm -rf "$WORK"
@@ -104,6 +110,27 @@ if [ "$BUNDLE" = 1 ]; then
 fi
 
 #
+# libmicrohttpd $MHD_VERSION, on every distribution: into /opt/seamware (lib, include), with TLS (GnuTLS, for
+# --https). Built by corLibs' tools/mhd/mhdBuild.sh, as the image and the CI build it (the tarball checked
+# against its pinned SHA-256, the stack's patches applied). It is LGPL-2.1+ and patched: its licence, the
+# release tarball and the patches into $WORK/mhd-doc, which the package ships. coraine-build finds it there
+# and gives the broker and coraine-import RUNPATH /opt/seamware/lib.
+#
+tar -xJf "$SRC" -C "$WORK" --wildcards 'coraine-*/corLibs/tools/mhd'
+MHD_TOOL=$(echo "$WORK"/coraine-*/corLibs/tools/mhd)
+mkdir -p "$WORK/mhd-tmp" "$WORK/mhd-doc/patches"
+TMPDIR="$WORK/mhd-tmp" MHD_VERSION="$MHD_VERSION" bash "$MHD_TOOL/mhdBuild.sh" --prefix /opt/seamware --keep -- \
+      --disable-static --enable-https > "$WORK/mhd.log" 2>&1 || { tail -40 "$WORK/mhd.log"; die "libmicrohttpd $MHD_VERSION did not build"; }
+MHD_SRC=$(echo "$WORK"/mhd-tmp/mhdBuild.*/libmicrohttpd-"$MHD_VERSION")
+[ -d "$MHD_SRC" ] || die "no libmicrohttpd source tree left by mhdBuild.sh --keep"
+cp "$MHD_SRC/COPYING" "$WORK/mhd-doc/COPYING"
+cp "$MHD_SRC/../libmicrohttpd-$MHD_VERSION.tar.gz" "$WORK/mhd-doc/"
+for p in "$MHD_TOOL/patches/$MHD_VERSION"/*.patch; do [ ! -e "$p" ] || cp "$p" "$WORK/mhd-doc/patches/"; done
+PKG_CONFIG_PATH=/opt/seamware/lib/pkgconfig pkg-config --modversion libmicrohttpd
+d=$(readelf -d /opt/seamware/lib/libmicrohttpd.so.12)
+grep -q 'NEEDED.*libgnutls' <<< "$d" || die "the bundled libmicrohttpd has no TLS (libgnutls)"
+
+#
 # The broker, its plugins, coraine-import - with coraine-build, from the tarball
 #
 "$HERE/coraine-build" --source "$SRC" --"$BUILD_KIND" "$WORK/tree"
@@ -131,8 +158,24 @@ echo /etc/default/coraine > "$S/DEBIAN/conffiles"
 install -m 0644 "$WORK"/coraine-*/MANIFEST.txt "$S/usr/share/doc/coraine/MANIFEST.txt"
 make -C "$WORK/tree/c3" install DESTDIR="$S" PREFIX=/usr        # /usr/bin/c3, /usr/share/c3/www
 
+#
+# The bundled libmicrohttpd: the broker and coraine-import link it, and coraine-build gave each RUNPATH
+# /opt/seamware/lib - checked here, not at the first start on somebody's machine
+#
+install -d "$S/opt/seamware/lib"
+cp -P /opt/seamware/lib/libmicrohttpd.so.* "$S/opt/seamware/lib/"
+cp -r "$WORK/mhd-doc" "$S/usr/share/doc/coraine/libmicrohttpd"           # COPYING, the release tarball, patches/
+n=0
+for f in "$S/usr/bin/coraine" "$S/usr/bin/coraine-import" $(find "$S/opt/seamware/plugins" -name '*.so'); do
+  [ -f "$f" ] || continue
+  d=$(readelf -d "$f")
+  grep -q 'NEEDED.*\[libmicrohttpd' <<< "$d" || continue
+  n=$((n + 1))
+  grep -q 'RUNPATH.*\[/opt/seamware/lib\]' <<< "$d" || die "${f#$S} links libmicrohttpd and has no RUNPATH /opt/seamware/lib"
+done
+[ "$n" -ge 1 ] || die "nothing links libmicrohttpd - the bundled one would ship for nothing"
+
 if [ "$BUNDLE" = 1 ]; then
-  install -d "$S/opt/seamware/lib" "$S/usr/share/doc/coraine"
   cp -P /opt/seamware/lib/libmongoc2.so.* /opt/seamware/lib/libbson2.so.* "$S/opt/seamware/lib/"
   cp -r "$WORK/mongo-c-doc" "$S/usr/share/doc/coraine/mongo-c-driver"     # COPYING, THIRD_PARTY_NOTICES, patches/
   #
@@ -152,21 +195,17 @@ fi
 
 cat > "$S/usr/share/lintian/overrides/coraine" <<EOF
 # /opt/seamware is the broker's compiled-in layout (plugins, etc; SEAMWARE_PLUGIN_DIR) - the same as the
-# image and a source install; the bundled mongo-c v2 lives beside it, apart from the system's v1
+# image and a source install; the bundled libmicrohttpd (and mongo-c v2) live beside it, apart from the system's
 coraine: dir-or-file-in-opt
+# the broker and coraine-import (and the mongoc plugins, where mongo-c v2 is bundled) find the bundled
+# libraries in /opt/seamware/lib through their RUNPATH
+coraine: custom-library-search-path
 # a daemon; coraine -U and doc/installation.md are its manual
 coraine: no-manual-page
 # a plugin that calls only into the broker (which dlopens it; its symbols come from the broker's
 # -rdynamic) links nothing, not even libc
 coraine: shared-library-lacks-prerequisites
 EOF
-if [ "$BUNDLE" = 1 ]; then
-  cat >> "$S/usr/share/lintian/overrides/coraine" <<EOF
-# the mongoc plugins (current state, history) find the bundled libmongoc2 in /opt/seamware/lib through their RUNPATH
-coraine: custom-library-search-path
-EOF
-fi
-
 # ------------------------------------------------------------------------------------------------- #
 # coraine-cep - corCep's rules engine as the bridge plugin cep.so (coraine --bridges cep), out of the
 # coraine package into its own. Built in this tree, against this broker: one version, and coraine
@@ -190,27 +229,25 @@ install -d "$D/DEBIAN" "$D/usr/bin" "$D/usr/share/coraine/src" "$D/usr/share/doc
 install -m 0755 "$HERE/coraine-build" "$D/usr/bin/coraine-build"
 install -m 0644 "$SRC" "$D/usr/share/coraine/src/coraine-src.tar.xz"
 install -m 0644 "$WORK"/coraine-*/MANIFEST.txt "$D/usr/share/doc/coraine-dev/MANIFEST.txt"
+# the bundled libraries' development half: headers, the .so links, pkg-config (and mongo-c's CMake) files
+install -d "$D/opt/seamware/lib"
+cp -r /opt/seamware/include "$D/opt/seamware/include"
+cp -P /opt/seamware/lib/libmicrohttpd.so "$D/opt/seamware/lib/"
+cp -r /opt/seamware/lib/pkgconfig "$D/opt/seamware/lib/"
 if [ "$BUNDLE" = 1 ]; then
-  # the bundled driver's development half: headers, the .so links, pkg-config and CMake files
-  install -d "$D/opt/seamware/lib"
-  cp -r /opt/seamware/include "$D/opt/seamware/include"
   cp -P /opt/seamware/lib/libmongoc2.so /opt/seamware/lib/libbson2.so "$D/opt/seamware/lib/"
-  cp -r /opt/seamware/lib/pkgconfig "$D/opt/seamware/lib/"
   [ ! -d /opt/seamware/lib/cmake ] || cp -r /opt/seamware/lib/cmake "$D/opt/seamware/lib/"
 fi
 cat > "$D/usr/share/lintian/overrides/coraine-dev" <<EOF
 # a shell script; coraine-build --help is its manual
 coraine-dev: no-manual-page
-EOF
-if [ "$BUNDLE" = 1 ]; then
-  cat >> "$D/usr/share/lintian/overrides/coraine-dev" <<EOF
-# the bundled mongo-c v2 headers and links, beside its libraries in coraine
+# the bundled libraries' headers and links, beside the libraries in coraine
 coraine-dev: dir-or-file-in-opt
 EOF
-else
+if [ "$BUNDLE" = 0 ]; then
   cat >> "$D/usr/share/lintian/overrides/coraine-dev" <<EOF
-# only the source tarball and a script here; not Architecture: all, because on Ubuntu 24.04 and Debian 13
-# it holds the bundled driver - one package shape for every distribution
+# the source tarball, a script, headers and a link; not Architecture: all, because on Ubuntu 24.04 and
+# Debian 13 it holds the bundled driver - one package shape for every distribution
 coraine-dev: package-contains-no-arch-dependent-files
 EOF
 fi
@@ -234,6 +271,12 @@ for p in coraine coraine-dev coraine-cep; do
     echo "Files: *"
     echo "Copyright: 2026 Seamware"
     echo "License: Apache-2.0"
+    echo
+    echo "Files: opt/seamware/lib/libmicrohttpd* opt/seamware/include/microhttpd.h opt/seamware/lib/pkgconfig/libmicrohttpd.pc"
+    echo "Copyright: Christian Grothoff, Evgeny Grin (Karlson2k) and the GNU libmicrohttpd contributors"
+    echo "License: LGPL-2.1+"
+    echo "Comment: GNU libmicrohttpd $MHD_VERSION (https://www.gnu.org/software/libmicrohttpd/), built from source,"
+    echo " MODIFIED by Seamware. The release tarball and the patches applied: /usr/share/doc/coraine/libmicrohttpd."
     if [ "$BUNDLE" = 1 ]; then
       echo
       echo "Files: opt/seamware/lib/*mongoc2* opt/seamware/lib/*bson2* opt/seamware/include/* opt/seamware/lib/pkgconfig/* opt/seamware/lib/cmake/*"
@@ -246,6 +289,10 @@ for p in coraine coraine-dev coraine-cep; do
     echo
     echo "License: Apache-2.0"
     echo "$LICENSE_TEXT"
+    echo
+    echo "License: LGPL-2.1+"
+    echo " On Debian systems, the full text of the GNU Lesser General Public License version 2.1"
+    echo " can be found in /usr/share/common-licenses/LGPL-2.1."
   } > "$P/usr/share/doc/$p/copyright"
 
   {
@@ -282,7 +329,7 @@ find "$S/usr/share/c3" -type f -exec chmod 0644 {} +
 [ ! -d "$D/opt" ] || find "$D/opt" -type f -exec chmod 0644 {} +
 
 #
-# coraine's Depends: what its ELF files link, from dpkg-shlibdeps (the bundled libmongoc2/libbson2 are
+# coraine's Depends: what its ELF files link, from dpkg-shlibdeps (the bundled libmicrohttpd, libmongoc2/libbson2 are
 # the package's own and have no shlibs entry - --ignore-missing-info). Plus, by hand: adduser (postinst)
 # and libzstd1, which corDB loads with dlopen for --dbCompress.
 #
@@ -316,7 +363,9 @@ Description: NGSI-LD context broker (ETSI GS CIM 009)
  systemd unit coraine.service,
  installed but not enabled (see /etc/default/coraine), and c3, the control
  center: explore, operate and configure brokers in a browser; with
- coraine-dev also build them.$( [ "$BUNDLE" = 0 ] || printf '\n .\n The MongoDB C driver v2 is bundled, privately, in /opt/seamware/lib.' )
+ coraine-dev also build them.
+ .
+ GNU libmicrohttpd $MHD_VERSION is bundled, privately, in /opt/seamware/lib$( [ "$BUNDLE" = 0 ] && printf '.' || printf ',\n with the MongoDB C driver v2.' )
 EOF
 
 cat > "$D/DEBIAN/control" <<EOF

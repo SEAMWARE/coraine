@@ -45,6 +45,8 @@ for f in REGISTRATIONS SERVICE_EXECUTION MIGRATE; do
   echo "$v" | grep -q " $f=0" || fail "$f is not off in the broker built"
 done
 [ ! -e "$B/bin/coraine-import" ] || fail "MIGRATE=OFF and yet coraine-import"
+ldd "$B/bin/coraine" | grep -q '/opt/seamware/lib/libmicrohttpd.so.12' || { ldd "$B/bin/coraine"; fail "the broker built does not take the bundled libmicrohttpd"; }
+echo "the broker built: the bundled libmicrohttpd"
 
 runuser -u builder -- bash -c ". $B/env && coraine --database mongoc -u" > /tmp/u.log 2>&1 || { cat /tmp/u.log; fail "the mongoc.so built does not load"; }
 echo "the mongoc plugin built: loads"

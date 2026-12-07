@@ -119,10 +119,16 @@ by date. `apt upgrade` installs a package revision over its release, and a build
 
 ### The coraine package
 
-- **Dependencies** come from the distribution: OpenSSL, GEOS, libmicrohttpd, libmosquitto, libpq, zstd -
+- **Dependencies** come from the distribution: OpenSSL, GnuTLS, GEOS, libmosquitto, libpq, zstd -
   and, on Ubuntu 26.04, the MongoDB C driver v2 (`libmongoc2-2`). Ubuntu 24.04 and Debian 13 package
   only v1 of that driver, so there the package carries v2 itself, privately, in `/opt/seamware/lib`: the
   `mongoc` plugin finds it through its RUNPATH, and the system's `libmongoc-1.0` is not touched.
+- **libmicrohttpd** is the package's own on every distribution: 1.0.10, the release the image and CI
+  build, with the stack's patches, privately in `/opt/seamware/lib` (the broker and `coraine-import` find
+  it through their RUNPATH). The distributions package 1.0.0 (Ubuntu 24.04) and 1.0.1 (Ubuntu 26.04,
+  Debian 13), from before the HTTP request-smuggling fixes of 1.0.4 and 1.0.5. Its licence (LGPL-2.1+),
+  the release tarball and the patches are in `/usr/share/doc/coraine/libmicrohttpd`; `coraine-dev` adds
+  its header, and `coraine-build` builds against it.
 - **The service** is installed but **not enabled and not started**: the broker listens on every
   interface and has no authentication of its own. Start it when it is configured:
 
