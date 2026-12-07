@@ -7,7 +7,8 @@
 #   docker run --rm -v $PWD/dist:/debs ubuntu:24.04 /debs/test-install.sh /debs
 #
 #   1. apt installs the .deb - every dependency resolves from the distribution
-#   2. every ELF file in it resolves every library it needs (ldd), mongoc.so the bundled driver's
+#   2. every ELF file in it resolves every library it needs (ldd), the broker and coraine-import the bundled
+#      libmicrohttpd, mongoc.so the bundled driver's
 #   3. the systemd unit passes systemd-analyze verify; the user and the state directory exist
 #   4. the broker started as the unit starts it (user coraine, /etc/default/coraine) answers
 #      GET /version, creates and retrieves an entity; stopped with SIGTERM it exits 0, and started again
@@ -51,6 +52,16 @@ if [ -f /opt/seamware/lib/libmongoc2.so.2 ]; then
   ldconfig -p | grep -q libmongoc2 && fail "the bundled libmongoc2 is visible system-wide"
 fi
 ldd /usr/bin/coraine | grep -E 'microhttpd|ssl'
+for f in /usr/bin/coraine /usr/bin/coraine-import; do
+  ldd "$f" | grep -q '/opt/seamware/lib/libmicrohttpd.so.12' || fail "$f does not take the bundled libmicrohttpd"
+done
+ldd /opt/seamware/lib/libmicrohttpd.so.12 | grep -q libgnutls || fail "the bundled libmicrohttpd has no TLS (libgnutls)"
+ldconfig -p | grep -q '/opt/seamware/lib/libmicrohttpd' && fail "the bundled libmicrohttpd is visible system-wide"
+# in the package, not on disk: Ubuntu's minimal images exclude /usr/share/doc (all but copyright) from dpkg
+dpkg-deb -c "$deb" > /tmp/contents.txt
+grep -q '/usr/share/doc/coraine/libmicrohttpd/COPYING$' /tmp/contents.txt && grep -q '/usr/share/doc/coraine/libmicrohttpd/libmicrohttpd-.*\.tar\.gz$' /tmp/contents.txt \
+  || fail "the package has not the bundled libmicrohttpd's licence and source (/usr/share/doc/coraine/libmicrohttpd)"
+grep -q 'LGPL-2.1' /usr/share/doc/coraine/copyright || fail "the copyright file does not cover the bundled libmicrohttpd"
 coraine --version
 [ -f /usr/share/c3/www/index.html ] || fail "c3's pages are not in /usr/share/c3/www"
 

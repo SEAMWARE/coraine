@@ -469,6 +469,21 @@ if [ "$MONGOC" = ON ] && ! pkg-config --exists mongoc2; then
 fi
 
 case "$HTTP_SERVER" in mhd|builtin|both) ;; *) die "--http-server: '$HTTP_SERVER' - mhd, builtin or both" ;; esac
+
+#
+# libmicrohttpd, for the mhd and both builds: the one coraine-dev bundles in /opt/seamware (every distribution
+# packages one from before the request-smuggling fixes of 1.0.4/1.0.5), else whatever the system has. The
+# bundled one goes ahead of the system's through the compiler's and the linker's search paths here, and through
+# a RUNPATH on the broker and coraine-import at run time (below).
+#
+MHD_BUNDLED=0
+if [ "$HTTP_SERVER" != builtin ] && [ -f /opt/seamware/include/microhttpd.h ] && [ -e /opt/seamware/lib/libmicrohttpd.so ]; then
+  MHD_BUNDLED=1
+  export CPATH=/opt/seamware/include${CPATH:+:$CPATH}
+  export LIBRARY_PATH=/opt/seamware/lib${LIBRARY_PATH:+:$LIBRARY_PATH}
+  export LD_LIBRARY_PATH=/opt/seamware/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
+  command -v patchelf > /dev/null || die "patchelf is needed to point the broker at /opt/seamware/lib"
+fi
 [ "$HTTP_SERVER" != both ] || grep -q '^set_property(CACHE COR_HTTP_SERVER PROPERTY STRINGS .*both' "$DIR/coraine/CMakeLists.txt" \
   || die "--http-server both: this source has no such build (coraine-build --list-http-servers)"
 case "$OPTIMIZE" in speed|size) ;; *) die "--optimize: '$OPTIMIZE' - speed or size" ;; esac
@@ -604,6 +619,17 @@ if [ "$BUNDLED" = 1 ]; then
   find "$INST/plugins" -name '*.so' | while read -r so; do
     d=$(readelf -d "$so" 2>/dev/null || true)      # captured: grep -q quitting early would SIGPIPE readelf under pipefail
     if grep -q 'NEEDED.*\[libmongoc2' <<< "$d"; then patchelf --set-rpath /opt/seamware/lib "$so"; fi
+  done
+fi
+
+#
+# The broker and coraine-import, when they link the bundled libmicrohttpd: RUNPATH /opt/seamware/lib.
+# Found by what they link, as the plugins above
+#
+if [ "$MHD_BUNDLED" = 1 ]; then
+  for f in "$INST"/bin/*; do
+    d=$(readelf -d "$f" 2>/dev/null || true)
+    if grep -q 'NEEDED.*\[libmicrohttpd' <<< "$d"; then patchelf --set-rpath /opt/seamware/lib "$f"; fi
   done
 fi
 
