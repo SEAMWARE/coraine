@@ -40,7 +40,7 @@ coraine/
 | NGSI-LD API | `SUBSCRIPTIONS`, `REGISTRATIONS`, `AUTO_ENTITY_MAP`, `RESPONSE_BUDGET`, `TIMEPOINT`, `TEMPORAL_ENTITY_MAP`, `ICU_COLLATION` |
 | Snapshots | `SNAPSHOT_WRITE`, `SNAPSHOT_SUBSCRIPTIONS` |
 | JSON-LD @context | `CONTEXT_HOSTING` |
-| Geo | `GEOQ` |
+| Geo | `GEOQ`, `GEOPROPERTY_ANY` |
 | Security | `AUTH`, `AUTH_OIDC`, `AUTH_METADATA`, `POLICY_API` |
 | Beyond NGSI-LD | `SERVICE_EXECUTION`, `DATA_CHANNELS`, `ASSET_CHANNELS`, `ASSET_CHANNEL_SERVICES`, `CHANNEL_STATUS_IN`, `CHANNEL_CHECKS`, `ADMIN_CONFIG`, `BRIDGE_INVENTORY`, `CHANNEL_WRITE_BACK`, `BRIDGE_HTTP_LISTEN` |
 | Protocols | `COR_PROTOCOL`, `TRANSPORTS`, `HA_RUNS`, `SSE` |
@@ -427,6 +427,14 @@ matched. GeoProperty data is stored, served and queried as before. corDB no long
 self-intersecting polygon (the check that mirrors a 2dsphere index is GEOS's). Size: **-3.19 MiB** - GEOS
 (`libgeos_c` 1.20.5 and `libgeos` 3.14.1, 3.17 MiB) no longer loaded, `mongoc.so` -16 KiB, `corDB.so`
 -12 KiB, `ramDB.so` -4 KiB; the broker +8 KiB, its 501s (measured 2026-10-14).
+
+#### `GEOPROPERTY_ANY`
+
+`geoproperty=*`: a geo-query on any GeoProperty of an entity, not one named ([Geo-queries on any
+GeoProperty](geo-queries.md)). Off: `geoproperty=*` in a query and `"geoproperty": "*"` in a subscription's
+`geoQ` are answered **501** "not in this build"; mongoc.so is built without its `$or` of every GeoProperty. The
+matcher corDB.so, ramDB.so and the subscriptions share (`shared/geoMatch.c`) has the few lines either way - corDB
+builds that file with switches of its own.
 
 #### `AUTH`
 

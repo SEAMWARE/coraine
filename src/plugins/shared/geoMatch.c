@@ -22,6 +22,9 @@
 
 #include "corNgsild/LdGeoRel.h"                           // LdGeoRel, LdGeoRelType
 #include "corNgsild/LdVocab.h"                            // LD_VOCAB_*
+#include "corNgsild/ldGeopropertyAny.h"                   // ldGeopropertyAny
+#include "corNgsild/ldAttrTypeDetect.h"                   // ldAttrTypeDetect
+#include "corNgsild/LdAttrType.h"                         // LdAttrGeoProperty
 #include "db/DbQueryFilter.h"                            // DbQueryFilter
 
 #include "shared/geoMatch.h"                             // Own interface
@@ -491,8 +494,7 @@ static bool geoEntityValidateWith(GeosCtx* ctxP, CorNode* entityP)
       if (instP->type != CorObject)
         continue;
 
-      CorNode* typeP = corTreeLookup(instP, "type");
-      if (typeP == NULL || typeP->type != CorString || strcmp(typeP->value.s, "GeoProperty") != 0)
+      if (ldAttrTypeDetect(instP) != LdAttrGeoProperty)   // a "type" member, or (corDB) the node's kind
         continue;
 
       CorNode* geojsonP = corTreeLookup(instP, "value");
@@ -632,22 +634,14 @@ static bool geoRelEval(GEOSContextHandle_t geosCtx, LdGeoRelType rel, const GEOS
 
 
 
-static bool geoMatchWith(GeosCtx* ctxP, CorNode* entityP, DbQueryFilter* filterP, double* distanceP)
+// -----------------------------------------------------------------------------
+//
+// geoValueMatch - the geo filter on one GeoProperty value (GeoJSON); for near, its distance in *distanceP
+//
+static bool geoValueMatch(GeosCtx* ctxP, CorNode* geojsonP, DbQueryFilter* filterP, double* distanceP)
 {
   GEOSContextHandle_t geosCtx = ctxP->handle;
-
-  if (distanceP != NULL)
-    *distanceP = -1;
-
-  if (filterP == NULL || filterP->geoRel == NULL)
-    return true;  // no geo filter
-
-  // Find the entity's geoproperty
-  CorNode* geojsonP = entityGeoPropGet(entityP, filterP->geoproperty);
-  if (geojsonP == NULL)
-    return false;  // entity has no matching geoproperty
-
-  LdGeoRelType rel = filterP->geoRel->rel;
+  LdGeoRelType        rel     = filterP->geoRel->rel;
 
   //
   // "near" - the distance from the reference geometry to the entity's (geoDistanceMeters): for a georel=near,
@@ -708,6 +702,76 @@ static bool geoMatchWith(GeosCtx* ctxP, CorNode* entityP, DbQueryFilter* filterP
   refDone(ctxP, refGeom);
 
   return match;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// geoAnyMatch - geoproperty=*: the entity matches when ANY of its GeoProperties (each one's default instance) does;
+// for near, the distance is the nearest matching one's
+//
+// Not under COR_FEATURE_GEOPROPERTY_ANY: corDB.so builds this file with flags of its own. A build without the feature
+// refuses "*" where the request comes in (serviceRoutines/geopropertyAnyRefused.h), so it never gets here.
+//
+static bool geoAnyMatch(GeosCtx* ctxP, CorNode* entityP, DbQueryFilter* filterP, double* distanceP)
+{
+  bool match = false;
+
+  if ((entityP == NULL) || (entityP->type != CorObject))
+    return false;
+
+  for (CorNode* attrP = entityP->value.head; attrP != NULL; attrP = attrP->next)
+  {
+    CorNode* instP = (attrP->type == CorObject)? attrP->value.head : NULL;   // the first instance is the default one
+
+    if ((instP == NULL) || (instP->type != CorObject))
+      continue;
+
+    if (ldAttrTypeDetect(instP) != LdAttrGeoProperty)   // a "type" member, or (corDB) the node's kind
+      continue;
+
+    CorNode* geojsonP = corTreeLookup(instP, "value");
+    double   distance = -1;
+
+    if ((geojsonP == NULL) || (geoValueMatch(ctxP, geojsonP, filterP, &distance) == false))
+      continue;
+
+    if (distanceP == NULL)
+      return true;   // no distance wanted: the first match decides
+
+    if ((match == false) || ((distance >= 0) && ((*distanceP < 0) || (distance < *distanceP))))
+      *distanceP = distance;
+
+    match = true;
+  }
+
+  return match;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// geoMatchWith - the geo filter on one entity, the GeoProperty named by filterP->geoproperty (or any, for "*")
+//
+static bool geoMatchWith(GeosCtx* ctxP, CorNode* entityP, DbQueryFilter* filterP, double* distanceP)
+{
+  if (distanceP != NULL)
+    *distanceP = -1;
+
+  if (filterP == NULL || filterP->geoRel == NULL)
+    return true;  // no geo filter
+
+  if (ldGeopropertyAny(filterP->geoproperty) == true)
+    return geoAnyMatch(ctxP, entityP, filterP, distanceP);
+
+  // Find the entity's geoproperty
+  CorNode* geojsonP = entityGeoPropGet(entityP, filterP->geoproperty);
+  if (geojsonP == NULL)
+    return false;  // entity has no matching geoproperty
+
+  return geoValueMatch(ctxP, geojsonP, filterP, distanceP);
 }
 
 

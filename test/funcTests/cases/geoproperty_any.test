@@ -1,0 +1,300 @@
+#
+# FILE            geoproperty_any.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# geoproperty=* - a geo-query on ANY GeoProperty of an entity (COR_FEATURE_GEOPROPERTY_ANY, doc/geo-queries.md):
+# an entity matches when one of its GeoProperties does, whatever its name. Without geoproperty a geo-query is on
+# location (§ 7.2.4's default), as before.
+#
+#   Room:R1   location Madrid
+#   Room:R2   location Paris, origin Madrid
+#   Bus:B1    position Madrid (no location)
+#   Bus:B2    position Paris
+#   Thing:T1  no GeoProperty
+#
+# The ids are sorted: a near on corDB comes nearest first, on mongoc in the store's order.
+#
+# Also: a subscription's geoQ without geoproperty is on location - it used to be on the literal IRI
+# https://uri.etsi.org/ngsi-ld/location, which no stored entity has, and notified nothing.
+#
+# REQUIRE_FEATURE: GEOQ GEOPROPERTY_ANY
+#
+--NAME--
+geoproperty=* - a geo-query on any GeoProperty
+
+--TAGS--
+geo query georel geoproperty subscription
+
+--INIT--
+corDbDrop
+ftClientStart
+coraineStart
+
+--RUN--
+
+ids() {
+  local out
+  out=$(corCurl "$@")
+  echo "$out" | grep "^HTTP"
+  echo "$out" | grep -E '^NGSILD-Results-Count|"detail"'
+  echo "$out" | grep -E '^    "id"' | sort
+}
+
+MADRID='coordinates=%5B-3.70%2C40.42%5D'
+NEAR10K='georel=near%3BmaxDistance==10000&geometry=Point'
+PARIS_BOX='georel=within&geometry=Polygon&coordinates=%5B%5B%5B2.2%2C48.8%5D%2C%5B2.5%2C48.8%5D%2C%5B2.5%2C48.95%5D%2C%5B2.2%2C48.95%5D%2C%5B2.2%2C48.8%5D%5D%5D'
+MADRID_BOX='geometry=Polygon&coordinates=%5B%5B%5B-3.8%2C40.3%5D%2C%5B-3.6%2C40.3%5D%2C%5B-3.6%2C40.5%5D%2C%5B-3.8%2C40.5%5D%2C%5B-3.8%2C40.3%5D%5D%5D'
+
+echo "01. Create R1, R2, B1, B2, T1"
+echo "============================="
+point() { echo '{ "type": "GeoProperty", "value": { "type": "Point", "coordinates": ['$1'] } }'; }
+corCurl --url /ngsi-ld/v1/entities --payload '{ "id": "urn:ngsi-ld:Room:R1", "type": "Room", "location": '"$(point '-3.7038, 40.4168')"' }' | grep "^HTTP"
+corCurl --url /ngsi-ld/v1/entities --payload '{ "id": "urn:ngsi-ld:Room:R2", "type": "Room", "location": '"$(point '2.3522, 48.8566')"', "origin": '"$(point '-3.7000, 40.4200')"' }' | grep "^HTTP"
+corCurl --url /ngsi-ld/v1/entities --payload '{ "id": "urn:ngsi-ld:Bus:B1", "type": "Bus", "position": '"$(point '-3.6883, 40.4530')"' }' | grep "^HTTP"
+corCurl --url /ngsi-ld/v1/entities --payload '{ "id": "urn:ngsi-ld:Bus:B2", "type": "Bus", "position": '"$(point '2.3500, 48.8600')"' }' | grep "^HTTP"
+corCurl --url /ngsi-ld/v1/entities --payload '{ "id": "urn:ngsi-ld:Thing:T1", "type": "Thing", "name": { "type": "Property", "value": "no geo" } }' | grep "^HTTP"
+echo
+echo
+
+
+echo "02. near Madrid (10 km), no geoproperty - on location: R1"
+echo "========================================================="
+ids --url "/ngsi-ld/v1/entities?type=Room,Bus,Thing&$NEAR10K&$MADRID"
+echo
+echo
+
+
+echo "03. near Madrid (10 km), geoproperty=* - R1 (location), R2 (origin), B1 (position)"
+echo "=================================================================================="
+ids --url "/ngsi-ld/v1/entities?type=Room,Bus,Thing&$NEAR10K&$MADRID&geoproperty=*"
+echo
+echo
+
+
+echo "04. the same with count=true - NGSILD-Results-Count: 3"
+echo "======================================================"
+ids --url "/ngsi-ld/v1/entities?type=Room,Bus,Thing&$NEAR10K&$MADRID&geoproperty=*&count=true"
+echo
+echo
+
+
+echo "05. near Madrid, minDistance 100 km, geoproperty=* - R2 (location in Paris), B2"
+echo "==============================================================================="
+ids --url "/ngsi-ld/v1/entities?type=Room,Bus,Thing&georel=near%3BminDistance==100000&geometry=Point&$MADRID&geoproperty=*"
+echo
+echo
+
+
+echo "06. near Madrid, minDistance 1 km and maxDistance 10 km, geoproperty=* - B1 (4 km away; R1, R2's origin are closer)"
+echo "=================================================================================================================="
+ids --url "/ngsi-ld/v1/entities?type=Room,Bus,Thing&georel=near%3BminDistance==1000%3BmaxDistance==10000&geometry=Point&$MADRID&geoproperty=*"
+echo
+echo
+
+
+echo "07. within a box around Paris, geoproperty=* - R2 (location), B2 (position)"
+echo "==========================================================================="
+ids --url "/ngsi-ld/v1/entities?type=Room,Bus,Thing&$PARIS_BOX&geoproperty=*"
+echo
+echo
+
+
+echo "08. intersects a box around Madrid, geoproperty=* - R1, R2 (origin), B1"
+echo "======================================================================="
+ids --url "/ngsi-ld/v1/entities?type=Room,Bus,Thing&georel=intersects&$MADRID_BOX&geoproperty=*"
+echo
+echo
+
+
+echo "09. disjoint from a box around Madrid, geoproperty=* - R2 (location), B2; not T1 (no GeoProperty)"
+echo "================================================================================================"
+ids --url "/ngsi-ld/v1/entities?type=Room,Bus,Thing&georel=disjoint&$MADRID_BOX&geoproperty=*"
+echo
+echo
+
+
+echo "10. POST /entityOperations/query, geoQ.geoproperty * - R1, R2, B1"
+echo "================================================================="
+payload='{"type":"Query","entities":[{"type":"Room"},{"type":"Bus"}],"geoQ":{"georel":"near;maxDistance==10000","geometry":"Point","coordinates":[-3.70,40.42],"geoproperty":"*"}}'
+ids --url /ngsi-ld/v1/entityOperations/query --payload "$payload"
+echo
+echo
+
+
+echo "11. A temporal query with geoproperty=* - 400"
+echo "============================================="
+ids --url "/ngsi-ld/v1/temporal/entities?type=Room&$NEAR10K&$MADRID&geoproperty=*"
+echo
+echo
+
+
+echo "12. Subscription S1 on Bus, geoQ near Madrid, geoproperty *; subscription S2 on Tram, geoQ without geoproperty"
+echo "=============================================================================================================="
+payload='{
+  "id": "urn:ngsi-ld:Subscription:S1",
+  "type": "Subscription",
+  "entities": [{"type": "Bus"}],
+  "geoQ": { "geometry": "Point", "coordinates": [-3.70, 40.42], "georel": "near;maxDistance==10000", "geoproperty": "*" },
+  "notification": { "endpoint": { "uri": "http://localhost:'$FT_CLIENT_PORT'/notify" } }
+}'
+corCurl --url /ngsi-ld/v1/subscriptions --payload "$payload" | grep "^HTTP"
+payload='{
+  "id": "urn:ngsi-ld:Subscription:S2",
+  "type": "Subscription",
+  "entities": [{"type": "Tram"}],
+  "geoQ": { "geometry": "Point", "coordinates": [-3.70, 40.42], "georel": "near;maxDistance==10000" },
+  "notification": { "endpoint": { "uri": "http://localhost:'$FT_CLIENT_PORT'/notify" } }
+}'
+corCurl --url /ngsi-ld/v1/subscriptions --payload "$payload" | grep "^HTTP"
+echo
+echo
+
+
+echo "13. Bus B3 in Paris - no notification; Bus B4 with its position in Madrid - S1 notifies: 1"
+echo "=========================================================================================="
+corCurl --url /ngsi-ld/v1/entities --payload '{ "id": "urn:ngsi-ld:Bus:B3", "type": "Bus", "position": '"$(point '2.3500, 48.8600')"' }' | grep "^HTTP"
+corCurl --url /ngsi-ld/v1/entities --payload '{ "id": "urn:ngsi-ld:Bus:B4", "type": "Bus", "position": '"$(point '-3.7010, 40.4180')"' }' | grep "^HTTP"
+ftClientWait 1
+ftClientCount
+echo
+echo
+
+
+echo "14. Tram TR1 with its location in Madrid - S2 (no geoproperty: location) notifies: 2"
+echo "===================================================================================="
+corCurl --url /ngsi-ld/v1/entities --payload '{ "id": "urn:ngsi-ld:Tram:TR1", "type": "Tram", "location": '"$(point '-3.7010, 40.4180')"' }' | grep "^HTTP"
+ftClientWait 2
+ftClientCount
+echo
+echo
+
+
+echo "15. Registration discovery: within a box around Madrid, geoproperty=* - CSR C1 (its operationSpace); C2 nowhere near"
+echo "===================================================================================================================="
+payload='{ "id": "urn:ngsi-ld:ContextSourceRegistration:C1", "type": "ContextSourceRegistration", "information": [ { "entities": [ { "type": "Room" } ] } ],
+           "endpoint": "http://localhost:9999", "location": '"$(echo '{ "type": "Point", "coordinates": [2.35, 48.86] }')"',
+           "operationSpace": { "type": "Point", "coordinates": [-3.70, 40.42] } }'
+corCurl --url /ngsi-ld/v1/csourceRegistrations --payload "$payload" | grep "^HTTP"
+payload='{ "id": "urn:ngsi-ld:ContextSourceRegistration:C2", "type": "ContextSourceRegistration", "information": [ { "entities": [ { "type": "Room" } ] } ],
+           "endpoint": "http://localhost:9998", "location": { "type": "Point", "coordinates": [151.2, -33.9] } }'
+corCurl --url /ngsi-ld/v1/csourceRegistrations --payload "$payload" | grep "^HTTP"
+ids --url "/ngsi-ld/v1/csourceRegistrations?type=Room&georel=within&$MADRID_BOX&geoproperty=*"
+echo
+echo
+
+
+--EXPECT--
+01. Create R1, R2, B1, B2, T1
+=============================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+02. near Madrid (10 km), no geoproperty - on location: R1
+=========================================================
+HTTP/1.1 200 OK
+    "id": "urn:ngsi-ld:Room:R1",
+
+
+03. near Madrid (10 km), geoproperty=* - R1 (location), R2 (origin), B1 (position)
+==================================================================================
+HTTP/1.1 200 OK
+    "id": "urn:ngsi-ld:Bus:B1",
+    "id": "urn:ngsi-ld:Room:R1",
+    "id": "urn:ngsi-ld:Room:R2",
+
+
+04. the same with count=true - NGSILD-Results-Count: 3
+======================================================
+HTTP/1.1 200 OK
+NGSILD-Results-Count: 3
+    "id": "urn:ngsi-ld:Bus:B1",
+    "id": "urn:ngsi-ld:Room:R1",
+    "id": "urn:ngsi-ld:Room:R2",
+
+
+05. near Madrid, minDistance 100 km, geoproperty=* - R2 (location in Paris), B2
+===============================================================================
+HTTP/1.1 200 OK
+    "id": "urn:ngsi-ld:Bus:B2",
+    "id": "urn:ngsi-ld:Room:R2",
+
+
+06. near Madrid, minDistance 1 km and maxDistance 10 km, geoproperty=* - B1 (4 km away; R1, R2's origin are closer)
+==================================================================================================================
+HTTP/1.1 200 OK
+    "id": "urn:ngsi-ld:Bus:B1",
+
+
+07. within a box around Paris, geoproperty=* - R2 (location), B2 (position)
+===========================================================================
+HTTP/1.1 200 OK
+    "id": "urn:ngsi-ld:Bus:B2",
+    "id": "urn:ngsi-ld:Room:R2",
+
+
+08. intersects a box around Madrid, geoproperty=* - R1, R2 (origin), B1
+=======================================================================
+HTTP/1.1 200 OK
+    "id": "urn:ngsi-ld:Bus:B1",
+    "id": "urn:ngsi-ld:Room:R1",
+    "id": "urn:ngsi-ld:Room:R2",
+
+
+09. disjoint from a box around Madrid, geoproperty=* - R2 (location), B2; not T1 (no GeoProperty)
+================================================================================================
+HTTP/1.1 200 OK
+    "id": "urn:ngsi-ld:Bus:B2",
+    "id": "urn:ngsi-ld:Room:R2",
+
+
+10. POST /entityOperations/query, geoQ.geoproperty * - R1, R2, B1
+=================================================================
+HTTP/1.1 200 OK
+    "id": "urn:ngsi-ld:Bus:B1",
+    "id": "urn:ngsi-ld:Room:R1",
+    "id": "urn:ngsi-ld:Room:R2",
+
+
+11. A temporal query with geoproperty=* - 400
+=============================================
+HTTP/1.1 400 Bad Request
+  "detail": "geoproperty=* (any GeoProperty) is for entity queries and subscriptions, not temporal queries",
+
+
+12. Subscription S1 on Bus, geoQ near Madrid, geoproperty *; subscription S2 on Tram, geoQ without geoproperty
+==============================================================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+13. Bus B3 in Paris - no notification; Bus B4 with its position in Madrid - S1 notifies: 1
+==========================================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+1
+
+
+14. Tram TR1 with its location in Madrid - S2 (no geoproperty: location) notifies: 2
+====================================================================================
+HTTP/1.1 201 Created
+2
+
+
+15. Registration discovery: within a box around Madrid, geoproperty=* - CSR C1 (its operationSpace); C2 nowhere near
+====================================================================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 200 OK
+    "id": "urn:ngsi-ld:ContextSourceRegistration:C1",
+
+
+--TEARDOWN--
+ftClientStop
+coraineStop

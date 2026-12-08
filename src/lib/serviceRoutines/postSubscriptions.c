@@ -51,6 +51,7 @@ extern CorLdContextCache* corLdCacheGet(void);
 #include "db/Tenant.h"                               // Tenant, tenantApiName
 
 #include "corNgsild/ldIdGenerate.h"                  // ldIdGenerate
+#include "serviceRoutines/geopropertyAnyRefused.h"   // geopropertyAnyRefused, geoQAnyRefused
 #include "serviceRoutines/subscriptionQExpand.h"   // subscriptionQExpand
 #if COR_FEATURE_AUTH
 #include "auth/auth.h"                               // authSubscriptionOwnerKeep
@@ -140,6 +141,10 @@ bool postSubscriptions(void)
   LdFormat notifFormat = LdFormatNone;
 #if !COR_FEATURE_GEOQ
   if (geoQRefused(subP))
+    return true;
+#endif
+#if !COR_FEATURE_GEOPROPERTY_ANY
+  if (geoQAnyRefused(subP))
     return true;
 #endif
 

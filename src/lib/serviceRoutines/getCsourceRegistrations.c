@@ -63,6 +63,7 @@
 #include "corNgsild/ldSysTimestamp.h"                 // ldSysTimestampsToIso
 #include "corNgsild/ldPagination.h"                   // ldPaginationLinkHeader
 #include "corNgsild/LdNormalizeInput.h"               // ldWrapAsGeoProperty
+#include "corNgsild/ldGeopropertyAny.h"                // ldGeopropertyAny
 #include "corRest/corRestOutHeader.h"                  // corRestOutHeaderAdd
 
 #include "db/DbDriver.h"                             // db, DB_OK
@@ -382,13 +383,21 @@ bool getCsourceRegistrations(void)
       bool isOp  = (prop != NULL) && (strcmp(prop, "operationSpace") == 0 ||
                                       strcmp(prop, "https://uri.etsi.org/ngsi-ld/operationSpace") == 0);
 
+      bool any = ldGeopropertyAny(prop);   // geoproperty=*: location, observationSpace or operationSpace
+
       int n = 0;
       for (int i = 0; i < passN; i++)
       {
         CorNode* csrGeoP = isObs ? matchV[i]->observationSpaceP
                           : isOp ? matchV[i]->operationSpaceP
                           : matchV[i]->locationP;
-        if (db.csrGeoMatchExactFunc(csrGeoP, corNgsild.geoRel, corNgsild.geometry, corNgsild.coordinates))
+        bool     match   = db.csrGeoMatchExactFunc(csrGeoP, corNgsild.geoRel, corNgsild.geometry, corNgsild.coordinates);
+
+        if ((any == true) && (match == false))
+          match = ((matchV[i]->observationSpaceP != NULL) && db.csrGeoMatchExactFunc(matchV[i]->observationSpaceP, corNgsild.geoRel, corNgsild.geometry, corNgsild.coordinates)) ||
+                  ((matchV[i]->operationSpaceP   != NULL) && db.csrGeoMatchExactFunc(matchV[i]->operationSpaceP,   corNgsild.geoRel, corNgsild.geometry, corNgsild.coordinates));
+
+        if (match)
           matchV[n++] = matchV[i];
         else
           ldRegCacheItemUnpin(matchV[i]);

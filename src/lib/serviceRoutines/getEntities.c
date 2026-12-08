@@ -60,6 +60,7 @@
 #include "corHash/corHash.h"                          // CorHashTable, corHashTableCreate, corHashItemAdd, corHashItemLookup
 
 #include "db/DbDriver.h"                             // db, DB_OK
+#include "serviceRoutines/geopropertyAnyRefused.h"   // geopropertyAnyRefused, ldGeopropertyAny
 #include "serviceRoutines/timepoint.h"               // timepointEntityQuery - the store's entities, or the history's at timeAt
 #include "db/dbExpiredEntities.h"                 // dbExpiredEntityFilter
 #include "db/Tenant.h"                               // Tenant
@@ -280,6 +281,9 @@ static char** computeWantedAttrs(CorAlloc* kaP)
 
   bool hasGeoQ        = (corNgsild.georel != NULL);
   bool acceptGeoJson  = (corAcceptParse(corRest.in.accept) == CorMimeGeoJson);
+
+  if ((hasGeoQ == true) && (ldGeopropertyAny(corNgsild.geoproperty) == true))
+    return NULL;   // geoproperty=*: the GeoProperties are not known by name - every attribute, for the local re-check
 
   int cap = pickN + qN + 2 + corNgsild.orderByCount;
   char** wanted = (char**) corAlloc(kaP, (cap + 1) * sizeof(char*));
@@ -2828,6 +2832,9 @@ bool getEntities(void)
   if (ldParamsValidate())
     return true;
 
+  if (geopropertyAnyRefused(corNgsild.geoproperty, false))
+    return true;
+
   // ?pageAfter / ?pageBefore - a page from a position (PagePosition)
   PagePosition pos      = { 0, NULL, false };
   bool         posError = false;
@@ -3516,7 +3523,11 @@ static bool queryEntities(PagePosition* posP)
             }
           }
 
-          if (corNgsild.geoRel != NULL && ((LdRegCache*) tP->regCacheP)->csrGeoMatchFunc != NULL)
+          //
+          // geoproperty=* (any GeoProperty): no CSR is dropped by its geometry - the entities behind it may have
+          // GeoProperties its location, observationSpace and operationSpace say nothing about; the source filters
+          //
+          if (corNgsild.geoRel != NULL && ((LdRegCache*) tP->regCacheP)->csrGeoMatchFunc != NULL && ldGeopropertyAny(corNgsild.geoproperty) == false)
           {
             const char* prop = corNgsild.geoproperty;
             CorNode* csrGeoP = csr->locationP;

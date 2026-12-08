@@ -71,6 +71,7 @@
 #include "db/DbDriver.h"                             // db
 #include "db/Tenant.h"                               // Tenant
 
+#include "serviceRoutines/geopropertyAnyRefused.h"   // geopropertyAnyRefused
 #include "serviceRoutines/ldSnapshotRead.h"          // ldSnapshotItemFromHeader
 #if COR_FEATURE_RESPONSE_BUDGET
 #include "serviceRoutines/responseBudget.h"          // responseBudgetBytes, responseBudgetTooMany, responseBudgetDepth, responseBudgetCut
@@ -1307,6 +1308,9 @@ static bool temporalQuery(bool mapCreate)
   // § 4.21 / § 6.4.3 — cross-parameter projection validation
   // (pick ∩ omit, pick + attrs, omit + attrs, etc).
   if (ldParamsValidate())
+    return true;
+
+  if (geopropertyAnyRefused(corNgsild.geoproperty, true))
     return true;
 
   //

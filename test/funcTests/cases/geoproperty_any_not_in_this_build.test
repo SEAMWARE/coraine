@@ -1,0 +1,110 @@
+#
+# FILE            geoproperty_any_not_in_this_build.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# A build without geoproperty=* (COR_FEATURE_GEOPROPERTY_ANY=OFF). The build says so; geoproperty=* in a query, in a
+# query body's geoQ and in a subscription's geoQ is answered 501 "not in this build" - not as if nothing matched.
+# A geo-query on a GeoProperty named works as before.
+#
+# SKIP_FEATURE: GEOPROPERTY_ANY
+# REQUIRE_FEATURE: GEOQ SUBSCRIPTIONS
+#
+--NAME--
+geoproperty=* compiled out - answered 501, a named geoproperty as before
+
+--TAGS--
+geo geoproperty features
+
+--INIT--
+corDbDrop
+coraineStart
+
+--RUN--
+
+echo "01. The build says so itself - GET /build reports GEOPROPERTY_ANY: false"
+echo "========================================================================"
+corCurl --url /build | grep '"GEOPROPERTY_ANY"'
+echo
+echo
+
+
+echo "02. An entity with a GeoProperty, and a geo-query on it by name - as before"
+echo "==========================================================================="
+corCurl --url /ngsi-ld/v1/entities --payload '{ "id": "urn:ngsi-ld:Bus:1", "type": "Bus", "position": { "type": "GeoProperty", "value": { "type": "Point", "coordinates": [ -71.05, 42.35 ] } } }' | grep "^HTTP"
+corCurl --url '/ngsi-ld/v1/entities?type=Bus&georel=near;maxDistance==1000&geometry=Point&coordinates=%5B-71.05,42.35%5D&geoproperty=position' | grep -E '^HTTP|"id"'
+echo
+echo
+
+
+echo "03. geoproperty=* in the URL - 501"
+echo "=================================="
+corCurl --url '/ngsi-ld/v1/entities?type=Bus&georel=near;maxDistance==1000&geometry=Point&coordinates=%5B-71.05,42.35%5D&geoproperty=*'
+echo
+echo
+
+
+echo "04. geoQ.geoproperty * in a query body (POST /entityOperations/query) - 501"
+echo "==========================================================================="
+corCurl --url /ngsi-ld/v1/entityOperations/query --payload '{ "type": "Query", "entities": [ { "type": "Bus" } ], "geoQ": { "georel": "near;maxDistance==1000", "geometry": "Point", "coordinates": [ -71.05, 42.35 ], "geoproperty": "*" } }' | grep -E '^HTTP|"detail"'
+echo
+echo
+
+
+echo "05. A subscription with geoQ.geoproperty * - 501, and none made"
+echo "==============================================================="
+corCurl --url /ngsi-ld/v1/subscriptions --payload '{ "type": "Subscription", "entities": [ { "type": "Bus" } ], "geoQ": { "georel": "near;maxDistance==1000", "geometry": "Point", "coordinates": [ -71.05, 42.35 ], "geoproperty": "*" }, "notification": { "endpoint": { "uri": "http://localhost:9997/notify" } } }' | grep -E '^HTTP|"detail"'
+corCurl --url /ngsi-ld/v1/subscriptions | grep -E '^HTTP|^\['
+echo
+echo
+
+
+--TEARDOWN--
+coraineStop
+
+
+--EXPECT--
+01. The build says so itself - GET /build reports GEOPROPERTY_ANY: false
+========================================================================
+    "GEOPROPERTY_ANY": false,
+
+
+02. An entity with a GeoProperty, and a geo-query on it by name - as before
+===========================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 200 OK
+    "id": "urn:ngsi-ld:Bus:1",
+
+
+03. geoproperty=* in the URL - 501
+==================================
+HTTP/1.1 501 Not Implemented
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 230
+
+{
+  "detail": "geoproperty=* (any GeoProperty) is not included in this build of coraine",
+  "status": 501,
+  "title": "Not Available In This Build",
+  "type": "https://coraine.readthedocs.io/errors/NotAvailableInThisDeployment"
+}
+
+
+
+04. geoQ.geoproperty * in a query body (POST /entityOperations/query) - 501
+===========================================================================
+HTTP/1.1 501 Not Implemented
+  "detail": "geoproperty=* (any GeoProperty) is not included in this build of coraine",
+
+
+05. A subscription with geoQ.geoproperty * - 501, and none made
+===============================================================
+HTTP/1.1 501 Not Implemented
+  "detail": "geoproperty=* (any GeoProperty) is not included in this build of coraine",
+HTTP/1.1 200 OK
+[]
+
+
