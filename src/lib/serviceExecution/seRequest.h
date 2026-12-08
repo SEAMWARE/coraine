@@ -11,10 +11,13 @@
 //
 // The request's own parts that Service Execution reads - a header, a URL parameter.
 //
-// SE_PARAM_* - Service Execution's URL parameters, registered by the broker (corRestParamAdd).
-// LD_PARAM_* grow from bit 0 (55 now), the broker's own from the top: ddsSync 63 (bridgeServiceSync.h),
-// the admin plugin 62 (adminRegister.c) and 61 (the bridge inventory, adminBridgeInventory.h), GET /entities' page position 59 (getEntities.h), the executor's reportTo 60. Three are 56-58: the three filters of GET /services
-// share one - they are allowed on that route only, and together.
+// SE_PARAM_* - Service Execution's URL parameters, registered by the broker (corRestParamExtAdd).
+// The broker's own URL parameters are not NGSI-LD's: their bits are corRest's extension field, a 64 apart from
+// NGSI-LD's LD_PARAM_*. The broker's are taken from the top, an API plugin's (corNgsiV2's mq, coords) from bit 0:
+// ddsSync 63 (bridgeServiceSync.h), the admin plugin 62 (adminRegister.c) and 61 (the bridge inventory,
+// adminBridgeInventory.h), the executor's reportTo 60, GET /entities' page position 59 (getEntities.h), and these
+// three, 56-58: the three filters of GET /services share one - they are allowed on that route only, and together.
+// A bit another table already has in the field is refused at start-up (corRest names both).
 //
 #define SE_PARAM_INCLUDE_SERVICES  (1ULL << 56)   // GET /entities, /entities/{id}
 #define SE_PARAM_SERVICE_DETAILS   (1ULL << 57)   // GET /entities, /entities/{id}

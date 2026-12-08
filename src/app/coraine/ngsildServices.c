@@ -231,19 +231,19 @@ CorRestServiceSimplified ngsildCoreServices[] =
   // the single-attribute route.
   //
   { CorVerbPost,   "/ngsi-ld/v1/entities/*/attrs", postEntityAttrs,  LD_PARAMS_POST_ENTITY_ATTRS,  LdOpAppendAttrs },
-  { CorVerbPatch,  "/ngsi-ld/v1/entities/*/attrs", patchEntityAttrs, LD_PARAMS_PATCH_ENTITY_ATTRS | BRIDGE_PARAM_DDS_SYNC, LdOpUpdateAttrs },
+  { CorVerbPatch,  "/ngsi-ld/v1/entities/*/attrs", patchEntityAttrs, LD_PARAMS_PATCH_ENTITY_ATTRS, LdOpUpdateAttrs, .supportedExtParams = BRIDGE_PARAM_DDS_SYNC },
   { CorVerbGet,    "/ngsi-ld/v1/entities/*/attrs/*/value", getEntityAttrValue, LD_PARAMS_GET_ENTITY_ATTR,    LdOpRetrieveEntity },
   { CorVerbPut,    "/ngsi-ld/v1/entities/*/attrs/*/value", putEntityAttrValue, LD_PARAMS_PATCH_ENTITY_ATTR | LD_PARAM_DATASETID,  LdOpUpdateAttrs    },
   { CorVerbGet,    "/ngsi-ld/v1/entities/*/attrs/*", getEntityAttr,    LD_PARAMS_GET_ENTITY_ATTR | LD_PARAM_JOIN | LD_PARAM_JOIN_LEVEL,    LdOpRetrieveEntity },
-  { CorVerbPatch,  "/ngsi-ld/v1/entities/*/attrs/*", patchEntityAttr,  LD_PARAMS_PATCH_ENTITY_ATTR | BRIDGE_PARAM_DDS_SYNC,  LdOpUpdateAttrs    },
+  { CorVerbPatch,  "/ngsi-ld/v1/entities/*/attrs/*", patchEntityAttr,  LD_PARAMS_PATCH_ENTITY_ATTR,  LdOpUpdateAttrs, .supportedExtParams = BRIDGE_PARAM_DDS_SYNC },
   { CorVerbPut,    "/ngsi-ld/v1/entities/*/attrs/*", putEntityAttr,    LD_PARAMS_PUT_ENTITY_ATTR,    LdOpReplaceAttr    },
   { CorVerbDelete, "/ngsi-ld/v1/entities/*/attrs/*", deleteEntityAttr, LD_PARAMS_DELETE_ENTITY_ATTR, LdOpDeleteAttr     },
 
-  { CorVerbGet,    "/ngsi-ld/v1/entities",   getEntities,  LD_PARAMS_GET_ENTITIES | SE_PARAM_INCLUDE_SERVICES | SE_PARAM_SERVICE_DETAILS | GET_ENTITIES_PARAM_PAGE, LdOpQueryEntities  },
-  { CorVerbGet,    "/ngsi-ld/v1/entities/*", getEntity,    LD_PARAMS_GET_ENTITY | SE_PARAM_INCLUDE_SERVICES | SE_PARAM_SERVICE_DETAILS,   LdOpRetrieveEntity },
+  { CorVerbGet,    "/ngsi-ld/v1/entities",   getEntities,  LD_PARAMS_GET_ENTITIES, LdOpQueryEntities,  .supportedExtParams = SE_PARAM_INCLUDE_SERVICES | SE_PARAM_SERVICE_DETAILS | GET_ENTITIES_PARAM_PAGE },
+  { CorVerbGet,    "/ngsi-ld/v1/entities/*", getEntity,    LD_PARAMS_GET_ENTITY,   LdOpRetrieveEntity, .supportedExtParams = SE_PARAM_INCLUDE_SERVICES | SE_PARAM_SERVICE_DETAILS },
   { CorVerbPost,   "/ngsi-ld/v1/entities",   postEntities, LD_PARAMS_POST_ENTITIES,  LdOpCreateEntity   },
   { CorVerbDelete, "/ngsi-ld/v1/entities/*", deleteEntity, LD_PARAMS_DELETE_ENTITY,  LdOpDeleteEntity   },
-  { CorVerbPatch,  "/ngsi-ld/v1/entities/*", patchEntity,  LD_PARAMS_PATCH_ENTITY | BRIDGE_PARAM_DDS_SYNC,   LdOpMergeEntity    },
+  { CorVerbPatch,  "/ngsi-ld/v1/entities/*", patchEntity,  LD_PARAMS_PATCH_ENTITY,   LdOpMergeEntity, .supportedExtParams = BRIDGE_PARAM_DDS_SYNC },
   { CorVerbPut,    "/ngsi-ld/v1/entities/*", replaceEntity, LD_PARAMS_REPLACE_ENTITY, LdOpReplaceEntity },
   { CorVerbDelete, "/ngsi-ld/v1/entities",         purgeEntities,    LD_PARAMS_PURGE_ENTITIES,     LdOpPurgeEntity    },
 
@@ -314,12 +314,12 @@ CorRestServiceSimplified ngsildCoreServices[] =
 
   // Service Execution - Service Executions
   { CorVerbPost,   "/ngsi-ld/v1/services",   SVCX(postServiceExecution),   0,                                                                                        LdOpNone },
-  { CorVerbGet,    "/ngsi-ld/v1/services",   SVCX(getServiceExecutions),   LD_PARAM_OPTIONS | LD_PARAM_SYSATTRS | SE_PARAM_SERVICES_QUERY, LdOpNone },
+  { CorVerbGet,    "/ngsi-ld/v1/services",   SVCX(getServiceExecutions),   LD_PARAM_OPTIONS | LD_PARAM_SYSATTRS,                                                     LdOpNone, .supportedExtParams = SE_PARAM_SERVICES_QUERY },
   { CorVerbGet,    "/ngsi-ld/v1/services/*", SVCX(getServiceExecution),    LD_PARAM_OPTIONS | LD_PARAM_SYSATTRS,                                                     LdOpNone },
   { CorVerbPatch,  "/ngsi-ld/v1/services/*", SVCX(patchServiceExecution),  0,                                                                                        LdOpNone },
   { CorVerbDelete, "/ngsi-ld/v1/services/*", SVCX(deleteServiceExecution), 0,                                                                                        LdOpNone },
-  { CorVerbPost,   "/ngsi-ld/ex/v1/executor/*",   SVCX(postServiceExecutor),   SE_PARAM_REPORT_TO,                                                                   LdOpNone },   // another broker's executor
-  { CorVerbDelete, "/ngsi-ld/ex/v1/executor/*/*", SVCX(deleteServiceExecutor), SE_PARAM_REPORT_TO,                                                                   LdOpNone },
+  { CorVerbPost,   "/ngsi-ld/ex/v1/executor/*",   SVCX(postServiceExecutor),   0,                                                                                    LdOpNone, .supportedExtParams = SE_PARAM_REPORT_TO },   // another broker's executor
+  { CorVerbDelete, "/ngsi-ld/ex/v1/executor/*/*", SVCX(deleteServiceExecutor), 0,                                                                                    LdOpNone, .supportedExtParams = SE_PARAM_REPORT_TO },
 
   // EntityMap CRUD (§ 5.14)
   { CorVerbGet,    "/ngsi-ld/v1/entityMaps",    REGS(createEntityMap), LD_PARAMS_GET_ENTITIES, LdOpNone },
