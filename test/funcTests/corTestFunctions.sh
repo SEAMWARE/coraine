@@ -775,7 +775,7 @@ corTroeDownableStop() {
   local pid; pid=$(cut -d' ' -f1 "$f")
   kill $pid 2>/dev/null
   for _ in $(seq 1 50); do
-    kill -0 $pid 2>/dev/null || break
+    corPidAlive $pid || break      # not kill -0: an exited orphan is a zombie in a CI job container (corPidAlive)
     sleep 0.1
   done
   \rm -f "$f" /tmp/corTroeProxy.$CB_PORT.log
@@ -849,7 +849,7 @@ corTroeWriteLockWait() {
   local f=/tmp/corTroeWriteLock.$CB_PORT
   [ -f $f ] || return 0
   local pid; pid=$(cat $f)
-  while kill -0 $pid 2>/dev/null; do sleep 0.1; done
+  while corPidAlive $pid; do sleep 0.1; done     # not kill -0: a zombie would hold it forever (corPidAlive)
   \rm -f $f
 }
 
