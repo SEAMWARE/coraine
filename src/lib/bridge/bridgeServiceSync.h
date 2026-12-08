@@ -95,11 +95,10 @@
 
 // -----------------------------------------------------------------------------
 //
-// BRIDGE_PARAM_DDS_SYNC - the URL parameter's bit in corRest's registry
+// BRIDGE_PARAM_DDS_SYNC - the URL parameter's bit in corRest's extension field
 //
-// ⚠ The bits are one 64-bit space shared by every registrant. corNgsild's
-// LD_PARAM_* grow upward from bit 0, so what the broker registers for itself
-// is taken from the TOP, where the two cannot meet until the space is full.
+// The broker's own parameters are not NGSI-LD's: their bits are a 64 apart from LD_PARAM_*'s (seRequest.h has the
+// list).
 //
 #define BRIDGE_PARAM_DDS_SYNC  (1ULL << 63)
 

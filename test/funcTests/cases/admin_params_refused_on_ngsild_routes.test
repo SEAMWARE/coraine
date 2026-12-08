@@ -8,15 +8,14 @@
 # The admin plugin's URL parameters belong to its own routes. On an NGSI-LD
 # route they are unknown parameters, and refused like any other (400).
 #
-# URL parameters are validated by BIT - every registrant's names map into one
-# 64-bit space, and a route declares the bits it takes. The admin plugin's four
-# used to sit on bits 48-51, which corNgsild had meanwhile grown into:
-# containedBy is 48, firstN 50, offsetN 51. So with the plugin loaded, a route
-# that takes containedBy took ?verbose as well - the same bit - and
-# GET /entities?verbose=1 answered 200 where ?nonsense=1 answers 400.
+# URL parameters are validated by BIT, and a route declares the bits it takes. The
+# admin plugin's parameters once shared one 64-bit space with corNgsild's, on bits
+# corNgsild then grew into (containedBy 48): a route that took containedBy took
+# ?verbose as well, and GET /entities?verbose=1 answered 200 where ?nonsense=1
+# answers 400. A plugin's parameters are now corRest's extension field, apart from
+# NGSI-LD's (url_params_two_fields.test).
 #
-# Only visible with --apiPlugins admin: without it the four names are never
-# registered and there is nothing to collide.
+# Only visible with --apiPlugins admin: without it the names are never registered.
 #
 
 --NAME--

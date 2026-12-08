@@ -99,15 +99,11 @@
 //
 // URL parameter bits for the admin plugin
 //
-// ⚠ ONE 64-BIT SPACE, SHARED WITH EVERY OTHER REGISTRANT. corNgsild's LD_PARAM_*
-// grow upward from bit 0, so the broker's own parameters and its plugins' are
-// taken from the TOP (ddsSync is 63, see bridgeServiceSync.h). These were 48-51
-// until corNgsild grew into them - containedBy is 48, firstN 50, offsetN 51 -
-// and a route that took containedBy then took ?verbose too, as the same bit.
+// Bits of corRest's extension field (corRestParamExtAdd: an API plugin's parameters are not NGSI-LD's), the broker's
+// own list of them in seRequest.h. A bit another table already has there is refused at start-up.
 //
 // The parameters of /admin/log and /admin/log/lines share ONE bit: they are allowed on the same routes, always together,
-// and read by name - a bit each was three bits of the 64 for nothing (59-61 now GET /entities' page
-// position, getEntities.h).
+// and read by name.
 //
 #define ADMIN_LOG_PARAMS          (1ULL << 62)
 
@@ -147,7 +143,7 @@ static CorRestServiceSimplified adminServices[] =
   { CorVerbGet,    "/admin/version", adminGetVersion, 0,                0 },
   { CorVerbGet,    "/admin/health",  adminGetHealth,  0,                0 },
   { CorVerbGet,    "/admin/log",     adminGetLog,     0,                0 },
-  { CorVerbGet,    "/admin/log/lines", LOG_LINES(adminGetLogLines), ADMIN_LOG_PARAMS, 0 },
+  { CorVerbGet,    "/admin/log/lines", LOG_LINES(adminGetLogLines), 0, 0, .supportedExtParams = ADMIN_LOG_PARAMS },
   { CorVerbGet,    "/admin/log/trimmed",   LOG_TRIM(adminGetLogTrimmed),     0, 0 },
   { CorVerbGet,    "/admin/log/trimmed/*", LOG_TRIM(adminGetLogTrimmedFile), 0, 0 },
   { CorVerbGet,    "/admin/tenants", adminGetTenants, 0,                0 },
@@ -155,28 +151,28 @@ static CorRestServiceSimplified adminServices[] =
   { CorVerbGet,    "/admin/metrics", adminGetMetrics, 0,                0 },
   { CorVerbGet,    "/metrics",       adminGetMetrics, 0,                0 },  // Prometheus default scrape path (metrics_path)
   { CorVerbGet,    "/admin/troe/dump", adminGetTroeDump, 0,             0 },
-  { CorVerbGet,    "/admin/bridges/*/inventory", INVENTORY(adminGetBridgeInventory), ADMIN_INVENTORY_PARAMS, 0 },
+  { CorVerbGet,    "/admin/bridges/*/inventory", INVENTORY(adminGetBridgeInventory), 0, 0, .supportedExtParams = ADMIN_INVENTORY_PARAMS },
   { CorVerbGet,    "/admin/config",  CONFIG(adminGetConfig), 0,         0 },
   { CorVerbGet,    "/admin/indexes", INDEXES(adminGetIndexes), 0,       0 },
   { CorVerbGet,    "/admin/troeIndexes", INDEXES(adminGetTroeIndexes), 0, 0 },
   { CorVerbGet,    "/admin/probes",  PROBES(adminGetProbes), 0,         0 },
   { CorVerbGet,    "/admin/probes/*", PROBES(adminGetProbe), 0,         0 },
   // PUT
-  { CorVerbPut,    "/admin/log",     adminPutLog,     ADMIN_LOG_PARAMS, 0 },
+  { CorVerbPut,    "/admin/log",     adminPutLog,     0, 0, .supportedExtParams = ADMIN_LOG_PARAMS },
   // POST
-  { CorVerbPost,   "/admin/log",             adminPostLog,             ADMIN_LOG_PARAMS, 0 },
+  { CorVerbPost,   "/admin/log",             adminPostLog,             0, 0, .supportedExtParams = ADMIN_LOG_PARAMS },
   { CorVerbPost,   "/admin/log/trim",        LOG_TRIM(adminPostLogTrim),   0,            0 },
   { CorVerbPost,   "/admin/subStats/flush",  SUBS(adminPostSubStatsFlush), 0,            0 },
   { CorVerbPost,   "/admin/indexes",         INDEXES(adminPostIndexes),    0,            0, NULL, { .features = { .plainJsonBody = 1 } } },  // the body is the admin API's own JSON
   { CorVerbPost,   "/admin/troeIndexes",     INDEXES(adminPostTroeIndexes), 0,           0, NULL, { .features = { .plainJsonBody = 1 } } },
   // DELETE
-  { CorVerbDelete, "/admin/log",     adminDeleteLog,  ADMIN_LOG_PARAMS, 0 },
+  { CorVerbDelete, "/admin/log",     adminDeleteLog,  0, 0, .supportedExtParams = ADMIN_LOG_PARAMS },
   { CorVerbDelete, "/admin/log/trimmed/*", LOG_TRIM(adminDeleteLogTrimmedFile), 0, 0 },
   { CorVerbDelete, "/admin/indexes/*", INDEXES(adminDeleteIndex), 0,    0 },
   { CorVerbDelete, "/admin/troeIndexes/*", INDEXES(adminDeleteTroeIndex), 0, 0 },
   { CorVerbDelete, "/admin/probes",  PROBES(adminDeleteProbes), 0,      0 },
   // PATCH
-  { CorVerbPatch,  "/admin/log",     adminPatchLog,   ADMIN_LOG_PARAMS, 0 }
+  { CorVerbPatch,  "/admin/log",     adminPatchLog,   0, 0, .supportedExtParams = ADMIN_LOG_PARAMS }
 };
 
 

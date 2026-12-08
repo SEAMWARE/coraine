@@ -34,7 +34,7 @@
 #include "corBase/corSizeText.h"                   // corSizeText
 #include "corArgs/corArgs.h"                      // corArgsInit, corArgsParse, corArgsPeek, CorArg, CorArgsStatus, corArgsStatus, CORARGS_END, corArgsUsage
 #include "corPlugin/corPlugin.h"                    // corPluginSetBaseDir, corPluginBaseDir, corPluginArgUpdate, corPluginRefused
-#include "corRest/corRest.h"                        // corRestPrepare, corRestStart, corRestSetPrettySpaces, corRestSetPreServiceHook, corRestParamAdd
+#include "corRest/corRest.h"                        // corRestPrepare, corRestStart, corRestSetPrettySpaces, corRestSetPreServiceHook, corRestParamExtAdd
 #include "corRest/corRestBackend.h"                  // corRestHttpLoopsSet, corRestConnectionMemorySet
 #include "corRest/corRestStop.h"                     // corRestStop
 #include "corRest/corRestClient.h"                  // corRestClientInit, corRestClientTlsInsecureSet
@@ -732,8 +732,8 @@ static void apiPluginsInit(void)
 
     if (p->params != NULL)
     {
-      if (corRestParamAdd(p->params) == false)
-        COR_X(1, "corRestParamAdd failed for API plugin '%s'", p->alias ? p->alias : "?");
+      if (corRestParamExtAdd(p->params) == false)   // an API plugin's parameters are not NGSI-LD's: the extension field
+        COR_X(1, "corRestParamExtAdd failed for API plugin '%s'", p->alias ? p->alias : "?");
     }
 
     if (p->init != NULL)
@@ -2244,15 +2244,18 @@ int main(int argC, char* argV[])
     corRestCorsConfig(&corsConf);
   }
 
-  if (corRestParamAdd(bridgeParams) == false)
-    COR_X(1, "corRestParamAdd failed for the broker's own URL parameters");
+  //
+  // The broker's own URL parameters are not NGSI-LD's: corRest's extension field, a 64 bits of their own
+  //
+  if (corRestParamExtAdd(bridgeParams) == false)
+    COR_X(1, "corRestParamExtAdd failed for the broker's own URL parameters");
 
-  if (corRestParamAdd(pageParams) == false)
-    COR_X(1, "corRestParamAdd failed for the page position parameters");
+  if (corRestParamExtAdd(pageParams) == false)
+    COR_X(1, "corRestParamExtAdd failed for the page position parameters");
 
 #if COR_FEATURE_SERVICE_EXECUTION
-  if (corRestParamAdd(serviceParams) == false)
-    COR_X(1, "corRestParamAdd failed for the Service Execution URL parameters");
+  if (corRestParamExtAdd(serviceParams) == false)
+    COR_X(1, "corRestParamExtAdd failed for the Service Execution URL parameters");
 #endif
 
   apiPluginsInit();
@@ -2506,7 +2509,7 @@ int main(int argC, char* argV[])
   for (int ix = 0; ix < totalServices; ix++)
   {
     if (allServices[ix].supportedParams != ~(uint64_t) 0)
-      allServices[ix].supportedParams |= BRIDGE_PARAM_DDS_SYNC;
+      allServices[ix].supportedExtParams |= BRIDGE_PARAM_DDS_SYNC;
   }
 
   //

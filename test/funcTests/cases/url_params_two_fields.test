@@ -1,0 +1,126 @@
+#
+# FILE            url_params_two_fields.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# URL parameters are validated by bit, and the bits are two fields of 64: NGSI-LD's (corNgsild's LD_PARAM_*) and
+# corRest's extension field - every other parameter, the broker's own (Service Execution, the page position, ddsSync)
+# and an API plugin's. A bit in one field means nothing in the other.
+#
+# When they were one field, corNgsild's bits grew into the broker's, which are taken from the top:
+#   bit 58 - serviceName (GET /services) was NGSIv2's coords to the geo-query check: 400 "incomplete geo-query"
+#   bit 57 - mq (NGSIv2's) was serviceDetails, accepted on NGSI-LD's GET /entities
+#   bit 56 - includeServices was entityMapLifetime, accepted on GET /temporal/entities
+#
+
+--NAME--
+URL parameters: NGSI-LD's and the broker's own are two fields of bits
+
+--TAGS--
+params services
+
+--INIT--
+corDbDrop
+coraineStart
+
+--RUN--
+
+echo "01. Create urn:L1"
+echo "================="
+payload='{
+  "id": "urn:L1",
+  "type": "Lamp",
+  "brightness": { "type": "Property", "value": 10 }
+}'
+corCurl --url /ngsi-ld/v1/entities --payload "$payload" | head -1
+echo
+echo
+
+
+echo "02. GET /services?serviceName=setLight - a broker parameter on its own route: 200"
+echo "================================================================================="
+corCurl --url '/ngsi-ld/v1/services?serviceName=setLight&entityId=urn:L1&executionStatus=completed'
+echo
+echo
+
+
+echo "03. GET /entities?type=Lamp&includeServices=true - a broker parameter on NGSI-LD's GET /entities: 200"
+echo "======================================================================================================"
+corCurl --url '/ngsi-ld/v1/entities?type=Lamp&includeServices=true' | head -1
+echo
+echo
+
+
+echo "04. GET /entities?type=Lamp&mq=x - NGSIv2's mq on NGSI-LD's GET /entities: 400"
+echo "==============================================================================="
+corCurl --url '/ngsi-ld/v1/entities?type=Lamp&mq=x'
+echo
+echo
+
+
+echo "05. GET /temporal/entities?type=Lamp&includeServices=true - not a temporal parameter: 400"
+echo "========================================================================================="
+corCurl --url '/ngsi-ld/v1/temporal/entities?type=Lamp&includeServices=true'
+echo
+echo
+
+
+--EXPECT--
+01. Create urn:L1
+=================
+HTTP/1.1 201 Created
+
+
+02. GET /services?serviceName=setLight - a broker parameter on its own route: 200
+=================================================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 3
+
+[]
+
+
+
+03. GET /entities?type=Lamp&includeServices=true - a broker parameter on NGSI-LD's GET /entities: 200
+======================================================================================================
+HTTP/1.1 200 OK
+
+
+04. GET /entities?type=Lamp&mq=x - NGSIv2's mq on NGSI-LD's GET /entities: 400
+===============================================================================
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 167
+
+{
+  "detail": "Unknown/unsupported URL parameter: mq",
+  "status": 400,
+  "title": "Invalid Request",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/InvalidRequest"
+}
+
+
+
+05. GET /temporal/entities?type=Lamp&includeServices=true - not a temporal parameter: 400
+=========================================================================================
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 180
+
+{
+  "detail": "Unknown/unsupported URL parameter: includeServices",
+  "status": 400,
+  "title": "Invalid Request",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/InvalidRequest"
+}
+
+
+
+--TEARDOWN--
+coraineStop
