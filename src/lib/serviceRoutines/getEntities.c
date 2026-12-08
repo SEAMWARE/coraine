@@ -1617,7 +1617,7 @@ static bool pagePositionGet(PagePosition* posP, bool* errorP)
 {
   *errorP = false;
 
-  if ((corRest.in.uriParamMask & GET_ENTITIES_PARAM_PAGE) == 0)
+  if ((corRest.in.uriExtParamMask & GET_ENTITIES_PARAM_PAGE) == 0)
     return false;
 
   const char* after  = pageParam("pageAfter");
