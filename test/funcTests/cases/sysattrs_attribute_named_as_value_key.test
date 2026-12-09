@@ -1,0 +1,90 @@
+#
+# FILE            sysattrs_attribute_named_as_value_key.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+# SPDX-License-Identifier: Apache-2.0
+#
+# createdAt and modifiedAt are given only with options=sysAttrs (§ 6.3.11) - also for an attribute whose name is a
+# value key's (json, vocab). The strip took every member of that name for a value, at every level, and left the
+# attribute's timestamps in. Inside an attribute such a member IS the value: a JsonProperty's json keeps a member
+# named createdAt - it is the user's.
+#
+--NAME--
+An attribute named json or vocab - its createdAt and modifiedAt only with sysAttrs; a json's own createdAt kept
+
+--TAGS--
+entity sysattrs jsonproperty
+
+--INIT--
+corDbDrop
+coraineStart
+
+--RUN--
+
+echo "01. Create E1 - Properties named json and vocab, a JsonProperty whose json has a createdAt"
+echo "=========================================================================================="
+corCurl --url /ngsi-ld/v1/entities --payload '{ "id": "urn:E:1", "type": "T", "json": { "type": "Property", "value": 5 }, "vocab": { "type": "Property", "value": "x" }, "doc": { "type": "JsonProperty", "json": { "createdAt": "user data", "n": 1 } } }' | grep "^HTTP"
+echo
+echo
+
+
+echo "02. GET E1 - no createdAt, no modifiedAt, but the json's own createdAt"
+echo "======================================================================"
+corCurl --url /ngsi-ld/v1/entities/urn:E:1
+echo
+echo
+
+
+echo "03. GET E1 with options=sysAttrs - createdAt and modifiedAt on every attribute"
+echo "=============================================================================="
+corCurl --url '/ngsi-ld/v1/entities/urn:E:1?options=sysAttrs' | grep -c '"modifiedAt"'
+echo
+echo
+
+
+--EXPECT--
+01. Create E1 - Properties named json and vocab, a JsonProperty whose json has a createdAt
+==========================================================================================
+HTTP/1.1 201 Created
+
+
+02. GET E1 - no createdAt, no modifiedAt, but the json's own createdAt
+======================================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: REGEX(\d+)
+
+{
+  "doc": {
+    "json": {
+      "createdAt": "user data",
+      "n": 1
+    },
+    "type": "JsonProperty"
+  },
+  "id": "urn:E:1",
+  "json": {
+    "type": "Property",
+    "value": 5
+  },
+  "type": "T",
+  "vocab": {
+    "type": "Property",
+    "value": "x"
+  }
+}
+
+
+
+03. GET E1 with options=sysAttrs - createdAt and modifiedAt on every attribute
+==============================================================================
+4
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop
