@@ -65,16 +65,20 @@ A literal in `q` that reads as a time is compared as a time:
 | literal | compared with | example |
 |---|---|---|
 | a DateTime or a Date, unquoted | DateTime and Date TemporalProperties | `lastService>2026-11-01`, `lastService==2026-01-01..2026-12-31` |
-| a DateTime, quoted | DateTime and Date TemporalProperties | `lastService=="2026-11-30T13:05:00Z"` |
-| a Time, unquoted | Time TemporalProperties, and strings (as before) | `shiftStart<07:00:00Z` |
+| a DateTime or a Date, quoted | DateTime and Date TemporalProperties, and strings | `lastService=="2026-11-30T13:05:00Z"`, `lastService>"2026-11-01"` |
+| a Time, unquoted or quoted | Time TemporalProperties, and strings | `shiftStart<07:00:00Z`, `shiftStart<"07:00:00Z"` |
+| a list (`==`, `!=`) | any of its items, each as above | `shiftStart==07:00:00Z,"15:00:00Z"` |
+
+A quoted literal is a string too: it compares with a string-valued Property as a string. A string that only starts like a
+date (`"2026-11-01x"`) is a string.
 
 Any other pair - a Time literal and a DateTime, a number and any TemporalProperty, a numeric range - is a type
 mismatch: nothing matches, except `!=`. A string-valued Property keeps its string comparison: `q` on a
 TemporalProperty changes nothing for the attributes that are not one. `orderBy` orders by the time; a
 TemporalProperty sorts before a string-valued instance of the same attribute.
 
-The same holds on every store (mongoc, corDB, ramDB), in subscriptions, and in temporal queries on every
-history store (timescale, mongoc, corDB).
+The same holds on every store (mongoc, corDB, ramDB), with a declared value index (`--dbValueIndexes`) or without,
+in subscriptions, and in temporal queries on every history store (timescale, mongoc, corDB).
 
 ## Storage
 

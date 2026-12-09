@@ -1,0 +1,118 @@
+#
+# FILE            q_time_of_day_index_corDB.test
+#
+# Copyright 2026 Seamware
+# SPDX-License-Identifier: Apache-2.0
+#
+# corDB's declared value indexes (--dbValueIndexes) serve a q on a TemporalProperty: a Time, quoted or not, alone or
+# in a list, finds a time of day (the index took a Time's string entries only: a TemporalProperty never matched), a
+# quoted Date its time. The same entities as without an index (q_quoted_date_time.test).
+#
+#   E1   when 2020-05-05T10:00:00Z, day 2021-02-28, at 00:30:00Z
+#   E2   when 2022-01-01T00:00:00Z, day 2019-06-01, at 08:00:00Z
+#   E3   when a String "2021-01-01T00:00:00Z"
+#   E4   at a String "08:00:00Z"
+#
+# REQUIRE_FEATURE: TEMPORAL_PROPERTY
+# REQUIRE_FEATURE: DB_INDEXES
+# REQUIRE_DB: corDB
+#
+--NAME--
+corDB - declared indexes on TemporalProperties: Times find times of day, quoted Dates times
+
+--TAGS--
+entity temporalproperty q index
+
+--INIT--
+corDbDrop
+coraineStart --dbValueIndexes https://uri.etsi.org/ngsi-ld/default-context/when,https://uri.etsi.org/ngsi-ld/default-context/day,https://uri.etsi.org/ngsi-ld/default-context/at
+
+--RUN--
+
+sids() {
+  local out
+  out=$(corCurl "$@")
+  echo "$out" | grep "^HTTP"
+  echo "$out" | grep -E '^    "id"' | sort
+}
+
+q() {
+  echo "q=$1"
+  sids --url "/ngsi-ld/v1/entities?type=T&pick=id&q=$(echo "$1" | sed 's/ /%20/g; s/"/%22/g; s/</%3C/g; s/>/%3E/g; s/+/%2B/g')"
+}
+
+echo "01. Create E1, E2 (TemporalProperties), E3 and E4 (Strings)"
+echo "============================================================"
+corCurl --url /ngsi-ld/v1/entities --payload '{ "id": "urn:E:1", "type": "T", "when": { "type": "TemporalProperty", "dateTimeValue": "2020-05-05T10:00:00Z" }, "day": { "type": "TemporalProperty", "dateValue": "2021-02-28" }, "at": { "type": "TemporalProperty", "timeValue": "00:30:00Z" } }' | grep "^HTTP"
+corCurl --url /ngsi-ld/v1/entities --payload '{ "id": "urn:E:2", "type": "T", "when": { "type": "TemporalProperty", "dateTimeValue": "2022-01-01T00:00:00Z" }, "day": { "type": "TemporalProperty", "dateValue": "2019-06-01" }, "at": { "type": "TemporalProperty", "timeValue": "08:00:00Z" } }' | grep "^HTTP"
+corCurl --url /ngsi-ld/v1/entities --payload '{ "id": "urn:E:3", "type": "T", "when": { "type": "Property", "value": "2021-01-01T00:00:00Z" } }' | grep "^HTTP"
+corCurl --url /ngsi-ld/v1/entities --payload '{ "id": "urn:E:4", "type": "T", "at": { "type": "Property", "value": "08:00:00Z" } }' | grep "^HTTP"
+echo
+echo
+
+
+echo "02. A Time: <01:00:00Z and <\"01:00:00Z\" - E1; ==08:00:00Z - E2, E4; a list 00:30:00Z,08:00:00Z - E1, E2, E4"
+echo "=============================================================================================================="
+q 'at<01:00:00Z'
+q 'at<"01:00:00Z"'
+q 'at==08:00:00Z'
+q 'at==00:30:00Z,08:00:00Z'
+echo
+echo
+
+
+echo "03. A Date: >\"2021-01-01\" - E2, E3 (a string after it); ==\"2021-02-28\" - E1; a list of Dates - E1, E2"
+echo "========================================================================================================="
+q 'when>"2021-01-01"'
+q 'day=="2021-02-28"'
+q 'day=="2019-06-01","2021-02-28"'
+echo
+echo
+
+
+--EXPECT--
+01. Create E1, E2 (TemporalProperties), E3 and E4 (Strings)
+============================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+02. A Time: <01:00:00Z and <"01:00:00Z" - E1; ==08:00:00Z - E2, E4; a list 00:30:00Z,08:00:00Z - E1, E2, E4
+==============================================================================================================
+q=at<01:00:00Z
+HTTP/1.1 200 OK
+    "id": "urn:E:1"
+q=at<"01:00:00Z"
+HTTP/1.1 200 OK
+    "id": "urn:E:1"
+q=at==08:00:00Z
+HTTP/1.1 200 OK
+    "id": "urn:E:2"
+    "id": "urn:E:4"
+q=at==00:30:00Z,08:00:00Z
+HTTP/1.1 200 OK
+    "id": "urn:E:1"
+    "id": "urn:E:2"
+    "id": "urn:E:4"
+
+
+03. A Date: >"2021-01-01" - E2, E3 (a string after it); =="2021-02-28" - E1; a list of Dates - E1, E2
+=========================================================================================================
+q=when>"2021-01-01"
+HTTP/1.1 200 OK
+    "id": "urn:E:2"
+    "id": "urn:E:3"
+q=day=="2021-02-28"
+HTTP/1.1 200 OK
+    "id": "urn:E:1"
+q=day=="2019-06-01","2021-02-28"
+HTTP/1.1 200 OK
+    "id": "urn:E:1"
+    "id": "urn:E:2"
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop
