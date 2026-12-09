@@ -166,6 +166,8 @@ bool snapshotGetEntities(LdSnapshotCacheItem* itemP)
   DbQueryFilter filter = {0};
   filter.idV       = corNgsild.idV;
   filter.idPattern = corNgsild.idPattern;
+  filter.selectorV     = corNgsild.selectorV;       // a POST Query's EntitySelectors, several: one of them matches
+  filter.selectorCount = corNgsild.selectorCount;
   filter.typeV     = corNgsild.typeV;
   filter.typeExpr  = corNgsild.typeExpr;
   filter.scopeExpr = corNgsild.scopeExpr;

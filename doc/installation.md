@@ -1631,6 +1631,31 @@ count can be higher than the number of distinct entities when the result is more
 query whose first page has more after it gets an [automatic EntityMap](#entitymaps), and its count is
 the size of the map: every match, each counted once.
 
+### A POST query of several EntitySelectors
+
+`POST /ngsi-ld/v1/entityOperations/query` takes `entities`, an array of EntitySelectors (TS 104-175
+§ 5.2.6.6.3). An entity matches a selector when it has one of the selector's ids (`id`, a URI or an
+array of them) - or, without an `id`, an id its `idPattern` matches (`id` takes precedence over
+`idPattern`) - and a type its `type` selection names; `"type": "*"` is any type, and implies local
+scope. A query of several selectors answers the entities **one** of them matches:
+
+```json
+{ "type": "Query", "entities": [ { "id": "urn:A1", "type": "T1" }, { "idPattern": "urn:B.*", "type": "T2" } ] }
+```
+
+is `urn:A1`, and every `T2` whose id starts with `urn:B`.
+
+- The store matches the selectors (MongoDB: one `$or`; corDB and ramDB: per entity), so `count`, `limit`
+  and `offset` are those of the whole result.
+- A Context Source is asked the query in URL form, which has no selectors: the selectors' types. This
+  broker keeps of its answer what a selector matches. With split entities the count is exact as above;
+  with `splitEntities=false` a source's count loses what this broker left out of the page it answered,
+  so it can be higher when the source has more matches than one page.
+- One selector is the URL's `id`, `idPattern` and `type`.
+- A temporal query (`POST /temporal/entityOperations/query`) or a timepoint query
+  (`POST /temporal/timepoint/entityOperations/query`) of several selectors: 501 - the history stores do
+  not match selectors yet. One selector is served.
+
 ## EntityMaps
 
 An EntityMap (TS 104-175 § 9.6) freezes the **set** of entities a query matches - their ids, in the

@@ -12,6 +12,7 @@
 #include <stdlib.h>                                  // strtod
 #include <string.h>                                  // strlen, strcmp
 
+#include "corAlloc/corAlloc.h"                           // corAlloc
 #include "corLog/corLog.h"                               // COR_E
 #include "corTree/CorNode.h"                         // CorNode
 #include "corTree/corTreeBuilder.h"                  // corTreeArray, corTreeChildAdd, corTreeFloat, corTreeChildRemove
@@ -25,6 +26,8 @@
 #include "currentState/mongoc/mongocGeoIndex.h"    // mongocGeoIndexExists
 #include "corNgsild/LdQ.h"                           // LdQNode, LdQTermNode, ...
 #include "corNgsild/LdScopeExpr.h"                    // LdScopeExpr
+#include "corNgsild/LdEntitySelector.h"               // LdEntitySelector
+#include "corNgsild/LdTypeExpr.h"                     // LdTypeExpr, LdTypeGroup
 #include "corNgsild/ldScopeMatch.h"                    // ldScopeToRegex
 #include "corNgsild/LdProblem.h"                       // LD_ERROR_BAD_REQUEST_DATA, LD_ERROR_INTERNAL_ERROR
 
@@ -1870,6 +1873,106 @@ static void bsonAppendGeoFilter(bson_t* filterP, DbQueryFilter* f, Tenant* tenan
 
 // -----------------------------------------------------------------------------
 //
+// bsonAppendTypeSelection - a type selection (§ 4.17) as a filter clause on "type": { $in } for types in OR, else an
+// $or of its AND groups ($all)
+//
+static void bsonAppendTypeSelection(bson_t* docP, LdTypeExpr* typeExpr)
+{
+  if (typeExpr->isSimple == true)
+  {
+    char** typeV = (char**) corAlloc(corRest.kallocP, (typeExpr->groupCount + 1) * sizeof(char*));
+
+    for (int gix = 0; gix < typeExpr->groupCount; gix++)
+      typeV[gix] = typeExpr->groupV[gix].typeV[0];
+
+    typeV[typeExpr->groupCount] = NULL;
+    bsonInArray(docP, "type", typeV);
+    return;
+  }
+
+  bson_t orArray;
+  mongocArrayBegin(docP, "$or", 3, &orArray);
+
+  for (int gix = 0; gix < typeExpr->groupCount; gix++)
+  {
+    char         key[16];
+    int          keyLen = snprintf(key, sizeof(key), "%d", gix);
+    LdTypeGroup* grp    = &typeExpr->groupV[gix];
+    bson_t       orElem;
+    bson_t       allDoc;
+    bson_t       allArray;
+
+    bson_append_document_begin(&orArray, key, keyLen, &orElem);
+    bson_append_document_begin(&orElem, "type", 4, &allDoc);
+    mongocArrayBegin(&allDoc, "$all", 4, &allArray);
+
+    for (int tix = 0; tix < grp->count; tix++)
+    {
+      char tkey[16];
+      int  tkeyLen = snprintf(tkey, sizeof(tkey), "%d", tix);
+      bson_append_utf8(&allArray, tkey, tkeyLen, grp->typeV[tix], -1);
+    }
+
+    bson_append_array_end(&allDoc, &allArray);
+    bson_append_document_end(&orElem, &allDoc);
+    bson_append_document_end(&orArray, &orElem);
+  }
+
+  bson_append_array_end(docP, &orArray);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// bsonAppendSelectors - a query's EntitySelectors (several, a POST Query - DbQueryFilter.selectorV): an $or, one
+// element per selector - its ids ($in) or, without ids, its idPattern ($regex), and its type selection. Inside an
+// $and of its own: the filter may have an $or at its top level already (a type selection, a geoproperty=*)
+//
+static void bsonAppendSelectors(bson_t* docP, DbQueryFilter* filterP)
+{
+  bson_t andArray;
+  bson_t andElem;
+  bson_t orArray;
+
+  mongocArrayBegin(docP, "$and", 4, &andArray);
+  bson_append_document_begin(&andArray, "0", 1, &andElem);
+  mongocArrayBegin(&andElem, "$or", 3, &orArray);
+
+  for (int six = 0; six < filterP->selectorCount; six++)
+  {
+    LdEntitySelector* selP = &filterP->selectorV[six];
+    char              key[16];
+    int               keyLen = snprintf(key, sizeof(key), "%d", six);
+    bson_t            selDoc;
+
+    bson_append_document_begin(&orArray, key, keyLen, &selDoc);
+
+    if (selP->idV != NULL)
+      bsonInArray(&selDoc, "_id", selP->idV);
+    else if (selP->idPattern != NULL)
+    {
+      bson_t regexDoc;
+      bson_append_document_begin(&selDoc, "_id", 3, &regexDoc);
+      bson_append_regex(&regexDoc, "$regex", 6, selP->idPattern, "");
+      bson_append_document_end(&selDoc, &regexDoc);
+    }
+
+    if (selP->typeExpr != NULL)
+      bsonAppendTypeSelection(&selDoc, selP->typeExpr);
+
+    bson_append_document_end(&orArray, &selDoc);
+  }
+
+  bson_append_array_end(&andElem, &orArray);
+  bson_append_document_end(&andArray, &andElem);
+  bson_append_array_end(docP, &andArray);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // bsonAppendNonGeoMatch - append the non-geo filter clauses (id / idPattern /
 // type / scope / q) to a $match document. Shared by the $geoNear pipeline's
 // $match stage and the dist-sort $unionWith non-geo sub-pipeline.
@@ -1918,6 +2021,8 @@ static void bsonAppendNonGeoMatch(bson_t* matchFilter, DbQueryFilter* filterP)
   }
   else if (filterP->typeV != NULL)
     bsonInArray(matchFilter, "type", filterP->typeV);
+  if (filterP->selectorCount > 0)
+    bsonAppendSelectors(matchFilter, filterP);
   if (filterP->scopeExpr != NULL)
     bsonAppendScopeFilter(matchFilter, filterP->scopeExpr);
   if (filterP->qExpr != NULL)
@@ -2049,6 +2154,9 @@ int mongocEntityQuery(Tenant* tenantP, DbQueryFilter* filterP, CorNode** arrayPP
     }
     else if (filterP->typeV != NULL)
       bsonInArray(&filter, "type", filterP->typeV);
+
+    if (filterP->selectorCount > 0)
+      bsonAppendSelectors(&filter, filterP);
 
     if (filterP->scopeExpr != NULL)
       bsonAppendScopeFilter(&filter, filterP->scopeExpr);

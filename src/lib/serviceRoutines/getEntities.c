@@ -41,7 +41,7 @@
 #include "corNgsild/ldStripAtContext.h"              // ldStripAtContext
 #include "corNgsild/ldExpiresAtPropagate.h"          // ldExpiresAtPropagate
 #include "corRest/CorRestIn.h"                 // corAcceptParse, CorMimeType
-#include "corNgsild/ldEntityMatch.h"                  // ldEntityMatchType, ldEntityMatchQ, ldEntityMatchScope
+#include "corNgsild/ldEntityMatch.h"                  // ldEntityMatchType, ldEntityMatchQ, ldEntityMatchScope, ldEntityMatchSelectors
 #include "corNgsild/ldDistMerge.h"                    // ldDistMergeSourceInto
 #include "corNgsild/ldQAttrs.h"                       // ldQAttrs
 #include "corNgsild/LdRegCache.h"                     // LdRegCache, LdRegCacheItem
@@ -172,11 +172,33 @@ static void applyLinkedQPostFilter(CorNode* arrayP)
 //     each entity, but the current request's filters still apply per the
 //     conditions list at lines 5586-5599 of the spec)
 //
+// A POST Query's EntitySelectors (several) are matched here too: a source is asked for
+// their types in OR, the set they narrow.
+//
 // q is evaluated with the linkedFetcher so § 4.9 sub-queries (q=rel{...})
 // resolve their Relationship target correctly. Entities are in storage
 // shape on entry (post-merge / post-apiAttrToStorageWrap).
 //
 static bool clientIdMatch(const char* id);
+
+
+
+// -----------------------------------------------------------------------------
+//
+// selectorsMatch - does an entity (storage shape) match one of the request's EntitySelectors (a POST Query of
+// several - corNgsild.selectorV)?
+//
+static bool selectorsMatch(CorNode* entityP)
+{
+  CorNode* idP = corTreeLookup(entityP, "id");
+
+  if ((idP == NULL) || (idP->type != CorString))
+    return false;
+
+  return ldEntityMatchSelectors(idP->value.s, corTreeLookup(entityP, "type"), corNgsild.selectorV, corNgsild.selectorCount);
+}
+
+
 
 static void applyResultFilters(CorNode* arrayP)
 {
@@ -206,6 +228,9 @@ static void applyResultFilters(CorNode* arrayP)
       if (!ldEntityMatchType(typeP, corNgsild.typeExpr))
         keep = false;
     }
+
+    if (keep && (corNgsild.selectorCount > 0) && (selectorsMatch(entityP) == false))
+      keep = false;
 
     if (keep && corNgsild.qExpr != NULL)
     {
@@ -2835,6 +2860,16 @@ bool getEntities(void)
   if (geopropertyAnyRefused(corNgsild.geoproperty, false))
     return true;
 
+  //
+  // Several EntitySelectors (a POST Query, § 5.2.6.6.3) at a timepoint: the history stores do not match them yet -
+  // a 501 rather than the entities of their types in OR
+  //
+  if ((corNgsild.selectorCount > 0) && (corNgsild.timepoint == true))
+  {
+    ldError(501, LD_ERROR_OP_NOT_SUPPORTED, "Not Implemented", "a timepoint query of several EntitySelectors is not implemented yet");
+    return true;
+  }
+
   // ?pageAfter / ?pageBefore - a page from a position (PagePosition)
   PagePosition pos      = { 0, NULL, false };
   bool         posError = false;
@@ -3001,11 +3036,13 @@ static bool queryEntities(PagePosition* posP)
   //
   DbQueryFilter filter = {0};
 
-  filter.idV       = corNgsild.idV;
-  filter.idPattern = corNgsild.idPattern;
-  filter.typeV     = corNgsild.typeV;
-  filter.typeExpr  = corNgsild.typeExpr;
-  filter.scopeExpr = corNgsild.scopeExpr;
+  filter.idV           = corNgsild.idV;
+  filter.idPattern     = corNgsild.idPattern;
+  filter.selectorV     = corNgsild.selectorV;       // a POST Query's EntitySelectors, several: one of them matches
+  filter.selectorCount = corNgsild.selectorCount;
+  filter.typeV         = corNgsild.typeV;
+  filter.typeExpr      = corNgsild.typeExpr;
+  filter.scopeExpr     = corNgsild.scopeExpr;
   // The storage layer can only evaluate "layer 0" of the q — a § 4.9 linked
   // sub-query (q=rel{...}) needs the broker to follow the link (distops). Hand
   // the DB the linked-stripped tree so it returns an inclusive candidate set;
@@ -3422,9 +3459,11 @@ static bool queryEntities(PagePosition* posP)
         splitMode  = true;
         splitQuery = true;
         DbQueryFilter splitFilter = {0};
-        splitFilter.idV       = filter.idV;
-        splitFilter.idPattern = filter.idPattern;
-        splitFilter.limit     = 1000000;
+        splitFilter.idV           = filter.idV;
+        splitFilter.idPattern     = filter.idPattern;
+        splitFilter.selectorV     = filter.selectorV;
+        splitFilter.selectorCount = filter.selectorCount;
+        splitFilter.limit         = 1000000;
 
         if (idsOnly)
         {
@@ -3945,6 +3984,19 @@ static bool queryEntities(PagePosition* posP)
             corLdExpandTree(remoteEntity, respCtxP, &corRest.kalloc);
             ldStripAtContext(remoteEntity);
             apiAttrToStorageWrap(remoteEntity);
+
+            //
+            // A POST Query of several EntitySelectors: the source was asked for their types in OR (a URL has no
+            // selectors) - what none of them matches is not the query's, and not in its count
+            //
+            if ((corNgsild.selectorCount > 0) && (selectorsMatch(remoteEntity) == false))
+            {
+              if ((splitMode == false) && (sourceTotal > 0))
+                --sourceTotal;
+
+              remoteEntity = nextRemote;
+              continue;
+            }
 
             // § 4.5.5.2 — this version's entity-level expiresAt cascades onto
             // each of its Attributes (shortening any attr-level value further
