@@ -1,0 +1,381 @@
+#
+# FILE            temporal_property.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+# SPDX-License-Identifier: Apache-2.0
+#
+# The user-defined TemporalProperty (COR_FEATURE_TEMPORAL_PROPERTY, doc/temporal-property.md): an Attribute whose
+# value is a time, under one of three keys - dateTimeValue, dateValue or timeValue - kept as an int64 of nanoseconds and rendered
+# in UTC, as observedAt is. A full Attribute: sub-attributes, observedAt, datasetId; a sub-attribute may be one.
+#
+#   normalized   { "type": "TemporalProperty", "dateTimeValue": "..." }
+#   concise      { "dateTimeValue": "..." }               - the key tells the type
+#   simplified   { "dateTimeValue": "..." }               - the wrapper kept, as for json and vocab
+#
+# q compares an instant (a DateTime, a Date - unquoted, or a DateTime quoted) with a DateTime or a Date, a time of
+# day with a Time (and with a string, as before); any other pair is a type mismatch, matched by != only. orderBy
+# orders by the time.
+#
+#   E1   when 2020-05-05T10:00:00Z (given +02:00), day 2021-02-28, at 00:30:00Z (given 23:30:00-01:00)
+#   E2   when 2022-01-01T00:00:00Z, day 2019-06-01, at 08:00:00Z
+#   E3   when a String "2021-01-01T00:00:00Z"
+#   E4   at a String "08:00:00Z", n 5
+#
+# REQUIRE_FEATURE: TEMPORAL_PROPERTY
+#
+--NAME--
+TemporalProperty - dateTimeValue, dateValue and timeValue: the forms, the errors, q and orderBy
+
+--TAGS--
+entity temporalproperty q orderby
+
+--INIT--
+corDbDrop
+coraineStart
+
+--RUN--
+
+ids() {
+  local out
+  out=$(corCurl "$@")
+  echo "$out" | grep "^HTTP"
+  echo "$out" | grep -E '"detail"'
+  echo "$out" | grep -E '^    "id"'
+}
+
+sids() {
+  local out
+  out=$(corCurl "$@")
+  echo "$out" | grep "^HTTP"
+  echo "$out" | grep -E '^    "id"' | sort
+}
+
+q() {
+  echo "q=$1"
+  sids --url "/ngsi-ld/v1/entities?type=T&pick=id&q=$(echo "$1" | sed 's/ /%20/g; s/"/%22/g; s/</%3C/g; s/>/%3E/g; s/+/%2B/g')"
+}
+
+echo "01. Create E1 (normalized, offsets), E2 (concise), E3 and E4 (strings)"
+echo "======================================================================"
+corCurl --url /ngsi-ld/v1/entities --payload '{ "id": "urn:E:1", "type": "T", "when": { "type": "TemporalProperty", "dateTimeValue": "2020-05-05T12:00:00+02:00" }, "day": { "type": "TemporalProperty", "dateValue": "2021-02-28" }, "at": { "type": "TemporalProperty", "timeValue": "23:30:00-01:00" } }' | grep "^HTTP"
+corCurl --url /ngsi-ld/v1/entities --payload '{ "id": "urn:E:2", "type": "T", "when": { "dateTimeValue": "2022-01-01T00:00:00.123456Z", "validFrom": { "dateValue": "2021-12-01" } }, "day": { "dateValue": "2019-06-01" }, "at": { "timeValue": "08:00:00Z" } }' | grep "^HTTP"
+corCurl --url /ngsi-ld/v1/entities --payload '{ "id": "urn:E:3", "type": "T", "when": { "type": "Property", "value": "2021-01-01T00:00:00Z" } }' | grep "^HTTP"
+corCurl --url /ngsi-ld/v1/entities --payload '{ "id": "urn:E:4", "type": "T", "at": { "type": "Property", "value": "08:00:00Z" }, "n": { "type": "Property", "value": 5 } }' | grep "^HTTP"
+echo
+echo
+
+
+echo "02. GET E1 - normalized, in UTC"
+echo "==============================="
+corCurl --url /ngsi-ld/v1/entities/urn:E:1
+echo
+echo
+
+
+echo "03. GET E2 - concise: the key tells the type; the sub-attribute too"
+echo "==================================================================="
+corCurl --url '/ngsi-ld/v1/entities/urn:E:2?format=concise'
+echo
+echo
+
+
+echo "04. GET E2 - simplified: the wrapper kept"
+echo "========================================="
+corCurl --url '/ngsi-ld/v1/entities/urn:E:2?format=simplified'
+echo
+echo
+
+
+echo "05. Errors - each 400: a bad DateTime, 2021-02-29, a bad Time, a number, two keys, value + TemporalProperty, unitCode"
+echo "====================================================================================================================="
+corCurl --url /ngsi-ld/v1/entities/urn:E:1/attrs --payload '{ "x": { "dateTimeValue": "2021-13-01T00:00:00Z" } }' | grep -E '^HTTP|"detail"'
+corCurl --url /ngsi-ld/v1/entities/urn:E:1/attrs --payload '{ "x": { "dateValue": "2021-02-29" } }' | grep -E '^HTTP|"detail"'
+corCurl --url /ngsi-ld/v1/entities/urn:E:1/attrs --payload '{ "x": { "timeValue": "25:00:00Z" } }' | grep -E '^HTTP|"detail"'
+corCurl --url /ngsi-ld/v1/entities/urn:E:1/attrs --payload '{ "x": { "dateTimeValue": 1700000000 } }' | grep -E '^HTTP|"detail"'
+corCurl --url /ngsi-ld/v1/entities/urn:E:1/attrs --payload '{ "x": { "type": "TemporalProperty", "dateValue": "2021-01-01", "timeValue": "10:00:00Z" } }' | grep -E '^HTTP|"detail"'
+corCurl --url /ngsi-ld/v1/entities/urn:E:1/attrs --payload '{ "x": { "type": "TemporalProperty", "value": "2021-01-01" } }' | grep -E '^HTTP|"detail"'
+corCurl --url /ngsi-ld/v1/entities/urn:E:1/attrs --payload '{ "x": { "timeValue": "10:00:00Z", "unitCode": "SEC" } }' | grep -E '^HTTP|"detail"'
+echo
+echo
+
+
+echo "06. q on DateTime - instants, a Date range, !=, a quoted DateTime, a String compared as a string"
+echo "================================================================================================"
+q 'when>2021-01-01'
+q 'when<2021-01-01T00:00:00Z'
+q 'when==2020-01-01..2021-12-31'
+q 'when!=2020-05-05T10:00:00Z'
+q 'when=="2020-05-05T10:00:00Z"'
+q 'when>"2021"'
+echo
+echo
+
+
+echo "07. q on Date and Time - a Time literal against Times and Strings; mismatches match nothing"
+echo "==========================================================================================="
+q 'day>=2020-01-01'
+q 'day==2021-02-28'
+q 'at<01:00:00Z'
+q 'at==08:00:00Z'
+q 'at!=08:00:00Z'
+q 'at>2000-01-01'
+q 'at>5'
+q 'at==0..100000000000000'
+echo
+echo
+
+
+echo "08. q on a sub-attribute TemporalProperty"
+echo "========================================="
+q 'when.validFrom>2021-11-01'
+echo
+echo
+
+
+echo "09. orderBy when (E1, E2; the String, then no when), when;desc, at"
+echo "=================================================================="
+ids --url '/ngsi-ld/v1/entities?type=T&local=true&pick=id&orderBy=when'
+ids --url '/ngsi-ld/v1/entities?type=T&local=true&pick=id&orderBy=when;desc'
+ids --url '/ngsi-ld/v1/entities?type=T&local=true&pick=id&orderBy=at'
+echo
+echo
+
+
+echo "10. PATCH E1's when to a Date (the form changes), a merge with a bare text (?format=simplified) keeps the form"
+echo "=============================================================================================================="
+corCurl --url /ngsi-ld/v1/entities/urn:E:1/attrs/when -X PATCH --payload '{ "dateValue": "2025-06-30" }' | grep "^HTTP"
+corCurl --url '/ngsi-ld/v1/entities/urn:E:1?format=simplified' -X PATCH --payload '{ "day": "2026-01-02" }' | grep "^HTTP"
+corCurl --url '/ngsi-ld/v1/entities/urn:E:1?attrs=when,day'
+echo
+echo
+
+
+echo "11. GET /types/T - the types of when (E1 E2, E3), day, at (E1 E2, E4) and n"
+echo "==========================================================================="
+corCurl --url /ngsi-ld/v1/types/T > /tmp/types.$$
+head -1 /tmp/types.$$
+sed -n '/^{/,$p' /tmp/types.$$ | python3 -c 'import json,sys; [print(a["attributeName"], sorted(a["attributeTypes"])) for a in sorted(json.load(sys.stdin)["attributeDetails"], key=lambda a: a["attributeName"])]'
+rm -f /tmp/types.$$
+echo
+echo
+
+
+--EXPECT--
+01. Create E1 (normalized, offsets), E2 (concise), E3 and E4 (strings)
+======================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+02. GET E1 - normalized, in UTC
+===============================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 284
+
+{
+  "at": {
+    "timeValue": "00:30:00Z",
+    "type": "TemporalProperty"
+  },
+  "day": {
+    "dateValue": "2021-02-28",
+    "type": "TemporalProperty"
+  },
+  "id": "urn:E:1",
+  "type": "T",
+  "when": {
+    "dateTimeValue": "2020-05-05T10:00:00Z",
+    "type": "TemporalProperty"
+  }
+}
+
+
+
+03. GET E2 - concise: the key tells the type; the sub-attribute too
+===================================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 253
+
+{
+  "at": {
+    "timeValue": "08:00:00Z"
+  },
+  "day": {
+    "dateValue": "2019-06-01"
+  },
+  "id": "urn:E:2",
+  "type": "T",
+  "when": {
+    "dateTimeValue": "2022-01-01T00:00:00.123456Z",
+    "validFrom": {
+      "dateValue": "2021-12-01"
+    }
+  }
+}
+
+
+
+04. GET E2 - simplified: the wrapper kept
+=========================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 195
+
+{
+  "at": {
+    "timeValue": "08:00:00Z"
+  },
+  "day": {
+    "dateValue": "2019-06-01"
+  },
+  "id": "urn:E:2",
+  "type": "T",
+  "when": {
+    "dateTimeValue": "2022-01-01T00:00:00.123456Z"
+  }
+}
+
+
+
+05. Errors - each 400: a bad DateTime, 2021-02-29, a bad Time, a number, two keys, value + TemporalProperty, unitCode
+=====================================================================================================================
+HTTP/1.1 400 Bad Request
+  "detail": "TemporalProperty 'https://uri.etsi.org/ngsi-ld/default-context/x': 'dateTimeValue' must be a DateTime (YYYY-MM-DDThh:mm:ss[.f][Z|+-hh:mm])",
+HTTP/1.1 400 Bad Request
+  "detail": "TemporalProperty 'https://uri.etsi.org/ngsi-ld/default-context/x': 'dateValue' must be a Date (YYYY-MM-DD)",
+HTTP/1.1 400 Bad Request
+  "detail": "TemporalProperty 'https://uri.etsi.org/ngsi-ld/default-context/x': 'timeValue' must be a Time (hh:mm:ss[.f][Z|+-hh:mm])",
+HTTP/1.1 400 Bad Request
+  "detail": "TemporalProperty 'https://uri.etsi.org/ngsi-ld/default-context/x': 'dateTimeValue' must be a DateTime (YYYY-MM-DDThh:mm:ss[.f][Z|+-hh:mm])",
+HTTP/1.1 400 Bad Request
+  "detail": "Attribute 'https://uri.etsi.org/ngsi-ld/default-context/x' has 2 value keys (only one allowed)",
+HTTP/1.1 400 Bad Request
+  "detail": "Attribute 'https://uri.etsi.org/ngsi-ld/default-context/x' of type TemporalProperty carries its value in 'dateTimeValue', not 'value'",
+HTTP/1.1 400 Bad Request
+  "detail": "Attribute 'https://uri.etsi.org/ngsi-ld/default-context/x' of type TemporalProperty has a forbidden NGSI-LD term: 'unitCode'",
+
+
+06. q on DateTime - instants, a Date range, !=, a quoted DateTime, a String compared as a string
+================================================================================================
+q=when>2021-01-01
+HTTP/1.1 200 OK
+    "id": "urn:E:2"
+q=when<2021-01-01T00:00:00Z
+HTTP/1.1 200 OK
+    "id": "urn:E:1"
+q=when==2020-01-01..2021-12-31
+HTTP/1.1 200 OK
+    "id": "urn:E:1"
+q=when!=2020-05-05T10:00:00Z
+HTTP/1.1 200 OK
+    "id": "urn:E:2"
+    "id": "urn:E:3"
+q=when=="2020-05-05T10:00:00Z"
+HTTP/1.1 200 OK
+    "id": "urn:E:1"
+q=when>"2021"
+HTTP/1.1 200 OK
+    "id": "urn:E:3"
+
+
+07. q on Date and Time - a Time literal against Times and Strings; mismatches match nothing
+===========================================================================================
+q=day>=2020-01-01
+HTTP/1.1 200 OK
+    "id": "urn:E:1"
+q=day==2021-02-28
+HTTP/1.1 200 OK
+    "id": "urn:E:1"
+q=at<01:00:00Z
+HTTP/1.1 200 OK
+    "id": "urn:E:1"
+q=at==08:00:00Z
+HTTP/1.1 200 OK
+    "id": "urn:E:2"
+    "id": "urn:E:4"
+q=at!=08:00:00Z
+HTTP/1.1 200 OK
+    "id": "urn:E:1"
+q=at>2000-01-01
+HTTP/1.1 200 OK
+q=at>5
+HTTP/1.1 200 OK
+q=at==0..100000000000000
+HTTP/1.1 200 OK
+
+
+08. q on a sub-attribute TemporalProperty
+=========================================
+q=when.validFrom>2021-11-01
+HTTP/1.1 200 OK
+    "id": "urn:E:2"
+
+
+09. orderBy when (E1, E2; the String, then no when), when;desc, at
+==================================================================
+HTTP/1.1 200 OK
+    "id": "urn:E:1"
+    "id": "urn:E:2"
+    "id": "urn:E:3"
+    "id": "urn:E:4"
+HTTP/1.1 200 OK
+    "id": "urn:E:3"
+    "id": "urn:E:2"
+    "id": "urn:E:1"
+    "id": "urn:E:4"
+HTTP/1.1 200 OK
+    "id": "urn:E:1"
+    "id": "urn:E:2"
+    "id": "urn:E:4"
+    "id": "urn:E:3"
+
+
+10. PATCH E1's when to a Date (the form changes), a merge with a bare text (?format=simplified) keeps the form
+==============================================================================================================
+HTTP/1.1 204 No Content
+HTTP/1.1 204 No Content
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 194
+
+{
+  "day": {
+    "dateValue": "2026-01-02",
+    "type": "TemporalProperty"
+  },
+  "id": "urn:E:1",
+  "type": "T",
+  "when": {
+    "dateValue": "2025-06-30",
+    "type": "TemporalProperty"
+  }
+}
+
+
+
+11. GET /types/T - the types of when (E1 E2, E3), day, at (E1 E2, E4) and n
+===========================================================================
+HTTP/1.1 200 OK
+at ['Property', 'TemporalProperty']
+day ['TemporalProperty']
+n ['Property']
+when ['Property', 'TemporalProperty']
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop

@@ -57,6 +57,7 @@ nav:
   - HTTP/2 and HTTP/3: http-versions.md
   - Timepoint - an entity as it was: timepoint.md
   - Geo-queries on any GeoProperty: geo-queries.md
+  - TemporalProperty - a time as an attribute: temporal-property.md
   - Coroutines: coroutines.md
   - Authorization in the broker: authorization.md
   - FIWARE IoT Agents: iot-agents.md

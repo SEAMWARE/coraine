@@ -50,6 +50,15 @@ const char* startupCoreContext(CorAlloc* contextAllocP)
   if (ldExtensionTermsAdd(contextAllocP) != 0)
     return "the NGSI-LD extension terms could not be added to the core context";
 
+#if COR_FEATURE_TEMPORAL_PROPERTY
+  //
+  // ... and the user-defined TemporalProperty's value keys dateTimeValue, dateValue, timeValue (doc/temporal-property.md) - agreed in
+  // ETSI TC DATA, to enter the spec
+  //
+  if (ldTemporalTermsAdd(contextAllocP) != 0)
+    return "the TemporalProperty terms could not be added to the core context";
+#endif
+
 #if COR_FEATURE_SERVICE_EXECUTION
   //
   // ... and Service Execution's (doc/service-execution.md) - to enter the spec, core terms here already

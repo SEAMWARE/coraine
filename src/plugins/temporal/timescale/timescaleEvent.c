@@ -29,6 +29,7 @@
 #include "corTree/corTreeClone.h"                         // corTreeClone
 #include "corJson/corJsonRender.h"                        // corJsonFastRender
 #include "corJson/corJsonRenderSize.h"                    // corJsonFastRenderSize
+#include "corBase/corTimeIso.h"                          // corTimeIso
 #include "corAlloc/corAlloc.h"                            // corAlloc
 #include "corAlloc/corAllocStrdup.h"                      // corAllocStrdup
 #include "corAlloc/CorAlloc.h"                            // CorAlloc
@@ -269,6 +270,19 @@ static void extractCols(CorNode* attrSnapshot, AttrCols* cP)
       cP->observedAtIso = buf;
       (void) secs;
     }
+  }
+
+  //
+  // A user-defined TemporalProperty's time (an int64 of nanoseconds): the TIMESTAMPTZ column v_datetime, at the
+  // microsecond resolution of every time this store keeps; its form ("@form") went with the sub-attributes
+  //
+  if ((cP->kind == LdAttrTemporalProperty) && (valueP != NULL) && (valueP->type == CorInt))
+  {
+    char* buf = (char*) corAlloc(&corRest.kalloc, 40);
+
+    corTimeIso(valueP->value.i, 6, false, buf);
+    cP->v_datetime = buf;
+    valueP         = NULL;
   }
 
   // Value column selection.

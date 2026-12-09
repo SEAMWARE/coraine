@@ -1,0 +1,86 @@
+#
+# FILE            temporal_property_not_in_this_build.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+# SPDX-License-Identifier: Apache-2.0
+#
+# A build without the user-defined TemporalProperty (COR_FEATURE_TEMPORAL_PROPERTY=OFF). The build says so; the type
+# "TemporalProperty" is no NGSI-LD Attribute type there (400, as a ServiceDescription in a build without Service
+# Execution), and dateTimeValue, dateValue and timeValue are no value keys: a concise { "dateTimeValue": ... } is a Property whose value
+# is that object, as before the feature.
+#
+# SKIP_FEATURE: TEMPORAL_PROPERTY
+#
+--NAME--
+TemporalProperty compiled out - the type refused, dateTimeValue no value key
+
+--TAGS--
+entity temporalproperty features
+
+--INIT--
+corDbDrop
+coraineStart
+
+--RUN--
+
+echo "01. The build says so itself - GET /build reports TEMPORAL_PROPERTY: false"
+echo "=========================================================================="
+corCurl --url /build | grep '"TEMPORAL_PROPERTY"'
+echo
+echo
+
+
+echo "02. An attribute of type TemporalProperty - 400"
+echo "==============================================="
+corCurl --url /ngsi-ld/v1/entities --payload '{ "id": "urn:E:1", "type": "T", "when": { "type": "TemporalProperty", "dateTimeValue": "2020-05-05T10:00:00Z" } }' | grep -E '^HTTP|"detail"'
+echo
+echo
+
+
+echo "03. A concise { dateTimeValue: ... } - a Property, its value the object"
+echo "======================================================================="
+corCurl --url /ngsi-ld/v1/entities --payload '{ "id": "urn:E:2", "type": "T", "when": { "dateTimeValue": "2020-05-05T10:00:00Z" } }' | grep "^HTTP"
+corCurl --url /ngsi-ld/v1/entities/urn:E:2
+echo
+echo
+
+
+--EXPECT--
+01. The build says so itself - GET /build reports TEMPORAL_PROPERTY: false
+==========================================================================
+    "TEMPORAL_PROPERTY": false,
+
+
+02. An attribute of type TemporalProperty - 400
+===============================================
+HTTP/1.1 400 Bad Request
+  "detail": "attribute 'https://uri.etsi.org/ngsi-ld/default-context/when': 'TemporalProperty' is not an NGSI-LD Attribute type",
+
+
+03. A concise { dateTimeValue: ... } - a Property, its value the object
+=======================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 145
+
+{
+  "id": "urn:E:2",
+  "type": "T",
+  "when": {
+    "type": "Property",
+    "value": {
+      "dateTimeValue": "2020-05-05T10:00:00Z"
+    }
+  }
+}
+
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop

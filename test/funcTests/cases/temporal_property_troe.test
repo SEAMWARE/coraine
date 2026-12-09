@@ -1,0 +1,176 @@
+#
+# FILE            temporal_property_troe.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+# SPDX-License-Identifier: Apache-2.0
+#
+# The user-defined TemporalProperty (doc/temporal-property.md) in a notification and in the temporal API:
+#
+#   - a notification renders it as the entity does; with showChanges its earlier time is previousDateTimeValue,
+#     previousDateValue or previousTimeValue - the key of the form it had, as text
+#   - a subscription's q on it compares times
+#   - the temporal evolution: each instance in its own form - normalized, and temporalValues (dateTimeValues, dateValues or
+#     timeValues - the first instance's form - of wrapped pairs)
+#   - a temporal q on it compares times
+#
+# The history store keeps the time as it keeps it: timescale in its TIMESTAMPTZ column (to the microsecond),
+# MongoDB and corDB as the int64 of nanoseconds; run on each in CI (-troeDb).
+#
+# REQUIRE_FEATURE: TEMPORAL_PROPERTY SUBSCRIPTIONS
+#
+--NAME--
+TemporalProperty in notifications (showChanges) and the temporal API
+
+--TAGS--
+troe temporal temporalproperty notification showchanges subscription
+
+--INIT--
+corDbDrop
+corTroeInit
+coraineStart --troe timescale
+ftClientStart
+
+--RUN--
+
+EP='{"uri":"http://localhost:'$FT_CLIENT_PORT'/notify","accept":"application/json"}'
+T0='timerel=after&timeAt=2000-01-01T00:00:00Z&timeproperty=modifiedAt'
+
+echo "01. A subscription on T with q=when>2021-01-01 and showChanges"
+echo "=============================================================="
+corCurl --url /ngsi-ld/v1/subscriptions --payload '{ "id": "urn:S:1", "type": "Subscription", "entities": [ { "type": "T" } ], "q": "when>2021-01-01", "notification": { "showChanges": true, "attributes": [ "when" ], "endpoint": '"$EP"' } }' | grep "^HTTP"
+echo
+echo
+
+
+echo "02. E1 with when 2020-05-05T10:00:00Z - no notification (q)"
+echo "==========================================================="
+corCurl --url /ngsi-ld/v1/entities --payload '{ "id": "urn:E:1", "type": "T", "when": { "type": "TemporalProperty", "dateTimeValue": "2020-05-05T10:00:00Z" } }' | grep "^HTTP"
+echo
+echo
+
+
+echo "03. when to 2022-01-01T00:00:00.5Z, then to 2023-01-01, then to a Date - three notifications"
+echo "============================================================================================"
+corCurl --url /ngsi-ld/v1/entities/urn:E:1/attrs/when -X PATCH --payload '{ "type": "TemporalProperty", "dateTimeValue": "2022-01-01T00:00:00.5Z" }' | grep "^HTTP"
+ftClientWait 1
+corCurl --url /ngsi-ld/v1/entities/urn:E:1/attrs -X PATCH --payload '{ "when": { "dateTimeValue": "2023-01-01T00:00:00Z" } }' | grep "^HTTP"
+ftClientWait 2
+corCurl --url /ngsi-ld/v1/entities/urn:E:1 -X PATCH --payload '{ "when": { "dateValue": "2025-06-30" } }' | grep "^HTTP"
+ftClientWait 3
+echo
+echo
+
+
+echo "04. The notifications - previousDateTimeValue, as text; the last now a date"
+echo "==========================================================================="
+ftClientDump | grep -E '"(when|type|dateTimeValue|dateValue|previousDateTimeValue|previousDateValue)"'
+echo
+echo
+
+
+echo "05. The temporal evolution of when - normalized, four instances, each in its own form"
+echo "====================================================================================="
+corTroeSettle
+corCurl --url "/ngsi-ld/v1/temporal/entities/urn:E:1?attrs=when" | grep -E '^HTTP|"(type|dateTimeValue|dateValue)"'
+echo
+echo
+
+
+echo "06. temporalValues - dateTimeValues, the pairs' values wrapped"
+echo "=============================================================="
+corCurl --url "/ngsi-ld/v1/temporal/entities/urn:E:1?attrs=when&format=temporalValues" | grep -E '^HTTP|"(type|dateTimeValues|dateTimeValue|dateValue)"'
+echo
+echo
+
+
+echo "07. A temporal q - when>2022-06-01 (E1: 2023-01-01), when<2021-01-01 (E1: 2020), when>2030-01-01 (none)"
+echo "======================================================================================================="
+corCurl --url "/ngsi-ld/v1/temporal/entities?type=T&$T0&pick=id&q=when%3E2022-06-01" | grep -E '^HTTP|"id"'
+corCurl --url "/ngsi-ld/v1/temporal/entities?type=T&$T0&pick=id&q=when%3C2021-01-01" | grep -E '^HTTP|"id"'
+corCurl --url "/ngsi-ld/v1/temporal/entities?type=T&$T0&pick=id&q=when%3E2030-01-01" | grep -E '^HTTP|"id"|^\[\]'
+echo
+echo
+
+
+--EXPECT--
+01. A subscription on T with q=when>2021-01-01 and showChanges
+==============================================================
+HTTP/1.1 201 Created
+
+
+02. E1 with when 2020-05-05T10:00:00Z - no notification (q)
+===========================================================
+HTTP/1.1 201 Created
+
+
+03. when to 2022-01-01T00:00:00.5Z, then to 2023-01-01, then to a Date - three notifications
+============================================================================================
+HTTP/1.1 204 No Content
+HTTP/1.1 204 No Content
+HTTP/1.1 204 No Content
+
+
+04. The notifications - previousDateTimeValue, as text; the last now a date
+===========================================================================
+          "type": "T",
+          "when": {
+            "dateTimeValue": "2022-01-01T00:00:00.5Z",
+            "previousDateTimeValue": "2020-05-05T10:00:00Z",
+            "type": "TemporalProperty"
+      "type": "Notification"
+          "type": "T",
+          "when": {
+            "dateTimeValue": "2023-01-01T00:00:00Z",
+            "previousDateTimeValue": "2022-01-01T00:00:00.5Z",
+            "type": "TemporalProperty"
+      "type": "Notification"
+          "type": "T",
+          "when": {
+            "dateValue": "2025-06-30",
+            "previousDateTimeValue": "2023-01-01T00:00:00Z",
+            "type": "TemporalProperty"
+      "type": "Notification"
+
+
+05. The temporal evolution of when - normalized, four instances, each in its own form
+=====================================================================================
+HTTP/1.1 200 OK
+  "type": "T",
+      "dateTimeValue": "2020-05-05T10:00:00Z",
+      "type": "TemporalProperty"
+      "dateTimeValue": "2022-01-01T00:00:00.5Z",
+      "type": "TemporalProperty"
+      "dateTimeValue": "2023-01-01T00:00:00Z",
+      "type": "TemporalProperty"
+      "dateValue": "2025-06-30",
+      "type": "TemporalProperty"
+
+
+06. temporalValues - dateTimeValues, the pairs' values wrapped
+==============================================================
+HTTP/1.1 200 OK
+  "type": "T",
+    "dateTimeValues": [
+          "dateTimeValue": "2020-05-05T10:00:00Z"
+          "dateTimeValue": "2022-01-01T00:00:00.5Z"
+          "dateTimeValue": "2023-01-01T00:00:00Z"
+          "dateValue": "2025-06-30"
+    "type": "TemporalProperty"
+
+
+07. A temporal q - when>2022-06-01 (E1: 2023-01-01), when<2021-01-01 (E1: 2020), when>2030-01-01 (none)
+=======================================================================================================
+HTTP/1.1 200 OK
+    "id": "urn:E:1"
+HTTP/1.1 200 OK
+    "id": "urn:E:1"
+HTTP/1.1 200 OK
+[]
+
+
+--TEARDOWN--
+ftClientStop
+coraineStop
+corDbDrop

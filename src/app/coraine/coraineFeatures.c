@@ -33,6 +33,7 @@ const CoraineFeature coraineFeatures[] =
   { "REGISTRATIONS",     COR_FEATURE_REGISTRATIONS     },
   { "GEOQ",              COR_FEATURE_GEOQ              },
   { "GEOPROPERTY_ANY",   COR_FEATURE_GEOPROPERTY_ANY   },
+  { "TEMPORAL_PROPERTY", COR_FEATURE_TEMPORAL_PROPERTY },
   { "CONTEXT_HOSTING",   COR_FEATURE_CONTEXT_HOSTING   },
   { "MONGOC",            COR_FEATURE_MONGOC            },
   { "CORDB",             COR_FEATURE_CORDB             },

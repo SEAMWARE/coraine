@@ -557,14 +557,19 @@ static bool bsonAppendMultiInstanceTerm(bson_t* docP, const char* attrPath, LdQT
     char num[64];
     snprintf(num, sizeof(num), "%.17g", term->value.n);
 
+    //
+    // A user-defined TemporalProperty's time is an int64 too - and no number (a type mismatch, § 7.2.3.3)
+    //
+    const char* notTime = "{\"$ne\":[\"$$kv.v.type\",\"TemporalProperty\"]},";
+
     if (relOp != NULL)
       snprintf(pred, sizeof(pred),
-        "{\"$and\":[%s{\"$in\":[{\"$type\":\"%s\"},[\"double\",\"int\",\"long\",\"decimal\"]]},{\"%s\":[\"%s\",%s]}]}",
-        notRel, vexpr, relOp, vexpr, num);
+        "{\"$and\":[%s%s{\"$in\":[{\"$type\":\"%s\"},[\"double\",\"int\",\"long\",\"decimal\"]]},{\"%s\":[\"%s\",%s]}]}",
+        notRel, notTime, vexpr, relOp, vexpr, num);
     else
       snprintf(pred, sizeof(pred),
-        "{\"$or\":[{\"$eq\":[\"%s\",%s]},{\"$and\":[{\"$isArray\":\"%s\"},{\"$in\":[%s,\"%s\"]}]}]}",
-        vexpr, num, vexpr, num, vexpr);
+        "{\"$and\":[%s{\"$or\":[{\"$eq\":[\"%s\",%s]},{\"$and\":[{\"$isArray\":\"%s\"},{\"$in\":[%s,\"%s\"]}]}]}]}",
+        notTime, vexpr, num, vexpr, num, vexpr);
   }
   else if (term->valueType == LdQBool)
   {
@@ -610,7 +615,8 @@ static bool bsonAppendMultiInstanceTerm(bson_t* docP, const char* attrPath, LdQT
       "{\"$and\":[{\"$in\":[{\"$type\":\"$$e\"},[\"double\",\"int\",\"long\",\"decimal\"]]},{\"$gte\":[\"$$e\",%s]},{\"$lte\":[\"$$e\",%s]}]}}}}]}",
       vexpr, vexpr, lo, hi);
 
-    snprintf(pred, sizeof(pred), "{\"$and\":[%s{\"$or\":[%s,%s]}]}", notRel, elem, arr);
+    // ... and no TemporalProperty: its time is an int64, and no number (§ 7.2.3.3)
+    snprintf(pred, sizeof(pred), "{\"$and\":[%s{\"$ne\":[\"$$kv.v.type\",\"TemporalProperty\"]},{\"$or\":[%s,%s]}]}", notRel, elem, arr);
   }
   else if (term->valueType == LdQValueList)
   {
@@ -641,9 +647,14 @@ static bool bsonAppendMultiInstanceTerm(bson_t* docP, const char* attrPath, LdQT
         snprintf(lit, sizeof(lit), "\"%s\"", esc);
       }
 
-      pp += snprintf(pred + pp, sizeof(pred) - pp,
-        "%s{\"$eq\":[\"%s\",%s]},{\"$and\":[{\"$isArray\":\"%s\"},{\"$in\":[%s,\"%s\"]}]}",
-        (i == 0) ? "" : ",", vexpr, lit, vexpr, lit, vexpr);
+      if (itemType == LdQNumber)   // a number is no TemporalProperty's time, an int64 too (§ 7.2.3.3)
+        pp += snprintf(pred + pp, sizeof(pred) - pp,
+          "%s{\"$and\":[{\"$ne\":[\"$$kv.v.type\",\"TemporalProperty\"]},{\"$or\":[{\"$eq\":[\"%s\",%s]},{\"$and\":[{\"$isArray\":\"%s\"},{\"$in\":[%s,\"%s\"]}]}]}]}",
+          (i == 0) ? "" : ",", vexpr, lit, vexpr, lit, vexpr);
+      else
+        pp += snprintf(pred + pp, sizeof(pred) - pp,
+          "%s{\"$eq\":[\"%s\",%s]},{\"$and\":[{\"$isArray\":\"%s\"},{\"$in\":[%s,\"%s\"]}]}",
+          (i == 0) ? "" : ",", vexpr, lit, vexpr, lit, vexpr);
 
       if (pp >= (int) sizeof(pred) - 4)
         return false;
@@ -1092,6 +1103,54 @@ static void bsonAppendQTermOne(bson_t* docP, LdQTerm* term)
     // this function). The value lives in the union's ns slot — compare as int64,
     // NEVER as a string (term->value.s aliases the ns bytes as a wild pointer).
     //
+    // A user-defined TemporalProperty keeps its time as an int64 too, and its form beside it ("@form": "Time" for a
+    // time of day, nanoseconds since midnight): an instant (a DateTime, a Date) compares with no time of day, and a
+    // time of day (LdQTerm::timeOfDay, from an unquoted Time) with nothing but one.
+    //
+    char formPath[1024 + 16];
+    snprintf(formPath, sizeof(formPath), "%s.@form", instPath);
+
+    if (term->op == LdQUnequal)
+    {
+      //
+      // Not (a value of this form equal to it): another form, or another time - and the value there
+      //
+      bson_t andArray, existsDoc, existsOp, orDoc, orArray, formDoc, formOp, neDoc, neOp;
+
+      mongocArrayBegin(docP, "$and", 4, &andArray);
+
+      bson_append_document_begin(&andArray, "0", 1, &existsDoc);
+      bson_append_document_begin(&existsDoc, path, -1, &existsOp);
+      bson_append_bool(&existsOp, "$exists", 7, true);
+      bson_append_document_end(&existsDoc, &existsOp);
+      bson_append_document_end(&andArray, &existsDoc);
+
+      bson_append_document_begin(&andArray, "1", 1, &orDoc);
+      mongocArrayBegin(&orDoc, "$or", 3, &orArray);
+      bson_append_document_begin(&orArray, "0", 1, &formDoc);
+      bson_append_document_begin(&formDoc, formPath, -1, &formOp);
+      bson_append_utf8(&formOp, term->timeOfDay ? "$ne" : "$eq", 3, "Time", 4);
+      bson_append_document_end(&formDoc, &formOp);
+      bson_append_document_end(&orArray, &formDoc);
+      bson_append_document_begin(&orArray, "1", 1, &neDoc);
+      bson_append_document_begin(&neDoc, path, -1, &neOp);
+      bson_append_int64(&neOp, "$ne", 3, term->value.ns);
+      bson_append_document_end(&neDoc, &neOp);
+      bson_append_document_end(&orArray, &neDoc);
+      bson_append_array_end(&orDoc, &orArray);
+      bson_append_document_end(&andArray, &orDoc);
+
+      bson_append_array_end(docP, &andArray);
+      return;
+    }
+
+    {
+      bson_t formOp;
+      bson_append_document_begin(docP, formPath, -1, &formOp);
+      bson_append_utf8(&formOp, term->timeOfDay ? "$eq" : "$ne", 3, "Time", 4);
+      bson_append_document_end(docP, &formOp);
+    }
+
     if (term->op == LdQEqual)
     {
       bson_append_int64(docP, path, -1, term->value.ns);
@@ -1305,9 +1364,10 @@ static void bsonAppendQTerm(bson_t* docP, LdQTerm* term)
   }
 
   //
-  // A range of times on a timestamp: two scalar times - lo <= t AND t <= hi for ==, t < lo OR t > hi for !=
+  // A range of times: two scalar times - lo <= t AND t <= hi for ==, t < lo OR t > hi for !=. On a timestamp, and on
+  // any other attribute, where only a time stored as an int64 (a user-defined TemporalProperty's) answers it.
   //
-  if (onTime && (term->valueType == LdQDateRange))
+  if (term->valueType == LdQDateRange)
   {
     LdQTerm endV[2] = { asTime, asTime };
     bool    equal   = (term->op == LdQEqual);
@@ -1320,6 +1380,22 @@ static void bsonAppendQTerm(bson_t* docP, LdQTerm* term)
     endV[1].op        = equal ? LdQLessEq : LdQGreater;
 
     bsonAppendGroup(docP, endV, 2, equal);
+    return;
+  }
+
+  //
+  // An unquoted Time (LdQTerm::timeOfDay): the string it is, or a TemporalProperty's time of day - either half for a
+  // positive operator, both for != (each half's != is "not this, of my kind")
+  //
+  if ((term->timeOfDay == true) && (onTime == false) && (term->valuePathN == 0) && (term->memberLeaf == false))
+  {
+    LdQTerm dayV[2] = { *term, *term };
+
+    dayV[0].timeOfDay = false;
+    dayV[1].valueType = LdQDateTime;
+    dayV[1].value.ns  = term->timeOfDayNs;
+
+    bsonAppendGroup(docP, dayV, 2, term->op == LdQUnequal);
     return;
   }
 

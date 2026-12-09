@@ -42,7 +42,7 @@ coraine/
 | JSON-LD @context | `CONTEXT_HOSTING` |
 | Geo | `GEOQ`, `GEOPROPERTY_ANY` |
 | Security | `AUTH`, `AUTH_OIDC`, `AUTH_METADATA`, `POLICY_API` |
-| Beyond NGSI-LD | `SERVICE_EXECUTION`, `DATA_CHANNELS`, `ASSET_CHANNELS`, `ASSET_CHANNEL_SERVICES`, `CHANNEL_STATUS_IN`, `CHANNEL_CHECKS`, `ADMIN_CONFIG`, `BRIDGE_INVENTORY`, `CHANNEL_WRITE_BACK`, `BRIDGE_HTTP_LISTEN` |
+| Beyond NGSI-LD | `SERVICE_EXECUTION`, `DATA_CHANNELS`, `ASSET_CHANNELS`, `ASSET_CHANNEL_SERVICES`, `CHANNEL_STATUS_IN`, `CHANNEL_CHECKS`, `ADMIN_CONFIG`, `BRIDGE_INVENTORY`, `CHANNEL_WRITE_BACK`, `BRIDGE_HTTP_LISTEN`, `TEMPORAL_PROPERTY` |
 | Protocols | `COR_PROTOCOL`, `TRANSPORTS`, `HA_RUNS`, `SSE` |
 | Operations | `ADMIN_API`, `METRICS`, `HEALTH` |
 | Stores and tools | `MONGOC`, `CORDB`, `TROE_CORDB`, `TROE_TIMESCALE`, `TROE_MONGOC`, `Q_PREFILTER`, `DB_INDEXES`, `MIGRATE` |
@@ -531,6 +531,16 @@ of its own, one event loop on its own thread, every request handed to the plugin
 auth plugin on it. In either HTTP server build - the libmicrohttpd one links corHttp for it, and `GET
 /version` then lists corHttp in `stack`. Off: the slot is NULL, and a plugin that needs a port says so in the
 log. Size: -43,616 bytes (release build, libmicrohttpd - corHttp with it).
+
+#### `TEMPORAL_PROPERTY`
+
+The user-defined TemporalProperty: an Attribute whose value is a time under one of three keys - `dateTimeValue`,
+`dateValue`, `timeValue` - kept as an int64 of nanoseconds, compared as a time by `q` and ordered as one by `orderBy`
+([TemporalProperty](temporal-property.md)). Agreed in ETSI, not in TS 104-175 yet. Off: the broker does not add
+the three keys and the type to the core terms at startup - `"type": "TemporalProperty"` is answered 400 (no
+NGSI-LD Attribute type, as a ServiceDescription without `SERVICE_EXECUTION`), and a concise `{"dateTimeValue": ...}`
+is a Property whose value is that object. Size: +56 bytes on the broker, the plugins equal to 8 bytes - the code
+is in corNgsild, the same in either build (release build, C17, 2026-12-09).
 
 #### `COR_PROTOCOL`
 
