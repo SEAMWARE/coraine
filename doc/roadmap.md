@@ -241,6 +241,10 @@ typically within the subsequent release(s) generated in the next **9 months**:
 -   **The design notes as guides** - Service Execution, the Cor Data Space Connector, the IoT Agents as Service Executors and their measures as DataChannel records: today design notes here, guides of the documentation once their designs settle.
 -   **A CSV bridge, and CKAN beyond `once`** - CSV files as DataChannels, as CKAN resources are; CKAN's `poll` (the dataset's activity stream) and `push` (a webhook) modes. ([more](ideas.md#a-ckan-bridge-and-a-csv-bridge))
 -   **NGSIv2 support** - the NGSIv2 API as an API plugin beside NGSI-LD, on the same stores: a way off Orion (NGSIv2) for deployments that cannot change their clients at once, and the other half of migrating from Orion together with the NGSIv2 reader for `coraine-import`. ([more](ideas.md#transports-as-plugins))
+-   **NGSIv2 `/v2/types` with the attribute types, in a Fiware-ServicePath** - the stores (mongoc, corDB, ramDB)
+    aggregating each entity type's NGSIv2 attribute types (an attribute's `valueType`, else what its JSON value is)
+    within a service path, as one new store call; until then `GET /v2/types` and `/v2/types/{type}` serve
+    `options=values` and `options=noAttrDetail` tenant-wide, and answer 501 to the rest.
 -   **Aligning Bridges and Channels with ETSI** - 2027, after the Athens face-to-face. ([more](ideas.md#aligning-bridges-and-channels-with-etsi))
 -   **haaux** - high-availability cache sync without a shared database. ([more](ideas.md#haaux))
 -   **Scaling out: sharding by tenant, then by entity type** - corDB stays linked into every broker; tenants routed by APISIX on `NGSILD-Tenant`, types by routing coraines over distributed operations - no load balancer of our own. ([more](ideas.md#scaling-out-sharding-by-tenant-and-by-entity-type))
