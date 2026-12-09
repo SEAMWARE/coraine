@@ -1,0 +1,243 @@
+#
+# FILE            q_timestamps_dates.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# q and orderBy on the timestamps - the entity's createdAt, modifiedAt and expiresAt, an attribute's observedAt
+# and expiresAt - which every backend keeps as times:
+#
+#   expiresAt          the entity's and an attribute's, in q like createdAt (an expiresAt that is not there is not
+#                      there: no createdAt stands in for it), and in orderBy like createdAt (none: last)
+#   a Date             a date with no time (2031-01-01, § 7.2.3.2's date) is its first instant, midnight UTC
+#   a range of times   lo..hi of DateTimes or Dates, its ends included; != is outside it
+#
+--NAME--
+q and orderBy on the timestamps: expiresAt, a Date, a range of times
+
+--TAGS--
+entity query q orderBy
+
+--INIT--
+corDbDrop
+coraineStart
+
+--RUN--
+
+echo "01. Create E1 - expiresAt 2030-01-01; promo: expiresAt 2030-06-01, observedAt 2020-05-05T12:00:00Z"
+echo "==================================================================================================="
+payload='{
+  "id": "urn:ngsi-ld:T:E1",
+  "type": "T",
+  "expiresAt": "2030-01-01T00:00:00Z",
+  "promo": { "type": "Property", "value": 1, "expiresAt": "2030-06-01T00:00:00Z", "observedAt": "2020-05-05T12:00:00Z" }
+}'
+corCurl --url /ngsi-ld/v1/entities --payload "$payload"
+echo
+echo
+
+
+echo "02. Create E2 - no expiresAt; promo: observedAt 2021-01-01T00:00:00Z"
+echo "===================================================================="
+payload='{ "id": "urn:ngsi-ld:T:E2", "type": "T", "promo": { "type": "Property", "value": 2, "observedAt": "2021-01-01T00:00:00Z" } }'
+corCurl --url /ngsi-ld/v1/entities --payload "$payload"
+echo
+echo
+
+
+echo "02b. Create E3 - expiresAt 2035-01-01; promo: observedAt 2022-03-03T00:00:00Z"
+echo "================================================================================"
+payload='{ "id": "urn:ngsi-ld:T:E3", "type": "T", "expiresAt": "2035-01-01T00:00:00Z", "promo": { "type": "Property", "value": 3, "observedAt": "2022-03-03T00:00:00Z" } }'
+corCurl --url /ngsi-ld/v1/entities --payload "$payload"
+echo
+echo
+
+
+echo "03. q=expiresAt<2031-01-01T00:00:00Z - E1"
+echo "=========================================="
+corCurl --url '/ngsi-ld/v1/entities?type=T&q=expiresAt<2031-01-01T00:00:00Z' | grep '"id": "urn'
+echo
+echo
+
+
+echo "04. q=expiresAt>2031-01-01 - E3 (a Date: 2031-01-01T00:00:00Z)"
+echo "==============================================================="
+corCurl --url '/ngsi-ld/v1/entities?type=T&q=expiresAt>2031-01-01' | grep '"id": "urn'
+echo
+echo
+
+
+echo "05. q=expiresAt==2029-01-01..2030-01-01 - E1 (the range's ends included)"
+echo "========================================================================"
+corCurl --url '/ngsi-ld/v1/entities?type=T&q=expiresAt==2029-01-01..2030-01-01' | grep '"id": "urn'
+echo
+echo
+
+
+echo "06. q=promo.expiresAt>2030-01-01 - E1"
+echo "====================================="
+corCurl --url '/ngsi-ld/v1/entities?type=T&q=promo.expiresAt>2030-01-01' | grep '"id": "urn'
+echo
+echo
+
+
+echo "07. q=promo.observedAt==2020-05-01..2020-05-06 - E1"
+echo "==================================================="
+corCurl --url '/ngsi-ld/v1/entities?type=T&q=promo.observedAt==2020-05-01..2020-05-06' | grep '"id": "urn'
+echo
+echo
+
+
+echo "08. q=promo.observedAt!=2020-05-01..2020-05-06 - E2 and E3"
+echo "==========================================================="
+corCurl --url '/ngsi-ld/v1/entities?type=T&q=promo.observedAt!=2020-05-01..2020-05-06' | grep '"id": "urn'
+echo
+echo
+
+
+echo "09. q=promo.observedAt<2021-01-01 - E1 (E2's is 2021-01-01's first instant)"
+echo "==========================================================================="
+corCurl --url '/ngsi-ld/v1/entities?type=T&q=promo.observedAt<2021-01-01' | grep '"id": "urn'
+echo
+echo
+
+
+echo "10. q=promo.observedAt>=2021-01-01 - E2 and E3"
+echo "==============================================="
+corCurl --url '/ngsi-ld/v1/entities?type=T&q=promo.observedAt>=2021-01-01' | grep '"id": "urn'
+echo
+echo
+
+
+echo "11. q=createdAt==2000-01-01..2100-01-01 - all three"
+echo "==================================================="
+corCurl --url '/ngsi-ld/v1/entities?type=T&q=createdAt==2000-01-01..2100-01-01' | grep '"id": "urn'
+echo
+echo
+
+
+echo "12. q=modifiedAt!=2000-01-01T00:00:00Z..2100-01-01T00:00:00Z - nothing"
+echo "======================================================================"
+corCurl --url '/ngsi-ld/v1/entities?type=T&q=modifiedAt!=2000-01-01T00:00:00Z..2100-01-01T00:00:00Z' | grep '"id": "urn'
+echo
+echo
+
+
+echo "13. orderBy=expiresAt;desc - E3, E1, then E2 (no expiresAt: last)"
+echo "=================================================================="
+corCurl --url '/ngsi-ld/v1/entities?type=T&local=true&orderBy=expiresAt;desc' | grep '"id": "urn'
+echo
+echo
+
+
+echo "14. orderBy=expiresAt - E1, E3, then E2 (no expiresAt: last, in both directions)"
+echo "================================================================================"
+corCurl --url '/ngsi-ld/v1/entities?type=T&local=true&orderBy=expiresAt' | grep '"id": "urn'
+echo
+echo
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop
+
+
+--EXPECT--
+01. Create E1 - expiresAt 2030-01-01; promo: expiresAt 2030-06-01, observedAt 2020-05-05T12:00:00Z
+===================================================================================================
+HTTP/1.1 201 Created
+Date: REGEX([A-Z][a-z]{2}, [0-3][0-9] [A-Z][a-z]{2} 20[0-9]{2} [0-2][0-9]:[0-5][0-9]:[0-5][0-9] GMT)
+Location: /ngsi-ld/v1/entities/urn:ngsi-ld:T:E1
+Content-Length: 0
+
+
+
+
+02. Create E2 - no expiresAt; promo: observedAt 2021-01-01T00:00:00Z
+====================================================================
+HTTP/1.1 201 Created
+Date: REGEX([A-Z][a-z]{2}, [0-3][0-9] [A-Z][a-z]{2} 20[0-9]{2} [0-2][0-9]:[0-5][0-9]:[0-5][0-9] GMT)
+Location: /ngsi-ld/v1/entities/urn:ngsi-ld:T:E2
+Content-Length: 0
+
+
+
+
+02b. Create E3 - expiresAt 2035-01-01; promo: observedAt 2022-03-03T00:00:00Z
+================================================================================
+HTTP/1.1 201 Created
+Date: REGEX([A-Z][a-z]{2}, [0-3][0-9] [A-Z][a-z]{2} 20[0-9]{2} [0-2][0-9]:[0-5][0-9]:[0-5][0-9] GMT)
+Location: /ngsi-ld/v1/entities/urn:ngsi-ld:T:E3
+Content-Length: 0
+
+
+
+
+03. q=expiresAt<2031-01-01T00:00:00Z - E1
+==========================================
+    "id": "urn:ngsi-ld:T:E1",
+
+
+04. q=expiresAt>2031-01-01 - E3 (a Date: 2031-01-01T00:00:00Z)
+===============================================================
+    "id": "urn:ngsi-ld:T:E3",
+
+
+05. q=expiresAt==2029-01-01..2030-01-01 - E1 (the range's ends included)
+========================================================================
+    "id": "urn:ngsi-ld:T:E1",
+
+
+06. q=promo.expiresAt>2030-01-01 - E1
+=====================================
+    "id": "urn:ngsi-ld:T:E1",
+
+
+07. q=promo.observedAt==2020-05-01..2020-05-06 - E1
+===================================================
+    "id": "urn:ngsi-ld:T:E1",
+
+
+08. q=promo.observedAt!=2020-05-01..2020-05-06 - E2 and E3
+===========================================================
+    "id": "urn:ngsi-ld:T:E2",
+    "id": "urn:ngsi-ld:T:E3",
+
+
+09. q=promo.observedAt<2021-01-01 - E1 (E2's is 2021-01-01's first instant)
+===========================================================================
+    "id": "urn:ngsi-ld:T:E1",
+
+
+10. q=promo.observedAt>=2021-01-01 - E2 and E3
+===============================================
+    "id": "urn:ngsi-ld:T:E2",
+    "id": "urn:ngsi-ld:T:E3",
+
+
+11. q=createdAt==2000-01-01..2100-01-01 - all three
+===================================================
+    "id": "urn:ngsi-ld:T:E1",
+    "id": "urn:ngsi-ld:T:E2",
+    "id": "urn:ngsi-ld:T:E3",
+
+
+12. q=modifiedAt!=2000-01-01T00:00:00Z..2100-01-01T00:00:00Z - nothing
+======================================================================
+
+
+13. orderBy=expiresAt;desc - E3, E1, then E2 (no expiresAt: last)
+==================================================================
+    "id": "urn:ngsi-ld:T:E3",
+    "id": "urn:ngsi-ld:T:E1",
+    "id": "urn:ngsi-ld:T:E2",
+
+
+14. orderBy=expiresAt - E1, E3, then E2 (no expiresAt: last, in both directions)
+================================================================================
+    "id": "urn:ngsi-ld:T:E1",
+    "id": "urn:ngsi-ld:T:E3",
+    "id": "urn:ngsi-ld:T:E2",
+
+
