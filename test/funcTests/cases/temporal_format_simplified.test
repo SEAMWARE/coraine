@@ -1,0 +1,145 @@
+#
+# FILE            temporal_format_simplified.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+# SPDX-License-Identifier: Apache-2.0
+#
+# The Temporal Simplified representation (TS 104-175 § 5.3.2.6) is temporalValues (TS 104-176 § 6.4.3). Asked as
+# format=simplified, format=keyValues or options=keyValues - the entity words - the temporal API gives it: the
+# same answer as format=temporalValues. It used to run the entity simplification over the instances: one value
+# each, no time, under a "dataset" map of duplicate "@none" keys.
+#
+#   E1   speed 55, 56, 57 (observedAt 10:00, 10:01, 10:02), and in dataset urn:ds:1 54 (observedAt 10:00)
+#
+--NAME--
+Temporal API: format=simplified and keyValues are temporalValues
+
+--TAGS--
+troe temporal format
+
+--INIT--
+corDbDrop
+corTroeInit
+coraineStart --troe timescale
+
+--RUN--
+
+O='"observedAt": "2026-01-01T10:0'
+
+echo "01. Create E1 - speed 55, a dataset urn:ds:1 54; then speed 56 and 57"
+echo "====================================================================="
+corCurl --url /ngsi-ld/v1/entities --payload '{ "id": "urn:E:1", "type": "T", "speed": [ { "type": "Property", "value": 55, '"$O"'0:00Z" }, { "type": "Property", "value": 54, "datasetId": "urn:ds:1", '"$O"'0:00Z" } ] }' | grep "^HTTP"
+corCurl --url /ngsi-ld/v1/entities/urn:E:1/attrs -X PATCH --payload '{ "speed": { "type": "Property", "value": 56, '"$O"'1:00Z" } }' | grep "^HTTP"
+corCurl --url /ngsi-ld/v1/entities/urn:E:1/attrs -X PATCH --payload '{ "speed": { "type": "Property", "value": 57, '"$O"'2:00Z" } }' | grep "^HTTP"
+echo
+echo
+
+
+echo "02. GET /temporal/entities/urn:E:1?format=temporalValues - the reference"
+echo "========================================================================"
+corTroeSettle
+corCurl --url '/ngsi-ld/v1/temporal/entities/urn:E:1?format=temporalValues' > /tmp/tfs.ref.$$
+cat /tmp/tfs.ref.$$
+grep -v "^Date:" /tmp/tfs.ref.$$ > /tmp/tfs.ref2.$$
+echo
+echo
+
+
+echo "03. format=simplified, format=keyValues, options=keyValues - each the same as 02"
+echo "================================================================================"
+for p in format=simplified format=keyValues options=keyValues; do
+  corCurl --url "/ngsi-ld/v1/temporal/entities/urn:E:1?$p" | grep -v "^Date:" | diff -q - /tmp/tfs.ref2.$$ > /dev/null && echo "$p: as temporalValues" || echo "$p: DIFFERENT"
+done
+echo
+echo
+
+
+echo "04. A query (GET /temporal/entities, POST /temporal/entityOperations/query): the reference, then simplified as it"
+echo "================================================================================================================="
+corCurl --url '/ngsi-ld/v1/temporal/entities?type=T&timerel=after&timeAt=2000-01-01T00:00:00Z&format=temporalValues' | grep -v "^Date:" > /tmp/tfs.qref.$$
+grep -E '^HTTP|"values"' /tmp/tfs.qref.$$
+corCurl --url '/ngsi-ld/v1/temporal/entities?type=T&timerel=after&timeAt=2000-01-01T00:00:00Z&format=simplified' | grep -v "^Date:" | diff -q - /tmp/tfs.qref.$$ > /dev/null && echo "GET: as temporalValues" || echo "GET: DIFFERENT"
+corCurl --url '/ngsi-ld/v1/temporal/entityOperations/query?format=temporalValues' --payload '{ "type": "Query", "entities": [ { "type": "T" } ], "temporalQ": { "timerel": "after", "timeAt": "2000-01-01T00:00:00Z" } }' | grep -v "^Date:" > /tmp/tfs.pref.$$
+grep -E '^HTTP|"values"' /tmp/tfs.pref.$$
+corCurl --url '/ngsi-ld/v1/temporal/entityOperations/query?format=simplified' --payload '{ "type": "Query", "entities": [ { "type": "T" } ], "temporalQ": { "timerel": "after", "timeAt": "2000-01-01T00:00:00Z" } }' | grep -v "^Date:" | diff -q - /tmp/tfs.pref.$$ > /dev/null && echo "POST: as temporalValues" || echo "POST: DIFFERENT"
+rm -f /tmp/tfs.ref.$$ /tmp/tfs.ref2.$$ /tmp/tfs.qref.$$ /tmp/tfs.pref.$$
+echo
+echo
+
+
+--EXPECT--
+01. Create E1 - speed 55, a dataset urn:ds:1 54; then speed 56 and 57
+=====================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 204 No Content
+HTTP/1.1 204 No Content
+
+
+02. GET /temporal/entities/urn:E:1?format=temporalValues - the reference
+========================================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 485
+
+{
+  "id": "urn:E:1",
+  "speed": [
+    {
+      "type": "Property",
+      "values": [
+        [
+          55,
+          "2026-01-01T10:00:00Z"
+        ],
+        [
+          56,
+          "2026-01-01T10:01:00Z"
+        ],
+        [
+          57,
+          "2026-01-01T10:02:00Z"
+        ]
+      ]
+    },
+    {
+      "datasetId": "urn:ds:1",
+      "type": "Property",
+      "values": [
+        [
+          54,
+          "2026-01-01T10:00:00Z"
+        ]
+      ]
+    }
+  ],
+  "type": "T"
+}
+
+
+
+03. format=simplified, format=keyValues, options=keyValues - each the same as 02
+================================================================================
+format=simplified: as temporalValues
+format=keyValues: as temporalValues
+options=keyValues: as temporalValues
+
+
+04. A query (GET /temporal/entities, POST /temporal/entityOperations/query): the reference, then simplified as it
+=================================================================================================================
+HTTP/1.1 200 OK
+        "values": [
+        "values": [
+GET: as temporalValues
+HTTP/1.1 200 OK
+        "values": [
+        "values": [
+POST: as temporalValues
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop
