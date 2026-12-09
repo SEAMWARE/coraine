@@ -49,7 +49,7 @@ option(COR_FEATURE_AUTH_OIDC       "Enable oidc.so - an OpenID provider's access
 option(COR_FEATURE_AUTH_METADATA   "Enable the resource's metadata (RFC 9728): GET /.well-known/oauth-protected-resource - how a client gets a token the auth plugin takes - and resource_metadata in every 401" ON)
 option(COR_FEATURE_POLICY_API    "Enable the ODRL-PAP's /policy API on a port of its own (--policyApiPort): the policies fdsc.so reads, held by the broker (doc/authorization.md)" ON)
 
-# Group: Beyond NGSI-LD - Service Execution, and what a bridge plugin can do in the broker
+# Group: Beyond NGSI-LD - Service Execution, the user-defined TemporalProperty, and what a bridge plugin can do in the broker
 option(COR_FEATURE_SERVICE_EXECUTION "Enable Service Execution - service registrations, executions, executors (ETSI GR CIM-055)" ON)
 option(COR_FEATURE_DATA_CHANNELS "Enable DataChannels - a bridge endpoint whose samples are records (a CKAN row), each made into entities by its mapping (\"dataChannels\" in --bridgeConfig, GET /ngsi-ld/v1/dataChannels, doc/bridge-channels.md)" ON)
 option(COR_FEATURE_ASSET_CHANNELS "Enable AssetChannels - a bridge endpoint whose data is a model (OPC UA objects, an AAS shell and its submodels), made into a graph of entities by its mapping (\"assetChannels\" in --bridgeConfig, GET /ngsi-ld/v1/assetChannels, doc/asset-channels.md)" ON)
@@ -60,6 +60,7 @@ option(COR_FEATURE_ADMIN_CONFIG "Enable GET /admin/config - every option the bro
 option(COR_FEATURE_BRIDGE_INVENTORY "Enable GET /admin/bridges/{bridge}/inventory (bridge ABI 14) - what a bridge's transport can carry, for a mapping tool (c3's Configure)" ON)
 option(COR_FEATURE_CHANNEL_WRITE_BACK "Enable DataChannel and AssetChannel write-back - channelDirection \"both\": a client's write to an attribute a DataChannel or an AssetChannel maps is published to the bridge first (a record fragment, a node's value), and stored only when the bridge takes it (doc/bridge-channels.md, doc/asset-channels.md)" ON)
 option(COR_FEATURE_BRIDGE_HTTP_LISTEN "Enable BridgeBroker.httpListen (bridge ABI 16) - a port the broker serves for a bridge plugin, where a device is the client (an IoT Agent's southbound port): corHttp, in either HTTP server build" ON)
+option(COR_FEATURE_TEMPORAL_PROPERTY "Enable the user-defined TemporalProperty - an Attribute whose value is a time: dateTime, date or time, stored as an int64 (doc/temporal-property.md)" ON)
 
 # Group: Protocols - the API over something else than HTTP
 #
@@ -100,7 +101,7 @@ option(COR_FEATURE_MIGRATE           "Build coraine-import - a migration stream 
 # coraineFeatures.c reports the build's feature set on --version and /version
 # without fifteen #ifdefs.
 #
-set(COR_FEATURES SUBSCRIPTIONS REGISTRATIONS GEOQ GEOPROPERTY_ANY CONTEXT_HOSTING MONGOC CORDB TROE_CORDB TROE_TIMESCALE TROE_MONGOC ADMIN_API METRICS AUTH POLICY_API COR_PROTOCOL TRANSPORTS HA_RUNS SERVICE_EXECUTION SNAPSHOT_WRITE SNAPSHOT_SUBSCRIPTIONS MIGRATE HEALTH RESPONSE_BUDGET AUTO_ENTITY_MAP CHANNEL_STATUS_IN CHANNEL_CHECKS CHANNEL_WRITE_BACK BRIDGE_INVENTORY BRIDGE_HTTP_LISTEN ADMIN_CONFIG DATA_CHANNELS ASSET_CHANNELS ASSET_CHANNEL_SERVICES ICU_COLLATION TIMEPOINT TEMPORAL_ENTITY_MAP AUTH_OIDC AUTH_METADATA SSE Q_PREFILTER DB_INDEXES PROBES LOG_LINES LOG_TRIM)
+set(COR_FEATURES SUBSCRIPTIONS REGISTRATIONS GEOQ GEOPROPERTY_ANY TEMPORAL_PROPERTY CONTEXT_HOSTING MONGOC CORDB TROE_CORDB TROE_TIMESCALE TROE_MONGOC ADMIN_API METRICS AUTH POLICY_API COR_PROTOCOL TRANSPORTS HA_RUNS SERVICE_EXECUTION SNAPSHOT_WRITE SNAPSHOT_SUBSCRIPTIONS MIGRATE HEALTH RESPONSE_BUDGET AUTO_ENTITY_MAP CHANNEL_STATUS_IN CHANNEL_CHECKS CHANNEL_WRITE_BACK BRIDGE_INVENTORY BRIDGE_HTTP_LISTEN ADMIN_CONFIG DATA_CHANNELS ASSET_CHANNELS ASSET_CHANNEL_SERVICES ICU_COLLATION TIMEPOINT TEMPORAL_ENTITY_MAP AUTH_OIDC AUTH_METADATA SSE Q_PREFILTER DB_INDEXES PROBES LOG_LINES LOG_TRIM)
 #
 # A subscription on a Snapshot is a subscription (SUBSCRIPTIONS), notified by the writes on the
 # snapshot (SNAPSHOT_WRITE) - without either it is off, and reported off.

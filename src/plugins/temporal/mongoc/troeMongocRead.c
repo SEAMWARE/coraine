@@ -31,8 +31,10 @@
 #include "corTree/CorNode.h"                              // CorNode
 #include "corTree/corTreeBuilder.h"                       // corTreeObject, corTreeArray, corTreeString, corTreeChildAdd
 #include "corTree/corTreeClone.h"                         // corTreeClone
+#include "corTree/corTreeLookup.h"                        // corTreeLookup
 
 #include "corRest/CorRestState.h"                         // corRest
+#include "corNgsild/ldTemporalValue.h"                    // ldTemporalFormFromStore, ldTemporalKeyName, ldTemporalValueRender
 #include "corNgsild/CorNgsild.h"                          // corNgsild (sysAttrs, orderBy)
 #include "corNgsild/LdAttrType.h"                         // LdAttr*
 #include "corNgsild/LdGeoRel.h"                           // LdGeoRel, LdGeoNone
@@ -1257,6 +1259,7 @@ static const char* kindToTypeString(int kind)
   case LdAttrListProperty:     return "ListProperty";
   case LdAttrListRelationship: return "ListRelationship";
   case LdAttrJsonProperty:     return "JsonProperty";
+  case LdAttrTemporalProperty: return "TemporalProperty";
   default:                     return "Property";
   }
 }
@@ -1292,6 +1295,19 @@ static CorNode* instanceRender(TroeMongocInst* iP)
   CorNode*    outP = corTreeObject(kaP, NULL);
   const char* vfn  = kindValueFieldName(iP->kind);
   bool        del  = troeMongocOpDeleted(iP);
+  CorNode*    formP = NULL;
+
+  //
+  // A user-defined TemporalProperty: its time an int64, its form ("@form", kept with the sub-attributes) the key
+  // and the text it is rendered as
+  //
+  if ((iP->kind == LdAttrTemporalProperty) && (iP->subAttrsP != NULL))
+    formP = corTreeLookup(iP->subAttrsP, "@form");
+
+  LdTemporalForm form = ldTemporalFormFromStore(formP);
+
+  if (iP->kind == LdAttrTemporalProperty)
+    vfn = ldTemporalKeyName(form);
 
   corTreeChildAdd(outP, corTreeString(kaP, "type", kindToTypeString(iP->kind)));
 
@@ -1317,6 +1333,18 @@ static CorNode* instanceRender(TroeMongocInst* iP)
       vP->value.i = i;
     }
 
+    if ((iP->kind == LdAttrTemporalProperty) && (vP->type == CorInt))
+    {
+      char* text = (char*) corAlloc(kaP, 40);
+
+      if (text != NULL)
+      {
+        ldTemporalValueRender(form, vP->value.i, text);
+        vP->type    = CorString;
+        vP->value.s = text;
+      }
+    }
+
     ldNodeRename(vP, (char*) vfn);
     corTreeChildAdd(outP, vP);
   }
@@ -1338,7 +1366,8 @@ static CorNode* instanceRender(TroeMongocInst* iP)
     while (sP != NULL)                                 // corTreeChildAdd sets ->next: the next one taken first
     {
       CorNode* nextP = sP->next;
-      corTreeChildAdd(outP, sP);
+      if (sP != formP)                                 // the store's, not the attribute's
+        corTreeChildAdd(outP, sP);
       sP = nextP;
     }
   }

@@ -23,6 +23,9 @@ lists below are one line each, linked to it.
 
 Recently built, and documented where it lives:
 
+-   **TemporalProperty** - an Attribute whose value is a time: `dateTimeValue`, `dateValue` or `timeValue`, kept as an int64,
+    compared as a time by `q` (x111 on a time query) and ordered as one by `orderBy`; beyond TS 104-175, agreed
+    in ETSI ([TemporalProperty](temporal-property.md)).
 -   **Geo-queries on any GeoProperty** - `geoproperty=*`: an entity matches when one of its GeoProperties does,
     whatever its name; in queries, subscriptions and registration discovery ([Geo-queries on any GeoProperty](geo-queries.md)).
 -   **String collation without ICU** - `orderBy` on strings in the root order, and `collation=` `sv`,

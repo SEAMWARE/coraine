@@ -49,10 +49,12 @@
 #include "corAlloc/CorAlloc.h"                            // CorAlloc
 
 #include "corRest/CorRestState.h"                           // corRest
+#include "corNgsild/ldTemporalValue.h"                    // ldTemporalValueRender, ldTemporalKeyName, ldTemporalFormFromStore
 #include "corNgsild/LdAttrType.h"                          // LdAttr*
 #include "corNgsild/LdGeoRel.h"                            // LdGeoNear, LdGeoRelType
 #include "corNgsild/CorNgsild.h"                           // corNgsild
 #include "corNgsild/ldTermId.h"                            // ldTermId, CorTerm*
+#include "corNgsild/ldCheckDateTime.h"                     // ldIsoToNanoseconds
 
 #include "troe/TroeDriver.h"                              // TroeQueryFilter, TROE_*
 #include "probe/probe.h"                                 // PROBE_SET
@@ -95,6 +97,7 @@ static const char* kindToTypeString(int kind)
     case LdAttrListProperty:     return "ListProperty";
     case LdAttrListRelationship: return "ListRelationship";
     case LdAttrJsonProperty:     return "JsonProperty";
+    case LdAttrTemporalProperty: return "TemporalProperty";
     default:                     return "Property";
   }
 }
@@ -538,7 +541,8 @@ static int buildEntityTemporalDocLocked(const char* entityId,
     "to_char(observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS observed_at_iso, "
     "op, v_text, v_number, v_bool, v_compound, sub_attrs, "
     "modified_at, observed_at, instance_id, "
-    "to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS created_at_iso";
+    "to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS created_at_iso, "
+    "to_char(v_datetime AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS v_datetime_iso";
 
   // § 6.4.7.3 temporal pagination: the per-attribute page limit N is
   // lastN (descending order) or firstN (ascending) or the configured
@@ -773,6 +777,7 @@ static int buildEntityTemporalDocLocked(const char* entityId,
     // window-function ORDER BY); 13 is instance_id; 14 is created_at_iso.
     const char* instId    = PQgetisnull(aRes, r, 13) ? NULL : PQgetvalue(aRes, r, 13);
     const char* crAtIso   = PQgetisnull(aRes, r, 14) ? NULL : PQgetvalue(aRes, r, 14);
+    const char* vDtIso    = PQgetisnull(aRes, r, 15) ? NULL : PQgetvalue(aRes, r, 15);   // a TemporalProperty's time
 
     CorNode* arr = corTreeLookup(root, attrName);
     if (arr == NULL)
@@ -795,6 +800,11 @@ static int buildEntityTemporalDocLocked(const char* entityId,
     CorNode* inst = corTreeObject(corRest.kallocP, NULL);
     corTreeChildAdd(inst, corTreeString(corRest.kallocP, "type", kindToTypeString(attrKind)));
 
+    CorNode* subsP = NULL;                             // the sub-attributes, parsed once
+
+    if ((subAttrs != NULL) && (subAttrs[0] != 0))
+      subsP = corJsonParse(corJsonP, corAllocStrdup(&corRest.kalloc, subAttrs));
+
     // § 5.3.2.5: a deleted instance keeps the Attribute's type; its
     // value-field carries the NGSI-LD Null. LanguageProperty nulls take the
     // object form {"@none": "urn:ngsi-ld:null"} (§ 5.4.1).
@@ -811,6 +821,18 @@ static int buildEntityTemporalDocLocked(const char* entityId,
       }
       else
         corTreeChildAdd(inst, corTreeString(corRest.kallocP, vfn, "urn:ngsi-ld:null"));
+    }
+    else if ((attrKind == LdAttrTemporalProperty) && (vDtIso != NULL))
+    {
+      //
+      // A user-defined TemporalProperty: its time from v_datetime, rendered as its form ("@form", with the
+      // sub-attributes) under the key of that form; "@form" itself is the store's - left out below
+      //
+      LdTemporalForm form = ldTemporalFormFromStore((subsP != NULL) ? corTreeLookup(subsP, "@form") : NULL);
+      char*          text = (char*) corAlloc(&corRest.kalloc, 40);
+
+      ldTemporalValueRender(form, ldIsoToNanoseconds(vDtIso), text);
+      corTreeChildAdd(inst, corTreeString(corRest.kallocP, ldTemporalKeyName(form), text));
     }
     else
     {
@@ -842,10 +864,8 @@ static int buildEntityTemporalDocLocked(const char* entityId,
     if (instId != NULL)
       corTreeChildAdd(inst, corTreeString(corRest.kallocP, "instanceId", corAllocStrdup(&corRest.kalloc, instId)));
 
-    if (subAttrs != NULL && subAttrs[0] != 0)
     {
-      char* dup = corAllocStrdup(&corRest.kalloc, subAttrs);
-      CorNode* parsed = corJsonParse(corJsonP, dup);
+      CorNode* parsed = subsP;
       if (parsed != NULL && parsed->type == CorObject)
       {
         // corTreeChildAdd sets the added node's ->next to NULL - the next one is taken first
@@ -853,7 +873,8 @@ static int buildEntityTemporalDocLocked(const char* entityId,
         while (sP != NULL)
         {
           CorNode* nextP = sP->next;
-          corTreeChildAdd(inst, sP);
+          if ((sP->name == NULL) || (strcmp(sP->name, "@form") != 0))   // a TemporalProperty's form: the store's
+            corTreeChildAdd(inst, sP);
           sP = nextP;
         }
       }

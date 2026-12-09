@@ -383,6 +383,7 @@ CorNode* troeMongocInstToDbModel(TroeMongocInst* iP, CorAlloc* kaP)
   case LdAttrListProperty:     corTreeChildAdd(instP, corTreeString(kaP, "type", "ListProperty"));     break;
   case LdAttrListRelationship: corTreeChildAdd(instP, corTreeString(kaP, "type", "ListRelationship")); break;
   case LdAttrJsonProperty:     corTreeChildAdd(instP, corTreeString(kaP, "type", "JsonProperty"));     break;
+  case LdAttrTemporalProperty: corTreeChildAdd(instP, corTreeString(kaP, "type", "TemporalProperty")); break;   // "@form": a member
   default:                     corTreeChildAdd(instP, corTreeString(kaP, "type", "Property"));         break;
   }
 
