@@ -170,6 +170,36 @@ bool mongocGeoIndexExists(Tenant* tenantP, const char* geoproperty)
 
 
 
+#if COR_FEATURE_GEOPROPERTY_ANY
+// -----------------------------------------------------------------------------
+//
+// mongocGeoIndexDefaultPaths - see header
+//
+int mongocGeoIndexDefaultPaths(Tenant* tenantP, const char** pathV, int pathMax)
+{
+  MongocGeoCache* cacheP = geoCacheGet(tenantP);
+  int             n      = 0;
+
+  if (cacheP == NULL)
+    return 0;
+
+  pthread_mutex_lock(&cacheP->mutex);
+  for (int ix = 0; (ix < cacheP->count) && (n < pathMax); ix++)
+  {
+    const char* path = cacheP->fieldPaths[ix];
+    int         len  = strlen(path);
+
+    if ((len > (int) sizeof(".@none.value") - 1) && (strcmp(&path[len - (sizeof(".@none.value") - 1)], ".@none.value") == 0))
+      pathV[n++] = path;
+  }
+  pthread_mutex_unlock(&cacheP->mutex);
+
+  return n;
+}
+#endif
+
+
+
 // -----------------------------------------------------------------------------
 //
 // geoIndexCreate - create a 2dsphere index on a specific field path and cache it

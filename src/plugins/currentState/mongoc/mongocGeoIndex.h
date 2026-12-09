@@ -44,6 +44,18 @@ extern bool mongocGeoIndexExists(Tenant* tenantP, const char* geoproperty);
 
 
 
+#if COR_FEATURE_GEOPROPERTY_ANY
+// -----------------------------------------------------------------------------
+//
+// mongocGeoIndexDefaultPaths - the field path ("<attr>.@none.value") of every GeoProperty this database has had,
+// its default instance - what geoproperty=* is on. At most pathMax in pathV; the number given. The strings live as
+// long as the tenant.
+//
+extern int mongocGeoIndexDefaultPaths(Tenant* tenantP, const char** pathV, int pathMax);
+#endif
+
+
+
 // -----------------------------------------------------------------------------
 //
 // mongocGeoIndexEnsure - create the 2dsphere indexes this entity's GeoProperties need

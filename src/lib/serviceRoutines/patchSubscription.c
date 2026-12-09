@@ -34,6 +34,7 @@
 #include "db/DbDriver.h"                             // db, DB_OK, DB_NOT_FOUND
 #include "db/Tenant.h"                               // Tenant, tenantApiName
 
+#include "serviceRoutines/geopropertyAnyRefused.h"   // geopropertyAnyRefused, geoQAnyRefused
 #include "serviceRoutines/subscriptionQExpand.h"   // subscriptionQExpand
 #if COR_FEATURE_AUTH
 #include "auth/auth.h"                               // authSubscriptionOwnerKeep
@@ -108,6 +109,10 @@ bool patchSubscription(void)
   // string is matched once. NULL: nothing to capture from the fragment.
 #if !COR_FEATURE_GEOQ
   if (geoQRefused(fragment))
+    return true;
+#endif
+#if !COR_FEATURE_GEOPROPERTY_ANY
+  if (geoQAnyRefused(fragment))
     return true;
 #endif
 

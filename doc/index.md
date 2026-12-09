@@ -50,6 +50,7 @@ cases, on MongoDB + TimescaleDB and on `corDB` (2026-10-07).
 | see where HTTP/2 and HTTP/3 stand - what they bring, a proxy in front today, what building them takes | [HTTP/2 and HTTP/3](http-versions.md) |
 | ask an entity to do something - services, executions, executors | [Service Execution](service-execution.md) |
 | see an entity, or a query's entities, as they were at a point in time | [Timepoint](timepoint.md) |
+| geo-query any GeoProperty of an entity, not just one named (`geoproperty=*`) | [Geo-queries on any GeoProperty](geo-queries.md) |
 | see where a request runs - inline, as a coroutine, on a worker - and how it waits | [Coroutines](coroutines.md) |
 | read how it got here - designs dropped, regressions found, before and after | the History pages, e.g. [coroutines](history/coroutines.md), [performance](history/performance.md) |
 

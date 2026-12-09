@@ -19,6 +19,7 @@
 #include "corRest/CorRestState.h"                      // corRest
 #include "corNgsild/LdVocab.h"                        // LD_VOCAB_SCOPE, LD_VOCAB_CREATED_AT
 #include "corNgsild/LdGeoRel.h"                      // LdGeoRel, LdGeoRelType
+#include "corNgsild/ldGeopropertyAny.h"              // ldGeopropertyAny
 #include "corNgsild/ldCheckDateTime.h"              // ldIsoToNanoseconds
 #include "currentState/mongoc/mongocArrayBegin.h"    // mongocArrayBegin
 #include "currentState/mongoc/mongocGeoIndex.h"    // mongocGeoIndexExists
@@ -1470,55 +1471,116 @@ static const char* bsonAppendCoordValue(bson_t* arrayP, int* indexP, const char*
 
 
 
+#if COR_FEATURE_GEOPROPERTY_ANY
 // -----------------------------------------------------------------------------
 //
-// bsonAppendGeoFilter - build BSON geo-query filter from DbQueryFilter geo fields
+// bsonAppendCircle - { "$geoWithin": { "$centerSphere": [ [lon,lat], radius ] } } as fieldPath's condition, in docP
 //
-static void bsonAppendGeoFilter(bson_t* filterP, DbQueryFilter* f)
+// The radius in radians, as $centerSphere takes it: metres over MongoDB's earth radius - the one its $near measures
+// with - so a distance means the same in both.
+//
+static void bsonAppendCircle(bson_t* docP, const char* fieldPath, double lon, double lat, double meters, bool negate)
 {
-  if (f->geoRel == NULL || f->geometry == NULL || f->coordinates == NULL)
-    return;
+  bson_t fieldDoc;
+  bson_t notDoc;
+  bson_t withinDoc;
+  bson_t sphereArray;
+  bson_t centerArray;
+  bson_t* opDocP = &fieldDoc;
 
-  char fieldPath[1024];
-  snprintf(fieldPath, sizeof(fieldPath), "%s.@none.value", mongocEscapeDotsInKey(f->geoproperty));
-
-  // Build reference geometry BSON
-  bson_t geometry;
-  bson_init(&geometry);
-  bson_append_utf8(&geometry, "type", 4, f->geometry, -1);
-
-  // Parse coordinates JSON string into BSON array
-  const char* coordStr = f->coordinates;
-  while (*coordStr == ' ') coordStr++;
-
-  if (*coordStr == '[')
-    bsonAppendCoordArray(&geometry, "coordinates", 11, coordStr);
-
-  switch (f->geoRel->rel)
+  bson_append_document_begin(docP, fieldPath, -1, &fieldDoc);
+  if (negate == true)
   {
-  case LdGeoNear:
-  {
-    bson_t fieldDoc;
-    bson_t nearDoc;
-    bson_append_document_begin(filterP, fieldPath, -1, &fieldDoc);
-    bson_append_document_begin(&fieldDoc, "$near", 5, &nearDoc);
-    bson_append_document(&nearDoc, "$geometry", 9, &geometry);
-    if (f->geoRel->maxDistance >= 0)
-      bson_append_double(&nearDoc, "$maxDistance", 12, f->geoRel->maxDistance);
-    if (f->geoRel->minDistance >= 0)
-      bson_append_double(&nearDoc, "$minDistance", 12, f->geoRel->minDistance);
-    bson_append_document_end(&fieldDoc, &nearDoc);
-    bson_append_document_end(filterP, &fieldDoc);
-    break;
+    bson_append_document_begin(&fieldDoc, "$not", 4, &notDoc);
+    opDocP = &notDoc;
   }
 
+  bson_append_document_begin(opDocP, "$geoWithin", 10, &withinDoc);
+  mongocArrayBegin(&withinDoc, "$centerSphere", 13, &sphereArray);
+  mongocArrayBegin(&sphereArray, "0", 1, &centerArray);
+  bson_append_double(&centerArray, "0", 1, lon);
+  bson_append_double(&centerArray, "1", 1, lat);
+  bson_append_array_end(&sphereArray, &centerArray);
+  bson_append_double(&sphereArray, "1", 1, meters / 6378100.0);
+  bson_append_array_end(&withinDoc, &sphereArray);
+  bson_append_document_end(opDocP, &withinDoc);
+
+  if (negate == true)
+  {
+    bson_append_document_end(&fieldDoc, &notDoc);
+    bson_append_bool(&fieldDoc, "$exists", 7, true);   // $not matches a missing field too
+  }
+
+  bson_append_document_end(docP, &fieldDoc);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// bsonAppendNearCircles - near as circles, for geoproperty=*: $near cannot sit in an $or (nor can $geoNear, the
+// pipeline's first stage, be more than one), so maxDistance is "within a circle of that radius" - § 7.2.4's
+// "within the buffer" - and minDistance "not within one". Exact for Point values; a line or polygon partly inside
+// the circle matches minDistance, where § 7.2.4 asks it to be disjoint from the buffer. The reference is a
+// Point - [lon,lat].
+//
+static void bsonAppendNearCircles(bson_t* docP, const char* fieldPath, DbQueryFilter* f)
+{
+  const char* p = f->coordinates;
+  char*       end;
+
+  while ((*p == ' ') || (*p == '['))
+    ++p;
+
+  double lon = strtod(p, &end);
+
+  p = end;
+  while ((*p == ' ') || (*p == ','))
+    ++p;
+
+  double lat = strtod(p, NULL);
+
+  if ((f->geoRel->maxDistance >= 0) && (f->geoRel->minDistance >= 0))
+  {
+    bson_t andArray;
+    bson_t elem;
+
+    mongocArrayBegin(docP, "$and", 4, &andArray);
+    bson_append_document_begin(&andArray, "0", 1, &elem);
+    bsonAppendCircle(&elem, fieldPath, lon, lat, f->geoRel->maxDistance, false);
+    bson_append_document_end(&andArray, &elem);
+    bson_append_document_begin(&andArray, "1", 1, &elem);
+    bsonAppendCircle(&elem, fieldPath, lon, lat, f->geoRel->minDistance, true);
+    bson_append_document_end(&andArray, &elem);
+    bson_append_array_end(docP, &andArray);
+  }
+  else if (f->geoRel->maxDistance >= 0)
+    bsonAppendCircle(docP, fieldPath, lon, lat, f->geoRel->maxDistance, false);
+  else
+    bsonAppendCircle(docP, fieldPath, lon, lat, f->geoRel->minDistance, true);
+}
+#endif
+
+
+
+// -----------------------------------------------------------------------------
+//
+// bsonAppendGeoClause - the geo-query on ONE field path (a GeoProperty's default instance), in filterP
+//
+// near is not here: one GeoProperty's near is the $geoNear pipeline's (mongocEntityQuery), geoproperty=*'s is
+// bsonAppendNearCircles.
+//
+static void bsonAppendGeoClause(bson_t* filterP, const char* fieldPath, DbQueryFilter* f, bson_t* geometryP)
+{
+  switch (f->geoRel->rel)
+  {
   case LdGeoWithin:
   {
     bson_t fieldDoc;
     bson_t withinDoc;
     bson_append_document_begin(filterP, fieldPath, -1, &fieldDoc);
     bson_append_document_begin(&fieldDoc, "$geoWithin", 10, &withinDoc);
-    bson_append_document(&withinDoc, "$geometry", 9, &geometry);
+    bson_append_document(&withinDoc, "$geometry", 9, geometryP);
     bson_append_document_end(&fieldDoc, &withinDoc);
     bson_append_document_end(filterP, &fieldDoc);
     break;
@@ -1530,7 +1592,7 @@ static void bsonAppendGeoFilter(bson_t* filterP, DbQueryFilter* f)
     bson_t intersectsDoc;
     bson_append_document_begin(filterP, fieldPath, -1, &fieldDoc);
     bson_append_document_begin(&fieldDoc, "$geoIntersects", 14, &intersectsDoc);
-    bson_append_document(&intersectsDoc, "$geometry", 9, &geometry);
+    bson_append_document(&intersectsDoc, "$geometry", 9, geometryP);
     bson_append_document_end(&fieldDoc, &intersectsDoc);
     bson_append_document_end(filterP, &fieldDoc);
     break;
@@ -1562,7 +1624,7 @@ static void bsonAppendGeoFilter(bson_t* filterP, DbQueryFilter* f)
     bson_t intersectsDoc;
     bson_append_document_begin(filterP, fieldPath, -1, &fieldDoc);
     bson_append_document_begin(&fieldDoc, "$geoIntersects", 14, &intersectsDoc);
-    bson_append_document(&intersectsDoc, "$geometry", 9, &geometry);
+    bson_append_document(&intersectsDoc, "$geometry", 9, geometryP);
     bson_append_document_end(&fieldDoc, &intersectsDoc);
     bson_append_document_end(filterP, &fieldDoc);
 
@@ -1574,7 +1636,7 @@ static void bsonAppendGeoFilter(bson_t* filterP, DbQueryFilter* f)
     bson_append_document_begin(&norArray, "0", 1, &norElem);
     bson_append_document_begin(&norElem, fieldPath, -1, &norField);
     bson_append_document_begin(&norField, "$geoWithin", 10, &withinDoc);
-    bson_append_document(&withinDoc, "$geometry", 9, &geometry);
+    bson_append_document(&withinDoc, "$geometry", 9, geometryP);
     bson_append_document_end(&norField, &withinDoc);
     bson_append_document_end(&norElem, &norField);
     bson_append_document_end(&norArray, &norElem);
@@ -1596,7 +1658,7 @@ static void bsonAppendGeoFilter(bson_t* filterP, DbQueryFilter* f)
     bson_append_document_begin(filterP, fieldPath, -1, &fieldDoc);
     bson_append_document_begin(&fieldDoc, "$not", 4, &notDoc);
     bson_append_document_begin(&notDoc, "$geoIntersects", 14, &intersectsDoc);
-    bson_append_document(&intersectsDoc, "$geometry", 9, &geometry);
+    bson_append_document(&intersectsDoc, "$geometry", 9, geometryP);
     bson_append_document_end(&notDoc, &intersectsDoc);
     bson_append_document_end(&fieldDoc, &notDoc);
     bson_append_bool(&fieldDoc, "$exists", 7, true);
@@ -1613,7 +1675,7 @@ static void bsonAppendGeoFilter(bson_t* filterP, DbQueryFilter* f)
     // same geometry but a different document, so it is missed here. Mongo has
     // no geometric-equality operator; geoMatch.c uses GEOSEquals and is exact.
     //
-    bson_append_document(filterP, fieldPath, -1, &geometry);
+    bson_append_document(filterP, fieldPath, -1, geometryP);
     break;
   }
 
@@ -1631,15 +1693,78 @@ static void bsonAppendGeoFilter(bson_t* filterP, DbQueryFilter* f)
     bson_t intersectsDoc;
     bson_append_document_begin(filterP, fieldPath, -1, &fieldDoc);
     bson_append_document_begin(&fieldDoc, "$geoIntersects", 14, &intersectsDoc);
-    bson_append_document(&intersectsDoc, "$geometry", 9, &geometry);
+    bson_append_document(&intersectsDoc, "$geometry", 9, geometryP);
     bson_append_document_end(&fieldDoc, &intersectsDoc);
     bson_append_document_end(filterP, &fieldDoc);
     break;
   }
 
+  case LdGeoNear:
   case LdGeoNone:
     break;
   }
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// bsonAppendGeoFilter - build BSON geo-query filter from DbQueryFilter geo fields
+//
+// geoproperty=* (COR_FEATURE_GEOPROPERTY_ANY): an $or of the clause on every GeoProperty the database has had
+// (mongocGeoIndexDefaultPaths), near included, as circles. Otherwise the clause on the one named.
+//
+static void bsonAppendGeoFilter(bson_t* filterP, DbQueryFilter* f, Tenant* tenantP)
+{
+  if (f->geoRel == NULL || f->geometry == NULL || f->coordinates == NULL)
+    return;
+
+  // Build reference geometry BSON
+  bson_t geometry;
+  bson_init(&geometry);
+  bson_append_utf8(&geometry, "type", 4, f->geometry, -1);
+
+  // Parse coordinates JSON string into BSON array
+  const char* coordStr = f->coordinates;
+  while (*coordStr == ' ') coordStr++;
+
+  if (*coordStr == '[')
+    bsonAppendCoordArray(&geometry, "coordinates", 11, coordStr);
+
+#if COR_FEATURE_GEOPROPERTY_ANY
+  if (ldGeopropertyAny(f->geoproperty) == true)
+  {
+    const char* pathV[512];
+    int         paths = mongocGeoIndexDefaultPaths(tenantP, pathV, 512);
+    bson_t      orArray;
+
+    mongocArrayBegin(filterP, "$or", 3, &orArray);
+    for (int ix = 0; ix < paths; ix++)
+    {
+      char   key[16];
+      int    keyLen = snprintf(key, sizeof(key), "%d", ix);
+      bson_t elem;
+
+      bson_append_document_begin(&orArray, key, keyLen, &elem);
+      if (f->geoRel->rel == LdGeoNear)
+        bsonAppendNearCircles(&elem, pathV[ix], f);
+      else
+        bsonAppendGeoClause(&elem, pathV[ix], f, &geometry);
+      bson_append_document_end(&orArray, &elem);
+    }
+    bson_append_array_end(filterP, &orArray);
+
+    bson_destroy(&geometry);
+    return;
+  }
+#else
+  (void) tenantP;
+#endif
+
+  char fieldPath[1024];
+  snprintf(fieldPath, sizeof(fieldPath), "%s.@none.value", mongocEscapeDotsInKey(f->geoproperty));
+
+  bsonAppendGeoClause(filterP, fieldPath, f, &geometry);
 
   bson_destroy(&geometry);
 }
@@ -1729,7 +1854,18 @@ int mongocEntityQuery(Tenant* tenantP, DbQueryFilter* filterP, CorNode** arrayPP
   //
   if ((filterP != NULL) && (filterP->geoRel != NULL) && (filterP->geoproperty != NULL))
   {
+#if COR_FEATURE_GEOPROPERTY_ANY
+    const char* pathV[1];
+
+    if ((ldGeopropertyAny(filterP->geoproperty) == true) && (mongocGeoIndexDefaultPaths(tenantP, pathV, 1) == 0))
+    {
+      *arrayPP = corTreeArray(corRest.kallocP, NULL);   // no GeoProperty in this database: nothing can match
+      return DB_OK;
+    }
+    else if ((ldGeopropertyAny(filterP->geoproperty) == false) && (mongocGeoIndexExists(tenantP, filterP->geoproperty) == false))
+#else
     if (mongocGeoIndexExists(tenantP, filterP->geoproperty) == false)
+#endif
     {
       //
       // A failed index BUILD lands here too (geoIndexCreate caches only on success), and there
@@ -1752,6 +1888,12 @@ int mongocEntityQuery(Tenant* tenantP, DbQueryFilter* filterP, CorNode** arrayPP
   //
   bson_t filter;
   bson_init(&filter);
+
+#if COR_FEATURE_GEOPROPERTY_ANY
+  bool geoAny = (filterP != NULL) && (filterP->geoRel != NULL) && (ldGeopropertyAny(filterP->geoproperty) == true);   // no $geoNear: an $or
+#else
+  bool geoAny = false;
+#endif
 
   if (filterP != NULL)
   {
@@ -1817,10 +1959,10 @@ int mongocEntityQuery(Tenant* tenantP, DbQueryFilter* filterP, CorNode** arrayPP
     if (filterP->qExpr != NULL)
       bsonAppendQFilter(&filter, filterP->qExpr);
 
-    // For georel=near, the $geoNear aggregation stage handles the geo filter.
-    // For other geo relations, add the filter to the find() query.
-    if (filterP->geoRel != NULL && filterP->geoRel->rel != LdGeoNear)
-      bsonAppendGeoFilter(&filter, filterP);
+    // For georel=near, the $geoNear aggregation stage handles the geo filter (but geoproperty=*'s near, circles in
+    // an $or). For other geo relations, add the filter to the find() query.
+    if (filterP->geoRel != NULL && (filterP->geoRel->rel != LdGeoNear || geoAny == true))
+      bsonAppendGeoFilter(&filter, filterP, tenantP);
   }
 
   //
@@ -1886,7 +2028,7 @@ int mongocEntityQuery(Tenant* tenantP, DbQueryFilter* filterP, CorNode** arrayPP
   // pipeline instead. All other geo predicates ($geoIntersects /
   // $geoWithin / etc.) work fine inside count_documents.
   //
-  bool useGeoNearForCount = (filterP != NULL && filterP->geoRel != NULL && filterP->geoRel->rel == LdGeoNear);
+  bool useGeoNearForCount = (filterP != NULL && filterP->geoRel != NULL && filterP->geoRel->rel == LdGeoNear && geoAny == false);
 
   if (filterP != NULL && filterP->count)
   {
@@ -2022,7 +2164,7 @@ int mongocEntityQuery(Tenant* tenantP, DbQueryFilter* filterP, CorNode** arrayPP
   // is unpaged (getEntities.c: the broker orders and paginates), so every match comes in.
   //
   bool distPoint    = (filterP != NULL) && ((filterP->distGeometry == NULL) || (strcmp(filterP->distGeometry, "Point") == 0));
-  bool useGeoNear   = (filterP != NULL && filterP->geoRel != NULL && filterP->geoRel->rel == LdGeoNear);
+  bool useGeoNear   = (filterP != NULL && filterP->geoRel != NULL && filterP->geoRel->rel == LdGeoNear && geoAny == false);
   bool useDistSort  = (filterP != NULL && filterP->geoRel == NULL && filterP->distGeoproperty != NULL && distPoint);
   bool distInPlugin = (filterP != NULL && filterP->distGeoproperty != NULL && useDistSort == false);
 

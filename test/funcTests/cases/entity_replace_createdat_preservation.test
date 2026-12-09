@@ -16,6 +16,9 @@
 # "speed"; entityTs anchors on the root (2-space) indent to capture the ENTITY
 # timestamp, not an attribute's (which gets a fresh createdAt on Replace).
 #
+# The leak check anchors on the client's value ("1999-..."): a system stamp has microseconds, and one like
+# "...03.019993Z" holds "1999" too.
+#
 --NAME--
 Replace Entity (PUT) preserves entity-level createdAt, drops client timestamps (§ 5.2.4 / § 6.5.3.3)
 
@@ -54,7 +57,7 @@ corCurl --url '/ngsi-ld/v1/entities/urn:V1?sysAttrs=true' > /tmp/repl_cat_initia
 ENTITY_CREATED=$(entityTs createdAt /tmp/repl_cat_initial.txt)
 echo "entity.createdAt captured: $([ -n "$ENTITY_CREATED" ] && echo OK || echo FAIL)"
 case "$ENTITY_CREATED" in
-  *1999*) echo "client createdAt dropped: FAIL (1999 leaked through)" ;;
+  1999-*) echo "client createdAt dropped: FAIL (1999 leaked through)" ;;
   *)      echo "client createdAt dropped: OK" ;;
 esac
 echo

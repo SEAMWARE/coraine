@@ -23,6 +23,8 @@ lists below are one line each, linked to it.
 
 Recently built, and documented where it lives:
 
+-   **Geo-queries on any GeoProperty** - `geoproperty=*`: an entity matches when one of its GeoProperties does,
+    whatever its name; in queries, subscriptions and registration discovery ([Geo-queries on any GeoProperty](geo-queries.md)).
 -   **String collation without ICU** - `orderBy` on strings in the root order, and `collation=` `sv`,
     `de-u-co-phonebk`, `-u-kn`, with no libicu (39.2 MiB) ([Building - details](building-details.md)).
 -   **An NGSI-LD plugin for APISIX** - `ngsild-pep`
@@ -242,6 +244,7 @@ typically within the subsequent release(s) generated in the next **9 months**:
 -   **HA peer push** - with a shared database, the broker that changes a subscription, registration or @context pushes the change to the other brokers itself (cor://) and answers the client once they have it - the window in which an update reaching another broker misses a notification shrinks from the change stream's ~50 ms to a LAN round trip. The cluster's members in a collection of the shared database. ([more](ideas.md#ha-peer-push-over-a-shared-database))
 -   **Bridges and Channels over the API** - create, update, delete, persisted. ([more](ideas.md#bridges-and-channels-over-the-api))
 -   **One compound geo index** - one index for every GeoProperty, both variants prototyped and measured.
+-   **`geoproperty=*` on the temporal API** - a temporal query on any GeoProperty, as an entity query has it ([geo-queries](geo-queries.md)); a temporal query answers 400 to it today. Each history store (corDB, timescale, mongoc) finds an entity's GeoProperty instances by name.
 -   **Hot and cold entity segments** - the entities written often apart from the rest (a design note first).
 -   **Our own @context server** - the JSON-LD context hosting API (`/jsonldContexts`) as a small C server on our own libraries, native on every architecture; it replaces the Java `wistefan/context-server` (amd64 only) in the tests and CI, and can host the contexts a deployment publishes.
 -   **HTTP/2** - in corHttp, the builtin server, with TLS and ALPN: a browser's many requests and
