@@ -17,7 +17,8 @@
 #   4. start coraine on each migrated store and GET everything back through the API; the two must
 #      answer the same, and as orionldE2E.expected says
 #
-# Needs: a MongoDB and a PostgreSQL with PostGIS (the ones the functests use), mongosh, psql, and
+# Needs: a MongoDB and a PostgreSQL with PostGIS (the ones the functests use: COR_MONGO_HOST/PORT,
+# COR_TROE_HOST/PORT/USER, PGPASSWORD), mongosh, psql, and
 # a python with pymongo and psycopg (3 or 2) - PYTHON=/path/to/python if it is not python3.
 #
 # Every database it creates is named migtest*, and only those are dropped. --keep leaves them.
@@ -27,12 +28,14 @@
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../../.." && pwd)
 PYTHON=${PYTHON:-python3}
-BROKER=${BROKER_BIN:-coraine}
+CORAINE=${BROKER_BIN:-coraine}
 IMPORTER=${IMPORT_BIN:-coraine-import}
 PORT=${MIGTEST_PORT:-19830}
 PGHOST=${COR_TROE_HOST:-localhost}
 PGUSER=${COR_TROE_USER:-postgres}
+PGPORT=${COR_TROE_PORT:-5432}
 MONGO=${COR_MONGO_HOST:-localhost}
+MONGO_PORT=${COR_MONGO_PORT:-27017}
 FIXTURE=$ROOT/test/funcTests/fixtures/migrate/orionld-stream.ndjson
 EXPECTED=$HERE/orionldE2E.expected
 W=$(mktemp -d /tmp/migtest-e2e.XXXXXX)
@@ -50,13 +53,13 @@ done
 PGPWD=""
 [ -n "$PGPASSWORD" ] && PGPWD="--troePwd $PGPASSWORD"
 
-psqlDo() { psql -q -h "$PGHOST" -U "$PGUSER" -v ON_ERROR_STOP=1 "$@"; }
+psqlDo() { psql -q -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -v ON_ERROR_STOP=1 "$@"; }
 
 dropAll() {
-  mongosh --quiet --host "$MONGO" --eval '
+  mongosh --quiet --host "$MONGO" --port "$MONGO_PORT" --eval '
     for (const d of db.adminCommand({ listDatabases: 1 }).databases)
       if (d.name.startsWith("migtest")) db.getSiblingDB(d.name).dropDatabase();' > /dev/null
-  for d in $(psql -h "$PGHOST" -U "$PGUSER" -tAc "SELECT datname FROM pg_database WHERE datname LIKE 'migtest%'" postgres); do
+  for d in $(psql -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -tAc "SELECT datname FROM pg_database WHERE datname LIKE 'migtest%'" postgres); do
     psqlDo -c "DROP DATABASE IF EXISTS \"$d\"" postgres
   done
 }
@@ -75,7 +78,7 @@ fail() { echo "FAIL: $*"; exit 1; }
 
 
 echo "1. fabricate the Orion-LD database"
-mongosh --quiet --host "$MONGO" "$HERE/orionldFabricate.js" || fail "mongosh"
+mongosh --quiet --host "$MONGO" --port "$MONGO_PORT" "$HERE/orionldFabricate.js" || fail "mongosh"
 for t in default t1; do
   db=migtestorion; [ $t != default ] && db=migtestorion_$t
   psqlDo -c "DROP DATABASE IF EXISTS $db" -c "CREATE DATABASE $db" postgres || fail "create $db"
@@ -84,9 +87,9 @@ done
 
 
 echo "2. read it (orionldExport.py)"
-CONN="host=$PGHOST user=$PGUSER"
+CONN="host=$PGHOST port=$PGPORT user=$PGUSER"
 [ -n "$PGPASSWORD" ] && CONN="$CONN password=$PGPASSWORD"
-$PYTHON "$ROOT/tools/migrate/orionldExport.py" --mongo "mongodb://$MONGO:27017" --db migtestorion --troe "$CONN" --out "$W/stream.ndjson" || fail "orionldExport.py"
+$PYTHON "$ROOT/tools/migrate/orionldExport.py" --mongo "mongodb://$MONGO:$MONGO_PORT" --db migtestorion --troe "$CONN" --out "$W/stream.ndjson" || fail "orionldExport.py"
 
 if [ $UPDATE == 1 ]; then
   mkdir -p "$(dirname "$FIXTURE")"
@@ -101,14 +104,14 @@ echo "3/4. import it - corDB and mongoc, both with timescale - and read it back"
 for store in corDB mongoc; do
   case $store in
     corDB)  DBARGS="-db corDB --dbDir $W/cordb" ;;
-    mongoc) DBARGS="-db mongoc --dbHost $MONGO --dbName migtest-cor --globalDb migtest-coraine" ;;
+    mongoc) DBARGS="-db mongoc --dbHost $MONGO --dbPort $MONGO_PORT --dbName migtest-cor --globalDb migtest-coraine" ;;
   esac
-  TROEARGS="--troe timescale --troeHost $PGHOST --troeUser $PGUSER $PGPWD --troeName migtest_$store"
+  TROEARGS="--troe timescale --troeHost $PGHOST --troePort $PGPORT --troeUser $PGUSER $PGPWD --troeName migtest_$store"
 
   $IMPORTER $DBARGS $TROEARGS --file "$W/stream.ndjson" 2> "$W/import-$store.out" > "$W/import-$store.log" || { cat "$W/import-$store.out"; fail "import into $store"; }
   sed 's/^/   /' "$W/import-$store.out"
 
-  $BROKER -p $PORT -pp 2 $DBARGS $TROEARGS > "$W/broker-$store.log" 2>&1 &
+  $CORAINE -p $PORT -pp 2 $DBARGS $TROEARGS > "$W/broker-$store.log" 2>&1 &
   echo $! > "$W/broker.pid"
   for i in $(seq 1 50); do curl -s -o /dev/null "http://localhost:$PORT/ngsi-ld/v1/types" && break; sleep 0.1; done
 
