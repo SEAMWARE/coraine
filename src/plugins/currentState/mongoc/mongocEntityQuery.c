@@ -22,6 +22,7 @@
 #include "corNgsild/LdGeoRel.h"                      // LdGeoRel, LdGeoRelType
 #include "corNgsild/ldGeopropertyAny.h"              // ldGeopropertyAny
 #include "corNgsild/ldCheckDateTime.h"              // ldIsoToNanoseconds
+#include "corNgsild/ldTemporalValue.h"              // ldTemporalValueParse, LdTemporalTime
 #include "currentState/mongoc/mongocArrayBegin.h"    // mongocArrayBegin
 #include "currentState/mongoc/mongocGeoIndex.h"    // mongocGeoIndexExists
 #include "corNgsild/LdQ.h"                           // LdQNode, LdQTermNode, ...
@@ -1400,6 +1401,65 @@ static void bsonAppendQTerm(bson_t* docP, LdQTerm* term)
 
     bsonAppendGroup(docP, dayV, 2, term->op == LdQUnequal);
     return;
+  }
+
+  //
+  // A list with a Time in it (quoted or not): each item a term of its own - the value it is, and, a quoted Date or
+  // DateTime, the time too; a Time, a TemporalProperty's time of day too - any of them for ==, all for !=
+  //
+  if (isList && (onTime == false) && (term->valuePathN == 0) && (term->memberLeaf == false))
+  {
+    int     count = term->value.list.count;
+    int64_t dayNs;
+    bool    withTime = false;
+
+    for (int ix = 0; (ix < count) && (withTime == false); ix++)
+      withTime = (term->value.list.itemTypeV[ix] == LdQString) && ldTemporalValueParse(LdTemporalTime, term->value.list.values[ix], &dayNs);
+
+    if (withTime == true)
+    {
+      LdQTerm itemV[2 * count];
+      int     itemN = 0;
+
+      for (int ix = 0; ix < count; ix++)
+      {
+        const char*  item = term->value.list.values[ix];
+        LdQValueType type = term->value.list.itemTypeV[ix];
+        LdQTerm*     tP   = &itemV[itemN++];
+
+        *tP            = asTime;
+        tP->timeOfDay  = false;
+        tP->valueType  = type;
+
+        if      (type == LdQNumber)    tP->value.n  = strtod(item, NULL);
+        else if (type == LdQBool)      tP->value.b  = (strcmp(item, "true") == 0);
+        else if (type == LdQDateTime)  tP->value.ns = ldIsoToNanoseconds(item);
+        else
+        {
+          tP->value.s = (char*) item;
+
+          if (quotedList && term->value.list.quotedTimeV[ix])
+          {
+            tP            = &itemV[itemN++];
+            *tP           = asTime;
+            tP->timeOfDay = false;
+            tP->valueType = LdQDateTime;
+            tP->value.ns  = ldIsoToNanoseconds(item);
+          }
+          else if (ldTemporalValueParse(LdTemporalTime, item, &dayNs) == true)
+          {
+            tP            = &itemV[itemN++];
+            *tP           = asTime;
+            tP->timeOfDay = true;
+            tP->valueType = LdQDateTime;
+            tP->value.ns  = dayNs;
+          }
+        }
+      }
+
+      bsonAppendGroup(docP, itemV, itemN, term->op == LdQUnequal);
+      return;
+    }
   }
 
   if ((term->quotedTime == false) && (quotedList == false))
