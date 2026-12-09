@@ -1318,6 +1318,16 @@ static bool temporalQuery(bool mapCreate)
     return true;
 
   //
+  // Several EntitySelectors (a POST Query, § 5.2.6.6.3): the history stores do not match them yet - a 501 rather than
+  // the entities of their types in OR
+  //
+  if (corNgsild.selectorCount > 0)
+  {
+    ldError(501, LD_ERROR_OP_NOT_SUPPORTED, "Not Implemented", "a temporal query of several EntitySelectors is not implemented yet");
+    return true;
+  }
+
+  //
   // § 11.3.3.4: "If projection attributes or filter conditions indicate the use
   // of Linked Entity retrieval, an error of type BadRequestData shall be
   // raised." Same reason as the single-entity temporal retrieval: a `{...}`

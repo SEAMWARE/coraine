@@ -53,6 +53,7 @@
 #include "corAlloc/corAlloc.h"                    // corAlloc
 #include "corAlloc/corAllocStrdup.h"              // corAllocStrdup
 #include "corNgsild/LdSnapshotCache.h"                // ldSnapshotCacheDestroyHookSet, ldSnapshotRequestRelease
+#include "corNgsild/ldQueryBody.h"                    // ldEntitySelectorsRequestRelease
 #include "corNgsild/ldEntityMap.h"                    // ldEntityMapRequestRelease, ldEntityMapMaxBytes
 #include "corNgsild/corNgsild.h"                    // ldInit, CORNGSILD_VERSION, ldParamsInit
 #include "corNgsild/ldUrlWildcardCheck.h"          // ldUrlWildcardCheck
@@ -1552,6 +1553,7 @@ static void brokerPostResponseHook(void)
   ldSubEntityTypeExprsRelease();   // free the per-request subscription type-expr scratch
   ldSnapshotRequestRelease();      // the Snapshot a read was routed to (NGSILD-Snapshot), pinned till now
   ldEntityMapRequestRelease();     // the EntityMap the request created or paged, pinned till now
+  ldEntitySelectorsRequestRelease();  // a POST Query's EntitySelectors: their compiled idPatterns
 #if COR_FEATURE_AUTH
   authRelease();                   // the sender's identity back to the auth plugin
 #endif

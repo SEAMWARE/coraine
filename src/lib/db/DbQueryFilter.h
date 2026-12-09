@@ -16,6 +16,7 @@
 #include "corNgsild/LdQ.h"                               // LdQNode
 #include "corNgsild/LdScopeExpr.h"                        // LdScopeExpr
 #include "corNgsild/LdTypeExpr.h"                         // LdTypeExpr
+#include "corNgsild/LdEntitySelector.h"                   // LdEntitySelector
 
 
 
@@ -148,6 +149,20 @@ typedef struct DbQueryFilter
   // geometry's coordinates does not parse as: every entity then lacks a distance.
   //
   char*   distGeometry;
+
+  //
+  // selectorV - a query of several EntitySelectors (TS 104-175 § 5.2.6.6.3, corNgsild/LdEntitySelector.h): an entity
+  // matches when ONE of them matches it - its id (or, without ids, its idPattern) and its type selection - beside
+  // the filters above. With selectors, idV and idPattern are NULL and typeV / typeExpr are the selectors' types in
+  // OR (the set the selectors narrow - which entity lists a store may walk); selectorCount 0: none.
+  //
+  // The idPatterns come compiled (LdEntitySelector.idRe): ldEntityMatchSelectors matches with them.
+  //
+  // LAST in the struct, as the fields before it: a plugin built against an older header has the same layout up to
+  // here.
+  //
+  LdEntitySelector* selectorV;
+  int               selectorCount;
 } DbQueryFilter;
 
 

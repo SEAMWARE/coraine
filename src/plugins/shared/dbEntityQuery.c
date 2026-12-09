@@ -24,7 +24,7 @@
 #include "corNgsild/LdQ.h"                                 // LdQNode
 #include "corNgsild/LdVocab.h"                             // LD_VOCAB_SCOPE
 #include "corNgsild/LdGeoRel.h"                            // LdGeoRel, LdGeoNear
-#include "corNgsild/ldEntityMatch.h"                       // ldEntityMatchType, ldEntityMatchScope, ldEntityMatchQ
+#include "corNgsild/ldEntityMatch.h"                       // ldEntityMatchType, ldEntityMatchScope, ldEntityMatchQ, ldEntityMatchSelectors
 
 #include "db/DbDriver.h"                                   // DB_OK, DB_ERR
 #include "db/DbQueryFilter.h"                              // DbQueryFilter
@@ -169,6 +169,12 @@ bool dbEntityQueryMatch(DbEntityQueryMatcher* mP, CorNode* eP, double* distP)
     if ((entityId == NULL) || (mP->idReOk == false) || (regexec(&mP->idRe, entityId, 0, NULL, 0) != 0))
       return false;
   }
+
+  //
+  // Several EntitySelectors (a POST Query): one of them matches - their idPatterns come compiled
+  //
+  if ((filterP->selectorCount > 0) && (ldEntityMatchSelectors(entityId, corTreeLookup(eP, "type"), filterP->selectorV, filterP->selectorCount) == false))
+    return false;
 
   if (filterP->typeExpr != NULL)
   {

@@ -1,0 +1,213 @@
+#
+# FILE            entity_batch_query_selectors.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# POST /entityOperations/query with EntitySelectors (TS 104-175 § 5.2.6.6.3): an entity matches a selector when it
+# has one of the selector's ids - or, without an id, an id the selector's idPattern matches (id takes precedence
+# over idPattern) - and a type its type selection names; a query of several selectors answers the entities ONE of
+# them matches. A selector's id is a URI or an array of URIs; its type "*" is any type (implying local scope).
+#
+# The stores OR the selectors (mongoc: an $or; corDB and ramDB: the shared matcher), so count, limit and offset are
+# those of the union.
+#
+--NAME--
+POST query - several EntitySelectors: an entity one of them matches; id over idPattern, id arrays, type "*"
+
+--TAGS--
+query batch entities idPattern
+
+--INIT--
+corDbDrop
+coraineStart
+
+--RUN--
+
+#
+# q <payload> [url-params] - the status line, NGSILD-Results-Count (when asked for) and the sorted ids of the body
+#
+q()
+{
+  corCurl --url "/ngsi-ld/v1/entityOperations/query$2" --payload "$1" > /tmp/entity_batch_query_selectors.out
+  tr -d '\r' < /tmp/entity_batch_query_selectors.out | head -1
+  tr -d '\r' < /tmp/entity_batch_query_selectors.out | grep -i '^NGSILD-Results-Count'
+  tr -d '\r' < /tmp/entity_batch_query_selectors.out | sed -n '/^[[{]/,$p' | python3 -c '
+import sys, json
+b = json.load(sys.stdin)
+print("ids: %s" % sorted(e["id"] for e in b) if isinstance(b, list) else "error: %s - %s" % (b.get("title"), b.get("detail")))'
+}
+
+
+echo "01. A1, A2 (T1), B1, B2 (T2), C1 (T3), D1 (T1 and T4); n = 1 .. 6"
+echo "================================================================="
+n=1
+for e in 'urn:A1 "T1"' 'urn:A2 "T1"' 'urn:B1 "T2"' 'urn:B2 "T2"' 'urn:C1 "T3"' 'urn:D1 ["T1","T4"]'
+do
+  set -- $e
+  corCurl --url /ngsi-ld/v1/entities --payload "{\"id\": \"$1\", \"type\": $2, \"n\": {\"type\": \"Property\", \"value\": $n}}" | head -1
+  n=$((n + 1))
+done
+echo
+echo
+
+
+echo "02. [{id A1, type T1}, {type T2}] - A1, B1, B2"
+echo "=============================================="
+q '{"type": "Query", "entities": [{"id": "urn:A1", "type": "T1"}, {"type": "T2"}]}'
+echo
+echo
+
+
+echo "03. [{idPattern urn:A.*, type T1}, {idPattern urn:B.*, type T2}] - A1, A2, B1, B2: each selector its own idPattern"
+echo "==================================================================================================================="
+q '{"type": "Query", "entities": [{"idPattern": "urn:A.*", "type": "T1"}, {"idPattern": "urn:B.*", "type": "T2"}]}'
+echo
+echo
+
+
+echo "04. [{id [A1, B1], type T1,T2}] - an array of ids: A1, B1"
+echo "========================================================="
+q '{"type": "Query", "entities": [{"id": ["urn:A1", "urn:B1"], "type": "T1,T2"}]}'
+echo
+echo
+
+
+echo "05. id takes precedence over idPattern: [{id A1, idPattern urn:B.*, type T1,T2}] - A1; and in one of two selectors - A1, C1"
+echo "==========================================================================================================================="
+q '{"type": "Query", "entities": [{"id": "urn:A1", "idPattern": "urn:B.*", "type": "T1,T2"}]}'
+q '{"type": "Query", "entities": [{"id": "urn:A1", "idPattern": "urn:B.*", "type": "T1,T2"}, {"type": "T3"}]}'
+echo
+echo
+
+
+echo "06. A type selection of an AND group: [{type (T1;T4)}, {id C1, type T3}] - C1, D1"
+echo "================================================================================="
+q '{"type": "Query", "entities": [{"type": "(T1;T4)"}, {"id": "urn:C1", "type": "T3"}]}'
+q '{"type": "Query", "entities": [{"idPattern": "urn:D.*", "type": "(T1;T4)"}, {"id": "urn:C1", "type": "T3"}]}'
+echo
+echo
+
+
+echo "07. With q: [{id A1, type T1}, {type T2}] and n>1 - B1, B2"
+echo "=========================================================="
+q '{"type": "Query", "entities": [{"id": "urn:A1", "type": "T1"}, {"type": "T2"}], "q": "n>1"}'
+echo
+echo
+
+
+echo "08. count, limit, offset: of the union - count 3; limit=2: two of them, offset=2: the third"
+echo "==========================================================================================="
+q '{"type": "Query", "entities": [{"id": "urn:A1", "type": "T1"}, {"type": "T2"}]}' '?count=true&limit=2'
+q '{"type": "Query", "entities": [{"id": "urn:A1", "type": "T1"}, {"type": "T2"}]}' '?count=true&limit=2&offset=2'
+q '{"type": "Query", "entities": [{"id": "urn:A1", "type": "T1"}, {"type": "T2"}]}' '?count=true&limit=0'
+echo
+echo
+
+
+echo "09. type \"*\" - any type: [{id C1, type *}] - C1; [{id [C1, A2], type *}, {id B1, type T2}] - A2, B1, C1"
+echo "======================================================================================================"
+q '{"type": "Query", "entities": [{"id": "urn:C1", "type": "*"}]}'
+q '{"type": "Query", "entities": [{"id": ["urn:C1", "urn:A2"], "type": "*"}, {"id": "urn:B1", "type": "T2"}]}'
+echo
+echo
+
+
+echo "10. 400: an invalid idPattern in the second selector; an id array with a non-URI; an id array of numbers; an empty id array"
+echo "=========================================================================================================================="
+q '{"type": "Query", "entities": [{"type": "T1"}, {"idPattern": "urn:(", "type": "T2"}]}'
+q '{"type": "Query", "entities": [{"id": ["urn:A1", "not a uri"], "type": "T1"}]}'
+q '{"type": "Query", "entities": [{"id": [1, 2], "type": "T1"}]}'
+q '{"type": "Query", "entities": [{"id": [], "type": "T1"}]}'
+echo
+echo
+
+
+--EXPECT--
+01. A1, A2 (T1), B1, B2 (T2), C1 (T3), D1 (T1 and T4); n = 1 .. 6
+=================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+02. [{id A1, type T1}, {type T2}] - A1, B1, B2
+==============================================
+HTTP/1.1 200 OK
+ids: ['urn:A1', 'urn:B1', 'urn:B2']
+
+
+03. [{idPattern urn:A.*, type T1}, {idPattern urn:B.*, type T2}] - A1, A2, B1, B2: each selector its own idPattern
+===================================================================================================================
+HTTP/1.1 200 OK
+ids: ['urn:A1', 'urn:A2', 'urn:B1', 'urn:B2']
+
+
+04. [{id [A1, B1], type T1,T2}] - an array of ids: A1, B1
+=========================================================
+HTTP/1.1 200 OK
+ids: ['urn:A1', 'urn:B1']
+
+
+05. id takes precedence over idPattern: [{id A1, idPattern urn:B.*, type T1,T2}] - A1; and in one of two selectors - A1, C1
+===========================================================================================================================
+HTTP/1.1 200 OK
+ids: ['urn:A1']
+HTTP/1.1 200 OK
+ids: ['urn:A1', 'urn:C1']
+
+
+06. A type selection of an AND group: [{type (T1;T4)}, {id C1, type T3}] - C1, D1
+=================================================================================
+HTTP/1.1 200 OK
+ids: ['urn:C1', 'urn:D1']
+HTTP/1.1 200 OK
+ids: ['urn:C1', 'urn:D1']
+
+
+07. With q: [{id A1, type T1}, {type T2}] and n>1 - B1, B2
+==========================================================
+HTTP/1.1 200 OK
+ids: ['urn:B1', 'urn:B2']
+
+
+08. count, limit, offset: of the union - count 3; limit=2: two of them, offset=2: the third
+===========================================================================================
+HTTP/1.1 200 OK
+NGSILD-Results-Count: 3
+ids: ['urn:A1', 'urn:B1']
+HTTP/1.1 200 OK
+NGSILD-Results-Count: 3
+ids: ['urn:B2']
+HTTP/1.1 200 OK
+NGSILD-Results-Count: 3
+ids: []
+
+
+09. type "*" - any type: [{id C1, type *}] - C1; [{id [C1, A2], type *}, {id B1, type T2}] - A2, B1, C1
+======================================================================================================
+HTTP/1.1 200 OK
+ids: ['urn:C1']
+HTTP/1.1 200 OK
+ids: ['urn:A2', 'urn:B1', 'urn:C1']
+
+
+10. 400: an invalid idPattern in the second selector; an id array with a non-URI; an id array of numbers; an empty id array
+==========================================================================================================================
+HTTP/1.1 400 Bad Request
+error: Invalid idPattern - 'idPattern' is not a valid regex: Unmatched ( or \(
+HTTP/1.1 400 Bad Request
+error: Invalid URI - Not a valid URI: 'not a uri'
+HTTP/1.1 400 Bad Request
+error: Invalid Entity id - an EntitySelector's id is a URI or an array of URIs
+HTTP/1.1 400 Bad Request
+error: Empty Structure - an empty array is not valid NGSI-LD input
+
+
+--TEARDOWN--
+coraineStop
+rm -f /tmp/entity_batch_query_selectors.out

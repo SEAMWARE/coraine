@@ -1,0 +1,74 @@
+#
+# FILE            orderby_integer_beside_decimal.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# orderBy on a numeric attribute whose values are integers for some entities and decimals for others (TS 104-175
+# § 4.23.2: numbers sort by value): 19 < 23.5 < 30, ascending and descending. The broker orders the entities of
+# corDB and ramDB itself (ldOrderSort), and it compared an integer with a decimal through the wrong member: the
+# integers came first.
+#
+--NAME--
+orderBy - an integer beside a decimal sorts by value, ascending and descending
+
+--TAGS--
+query orderBy
+
+--INIT--
+corDbDrop
+coraineStart
+
+--RUN--
+ids() { corCurl --url "$1" | tr -d '\r' | sed -n '1p;/^[[{]/,$p' | python3 -c 'import sys, json; l = sys.stdin.read().split("\n", 1); print(l[0]); b = json.loads(l[1]); print("ids:", [e["id"] for e in b] if isinstance(b, list) else b)'; }
+
+echo "01. R1 (temperature 23.5), R2 (19), R3 (30), R4 (-2.5), R5 (0)"
+echo "=============================================================="
+for e in 'urn:R1 23.5' 'urn:R2 19' 'urn:R3 30' 'urn:R4 -2.5' 'urn:R5 0'
+do
+  set -- $e
+  corCurl --url /ngsi-ld/v1/entities --payload "{\"id\": \"$1\", \"type\": \"Room\", \"temperature\": {\"type\": \"Property\", \"value\": $2}}" | head -1
+done
+echo
+echo
+
+
+echo "02. orderBy=temperature - R4, R5, R2, R1, R3"
+echo "============================================"
+ids '/ngsi-ld/v1/entities?type=Room&orderBy=temperature&local=true'
+echo
+echo
+
+
+echo "03. orderBy=temperature;desc - R3, R1, R2, R5, R4"
+echo "================================================="
+ids '/ngsi-ld/v1/entities?type=Room&orderBy=temperature;desc&local=true'
+echo
+echo
+
+
+--EXPECT--
+01. R1 (temperature 23.5), R2 (19), R3 (30), R4 (-2.5), R5 (0)
+==============================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+02. orderBy=temperature - R4, R5, R2, R1, R3
+============================================
+HTTP/1.1 200 OK
+ids: ['urn:R4', 'urn:R5', 'urn:R2', 'urn:R1', 'urn:R3']
+
+
+03. orderBy=temperature;desc - R3, R1, R2, R5, R4
+=================================================
+HTTP/1.1 200 OK
+ids: ['urn:R3', 'urn:R1', 'urn:R2', 'urn:R5', 'urn:R4']
+
+
+--TEARDOWN--
+coraineStop
