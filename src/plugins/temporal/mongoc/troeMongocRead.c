@@ -2208,8 +2208,8 @@ static bool altCmp(bson_t* altV, int* altNP, int altMax, const char* field, cons
 // a range, a list: the arrays with such an element - { va: true, v: <cond> }, MongoDB's own comparison
 // takes an array by any element; an ordering never). Pushed: ==, <, <=, >, >= of a number or a string,
 // == of a boolean, == of a number range, == of a list, ~= as "a string or an array". Not pushed: the
-// negative operators and the existence ones, a DateTime, a quoted DateTime (it matches a stored time, an
-// integer), a path into the attribute or its value.
+// negative operators and the existence ones, a DateTime, a quoted Date or DateTime, a Time - quoted or not - and a
+// list with one (they match a TemporalProperty's time, an integer), a path into the attribute or its value.
 //
 // Each alternative is a branch of its own beside the attribute ({ meta.a, <alternative> } in a top-level
 // $or): so MongoDB serves each by its index - vn, vs, va (troeMongocValueIndexes.c) - an $or nested
@@ -2219,8 +2219,25 @@ static int termPrefilter(LdQTerm* tP, bson_t* altV, int altMax)
 {
   int altN = 0;
 
-  if ((tP->subPathN > 0) || (tP->valuePathN > 0) || (tP->memberLeaf == true) || (tP->quotedTime == true))
+  if ((tP->subPathN > 0) || (tP->valuePathN > 0) || (tP->memberLeaf == true) || (tP->quotedTime == true) || (tP->timeOfDay == true))
     return 0;
+
+  //
+  // A list with a time in it - a quoted Date or DateTime, a Time: it matches a TemporalProperty's time too, an
+  // integer in vn the string items would not let through
+  //
+  if (tP->valueType == LdQValueList)
+  {
+    int64_t dayNs;
+
+    for (int ix = 0; ix < tP->value.list.count; ix++)
+    {
+      if ((tP->value.list.quotedTimeV != NULL) && tP->value.list.quotedTimeV[ix])
+        return 0;
+      if ((tP->value.list.itemTypeV[ix] == LdQString) && ldTemporalValueParse(LdTemporalTime, tP->value.list.values[ix], &dayNs))
+        return 0;
+    }
+  }
 
   if ((tP->op == LdQPattern) && (tP->valueType == LdQString))
   {

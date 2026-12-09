@@ -17,6 +17,8 @@
 #include "corAlloc/corAlloc.h"                       // corAlloc
 
 #include "corNgsild/LdQ.h"                             // LdQNode
+#include "corNgsild/ldTemporalValue.h"                  // ldTemporalValueParse, LdTemporalTime
+#include "corNgsild/ldCheckDateTime.h"                  // ldIsoToNanoseconds
 
 #include "troe/troeQTreeToSql.h"                      // Own interface
 
@@ -70,6 +72,7 @@ typedef struct QItem
   const char*   s;        // a string - or, LdQDateTime of a list, its ISO text
   bool          b;
   long long     ns;       // LdQDateTime of the term itself
+  bool          quotedTime;   // LdQString: a quoted Date or DateTime - a time too (LdQTerm::quotedTime)
 } QItem;
 
 
@@ -144,6 +147,114 @@ static char* isoLit(long long ns, CorAlloc* allocP)
 
 // -----------------------------------------------------------------------------
 //
+// A user-defined TemporalProperty's time is in v_datetime - a Time as the time of day on 1970-01-01 - its form in
+// sub_attrs' "@form" (none: DateTime). An instant (a DateTime, a Date) compares with the instants, a time of day with
+// the Times: any other pair is a type mismatch.
+//
+#define NOT_TIME_FORM  "COALESCE(sub_attrs->>'@form', '') <> 'Time'"
+#define TIME_FORM      "sub_attrs->>'@form' = 'Time'"
+
+
+
+// -----------------------------------------------------------------------------
+//
+// timeItemSql - one literal's time: an instant (*instantP true) or a time of day, as a timestamptz literal; NULL: no
+// time. unquoted: an LdQDateTime item; quoted: a string that is a quoted Date or DateTime (quotedTime); a Time
+// (quoted or not): a time of day. allocP NULL: only whether it is a time ("" when it is).
+//
+static char* timeItemSql(const char* text, LdQValueType type, bool quotedTime, bool* instantP, CorAlloc* allocP)
+{
+  int64_t dayNs;
+
+  if ((type == LdQDateTime) || ((type == LdQString) && (quotedTime == true)))
+  {
+    *instantP = true;
+    return (allocP == NULL) ? (char*) "" : isoLit(ldIsoToNanoseconds(text), allocP);
+  }
+
+  if ((type == LdQString) && (ldTemporalValueParse(LdTemporalTime, text, &dayNs) == true))
+  {
+    *instantP = false;
+    return (allocP == NULL) ? (char*) "" : isoLit(dayNs, allocP);
+  }
+
+  return NULL;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// timeTermSql - an ordering (<, <=, >, >=) of an attribute's own value by a time, against a TemporalProperty too:
+// NULL when the term is no such ordering (the caller's own translation)
+//
+//   an unquoted DateTime or Date       v_datetime, not a Time
+//   a quoted Date or DateTime, a Time  the string it is (v_text), or the time (v_datetime, of the form that fits)
+//
+// == and != are equalSql's (equalItemSql: the same halves per item).
+//
+static char* timeTermSql(LdQTerm* tP, CorAlloc* allocP)
+{
+  if ((tP->op != LdQGreater) && (tP->op != LdQGreaterEq) && (tP->op != LdQLess) && (tP->op != LdQLessEq))
+    return NULL;
+
+  char*       buf = (char*) corAlloc(allocP, 1200);
+  const char* op  = opSqlSymbol(tP->op);
+  bool        instant;
+
+  if (tP->valueType == LdQDateTime)
+  {
+    snprintf(buf, 1200, "(v_datetime %s %s AND " NOT_TIME_FORM ")", op, isoLit(tP->value.ns, allocP));
+    return buf;
+  }
+
+  if (tP->valueType != LdQString)
+    return NULL;
+
+  const char* t = timeItemSql(tP->value.s, LdQString, tP->quotedTime, &instant, allocP);
+
+  if (t == NULL)
+    return NULL;
+
+  char esc[512];
+
+  escapeSqlLit(tP->value.s, esc, sizeof(esc));
+  snprintf(buf, 1200, "(v_text %s '%s' OR (v_datetime %s %s AND %s))", op, esc, op, t, instant ? NOT_TIME_FORM : TIME_FORM);
+  return buf;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// timeTerm - does the term compare a time (a DateTime, a Date, a Time, quoted or not, or a list with one): it matches
+// a TemporalProperty too, which no index of v_number or v_text holds
+//
+static bool timeTerm(LdQTerm* tP)
+{
+  bool instant;
+
+  if ((tP->valueType == LdQDateTime) || (tP->valueType == LdQDateRange) || (tP->quotedTime == true) || (tP->timeOfDay == true))
+    return true;
+
+  if (tP->valueType != LdQValueList)
+    return false;
+
+  for (int ix = 0; ix < tP->value.list.count; ix++)
+  {
+    bool quoted = (tP->value.list.quotedTimeV != NULL) && tP->value.list.quotedTimeV[ix];
+
+    if (timeItemSql(tP->value.list.values[ix], tP->value.list.itemTypeV[ix], quoted, &instant, NULL) != NULL)
+      return true;
+  }
+
+  return false;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // arrayElementsSql - "EXISTS (SELECT 1 FROM jsonb_array_elements(<arr>) x WHERE <cond on x>)"
 //
 static char* arrayElementsSql(const char* arr, const char* xCond, CorAlloc* allocP)
@@ -209,10 +320,10 @@ static char* equalItemSql(const char* path, QItem* iP, bool superset, CorAlloc* 
     else
       lit = isoLit(iP->ns, allocP);
 
-    sz  = (int) (strlen(lit) + (plain ? 0 : 2 * strlen(path))) + 96;
+    sz  = (int) (strlen(lit) + (plain ? 0 : 2 * strlen(path))) + 160;
     buf = (char*) corAlloc(allocP, sz);
     if (plain)
-      snprintf(buf, sz, "v_datetime = %s", lit);
+      snprintf(buf, sz, "(v_datetime = %s AND " NOT_TIME_FORM ")", lit);
     else
       snprintf(buf, sz, "(jsonb_typeof(%s) = 'string' AND (%s #>> '{}')::timestamptz = %s)", path, path, lit);
     return buf;
@@ -234,6 +345,21 @@ static char* equalItemSql(const char* path, QItem* iP, bool superset, CorAlloc* 
   else
     snprintf(buf, sz, "((jsonb_typeof(%s) = '%s' AND (%s #>> '{}')%s = %s) OR (jsonb_typeof(%s) = 'array' AND %s @> '[%s]'))",
              path, jType, path, cast, lit, arr, arr, json);
+
+  //
+  // A string that is a time too - a quoted Date or DateTime, a Time: a TemporalProperty's time of the form that fits
+  //
+  bool        instant;
+  const char* t = (plain && (iP->type == LdQString)) ? timeItemSql(iP->s, LdQString, iP->quotedTime, &instant, allocP) : NULL;
+
+  if (t != NULL)
+  {
+    int   tsz = (int) (strlen(buf) + strlen(t)) + 128;
+    char* tb  = (char*) corAlloc(allocP, tsz);
+
+    snprintf(tb, tsz, "(%s OR (v_datetime = %s AND %s))", buf, t, instant ? NOT_TIME_FORM : TIME_FORM);
+    buf = tb;
+  }
 
   return buf;
 }
@@ -290,11 +416,11 @@ static char* equalSql(LdQTerm* tP, const char* path, bool superset, CorAlloc* al
     const char* lo = sqlLit(tP->value.dateRange.lo, allocP);
     const char* hi = sqlLit(tP->value.dateRange.hi, allocP);
 
-    sz  = (int) (2 * pathN + strlen(lo) + strlen(hi)) + 160;
+    sz  = (int) (2 * pathN + strlen(lo) + strlen(hi)) + 224;
     buf = (char*) corAlloc(allocP, sz);
 
     if (plain)
-      snprintf(buf, sz, "v_datetime BETWEEN %s::timestamptz AND %s::timestamptz", lo, hi);
+      snprintf(buf, sz, "(v_datetime BETWEEN %s::timestamptz AND %s::timestamptz AND " NOT_TIME_FORM ")", lo, hi);
     else
       snprintf(buf, sz, "(jsonb_typeof(%s) = 'string' AND (%s #>> '{}')::timestamptz BETWEEN %s::timestamptz AND %s::timestamptz)", path, path, lo, hi);
     return buf;
@@ -315,6 +441,7 @@ static char* equalSql(LdQTerm* tP, const char* path, bool superset, CorAlloc* al
       item.s    = tP->value.list.values[i];
       item.n    = strtod(tP->value.list.values[i], NULL);
       item.b    = (strcmp(tP->value.list.values[i], "true") == 0);
+      item.quotedTime = (tP->value.list.quotedTimeV != NULL) && tP->value.list.quotedTimeV[i];
 
       if ((partV[i] = equalItemSql(path, &item, superset, allocP)) == NULL)
         return NULL;
@@ -341,6 +468,7 @@ static char* equalSql(LdQTerm* tP, const char* path, bool superset, CorAlloc* al
   item.b    = (tP->valueType == LdQBool)     ? tP->value.b  : false;
   item.ns   = (tP->valueType == LdQDateTime) ? tP->value.ns : 0;
   item.s    = (tP->valueType == LdQString)   ? tP->value.s  : NULL;   // a union: .s of a DateTime is not a string
+  item.quotedTime = tP->quotedTime;
 
   return equalItemSql(path, &item, superset, allocP);
 }
@@ -476,7 +604,7 @@ static const char* termToSql(LdQTerm* tP, int mode, TroeServedFunc servedF, void
     //
     const char* column = NULL;
 
-    if (deep == false)
+    if ((deep == false) && (timeTerm(tP) == false))      // a time term matches TemporalProperties too: not served
     {
       LdQValueType vType = tP->valueType;
 
@@ -719,9 +847,12 @@ static const char* termToSql(LdQTerm* tP, int mode, TroeServedFunc servedF, void
   //
   // Right-hand side + operator.
   //
-  char cond[4096];
+  char        cond[8192];
+  const char* timeCond = ((deep == false) && (observedAtPath == false)) ? timeTermSql(tP, allocP) : NULL;
 
-  if ((tP->valueType == LdQRange) || (tP->valueType == LdQDateRange))
+  if (timeCond != NULL)
+    snprintf(cond, sizeof(cond), "%s", timeCond);
+  else if ((tP->valueType == LdQRange) || (tP->valueType == LdQDateRange))
   {
     // § 4.9: a range is only meaningful for equality and its negation.
     if ((tP->op != LdQEqual) && (tP->op != LdQUnequal))

@@ -1,0 +1,165 @@
+#
+# FILE            temporal_q_time_terms.test
+#
+# Copyright 2026 Seamware
+# SPDX-License-Identifier: Apache-2.0
+#
+# A temporal q on a TemporalProperty compares times on every history store (run with -troeDb timescale, mongoc,
+# corDB: the same answers), as the current-state stores do (q_quoted_date_time.test):
+#
+#   - a DateTime or a Date, unquoted or quoted: with the DateTimes and Dates; quoted, also as the string it is
+#   - a Time, unquoted or quoted: with the Times (a time of day); also as the string it is
+#   - a list (==, !=): any of its items, each as above
+#   - a DateTime with a Time: a type mismatch, nothing matches
+#
+# timescale compared a quoted DateTime and a Time, quoted or not, as strings only, a list of times found no Date or
+# Time, and an instant met the Times (kept as the time of day on 1970-01-01).
+#
+#   E1   when 2020-05-05T10:00:00Z, day 2021-02-28, at 00:30:00Z
+#   E2   when 2022-01-01T00:00:00Z, day 2019-06-01, at 08:00:00Z
+#   E3   when a String "2021-01-01T00:00:00Z"
+#   E4   at a String "08:00:00Z"
+#
+# REQUIRE_FEATURE: TEMPORAL_PROPERTY
+#
+--NAME--
+Temporal q on a TemporalProperty - quoted and unquoted Dates, DateTimes and Times, lists: by time on every history store
+
+--TAGS--
+troe temporal temporalproperty q
+
+--INIT--
+corDbDrop
+corTroeInit
+coraineStart --troe timescale
+
+--RUN--
+T0='timerel=after&timeAt=2000-01-01T00:00:00Z&timeproperty=modifiedAt'
+
+q() {
+  echo "q=$1"
+  corCurl --url "/ngsi-ld/v1/temporal/entities?type=T&$T0&pick=id&q=$(echo "$1" | sed 's/ /%20/g; s/"/%22/g; s/</%3C/g; s/>/%3E/g; s/+/%2B/g')" > /tmp/temporalQTimeTerms.$$
+  grep "^HTTP" /tmp/temporalQTimeTerms.$$
+  grep -E '^    "id"' /tmp/temporalQTimeTerms.$$ | sort
+  \rm -f /tmp/temporalQTimeTerms.$$
+}
+
+echo "01. Create E1, E2 (TemporalProperties), E3 and E4 (Strings)"
+echo "============================================================"
+corCurl --url /ngsi-ld/v1/entities --payload '{ "id": "urn:E:1", "type": "T", "when": { "type": "TemporalProperty", "dateTimeValue": "2020-05-05T10:00:00Z" }, "day": { "type": "TemporalProperty", "dateValue": "2021-02-28" }, "at": { "type": "TemporalProperty", "timeValue": "00:30:00Z" } }' | grep "^HTTP"
+corCurl --url /ngsi-ld/v1/entities --payload '{ "id": "urn:E:2", "type": "T", "when": { "type": "TemporalProperty", "dateTimeValue": "2022-01-01T00:00:00Z" }, "day": { "type": "TemporalProperty", "dateValue": "2019-06-01" }, "at": { "type": "TemporalProperty", "timeValue": "08:00:00Z" } }' | grep "^HTTP"
+corCurl --url /ngsi-ld/v1/entities --payload '{ "id": "urn:E:3", "type": "T", "when": { "type": "Property", "value": "2021-01-01T00:00:00Z" } }' | grep "^HTTP"
+corCurl --url /ngsi-ld/v1/entities --payload '{ "id": "urn:E:4", "type": "T", "at": { "type": "Property", "value": "08:00:00Z" } }' | grep "^HTTP"
+echo
+echo
+
+
+echo "02. DateTimes and Dates: >2021-01-01 - E2; >\"2021-01-01\" - E2, E3 (a string after it); ==\"2020-05-05T10:00:00Z\" - E1; ==\"2021-02-28\" - E1; <=\"2021-02-28\" - E1, E2; a range - E1"
+echo "=============================================================================================================================================================================="
+q 'when>2021-01-01'
+q 'when>"2021-01-01"'
+q 'when=="2020-05-05T10:00:00Z"'
+q 'day=="2021-02-28"'
+q 'day<="2021-02-28"'
+q 'when==2020-01-01..2020-12-31'
+echo
+echo
+
+
+echo "03. Times: <01:00:00Z and <\"01:00:00Z\" - E1; !=00:30:00Z - E2, E4; a DateTime against them, <2000-01-01 - nothing"
+echo "=================================================================================================================="
+q 'at<01:00:00Z'
+q 'at<"01:00:00Z"'
+q 'at!=00:30:00Z'
+q 'at<2000-01-01'
+echo
+echo
+
+
+echo "04. Lists: DateTimes - E1, E2; quoted Dates - E1, E2; Times - E1, E2, E4; a Time and a number - E1; != quoted - E2, E3"
+echo "======================================================================================================================"
+q 'when==2020-05-05T10:00:00Z,2022-01-01T00:00:00Z'
+q 'day=="2019-06-01","2021-02-28"'
+q 'at==00:30:00Z,08:00:00Z'
+q 'at=="00:30:00Z",5'
+q 'when!="2020-05-05T10:00:00Z","2019-01-01"'
+echo
+echo
+
+
+--EXPECT--
+01. Create E1, E2 (TemporalProperties), E3 and E4 (Strings)
+============================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+02. DateTimes and Dates: >2021-01-01 - E2; >"2021-01-01" - E2, E3 (a string after it); =="2020-05-05T10:00:00Z" - E1; =="2021-02-28" - E1; <="2021-02-28" - E1, E2; a range - E1
+==============================================================================================================================================================================
+q=when>2021-01-01
+HTTP/1.1 200 OK
+    "id": "urn:E:2"
+q=when>"2021-01-01"
+HTTP/1.1 200 OK
+    "id": "urn:E:2"
+    "id": "urn:E:3"
+q=when=="2020-05-05T10:00:00Z"
+HTTP/1.1 200 OK
+    "id": "urn:E:1"
+q=day=="2021-02-28"
+HTTP/1.1 200 OK
+    "id": "urn:E:1"
+q=day<="2021-02-28"
+HTTP/1.1 200 OK
+    "id": "urn:E:1"
+    "id": "urn:E:2"
+q=when==2020-01-01..2020-12-31
+HTTP/1.1 200 OK
+    "id": "urn:E:1"
+
+
+03. Times: <01:00:00Z and <"01:00:00Z" - E1; !=00:30:00Z - E2, E4; a DateTime against them, <2000-01-01 - nothing
+==================================================================================================================
+q=at<01:00:00Z
+HTTP/1.1 200 OK
+    "id": "urn:E:1"
+q=at<"01:00:00Z"
+HTTP/1.1 200 OK
+    "id": "urn:E:1"
+q=at!=00:30:00Z
+HTTP/1.1 200 OK
+    "id": "urn:E:2"
+    "id": "urn:E:4"
+q=at<2000-01-01
+HTTP/1.1 200 OK
+
+
+04. Lists: DateTimes - E1, E2; quoted Dates - E1, E2; Times - E1, E2, E4; a Time and a number - E1; != quoted - E2, E3
+======================================================================================================================
+q=when==2020-05-05T10:00:00Z,2022-01-01T00:00:00Z
+HTTP/1.1 200 OK
+    "id": "urn:E:1"
+    "id": "urn:E:2"
+q=day=="2019-06-01","2021-02-28"
+HTTP/1.1 200 OK
+    "id": "urn:E:1"
+    "id": "urn:E:2"
+q=at==00:30:00Z,08:00:00Z
+HTTP/1.1 200 OK
+    "id": "urn:E:1"
+    "id": "urn:E:2"
+    "id": "urn:E:4"
+q=at=="00:30:00Z",5
+HTTP/1.1 200 OK
+    "id": "urn:E:1"
+q=when!="2020-05-05T10:00:00Z","2019-01-01"
+HTTP/1.1 200 OK
+    "id": "urn:E:2"
+    "id": "urn:E:3"
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop
