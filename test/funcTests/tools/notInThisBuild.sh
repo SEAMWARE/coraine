@@ -68,7 +68,11 @@ for t in cases/*.test; do
 
   if [ $rc -ne 0 ]; then
     echo "  $name ($label off): FAILED"
-    echo "$out" | grep -E "FAIL|tests:" | sed 's/^/      /'
+    if echo "$out" | grep -q "FAIL"; then
+      echo "$out" | grep -E "FAIL|tests:" | sed 's/^/      /'
+    else
+      echo "$out" | tail -15 | sed 's/^/      /'                  # corTest stopped before the test: its own words
+    fi
     [ -f "cases/$name.diff" ] && head -30 "cases/$name.diff" | sed 's/^/      /'
     failed+=("$name")
   elif ! echo "$out" | grep -q "1 passed"; then
