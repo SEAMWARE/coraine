@@ -27,6 +27,7 @@ set -u
 TOP=$(cd "$(dirname "$0")/../../.." && pwd)
 DIR=$(mkdir -p "${1:-$TOP/BUILD_SWITCHES}" && cd "${1:-$TOP/BUILD_SWITCHES}" && pwd)
 CORTEST=${CORTEST:-corTest}
+[[ "$CORTEST" == */* ]] && CORTEST=$(realpath "$CORTEST")      # a path, given from the caller's directory: this one moves
 JOBS=$(nproc)
 
 source "$TOP/test/funcTests/tools/reducedPluginDir.sh"        # reducedPluginDir
