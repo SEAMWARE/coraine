@@ -261,7 +261,7 @@ jobs:
 
   #
   # Every feature switch turned from its default builds and links (.github/scripts/every-switch.sh) - one
-  # release tree per switch. The functests run one build, so a switch is otherwise only ever compiled in
+  # release tree per switch - and the tests of a feature compiled out run on its tree. The functests run one build, so a switch is otherwise only ever compiled in
   # its default position: CONTEXT_HOSTING=OFF did not link, its routes naming handlers it compiled out.
   #
   switches:
@@ -284,6 +284,14 @@ jobs:
         run: |
           make release
           .github/scripts/every-switch.sh
+      #
+      # The tests marked SKIP_FEATURE (*_not_in_this_build) say what a build without a feature does - 501 "not in this
+      # build", /build saying so, the rest working. Every functest job runs the default build, where they are skipped:
+      # here each runs on the tree every-switch.sh left for its switch (test/funcTests/tools/notInThisBuild.sh).
+      #
+      - name: The not-in-this-build tests, each on a build without its features
+        working-directory: stack/coraine
+        run: CORTEST=../corLibs/bin/corTest test/funcTests/tools/notInThisBuild.sh
 
   #
   # Publish the coverage report to GitHub Pages.

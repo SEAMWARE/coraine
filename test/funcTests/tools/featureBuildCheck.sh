@@ -23,6 +23,8 @@
 # Not run by the ordinary suite: ten cmake builds is minutes, against two
 # seconds for every other case. `corTest -buildTests yes` opts in.
 #
+source "$(dirname "$0")/reducedPluginDir.sh"                 # reducedPluginDir
+
 WORK=${COR_BUILD_TEST_DIR:-/tmp/coraine-featureBuild}
 PORT=${COR_BUILD_TEST_PORT:-1039}
 SRC=$(pwd)
@@ -106,29 +108,15 @@ for cfg in "${CONFIGS[@]}"; do
   # mongo to answer would be untestable in exactly the case (MONGOC=OFF) that
   # most needs testing.
   #
-  # corDB is a repo of its own (../corDB): built for this configuration too - a plugin carries the
-  # broker's feature switches - in a directory of its own, the tree's own builds untouched.
+  # Its plugins, built with the same switches - corDB too, a repo of its own (reducedPluginDir.sh)
   #
-  # GEOQ is corDB's COR_WITH_GEOQ, as the broker's makefile passes it. CORAINE: this tree's shared sources
-  # (geoMatch.c, dbPluginAbi.c) - by default corDB compiles ../coraine's, another checkout's
-  #
-  # CORDB=OFF: the corDB repository is not built at all (the makefile's COR_WITH_CORDB=0)
   P="$d.plugins"
-  mkdir -p "$P/db/currentState" "$P/troe/temporal" "$P/api"
-  if [ "$label" != CORDB=OFF ]; then
-  dbFlags=$(echo "$flags" | tr ' ' '\n' | sed -n 's/^-D\(COR_FEATURE_[A-Z_]*\)=OFF$/\1=0/p' | sed -e 's/^COR_FEATURE_GEOQ=0$/COR_WITH_GEOQ=0/' -e 's/^COR_FEATURE_TROE_CORDB=0$/COR_WITH_TROE_CORDB=0/' | tr '\n' ' ')
-  if ! make -C "$SRC/../corDB" OBJDIR="$d.corDB" CORAINE="$SRC" $dbFlags > "$d.corDB.log" 2>&1; then
+  if ! reducedPluginDir "$d" "$P" "$SRC" "$flags"; then
     echo "$label: corDB build FAILED"
-    grep -E "error:|undefined reference" "$d.corDB.log" | head -5
+    grep -E "error:|undefined reference" "$P.corDB.log" | head -5
     rc=1
     continue
   fi
-  cp -p "$d.corDB/corDB.so"                          "$P/db/currentState/" 2>/dev/null
-  fi
-  cp -p "$d/src/plugins/currentState/mongoc/mongoc.so" "$P/db/currentState/" 2>/dev/null   # not built: MONGOC=OFF
-  cp -p "$d/src/plugins/temporal/none/none.so"       "$P/troe/temporal/"   2>/dev/null
-  cp -p "$d/src/plugins/temporal/timescale/timescale.so" "$P/troe/temporal/" 2>/dev/null   # not built: TROE_TIMESCALE=OFF
-  cp -p "$d/src/plugins/temporal/mongoc/mongoc.so"   "$P/troe/temporal/"   2>/dev/null   # not built: TROE_MONGOC=OFF
 
   #
   # MONGOC=OFF and CORDB=OFF start with no --database: the default is the one store built. CORDB=OFF's is

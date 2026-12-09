@@ -176,7 +176,8 @@ The functional suite asks the same question, of the `--version` line. A test tha
 needs a feature carries `# REQUIRE_FEATURE: <NAME>` and leaves the run set on a
 build without it — 184 of the cases need `REGISTRATIONS` and 149 need
 `SUBSCRIPTIONS` — and `# SKIP_FEATURE: <NAME>` marks the ones that can only run
-on a build **without** it, which is how the 501s above are tested. Both markers
+on a build **without** it, which is how the 501s above are tested - every night, on the
+nightly's switch builds (`test/funcTests/tools/notInThisBuild.sh`, 8 tests, 2026-12-09). Both markers
 take a list, and `REQUIRE_FEATURE` means ALL of them: a registration
 subscription needs `REGISTRATIONS SUBSCRIPTIONS`.
 
@@ -675,8 +676,10 @@ refuses:
 | `COR_FEATURE_MIGRATE=OFF` | `coraine-import` is not built ([migration.md](migration.md)) - the broker carries no import code either way |
 
 **Every switch builds**, turned from its default alone: the nightly's `switches` job builds each
-(`.github/scripts/every-switch.sh`) and checks that `--version` says so. `CONTEXT_HOSTING=OFF`: its 4
-routes answer 501 (`jsonld_contexts_not_in_this_build`); `METRICS=OFF`: no `/admin/metrics`, `/metrics`.
+(`.github/scripts/every-switch.sh`) and checks that `--version` says so, then runs each test marked
+`SKIP_FEATURE` on the tree of its switch (`test/funcTests/tools/notInThisBuild.sh`; a test of two switches gets a tree
+of its own). `CONTEXT_HOSTING=OFF`: its 4 routes answer 501
+(`jsonld_contexts_not_in_this_build`); `METRICS=OFF`: no `/admin/metrics`, `/metrics`.
 
 **What to check.** After any reduced build, ask the binary what it thinks it is
 rather than assuming the flag took:
