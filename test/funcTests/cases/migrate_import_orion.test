@@ -1,0 +1,358 @@
+#
+# FILE            migrate_import_orion.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# coraine-import (doc/migration.md) of what the NGSIv2 reader writes: fixtures/migrate/orion-stream.ndjson is
+# what tools/migrate/orionExport.py reads out of the made-up Orion deployment of tools/migrate/test/orionE2E.sh
+# (--context orionContext.jsonld, --relationships refBuilding, --idRule 'urn:ngsi-ld:{type}:{scope}:{id}').
+#
+# What has to come back: the ids as the id rule made them, the service path as the scope, every name expanded,
+# the NGSIv2 attribute types that the NGSIv2 API would not give back as valueType (Float, Text for a null value,
+# geo:point, geo:box), DateTime and the metadata TimeInstant as TemporalProperty, null and a value with an empty
+# array as JsonProperty, refBuilding a Relationship to the renamed entity, expDate as expiresAt, unitCode, and
+# every createdAt/modifiedAt as the source had it.
+#
+# REQUIRE_DB: mongoc corDB
+#
+--NAME--
+Migration import - an NGSIv2 (Orion) deployment's entities as the NGSIv2 reader writes them
+
+--TAGS--
+migrate ngsiv2
+
+--INIT--
+corDbDrop
+rm -rf /tmp/corTest-migrate-orion
+mkdir -p /tmp/corTest-migrate-orion
+cp "$REPO_ROOT"/test/funcTests/fixtures/migrate/orion-stream.ndjson /tmp/corTest-migrate-orion/
+
+--RUN--
+
+#
+# 01. Import the stream
+# 02. Start the broker on the migrated store
+# 03. GET the Rooms and Buildings of the default tenant, with their system attributes
+# 04. GET the entities of scope /north/floor2 - the one of service path /north/floor2
+# 05. GET the Rooms of tenant t1
+#
+
+D=/tmp/corTest-migrate-orion
+
+echo "01. Import the stream"
+echo "====================="
+coraineImport --file $D/orion-stream.ndjson
+echo "exit code: $?"
+echo
+echo
+
+
+echo "02. Start the broker on the migrated store"
+echo "=========================================="
+coraineStart
+echo "started"
+echo
+echo
+
+
+echo "03. GET the Rooms and Buildings of the default tenant, with their system attributes"
+echo "==================================================================================="
+corCurl --url '/ngsi-ld/v1/entities?type=https://example.org/Room,https://example.org/Building&options=sysAttrs&orderBy=id&local=true'
+echo
+echo
+
+
+echo "04. GET the entities of scope /north/floor2 - the one of service path /north/floor2"
+echo "==================================================================================="
+corCurl --url '/ngsi-ld/v1/entities?type=https://example.org/Room&scopeQ=/north/floor2'
+echo
+echo
+
+
+echo "05. GET the Rooms of tenant t1"
+echo "=============================="
+corCurl --url '/ngsi-ld/v1/entities?type=https://example.org/Room' -H "NGSILD-Tenant: t1"
+echo
+echo
+
+
+--EXPECT--
+01. Import the stream
+=====================
+import of /tmp/corTest-migrate-orion/orion-stream.ndjson:
+  entities                        5 imported,      0 refused
+  subscriptions                   0 imported,      0 refused
+  registrations                   0 imported,      0 refused
+  temporal entity events          0 imported,      0 refused
+  temporal instances              0 imported,      0 refused
+exit code: 0
+
+
+02. Start the broker on the migrated store
+==========================================
+started
+
+
+03. GET the Rooms and Buildings of the default tenant, with their system attributes
+===================================================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: REGEX(\d+)
+
+[
+  {
+    "createdAt": "2024-01-02T03:04:05.123Z",
+    "expiresAt": "2030-01-01T00:00:00Z",
+    "https://example.org/floors": {
+      "createdAt": "2024-01-02T03:04:05.123Z",
+      "modifiedAt": "2024-01-02T03:04:05.123Z",
+      "type": "Property",
+      "value": 3
+    },
+    "id": "urn:ngsi-ld:Building:B1",
+    "modifiedAt": "2024-01-02T05:04:05.5Z",
+    "type": "https://example.org/Building"
+  },
+  {
+    "createdAt": "2024-01-02T03:04:05.123Z",
+    "https://example.org/footprint": {
+      "createdAt": "2024-01-02T03:04:05.123Z",
+      "modifiedAt": "2024-01-02T03:04:05.123Z",
+      "type": "GeoProperty",
+      "value": {
+        "coordinates": [
+          [
+            [
+              0,
+              0
+            ],
+            [
+              1,
+              0
+            ],
+            [
+              1,
+              1
+            ],
+            [
+              0,
+              0
+            ]
+          ]
+        ],
+        "type": "Polygon"
+      }
+    },
+    "id": "urn:ngsi-ld:Building:HQ",
+    "modifiedAt": "2024-01-02T05:04:05.5Z",
+    "type": "https://example.org/Building"
+  },
+  {
+    "createdAt": "2024-01-02T03:04:05.123Z",
+    "https://example.org/refBuilding": {
+      "createdAt": "2024-01-02T03:04:05.123Z",
+      "modifiedAt": "2024-01-02T03:04:05.123Z",
+      "object": "urn:ngsi-ld:Building:HQ",
+      "type": "Relationship"
+    },
+    "https://example.org/temperature": {
+      "createdAt": "2024-01-02T03:04:05.123Z",
+      "modifiedAt": "2024-01-02T03:04:05.123Z",
+      "type": "Property",
+      "value": 19
+    },
+    "id": "urn:ngsi-ld:Room:north:floor2:Room1",
+    "modifiedAt": "2024-01-02T05:04:05.5Z",
+    "scope": "/north/floor2",
+    "type": "https://example.org/Room"
+  },
+  {
+    "createdAt": "2024-01-02T03:04:05.123Z",
+    "https://example.org/area": {
+      "createdAt": "2024-01-02T03:04:05.123Z",
+      "modifiedAt": "2024-01-02T03:04:05.123Z",
+      "type": "GeoProperty",
+      "value": {
+        "coordinates": [
+          [
+            [
+              -4,
+              40
+            ],
+            [
+              -3,
+              40
+            ],
+            [
+              -3,
+              41
+            ],
+            [
+              -4,
+              41
+            ],
+            [
+              -4,
+              40
+            ]
+          ]
+        ],
+        "type": "Polygon"
+      },
+      "valueType": "geo:box"
+    },
+    "https://example.org/comment": {
+      "createdAt": "2024-01-02T03:04:05.123Z",
+      "json": null,
+      "modifiedAt": "2024-01-02T03:04:05.123Z",
+      "type": "JsonProperty",
+      "valueType": "https://example.org/Text"
+    },
+    "https://example.org/lastClean": {
+      "createdAt": "2024-01-02T03:04:05.123Z",
+      "dateTimeValue": "2024-01-01T00:00:00Z",
+      "modifiedAt": "2024-01-02T03:04:05.123Z",
+      "type": "TemporalProperty"
+    },
+    "https://example.org/layout": {
+      "createdAt": "2024-01-02T03:04:05.123Z",
+      "modifiedAt": "2024-01-02T03:04:05.123Z",
+      "type": "Property",
+      "value": {
+        "walls": 4,
+        "windows": [
+          "N",
+          "S"
+        ]
+      }
+    },
+    "https://example.org/name": {
+      "createdAt": "2024-01-02T03:04:05.123Z",
+      "modifiedAt": "2024-01-02T03:04:05.123Z",
+      "type": "Property",
+      "value": "Kitchen"
+    },
+    "https://example.org/occupied": {
+      "createdAt": "2024-01-02T03:04:05.123Z",
+      "modifiedAt": "2024-01-02T03:04:05.123Z",
+      "type": "Property",
+      "value": false
+    },
+    "https://example.org/pressure": {
+      "createdAt": "2024-01-02T03:04:05.123Z",
+      "modifiedAt": "2024-01-02T03:04:05.123Z",
+      "type": "Property",
+      "value": 1013,
+      "valueType": "https://example.org/Float"
+    },
+    "https://example.org/refBuilding": {
+      "createdAt": "2024-01-02T03:04:05.123Z",
+      "modifiedAt": "2024-01-02T03:04:05.123Z",
+      "object": "urn:ngsi-ld:Building:B1",
+      "type": "Relationship"
+    },
+    "https://example.org/tags": {
+      "createdAt": "2024-01-02T03:04:05.123Z",
+      "json": [
+        "a",
+        []
+      ],
+      "modifiedAt": "2024-01-02T03:04:05.123Z",
+      "type": "JsonProperty"
+    },
+    "https://example.org/temperature": {
+      "createdAt": "2024-01-02T03:04:05.123Z",
+      "https://example.org/TimeInstant": {
+        "createdAt": "2024-01-02T03:04:05.123Z",
+        "dateTimeValue": "2024-01-02T05:04:05.5Z",
+        "modifiedAt": "2024-01-02T05:04:05.5Z",
+        "type": "TemporalProperty"
+      },
+      "https://example.org/accuracy": {
+        "createdAt": "2024-01-02T03:04:05.123Z",
+        "modifiedAt": "2024-01-02T05:04:05.5Z",
+        "type": "Property",
+        "value": 0.5
+      },
+      "modifiedAt": "2024-01-02T05:04:05.5Z",
+      "type": "Property",
+      "unitCode": "CEL",
+      "value": 23.5
+    },
+    "id": "urn:ngsi-ld:Room:Room1",
+    "location": {
+      "createdAt": "2024-01-02T03:04:05.123Z",
+      "modifiedAt": "2024-01-02T03:04:05.123Z",
+      "type": "GeoProperty",
+      "value": {
+        "coordinates": [
+          -3.691944,
+          40.418889
+        ],
+        "type": "Point"
+      },
+      "valueType": "geo:point"
+    },
+    "modifiedAt": "2024-01-02T05:04:05.5Z",
+    "type": "https://example.org/Room"
+  }
+]
+
+
+
+04. GET the entities of scope /north/floor2 - the one of service path /north/floor2
+===================================================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 342
+
+[
+  {
+    "https://example.org/refBuilding": {
+      "object": "urn:ngsi-ld:Building:HQ",
+      "type": "Relationship"
+    },
+    "https://example.org/temperature": {
+      "type": "Property",
+      "value": 19
+    },
+    "id": "urn:ngsi-ld:Room:north:floor2:Room1",
+    "scope": "/north/floor2",
+    "type": "https://example.org/Room"
+  }
+]
+
+
+
+05. GET the Rooms of tenant t1
+==============================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+NGSILD-Tenant: t1
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 175
+
+[
+  {
+    "https://example.org/temperature": {
+      "type": "Property",
+      "value": 7
+    },
+    "id": "urn:ngsi-ld:Room:R9",
+    "type": "https://example.org/Room"
+  }
+]
+
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop
+rm -rf /tmp/corTest-migrate-orion

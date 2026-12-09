@@ -1,0 +1,23 @@
+{
+  "@context": {
+    "ex": "https://example.org/",
+    "Text": "ex:Text",
+    "Room": "ex:Room",
+    "Building": "ex:Building",
+    "temperature": "ex:temperature",
+    "name": "ex:name",
+    "occupied": "ex:occupied",
+    "layout": "ex:layout",
+    "tags": "ex:tags",
+    "lastClean": "ex:lastClean",
+    "pressure": "ex:pressure",
+    "comment": "ex:comment",
+    "area": "ex:area",
+    "refBuilding": "ex:refBuilding",
+    "footprint": "ex:footprint",
+    "floors": "ex:floors",
+    "TimeInstant": "ex:TimeInstant",
+    "accuracy": "ex:accuracy",
+    "Float": "ex:Float"
+  }
+}
