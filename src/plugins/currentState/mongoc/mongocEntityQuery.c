@@ -798,10 +798,10 @@ static void bsonAppendQTermOne(bson_t* docP, LdQTerm* term)
   // segment into `path` before the next call.
   //
   //
-  // The three timestamps — createdAt / modifiedAt / observedAt — are special:
+  // The timestamps — createdAt / modifiedAt / observedAt / expiresAt — are special:
   // they are stored as int64 (nanosecond) fields, NOT as {value:...} objects.
-  // createdAt/modifiedAt sit at the entity top level; all three appear as the
-  // int64 leaf of an attribute instance (e.g. <attr>.@none.observedAt). q over
+  // createdAt/modifiedAt/expiresAt sit at the entity top level; all four appear as
+  // the int64 leaf of an attribute instance (e.g. <attr>.@none.observedAt). q over
   // them is a NUMERIC compare against term->value.ns.
   //
   // LdQValue is a union: for an LdQDateTime term the `ns` slot is live, so the
@@ -813,7 +813,8 @@ static void bsonAppendQTermOne(bson_t* docP, LdQTerm* term)
     bool        isTimestamp = (term->valueType == LdQDateTime) && (term->valuePathN == 0) &&
                               ((strcmp(leaf, "observedAt") == 0) ||
                                (strcmp(leaf, "createdAt")  == 0) ||
-                               (strcmp(leaf, "modifiedAt") == 0));
+                               (strcmp(leaf, "modifiedAt") == 0) ||
+                               (strcmp(leaf, "expiresAt")  == 0));
     // observedAt is not an entity-level field — only an attribute-instance one.
     if (isTimestamp && (term->subPathN == 0) && (strcmp(term->attr, "observedAt") == 0))
       isTimestamp = false;
@@ -831,14 +832,15 @@ static void bsonAppendQTermOne(bson_t* docP, LdQTerm* term)
 
       //
       // A createdAt / modifiedAt that is not there is the entity's createdAt (System timestamps,
-      // mongocTreeToBson.h) - all but the entity's own createdAt, which is always there. Such a term is
+      // mongocTreeToBson.h) - all but the entity's own createdAt, which is always there. An observedAt or
+      // expiresAt that is not there is not there. Such a term is
       //   { $and: [ { $or: [ { <path>: <cmp> }, { <path>: absent, <its object>: there, createdAt: <cmp> } ] } ] }
       // - wrapped in a $and of its own: a lone q term goes into the filter's top level, which may already
       // hold a $or (a type expression) and has no $and.
       //
       bool inherits = (term->subPathN > 0) || (strcmp(term->attr, "createdAt") != 0);
 
-      if ((inherits == true) && (strcmp(leaf, "observedAt") != 0))
+      if ((inherits == true) && (strcmp(leaf, "observedAt") != 0) && (strcmp(leaf, "expiresAt") != 0))
       {
         char objPath[1024];
         int  op = snprintf(objPath, sizeof(objPath), "%s", tsPath);
@@ -1200,7 +1202,7 @@ static void bsonAppendQTermOne(bson_t* docP, LdQTerm* term)
 
 // -----------------------------------------------------------------------------
 //
-// timestampLeaf - the term is on one of the three timestamps (createdAt, modifiedAt - the entity's or an
+// timestampLeaf - the term is on one of the timestamps (createdAt, modifiedAt, expiresAt - the entity's or an
 // attribute's - and an attribute's observedAt): always a time, int64 - bsonAppendQTermOne's timestamp branch
 //
 static bool timestampLeaf(LdQTerm* term)
@@ -1210,7 +1212,7 @@ static bool timestampLeaf(LdQTerm* term)
 
   const char* leaf = (term->subPathN > 0) ? term->subPathV[term->subPathN - 1] : term->attr;
 
-  if ((strcmp(leaf, "createdAt") != 0) && (strcmp(leaf, "modifiedAt") != 0) && (strcmp(leaf, "observedAt") != 0))
+  if ((strcmp(leaf, "createdAt") != 0) && (strcmp(leaf, "modifiedAt") != 0) && (strcmp(leaf, "observedAt") != 0) && (strcmp(leaf, "expiresAt") != 0))
     return false;
 
   return !((term->subPathN == 0) && (strcmp(term->attr, "observedAt") == 0));   // observedAt: an attribute's only
@@ -1263,9 +1265,9 @@ static void bsonAppendGroup(bson_t* docP, LdQTerm* termV, int termN, bool all)
 // only its own: == and the orderings take either ($or), != both ($and: unequal as a string AND as a time).
 // Each half then goes every way a term goes (datasetId instances, lists).
 //
-// On a timestamp (timestampLeaf) a value is always a time: a quoted DateTime is just that, and a list of times
-// is one scalar term per item ($or for ==, $and for !=) - the timestamp branch takes scalars only (and a
-// createdAt / modifiedAt that is not there is the entity's).
+// On a timestamp (timestampLeaf) a value is always a time: a quoted DateTime is just that, a list of times
+// is one scalar term per item ($or for ==, $and for !=), and a range of times its two ends - the timestamp
+// branch takes scalars only (and a createdAt / modifiedAt that is not there is the entity's).
 //
 static void bsonAppendQTerm(bson_t* docP, LdQTerm* term)
 {
@@ -1300,6 +1302,25 @@ static void bsonAppendQTerm(bson_t* docP, LdQTerm* term)
       bsonAppendGroup(docP, itemV, term->value.list.count, term->op == LdQUnequal);
       return;
     }
+  }
+
+  //
+  // A range of times on a timestamp: two scalar times - lo <= t AND t <= hi for ==, t < lo OR t > hi for !=
+  //
+  if (onTime && (term->valueType == LdQDateRange))
+  {
+    LdQTerm endV[2] = { asTime, asTime };
+    bool    equal   = (term->op == LdQEqual);
+
+    endV[0].valueType = LdQDateTime;
+    endV[0].value.ns  = term->value.dateRange.loNs;
+    endV[0].op        = equal ? LdQGreaterEq : LdQLess;
+    endV[1].valueType = LdQDateTime;
+    endV[1].value.ns  = term->value.dateRange.hiNs;
+    endV[1].op        = equal ? LdQLessEq : LdQGreater;
+
+    bsonAppendGroup(docP, endV, 2, equal);
+    return;
   }
 
   if ((term->quotedTime == false) && (quotedList == false))
