@@ -72,6 +72,7 @@
 #include "db/Tenant.h"                               // Tenant
 
 #include "serviceRoutines/geopropertyAnyRefused.h"   // geopropertyAnyRefused
+#include "serviceRoutines/temporalFormatRefused.h"   // temporalFormatRefused
 #include "serviceRoutines/ldSnapshotRead.h"          // ldSnapshotItemFromHeader
 #if COR_FEATURE_RESPONSE_BUDGET
 #include "serviceRoutines/responseBudget.h"          // responseBudgetBytes, responseBudgetTooMany, responseBudgetDepth, responseBudgetCut
@@ -1305,13 +1306,8 @@ static bool distOpsPossible(void* snapItem, Tenant* tenantP)
 //
 static bool temporalQuery(bool mapCreate)
 {
-  //
-  // The Temporal Simplified representation (TS 104-175 § 5.3.2.6) is temporalValues (TS 104-176 § 6.4.3): asked as
-  // format=simplified or keyValues, the entity words, it is given - the entity simplification would keep one value
-  // per instance, no time, under a "dataset" map of duplicate "@none" keys.
-  //
-  if (corNgsild.format == LdFormatSimplified)
-    corNgsild.format = LdFormatTemporalValues;
+  if (temporalFormatRefused())                        // an Entity representation (normalized, concise, simplified): 400
+    return true;
 
   // § 4.21 / § 6.4.3 — cross-parameter projection validation
   // (pick ∩ omit, pick + attrs, omit + attrs, etc).

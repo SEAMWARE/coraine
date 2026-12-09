@@ -1,0 +1,137 @@
+#
+# FILE            temporal_format_entity_representation.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+# SPDX-License-Identifier: Apache-2.0
+#
+# The temporal API's format "shall be one of temporalValues, aggregatedValues" (TS 104-176 § 6.4.3), and the
+# deprecated options' keyword too. The Entity representations - normalized, concise, simplified, keyValues - are
+# not temporal ones: 400, on the retrieve, the GET query and the POST query. No format is Temporal Normalized
+# (TS 104-175 § 5.3.2.5); format takes precedence over options, whatever their order.
+#
+--NAME--
+Temporal API: format/options normalized, concise, simplified, keyValues - 400; temporalValues and none - 200
+
+--TAGS--
+troe temporal format
+
+--INIT--
+corDbDrop
+corTroeInit
+coraineStart --troe timescale
+
+--RUN--
+
+O='"observedAt": "2026-01-01T10:0'
+U=/ngsi-ld/v1/temporal/entities
+Q=/ngsi-ld/v1/temporal/entityOperations/query
+T='timerel=after&timeAt=2000-01-01T00:00:00Z'
+B='{ "type": "Query", "entities": [ { "type": "T" } ], "temporalQ": { "timerel": "after", "timeAt": "2000-01-01T00:00:00Z" } }'
+
+echo "01. Create E1 - speed 55, then 56"
+echo "================================="
+corCurl --url /ngsi-ld/v1/entities --payload '{ "id": "urn:E:1", "type": "T", "speed": { "type": "Property", "value": 55, '"$O"'0:00Z" } }' | grep "^HTTP"
+corCurl --url /ngsi-ld/v1/entities/urn:E:1/attrs -X PATCH --payload '{ "speed": { "type": "Property", "value": 56, '"$O"'1:00Z" } }' | grep "^HTTP"
+echo
+echo
+
+
+echo "02. GET $U/urn:E:1?format=concise - 400, an Entity representation"
+echo "============================================================================================"
+corTroeSettle
+corCurl --url "$U/urn:E:1?format=concise"
+echo
+echo
+
+
+echo "03. The retrieve - every Entity word, as format and in options: 400"
+echo "==================================================================="
+for p in format=normalized format=simplified format=keyValues options=normalized options=concise options=simplified options=keyValues options=sysAttrs,keyValues; do
+  echo "$p: $(corCurl --url "$U/urn:E:1?$p" | grep "^HTTP")"
+done
+echo
+echo
+
+
+echo "04. The queries - GET and POST, normalized and simplified: 400"
+echo "=============================================================="
+for f in normalized simplified; do
+  echo "GET format=$f: $(corCurl --url "$U?type=T&$T&format=$f" | grep "^HTTP")"
+  echo "POST format=$f: $(corCurl --url "$Q?format=$f" --payload "$B" | grep "^HTTP")"
+done
+echo
+echo
+
+
+echo "05. The temporal ones and none - 200; format over options, either order"
+echo "======================================================================="
+echo "no format (Temporal Normalized): $(corCurl --url "$U/urn:E:1" | grep -E '^HTTP|"value": ' | tr -s ' \n' ' ')"
+for p in format=temporalValues options=temporalValues options=sysAttrs,temporalValues format=temporalValues\&options=keyValues options=keyValues\&format=temporalValues; do
+  echo "$p: $(corCurl --url "$U/urn:E:1?$p" | grep -E '^HTTP|"values"' | tr -s ' \n' ' ')"
+done
+echo "GET query format=temporalValues: $(corCurl --url "$U?type=T&$T&format=temporalValues" | grep -E '^HTTP|"values"' | tr -s ' \n' ' ')"
+echo "POST query format=temporalValues: $(corCurl --url "$Q?format=temporalValues" --payload "$B" | grep -E '^HTTP|"values"' | tr -s ' \n' ' ')"
+echo
+echo
+
+
+--EXPECT--
+01. Create E1 - speed 55, then 56
+=================================
+HTTP/1.1 201 Created
+HTTP/1.1 204 No Content
+
+
+02. GET /ngsi-ld/v1/temporal/entities/urn:E:1?format=concise - 400, an Entity representation
+============================================================================================
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 252
+
+{
+  "detail": "concise is an Entity representation; the temporal format shall be temporalValues or aggregatedValues (TS 104-176 § 6.4.3)",
+  "status": 400,
+  "title": "Invalid Request",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/InvalidRequest"
+}
+
+
+
+03. The retrieve - every Entity word, as format and in options: 400
+===================================================================
+format=normalized: HTTP/1.1 400 Bad Request
+format=simplified: HTTP/1.1 400 Bad Request
+format=keyValues: HTTP/1.1 400 Bad Request
+options=normalized: HTTP/1.1 400 Bad Request
+options=concise: HTTP/1.1 400 Bad Request
+options=simplified: HTTP/1.1 400 Bad Request
+options=keyValues: HTTP/1.1 400 Bad Request
+options=sysAttrs,keyValues: HTTP/1.1 400 Bad Request
+
+
+04. The queries - GET and POST, normalized and simplified: 400
+==============================================================
+GET format=normalized: HTTP/1.1 400 Bad Request
+POST format=normalized: HTTP/1.1 400 Bad Request
+GET format=simplified: HTTP/1.1 400 Bad Request
+POST format=simplified: HTTP/1.1 400 Bad Request
+
+
+05. The temporal ones and none - 200; format over options, either order
+=======================================================================
+no format (Temporal Normalized): HTTP/1.1 200 OK "value": 55 "value": 56 
+format=temporalValues: HTTP/1.1 200 OK "values": [ 
+options=temporalValues: HTTP/1.1 200 OK "values": [ 
+options=sysAttrs,temporalValues: HTTP/1.1 200 OK "values": [ 
+format=temporalValues&options=keyValues: HTTP/1.1 200 OK "values": [ 
+options=keyValues&format=temporalValues: HTTP/1.1 200 OK "values": [ 
+GET query format=temporalValues: HTTP/1.1 200 OK "values": [ 
+POST query format=temporalValues: HTTP/1.1 200 OK "values": [ 
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop
