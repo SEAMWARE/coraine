@@ -17,6 +17,7 @@
 #include <errno.h>                                // errno
 #include <time.h>                                 // time
 #include <stdint.h>                               // uint32_t
+#include <regex.h>                                // regex_t, regcomp, regfree
 #include <ifaddrs.h>                              // getifaddrs, freeifaddrs, struct ifaddrs
 #include <net/if.h>                               // IFF_LOOPBACK, IFF_UP, IFF_RUNNING, IFF_POINTOPOINT
 #include <sys/socket.h>                           // AF_INET
@@ -65,6 +66,7 @@
 #include "linkedEntities/ldLinkedEntities.h"      // ldLinkedEntitiesNotifApiArray
 #include "corNgsild/LdPernotCache.h"               // LdPernotCache, LdPernotItem
 #include "corNgsild/LdTypeExpr.h"                   // ldTypeExprParse
+#include "corNgsild/ldEntityMatch.h"                // ldEntityMatchTypePattern
 #include "corNgsild/LdVocab.h"                      // LD_VOCAB_ENTITIES
 #include "corNgsild/ldPernotLoop.h"                // ldPernotLoopStart
 #include "corNgsild/ldPeriodicLoop.h"              // ldPeriodicLoopStart, ldPeriodicLoopStop
@@ -1192,6 +1194,16 @@ static CorNode* pernotQueryCallback(void* tenantP, LdPernotItem* itemP, void* al
     if ((idPatternP != NULL) && (idPatternP->type == CorString))
       filter.idPattern = idPatternP->value.s;
 
+    //
+    // x-ngsiv2-typePattern, in place of type: no store takes a regular expression on the type - every type is
+    // queried, and the pattern then sees each entity's type as the subscription's @context names it
+    //
+    CorNode* typePatternP = corTreeLookup(selP, "x-ngsiv2-typePattern");
+    regex_t  typeRe;
+
+    if ((typePatternP != NULL) && ((typePatternP->type != CorString) || (regcomp(&typeRe, typePatternP->value.s, REG_EXTENDED | REG_NOSUB) != 0)))
+      continue;   // checked when the subscription was made - never here
+
     filter.qExpr       = itemP->qExpr;
     filter.scopeExpr   = itemP->scopeExpr;
     filter.geoRel      = itemP->geoRel;
@@ -1201,7 +1213,37 @@ static CorNode* pernotQueryCallback(void* tenantP, LdPernotItem* itemP, void* al
     filter.unpaged     = true;                     // every match - a notification is not a page
 
     CorNode* arrayP = NULL;
-    if ((db.entityQuery((Tenant*) tenantP, &filter, &arrayP) != DB_OK) || (arrayP == NULL))
+    bool     ok     = (db.entityQuery((Tenant*) tenantP, &filter, &arrayP) == DB_OK) && (arrayP != NULL);
+
+    if (typePatternP != NULL)
+    {
+      if (ok == true)   // the entities whose type the pattern does not match unlinked, in one pass
+      {
+        CorNode* keptP = NULL;
+
+        for (CorNode* eP = arrayP->value.head; eP != NULL; eP = eP->next)
+        {
+          if (ldEntityMatchTypePattern(&typeRe, corTreeLookup(eP, "type"), itemP->contextUrl, &corRest.kalloc) == false)
+            continue;
+
+          if (keptP == NULL)
+            arrayP->value.head = eP;
+          else
+            keptP->next = eP;
+          keptP = eP;
+        }
+
+        if (keptP == NULL)
+          arrayP->value.head = NULL;
+        else
+          keptP->next = NULL;
+        arrayP->value.tail = keptP;
+      }
+
+      regfree(&typeRe);
+    }
+
+    if (ok == false)
       continue;
 
     if (resultP == NULL)
