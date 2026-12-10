@@ -1,0 +1,120 @@
+#
+# FILE            notify_http10_close_delimited.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# REQUIRE_FEATURE: SUBSCRIPTIONS REGISTRATIONS
+#
+# A receiver that answers HTTP/1.0 with no Content-Length and closes the connection - as Python's http.server does,
+# and the ETSI suite's notification mock (HttpCtrl): the response ends where the connection does (RFC 9112 § 6.3
+# item 8). A notification it answered 200 is delivered - "ok", not "failed". Both clients: an entity Subscription's
+# notification and a context source registration Subscription's.
+#
+--NAME--
+A receiver answering HTTP/1.0 without Content-Length, then closing: the notification is delivered
+
+--TAGS--
+subscription notification registration
+
+--INIT--
+corDbDrop
+rm -f /tmp/corTest-http10.log
+cat > /tmp/corTest-http10.py <<'EOF'
+import http.server, json, sys
+class H(http.server.BaseHTTPRequestHandler):        # protocol_version HTTP/1.0: the reply has no length, the connection closes
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+        with open("/tmp/corTest-http10.log", "a") as f:
+            f.write("POST %s %s %s\n" % (self.path, body.get("triggerReason", ""), [d.get("id") for d in body.get("data", [])]))
+        self.send_response(200)
+        self.end_headers()
+    def log_message(self, *args):
+        pass
+http.server.HTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
+EOF
+python3 /tmp/corTest-http10.py 7721 > /dev/null 2>&1 &
+echo $! > /tmp/corTest-http10.pid
+corAwaitPort 7721 5
+coraineStart
+
+--RUN--
+
+#
+# 01. An entity Subscription to the receiver, an entity created - the receiver got it; the Subscription: ok, 1 sent
+#     (the receiver lists each request: path, triggerReason, the ids in data)
+# 02. A context source registration Subscription to the receiver, a registration created - the receiver got both
+#     cSourceNotifications (the initial one, with no registration yet - TS 104 175 12.4: "initially on subscription
+#     and whenever there is a change" - and the registration's); the Subscription: ok, 2 sent
+#
+
+status() {
+  corCurl --url "$1" | grep -E '"(status|timesSent|timesFailed)"' | grep -v '"active"'
+}
+
+echo "01. An entity Subscription to the receiver, an entity created - the receiver got it; the Subscription: ok"
+echo "======================================================================================================="
+corCurl --url /ngsi-ld/v1/subscriptions --payload '{
+  "id": "urn:ngsi-ld:Subscription:S1",
+  "type": "Subscription",
+  "entities": [ { "type": "T" } ],
+  "notification": { "endpoint": { "uri": "http://localhost:7721/entity" } }
+}' | head -1
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:E1","type":"T","a":1}' | head -1
+for i in $(seq 1 50); do [ -s /tmp/corTest-http10.log ] && break; sleep 0.1; done
+sleep 0.2
+cat /tmp/corTest-http10.log
+status /ngsi-ld/v1/subscriptions/urn:ngsi-ld:Subscription:S1
+echo
+echo
+
+
+echo "02. A context source registration Subscription, a registration created - both cSourceNotifications got; ok"
+echo "=========================================================================================================="
+corCurl --url /ngsi-ld/v1/csourceSubscriptions --payload '{
+  "id": "urn:ngsi-ld:Subscription:C1",
+  "type": "Subscription",
+  "entities": [ { "type": "U" } ],
+  "notification": { "endpoint": { "uri": "http://localhost:7721/csource" } }
+}' | head -1
+corCurl --url /ngsi-ld/v1/csourceRegistrations --payload '{
+  "id": "urn:ngsi-ld:CSR:1",
+  "type": "ContextSourceRegistration",
+  "endpoint": "http://localhost:7799",
+  "information": [ { "entities": [ { "type": "U" } ] } ]
+}' | head -1
+for i in $(seq 1 50); do grep -q "CSR:1" /tmp/corTest-http10.log && break; sleep 0.1; done
+sleep 0.2
+cat /tmp/corTest-http10.log
+status /ngsi-ld/v1/csourceSubscriptions/urn:ngsi-ld:Subscription:C1
+echo
+echo
+
+
+--EXPECT--
+01. An entity Subscription to the receiver, an entity created - the receiver got it; the Subscription: ok
+=======================================================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+POST /entity  ['urn:E1']
+    "status": "ok",
+    "timesSent": 1
+
+
+02. A context source registration Subscription, a registration created - both cSourceNotifications got; ok
+==========================================================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+POST /entity  ['urn:E1']
+POST /csource newlyMatching []
+POST /csource newlyMatching ['urn:ngsi-ld:CSR:1']
+    "status": "ok",
+    "timesSent": 2
+
+
+--TEARDOWN--
+coraineStop
+kill $(cat /tmp/corTest-http10.pid) 2>/dev/null
+rm -f /tmp/corTest-http10.pid /tmp/corTest-http10.py /tmp/corTest-http10.log
+corDbDrop
