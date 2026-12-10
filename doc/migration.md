@@ -26,6 +26,16 @@ tools/migrate/orionldExport.py --mongo mongodb://localhost:27017 --db orion \
 coraine-import -db corDB --dbDir /var/lib/coraine --troe corDB --file stream.ndjson
 ```
 
+**Where the readers are.** In the source, `tools/migrate/`; installed - the `coraine` .deb and the container image -
+`/opt/seamware/tools/migrate/`, with the core `@context` the readers use (`ngsi-ld-core-context-v1.9.jsonld`), and
+`coraine-import` in the `PATH`. The image holds Python 3, `pymongo` and `psycopg`; the .deb Recommends them
+(`python3`, `python3-pymongo`, `python3-psycopg`). From the image:
+
+```console
+docker run --rm -v $PWD:/work -w /work --entrypoint /opt/seamware/tools/migrate/orionldExport.py \
+       quay.io/seamware/coraine:<version> --mongo mongodb://orion-mongo:27017 --db orion --out stream.ndjson
+```
+
 `coraine-import` takes the broker's store options, by the broker's names (`--database`/`-db`,
 `--troe`, and each plugin's own: `--dbDir`, `--dbName`, `--dbHost`, `--troeName`, ...) and `--file`
 (`-` = stdin). It writes the stream, prints a report on stderr (its log is stdout) and exits: 0 when

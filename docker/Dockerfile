@@ -231,10 +231,12 @@ LABEL org.opencontainers.image.title="coraine" \
 
 ENV DEBIAN_FRONTEND=noninteractive
 
-# Runtime shared libraries only. curl is here for the healthcheck below.
+# Runtime shared libraries only. curl is here for the healthcheck below; python3, pymongo and psycopg for the
+# migration readers.
 RUN apt-get update && apt-get install -y --no-install-recommends \
       libssl3t64 libgeos-c1t64 libmosquitto1 libpq5 \
       libsasl2-2 libzstd1 zlib1g libgnutls30t64 curl ca-certificates \
+      python3 python3-pymongo python3-psycopg \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=builder /usr/local/bin/coraine /usr/local/bin/coraine
@@ -243,6 +245,8 @@ COPY --from=builder /usr/local/bin/coraine-import /usr/local/bin/coraine-import
 COPY --from=builder /opt/seamware/ /opt/seamware/
 COPY docker/coraine-start /usr/local/bin/coraine-start
 COPY docker/coraine-health /usr/local/bin/coraine-health
+# the migration readers (doc/migration.md): python3, pymongo and psycopg above are theirs
+COPY tools/migrate/orionExport.py tools/migrate/orionldExport.py tools/migrate/ngsi-ld-core-context-v1.9.jsonld /opt/seamware/tools/migrate/
 
 #
 # The allocator `make tune` chose (WORKLOAD), and only that one
