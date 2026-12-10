@@ -31,6 +31,7 @@
 #include "corRest/CorRestState.h"                     // corRest
 #include "corRest/corRestOutHeader.h"                 // corRestOutHeaderAdd
 #include "corRest/corRestClient.h"                    // corRestClient*
+#include "corRest/corRestUrlValueEncode.h"            // corRestUrlValueDecode
 #include "corNgsild/CorNgsild.h"                      // corNgsild
 #include "corNgsild/ldError.h"                        // ldError
 #include "corNgsild/LdProblem.h"                      // LD_ERROR_*
@@ -623,10 +624,11 @@ static CorNode* expandedLookup(CorNode* containerP, const char* name)
 //
 //   attr            the attribute's value
 //   attr.sub        a sub-attribute's value
-//   attr[key][...]  a member of a JSON value
+//   attr[key.key]   a member of a JSON value - ONE bracket, the members dotted inside it, each %XX-decoded
+//                   (a member name with a dot has it as %2E), as q's ValuePath (TS 104 175 clause 7)
 //
 // A stored attribute is its instances by datasetId - the default one ("@none") is the selected one.
-// NULL when the path leads nowhere.
+// NULL when the path leads nowhere, or is not a q-language path.
 //
 static CorNode* selectorValue(CorNode* entityP, const char* path)
 {
@@ -663,19 +665,23 @@ static CorNode* selectorValue(CorNode* entityP, const char* path)
     valueP = corTreeLookup(instP, "object");
 
   //
-  // [key][key] ...
+  // [key.key ...]
   //
-  while ((valueP != NULL) && (keys != NULL))
+  if ((valueP == NULL) || (keys == NULL))
+    return valueP;
+
+  char* end = strchr(keys + 1, ']');
+
+  if ((end == NULL) || (end[1] != 0))
+    return NULL;
+
+  *end = 0;
+  save = NULL;
+
+  for (char* key = strtok_r(keys + 1, ".", &save); (key != NULL) && (valueP != NULL); key = strtok_r(NULL, ".", &save))
   {
-    char* key = keys + 1;
-    char* end = strchr(key, ']');
-
-    if (end == NULL)
-      return NULL;
-
-    *end   = 0;
+    corRestUrlValueDecode(key);
     valueP = expandedLookup(valueP, key);
-    keys   = (end[1] == '[') ? &end[1] : NULL;
   }
 
   return valueP;
