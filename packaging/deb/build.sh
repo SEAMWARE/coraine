@@ -331,6 +331,7 @@ tar --sort=name --owner=0 --group=0 --numeric-owner -C "$DBG" -cJf "$OUT/coraine
 
 find "$S" "$D" "$CP" -type d -exec chmod 0755 {} +
 find "$S/opt" "$CP/opt" -type f -exec chmod 0644 {} +
+chmod 0755 "$S/opt/seamware/tools/migrate/orionExport.py" "$S/opt/seamware/tools/migrate/orionldExport.py"   # programs, run by path
 find "$S/usr/share/c3" -type f -exec chmod 0644 {} +
 [ ! -d "$D/opt" ] || find "$D/opt" -type f -exec chmod 0644 {} +
 
