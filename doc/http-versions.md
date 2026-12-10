@@ -12,6 +12,21 @@ would bring, what a deployment can do without them, and what building them takes
 | the broker's server, corHttp (`--httpServer builtin`) | yes | no - it refuses `--https` at start | no | no |
 | the broker's client, corRest (notifications, forwarding, distributed operations) | yes, keep-alive pooled | yes | no | no |
 
+**The client's connections.** corRest keeps the connections it opens - HTTP/1.1 connections are persistent unless
+a response says `Connection: close`; an HTTP/1.0 response keeps its connection only with `Connection: keep-alive`
+(RFC 9112 § 9.3). After a request, its connection waits in a pool for the next request to the same host, port and
+scheme, and is closed:
+
+- unused for 60 seconds - every connection in the pool is checked each time a connection is taken from it;
+- when the pool already holds 4 idle connections to that host, port and scheme;
+- when the server has closed it - seen before it is reused;
+- after a request on it failed or timed out.
+
+None of these is a request header's to change: a registration's `contextSourceInfo` naming `Connection`,
+`Keep-Alive`, `Proxy-Connection`, `Transfer-Encoding`, `TE`, `Trailer`, `Upgrade`, `Content-Length` or `Host` is
+ignored on the forwarded request (TS 104 175 § 9.5.1, TS 104 176 § 6.5.4), and a subscription's `receiverInfo`
+naming one of them (or `Date`) is a 400.
+
 The NGSI-LD HTTP binding (ETSI GS CIM 009 / TS 104 176) names the HTTP/1.1 RFCs; its semantics (RFC 9110) are those
 of every HTTP version, and nothing in the binding ties NGSI-LD to HTTP/1.1.
 
