@@ -1931,3 +1931,14 @@ Upsert, Create Temporal Evolution, Create Subscription, the context source regis
 subscriptions, and the creations of Snapshots, Service Registrations, Combined Service Templates, Service
 Executions and EntityMaps. Any other request on a tenant that does not exist - a query, an update, a
 PATCH, a DELETE - answers **404 NonexistentTenant** and creates nothing.
+
+A tenant's name is letters, digits and `_`, at most 42 characters with the default `--dbName` (`cor`):
+63 bytes of a database name, less the `--dbName`, a reserved tenant's mark (`_r-`) and a snapshot's suffix
+(`-_snap_<8 hex digits>`) - every store holds each tenant in a database of its own, MongoDB and PostgreSQL
+included. Names are case-insensitive (`T1` is `t1`). Any other name answers **400 BadRequestData**, on any
+request:
+
+    $ curl -si localhost:1026/ngsi-ld/v1/entities?type=T -H 'NGSILD-Tenant: a.b'
+    HTTP/1.1 400 Bad Request
+    ...
+    "detail": "invalid tenant name: 'a.b' - letters, digits and '_' only"

@@ -1,0 +1,151 @@
+#
+# FILE            tenant_name_rule.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# A tenant's name is letters, digits and '_' (case-insensitive: lowercased), at most 63 - 18 - the length of the
+# database prefix characters (42 with the default --dbName 'cor'; corDB has no --dbName: 'cor') - every store holds it as a database name of its own (MongoDB and PostgreSQL: 63
+# bytes, less the prefix, a reserved tenant's "_r-" and a snapshot's "-_snap_<8 hex>"). Anything else is a 400
+# BadRequestData, for every request - not a 500 when the store cannot create the database (mongoc and '.'),
+# and not two tenants in one database (PostgreSQL cuts a name past 63 bytes). § 7.8.2: how tenants are created
+# is implementation-specific.
+#
+--NAME--
+A tenant name is letters, digits and '_', at most 42 characters - anything else is a 400
+
+--TAGS--
+tenant
+
+--INIT--
+corDbDrop
+corSnapDrop
+corDbDrop -tenant t_1
+coraineStart
+
+--RUN--
+
+# The longest tenant name: 63 bytes of a database name, less the prefix, "_r-" and "-_snap_<8 hex>"
+prefix=cor
+if [ "$COR_DB_TYPE" == "mongoc" ]; then corRoleLookup CB; prefix="$COR_ROLE_DB_PREFIX"; fi
+max=$((63 - ${#prefix} - 18))
+longest=$(printf 'a%.0s' $(seq 1 $max))
+
+#
+# 01. POST /entities on tenants a.b, a-b, a/b, a$b, a:b - 400 each, the reason in the detail
+# 02. GET /entities on a.b - 400 too (not a 404 NonexistentTenant): the name can never be a tenant's
+# 03. POST /entities on a tenant one character longer than the longest - 400, too long
+# 04. POST /entities on the longest tenant name - 201
+# 05. A Snapshot on the longest tenant - 202, completed, its entity read through it: its database fits too
+# 06. POST /entities on T_1 - 201, lowercased: the tenant t_1 echoed
+#
+
+echo "01. POST /entities on tenants a.b, a-b, a/b, a\$b, a:b - 400 each, the reason in the detail"
+echo "=========================================================================================="
+for tenant in 'a.b' 'a-b' 'a/b' 'a$b' 'a:b'
+do
+  corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:E1","type":"T","a":1}' -H "NGSILD-Tenant: $tenant" | sed -n '1p;/"detail"/p'
+done
+echo
+echo
+
+
+echo "02. GET /entities on a.b - 400 too (not a 404 NonexistentTenant): the name can never be a tenant's"
+echo "=================================================================================================="
+corCurl --url '/ngsi-ld/v1/entities?type=T' -H "NGSILD-Tenant: a.b" | sed -n '1p;/"type"/p'
+echo
+echo
+
+
+echo "03. POST /entities on a tenant one character longer than the longest - 400, too long"
+echo "========================================================================================"
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:E1","type":"T","a":1}' -H "NGSILD-Tenant: ${longest}a" | sed -n '1p;/"detail"/p' | sed "s/${longest}a/LONGEST+1/; s/at most $max /at most MAX /"
+echo
+echo
+
+
+echo "04. POST /entities on the longest tenant name - 201"
+echo "==================================================="
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:E1","type":"T","a":1}' -H "NGSILD-Tenant: $longest" | sed -n '1p;/^NGSILD-Tenant/p' | sed "s/$longest/LONGEST/"
+echo
+echo
+
+
+echo "05. A Snapshot on the longest tenant - its database (<prefix>-<tenant>-_snap_<seq>) fits too: 202, then completed"
+echo "================================================================================================================"
+corCurl --url /ngsi-ld/v1/snapshots -H "NGSILD-Tenant: $longest" --payload '{"id":"urn:ngsi-ld:Snapshot:S1","type":"Snapshot","snapshotQueries":[{"type":"Query","entities":[{"type":"T"}]}]}' | sed -n '1p'
+for i in $(seq 1 50)
+do
+  status=$(corCurl --url /ngsi-ld/v1/snapshots/urn:ngsi-ld:Snapshot:S1 -H "NGSILD-Tenant: $longest" | grep -o '"snapshotStatus": *"[^"]*"' | sed -E 's/.*"([^"]+)"$/\1/')
+  [ -n "$status" ] && [ "$status" != "preparing" ] && break
+  sleep 0.1
+done
+echo "  status: $status"
+corCurl --url '/ngsi-ld/v1/entities?type=T' -H "NGSILD-Tenant: $longest" -H "NGSILD-Snapshot: urn:ngsi-ld:Snapshot:S1" | sed -n '1p;/"id"/p'
+corCurl --url /ngsi-ld/v1/snapshots/urn:ngsi-ld:Snapshot:S1 -X DELETE -H "NGSILD-Tenant: $longest" | sed -n '1p'
+corDbDrop -tenant "$longest"
+echo
+echo
+
+
+echo "06. POST /entities on T_1 - 201, lowercased: the tenant t_1 echoed"
+echo "=================================================================="
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:E1","type":"T","a":1}' -H "NGSILD-Tenant: T_1" | sed -n '1p;/^NGSILD-Tenant/p'
+echo
+echo
+
+
+--EXPECT--
+01. POST /entities on tenants a.b, a-b, a/b, a$b, a:b - 400 each, the reason in the detail
+==========================================================================================
+HTTP/1.1 400 Bad Request
+  "detail": "invalid tenant name: 'a.b' - letters, digits and '_' only",
+HTTP/1.1 400 Bad Request
+  "detail": "invalid tenant name: 'a-b' - letters, digits and '_' only",
+HTTP/1.1 400 Bad Request
+  "detail": "invalid tenant name: 'a/b' - letters, digits and '_' only",
+HTTP/1.1 400 Bad Request
+  "detail": "invalid tenant name: 'a$b' - letters, digits and '_' only",
+HTTP/1.1 400 Bad Request
+  "detail": "invalid tenant name: 'a:b' - letters, digits and '_' only",
+
+
+02. GET /entities on a.b - 400 too (not a 404 NonexistentTenant): the name can never be a tenant's
+==================================================================================================
+HTTP/1.1 400 Bad Request
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+
+
+03. POST /entities on a tenant one character longer than the longest - 400, too long
+========================================================================================
+HTTP/1.1 400 Bad Request
+  "detail": "tenant name too long: 'LONGEST+1' - at most MAX characters",
+
+
+04. POST /entities on the longest tenant name - 201
+===================================================
+HTTP/1.1 201 Created
+NGSILD-Tenant: LONGEST
+
+
+05. A Snapshot on the longest tenant - its database (<prefix>-<tenant>-_snap_<seq>) fits too: 202, then completed
+================================================================================================================
+HTTP/1.1 202 Accepted
+  status: success
+HTTP/1.1 200 OK
+    "id": "urn:E1",
+HTTP/1.1 204 No Content
+
+
+06. POST /entities on T_1 - 201, lowercased: the tenant t_1 echoed
+==================================================================
+HTTP/1.1 201 Created
+NGSILD-Tenant: t_1
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop
+corSnapDrop
+corDbDrop -tenant t_1

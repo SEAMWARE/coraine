@@ -7,11 +7,14 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 #include <ctype.h>                                       // tolower
+#include <stdint.h>                                      // uint32_t
+#include <stdio.h>                                       // snprintf
 #include <stdlib.h>                                      // malloc
 #include <string.h>                                      // strcmp, strncpy, snprintf
 #include <strings.h>                             // strcasecmp
 #include <pthread.h>                                     // pthread_mutex_t
 
+#include "corBase/corCrc32c.h"                           // corCrc32c
 #include "corLog/corLog.h"                               // COR_I
 #include "corRest/CorRestState.h"                          // corRest
 #include "corNgsild/CorNgsild.h"                           // corNgsild
@@ -130,12 +133,91 @@ void tenantUnreserve(const char* name)
 
 // -----------------------------------------------------------------------------
 //
+// tenantNameValid - see Tenant.h
+//
+bool tenantNameValid(const char* name, char* why, int whySize)
+{
+  int len = strlen(name);
+  int max = tenantNameMaxLen();
+
+  if (len > max)
+  {
+    snprintf(why, whySize, "tenant name too long: '%s' - at most %d characters", name, max);
+    return false;
+  }
+
+  for (int ix = 0; ix < len; ix++)
+  {
+    char c = name[ix];
+
+    if (((c >= 'a') && (c <= 'z')) || ((c >= 'A') && (c <= 'Z')) || ((c >= '0') && (c <= '9')) || (c == '_'))
+      continue;
+
+    snprintf(why, whySize, "invalid tenant name: '%s' - letters, digits and '_' only", name);
+    return false;
+  }
+
+  return true;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// tenantReservedValid - see Tenant.h
+//
+bool tenantReservedValid(void)
+{
+  bool ok = true;
+  int  n  = __atomic_load_n(&reservedN, __ATOMIC_ACQUIRE);
+  char why[160];
+
+  for (int ix = 0; ix < n; ix++)
+  {
+    if (tenantNameValid(reservedV[ix], why, sizeof(why)) == false)
+    {
+      COR_E("tenant: the reserved tenant '%s' does not fit the database name prefix - %s", reservedV[ix], why);
+      ok = false;
+    }
+  }
+
+  return ok;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// tenantNameMaxLen - see Tenant.h
+//
+int tenantNameMaxLen(void)
+{
+  int max = 63 - (int) strlen(dbPrefix) - (int) (sizeof(TENANT_RESERVED_DB_MARK) - 1) - (int) (sizeof("-_snap_ffffffff") - 1);
+
+  if (max > (int) sizeof(tenant0.name) - 1)
+    max = sizeof(tenant0.name) - 1;
+
+  return max;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // tenantReserve -
 //
 bool tenantReserve(const char* name)
 {
+  char why[160];
+
   if ((name == NULL) || (name[0] == 0) || (strlen(name) >= sizeof(reservedV[0])))
     return false;
+
+  if (tenantNameValid(name, why, sizeof(why)) == false)
+  {
+    COR_E("tenant: '%s' cannot be reserved - %s", name, why);
+    return false;
+  }
 
   pthread_mutex_lock(&tenantMutex);
 
@@ -215,6 +297,85 @@ const char* tenantApiName(Tenant* tP)
 
 // -----------------------------------------------------------------------------
 //
+// tenantHistoryName - see Tenant.h
+//
+void tenantHistoryName(Tenant* tP, char* out, int maxLen)
+{
+  static const char hex[] = "0123456789abcdef";
+  const char*       name  = tenantApiName(tP);
+  int               o     = 0;
+  bool              cut   = false;
+
+  for (const unsigned char* p = (const unsigned char*) name; *p != 0; p++)
+  {
+    if (((*p >= 'a') && (*p <= 'z')) || ((*p >= '0') && (*p <= '9')))
+    {
+      if (o + 1 > maxLen) { cut = true; break; }
+      out[o++] = (char) *p;
+    }
+    else
+    {
+      if (o + 4 > maxLen) { cut = true; break; }
+      out[o++] = '_';
+      out[o++] = 'x';
+      out[o++] = hex[*p >> 4];
+      out[o++] = hex[*p & 0xF];
+    }
+  }
+
+  //
+  // A Snapshot's own tenant: its internal name is "<live tenant>-_snap_<seq>" - "_snap_<seq>" after the live
+  // tenant's part ("snap_<seq>" for the default tenant's snapshot). <seq> is hex: never an 'x' after its '_'.
+  //
+  if ((cut == false) && (tP->liveTenantP != NULL))
+  {
+    const char* seq    = tP->name + strlen(tP->liveTenantP->name) + sizeof("-_snap_") - 1;
+    int         seqLen = strlen(seq);
+
+    if (o + (int) (sizeof("_snap_") - 1) + seqLen > maxLen)
+      cut = true;
+    else
+    {
+      if (o != 0)
+        out[o++] = '_';
+      memcpy(&out[o], "snap_", sizeof("snap_") - 1);
+      o += sizeof("snap_") - 1;
+      memcpy(&out[o], seq, seqLen);
+      o += seqLen;
+    }
+  }
+
+  //
+  // Too long: cut, then "_h" and 16 hex digits of the whole internal name - two CRC-32Cs with different seeds
+  //
+  if (cut == true)
+  {
+    int      len = strlen(tP->name);
+    uint32_t h1  = corCrc32c(0,          tP->name, len);
+    uint32_t h2  = corCrc32c(0x9E3779B9, tP->name, len);
+
+    if (o > maxLen - 18)
+      o = maxLen - 18;
+
+    for (int k = o - 3; k < o; k++)  // never half an escape
+    {
+      if ((k >= 0) && (out[k] == '_'))
+      {
+        o = k;
+        break;
+      }
+    }
+    snprintf(&out[o], 19, "_h%08x%08x", h1, h2);
+    o += 18;
+  }
+
+  out[o] = 0;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // tenantDbPrefixSet - point the default tenant at the configured DB name
 //
 // main runs tenantInit() before any DB plugin starts, creating tenant0 and its
@@ -286,6 +447,14 @@ Tenant* tenantGetOrCreate(const char* name)
     pthread_mutex_unlock(&tenantMutex);
     return tP;
   }
+
+  //
+  // A request's and an import's names were checked (tenantNameValid); a name that is not valid comes from a store:
+  // a database made before the rule. Loaded, as its data is the user's, but no request can name it
+  //
+  char why[160];
+  if (tenantNameValid(name, why, sizeof(why)) == false)
+    COR_W("tenant: a database of the store holds the tenant '%s' (%s): no request can reach it - rename it in the store", name, why);
 
   tP = (Tenant*) malloc(sizeof(Tenant));
   if (tP == NULL)
@@ -399,6 +568,16 @@ Tenant* tenantFromRequest(bool autoCreate)
     return &tenant0;
 
   //
+  // A name every store can hold, as a database name of its own (tenantNameValid) - for any request, not only a creation
+  //
+  char why[160];
+  if (tenantNameValid(tenantName, why, sizeof(why)) == false)
+  {
+    ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Tenant", "%s", why);
+    return NULL;
+  }
+
+  //
   // Look up existing tenant
   //
   Tenant* tP = tenantLookup(tenantName);
@@ -429,10 +608,7 @@ Tenant* tenantFromRequest(bool autoCreate)
   tP = tenantGetOrCreate(tenantName);
   if (tP == NULL)
   {
-    if ((strlen(tenantName) >= sizeof(tenant0.name)) || (strlen(dbPrefix) + 1 + strlen(tenantName) >= sizeof(tenant0.dbName)))
-      ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Field Value", "tenant name too long: '%s'", tenantName);
-    else
-      ldError(500, LD_ERROR_INTERNAL_ERROR, "Internal Error", "the database of tenant '%s' could not be set up (the broker's log says why)", tenantName);
+    ldError(500, LD_ERROR_INTERNAL_ERROR, "Internal Error", "the database of tenant '%s' could not be set up (the broker's log says why)", tenantName);
     return NULL;
   }
 

@@ -88,6 +88,47 @@ extern const char* tenantApiName(Tenant* tP);
 
 // -----------------------------------------------------------------------------
 //
+// tenantNameValid - can 'name' be a tenant's name? Letters, digits and '_' (lowercased: tenant names are
+// case-insensitive), at most tenantNameMaxLen() characters - a name every store holds as a database name of its
+// own (MongoDB and PostgreSQL: 63 bytes). false: 'why' says what is wrong.
+//
+extern bool tenantNameValid(const char* name, char* why, int whySize);
+
+
+
+// -----------------------------------------------------------------------------
+//
+// tenantNameMaxLen - the longest tenant name: 63 bytes of a database name, less the prefix (--dbName), a reserved
+// tenant's mark ("_r-") and a snapshot's suffix ("-_snap_<8 hex>") - 42 with the default prefix 'cor'
+//
+extern int tenantNameMaxLen(void);
+
+
+
+// -----------------------------------------------------------------------------
+//
+// tenantReservedValid - is every reserved tenant's name still valid (tenantNameValid)? A store plugin's prefix set
+// (tenantDbPrefixSet) after the names were reserved may leave one too long. false: each said in the log
+//
+extern bool tenantReservedValid(void);
+
+
+
+// -----------------------------------------------------------------------------
+//
+// tenantHistoryName - the tenant's part of its history (TRoE) database name, at most maxLen chars (out: maxLen + 1)
+//
+// One name per tenant, a-z 0-9 '_' only (a Postgres and a mongo database name alike); "" for the default tenant.
+// a-z 0-9 are kept, every other byte is "_x<hex><hex>". A Snapshot's own tenant adds "_snap_<seq>" to its live
+// tenant's ("snap_<seq>" for the default tenant's). Longer than maxLen: cut, then "_h" and 16 hex digits of a hash
+// of the whole name. The character after a '_' (x, s, h) tells the three apart - no two tenants share a name.
+//
+extern void tenantHistoryName(Tenant* tP, char* out, int maxLen);
+
+
+
+// -----------------------------------------------------------------------------
+//
 // tenantInit - initialize default tenant with DB prefix
 //
 extern void    tenantInit(const char* dbPrefix);

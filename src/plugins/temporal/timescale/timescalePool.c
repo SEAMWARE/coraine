@@ -24,7 +24,7 @@
 
 #include "corLog/corLog.h"                                // COR_E, COR_I
 
-#include "db/Tenant.h"                                    // Tenant, tenant0, tenantList
+#include "db/Tenant.h"                                    // Tenant, tenant0, tenantList, tenantHistoryName
 
 #include "troe/TroeDriver.h"                              // TROE_OK, TROE_ERR
 
@@ -64,47 +64,24 @@ static void poolFree(TimescalePool* poolP);
 //
 // timescaleDbNameFor - physical database name for a tenant.
 //
-// Default tenant (empty name) → the configured base name (e.g. "corh").
-// Otherwise base + "_" + sanitised-tenant. The tenant name is already
-// lowercased by the broker; every run of characters outside [a-z0-9] becomes
-// a single '_', and leading/trailing separators are trimmed, so the result
-// is a clean, collision-resistant Postgres identifier. (A snapshot tenant
-// "-_snap_3" thus maps to "<base>_snap_3", not "<base>___snap_3".)
+// Default tenant (empty name) → the configured base name (e.g. "corh"); any other: base + "_" + the tenant's
+// history name (tenantHistoryName: one per tenant, a name of a-z 0-9 only kept as it is, a snapshot's tenant
+// "<tenant>_snap_<seq>"). At most 63 bytes, Postgres' identifier length.
 //
 void timescaleDbNameFor(Tenant* tenantP, char* buf, int bufSize)
 {
   const char* base = (timescaleDbName != NULL) ? timescaleDbName : "corh";
+  char        suffix[64];
+  int         maxLen = 63 - (int) strlen(base) - 1;
 
-  if (tenantP == NULL || tenantP->name[0] == 0)
-  {
+  if (maxLen > (int) sizeof(suffix) - 1)
+    maxLen = sizeof(suffix) - 1;
+
+  if (tenantP != NULL)
+    tenantHistoryName(tenantP, suffix, maxLen);
+
+  if ((tenantP == NULL) || (suffix[0] == 0))
     snprintf(buf, bufSize, "%s", base);
-    return;
-  }
-
-  // Build the sanitised suffix: alnum kept, separator-runs collapsed to '_'.
-  char suffix[sizeof(((Tenant*) 0)->name)];
-  int  q       = 0;
-  bool lastSep = true;   // start "in a separator" so leading separators drop
-  for (const char* s = tenantP->name; (*s != 0) && (q < (int) sizeof(suffix) - 1); s++)
-  {
-    char c = *s;
-    if (((c >= 'a') && (c <= 'z')) || ((c >= '0') && (c <= '9')))
-    {
-      suffix[q++] = c;
-      lastSep = false;
-    }
-    else if (!lastSep)
-    {
-      suffix[q++] = '_';
-      lastSep = true;
-    }
-  }
-  while ((q > 0) && (suffix[q - 1] == '_'))   // trim trailing separator
-    q--;
-  suffix[q] = 0;
-
-  if (q == 0)
-    snprintf(buf, bufSize, "%s", base);        // degenerate name — fall back to base
   else
     snprintf(buf, bufSize, "%s_%s", base, suffix);
 }

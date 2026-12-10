@@ -148,6 +148,11 @@ static bool recordImport(MigrateState* msP, char* line)
   }
 
   const char* tenantName = ((tenantP != NULL) && (tenantP->type == CorString)) ? tenantP->value.s : "";
+  char        why[160];
+
+  if ((tenantName[0] != 0) && (tenantNameValid(tenantName, why, sizeof(why)) == false))
+    return migrateFail(msP, (MigrateKind) kind, "%s", why);
+
   Tenant*     tP         = (tenantName[0] == 0) ? &tenant0 : tenantGetOrCreate(tenantName);
 
   if (tP == NULL)

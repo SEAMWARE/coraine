@@ -38,7 +38,7 @@
 #include "corArgs/corArgsSecret.h"                        // corArgsSecret
 #include "corBase/corUriPasswordMask.h"                   // corUriPasswordMask
 
-#include "db/Tenant.h"                                    // Tenant, tenant0, tenantList
+#include "db/Tenant.h"                                    // Tenant, tenant0, tenantList, tenantHistoryName
 #include "troe/TroeDriver.h"                              // TROE_OK, TROE_ERR
 #include "shared/geoMatch.h"                              // geoMatchInit, geoMatchClose
 #include "shared/mongocLog.h"                             // mongocLogInit
@@ -62,45 +62,25 @@ static char             uriString[1024];
 // -----------------------------------------------------------------------------
 //
 // dbNameFor - a tenant's history database: --troeName, and for a tenant other than the default
-// <troeName>-<tenant>, the tenant's name as timescale's (timescalePool.c): every run of characters outside
-// a-z 0-9 one '_', none at either end - a snapshot's tenant "-_snap_3" is <troeName>-snap_3. A name with
-// nothing left is "_": never the default tenant's database.
+// <troeName>-<the tenant's history name> (tenantHistoryName: one per tenant, a name of a-z 0-9 only kept as it is,
+// a snapshot's tenant "<tenant>_snap_<seq>"). At most 63 bytes, mongo's database name length.
 //
 static void dbNameFor(Tenant* tenantP, char* buf, int bufSize)
 {
   const char* base = (troeMongocName != NULL) ? troeMongocName : "corh";
+  char        suffix[64];
+  int         maxLen = 63 - (int) strlen(base) - 1;
 
-  if ((tenantP == NULL) || (tenantP->name[0] == 0))
-  {
+  if (maxLen > (int) sizeof(suffix) - 1)
+    maxLen = sizeof(suffix) - 1;
+
+  if (tenantP != NULL)
+    tenantHistoryName(tenantP, suffix, maxLen);
+
+  if ((tenantP == NULL) || (suffix[0] == 0))
     snprintf(buf, bufSize, "%s", base);
-    return;
-  }
-
-  char suffix[sizeof(((Tenant*) 0)->name)];
-  int  q       = 0;
-  bool lastSep = true;                                 // leading separators dropped
-
-  for (const char* s = tenantP->name; (*s != 0) && (q < (int) sizeof(suffix) - 1); s++)
-  {
-    char c = *s;
-
-    if (((c >= 'a') && (c <= 'z')) || ((c >= '0') && (c <= '9')))
-    {
-      suffix[q++] = c;
-      lastSep     = false;
-    }
-    else if (lastSep == false)
-    {
-      suffix[q++] = '_';
-      lastSep     = true;
-    }
-  }
-
-  while ((q > 0) && (suffix[q - 1] == '_'))
-    --q;
-  suffix[q] = 0;
-
-  snprintf(buf, bufSize, "%s-%s", base, (q > 0) ? suffix : "_");
+  else
+    snprintf(buf, bufSize, "%s-%s", base, suffix);
 }
 
 
@@ -471,6 +451,13 @@ int troeMongocInit(void)
 {
   corArgsSecret("--troePwd");                         // never shown: GET /admin/config masks them
   corArgsSecret("--troeURI");                         // a URI may carry user:password
+
+  // A tenant's history database is <troeName>-<at least 18 bytes> (tenantHistoryName), in MongoDB's 63
+  if ((troeMongocName != NULL) && (strlen(troeMongocName) > 44))
+  {
+    COR_E("mongoc TRoE: --troeName '%s' is too long - at most 44 characters, to leave a tenant's part of a database name room in 63", troeMongocName);
+    return TROE_ERR;
+  }
 
   mongoc_init();
   mongocLogInit();                                    // the driver's errors and warnings through corLog, nothing else

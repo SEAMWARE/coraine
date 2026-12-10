@@ -1482,7 +1482,13 @@ start: `mongoc: invalid URI '<uri>': <the driver's reason>`.
 · values: a MongoDB database name · plugin: mongoc
 
 The database of the default tenant, and the prefix of the others: tenant `t1` is in `<dbName>-t1`. At
-start the broker finds every database named `<dbName>-<something>` and sets each up as a tenant. Two
+start the broker finds every database named `<dbName>-<something>` and sets each up as a tenant. Its length
+sets the longest tenant name, 63 - 18 - the length of `--dbName` (42 with `cor`;
+[Multi-tenancy](installation.md#multi-tenancy)); longer than 37 characters it leaves a tenant fewer than 8,
+and the start is refused:
+
+    $ coraine --database mongoc --dbName building_management_system_tenants_v2x
+    E: ... mongoc: --dbName 'building_management_system_tenants_v2x' is too long - at most 37 characters, to leave a tenant's name room in a database name of 63 Two
 brokers with different `--dbName` share one MongoDB without seeing each other's data. The value may not be
 that of `--globalDb`; the start is refused:
 
@@ -1703,12 +1709,28 @@ page size. Present only with `--troe corDB` (timescale has an option of the same
 
     {"id":"urn:ngsi-ld:T:capx1","type":"T","speed":[{"type":"Property","value":1,...},{"type":"Property","value":2,...}]}
 
+## A tenant's history database name
+
+Both history plugins, timescale and mongoc, keep a database per tenant, named `<--troeName>` for the default
+tenant and `<--troeName>_<name>` (timescale) or `<--troeName>-<name>` (mongoc) for each other one. `<name>`
+is one per tenant, made of `a-z`, `0-9` and `_` only:
+
+| Tenant | `<name>` |
+|--------|----------|
+| `a-z` and `0-9` only, e.g. `t1` | the tenant's name as it is: `t1` |
+| a `_`: each one `_x5f` | `_ab` -> `_x5fab`, `a_b` -> `a_x5fb` |
+| a snapshot's own tenant | its tenant's `<name>`, then `_snap_<n>` (`t1_snap_3`; the default tenant's: `snap_3`) |
+| longer than the 63 bytes a database name can hold | cut, then `_h` and 16 hex digits of a hash of the whole name |
+
+Tenant names are letters, digits and `_`, lowercased ([Multi-tenancy](installation.md#multi-tenancy)). No two
+tenants share a history database. `--troeName` is at most 44 characters - the start is refused otherwise.
+
 ## Plugin: timescale - loaded by `--troe timescale`
 
 The temporal history in PostgreSQL, with TimescaleDB hypertables when the `timescaledb` extension is
 installed (plain PostgreSQL otherwise), and PostGIS for geo-queries when it can be created. A database per
-tenant: `<--troeName>` for the default tenant, `<--troeName>_<tenant>` for each other one (every run of
-characters outside `a-z0-9` in the tenant's name becomes one `_`), each created through the `postgres`
+tenant: `<--troeName>` for the default tenant, `<--troeName>_<tenant>` for each other one (see [A tenant's
+history database name](#a-tenants-history-database-name)), each created through the `postgres`
 database the first time it is needed and migrated to the build's schema. The default tenant's is set up at
 start, before the broker serves. A request's history is queued for the tenant's writer threads, which write
 it in shared transactions; it can be held in memory (8 MiB) while the database is down. Works with any
@@ -1761,12 +1783,16 @@ space, a `'` or a `\` in it is passed as it is.
 ### `--troeName`
 
 `-troeName` · `CORAINE_TROENAME` · String · default: `corh`
-· values: a PostgreSQL database name · plugin: timescale
+· values: a PostgreSQL database name, at most 44 characters · plugin: timescale
 
-The database of the default tenant's history, and the prefix of the others: tenant `t1` is in `corh_t1`.
-Two brokers with different names share one PostgreSQL without sharing a history. Every broker that writes
-the same history - the instances of a [High Availability](high-availability.md) set, `coraine-import` - uses
-the same name.
+The database of the default tenant's history, and the prefix of the others: tenant `t1` is in `corh_t1`
+([A tenant's history database name](#a-tenants-history-database-name)). Two brokers with different names share
+one PostgreSQL without sharing a history. Every broker that writes the same history - the instances of a
+[High Availability](high-availability.md) set, `coraine-import` - uses the same name. Longer than 44 characters
+it leaves a tenant's part no room in PostgreSQL's 63 bytes, and the start is refused:
+
+    $ coraine --troe timescale --troeName history_of_the_building_management_system_v20
+    E: ... timescale: --troeName 'history_of_the_building_management_system_v20' is too long - at most 44 characters, to leave a tenant's part of a database name room in 63
 
 ### `--troePoolSize`
 
@@ -1870,8 +1896,8 @@ bound, not a page size.
 
 The temporal history in MongoDB, through the MongoDB C driver (libmongoc v2) - `troe/temporal/mongoc.so`,
 not the current-state plugin of the same name. A database per tenant: `<--troeName>` for the default
-tenant, `<--troeName>-<tenant>` for each other one (every run of characters outside `a-z 0-9` in the
-tenant's name becomes one `_`, as timescale's - a snapshot's history is `<--troeName>-snap_<n>`), created the
+tenant, `<--troeName>-<tenant>` for each other one (see [A tenant's history database
+name](#a-tenants-history-database-name)), created the
 first time it is used. In each:
 
 - `attrs` - a time-series collection, one document per attribute instance: time field `t` (the instance's
@@ -1980,12 +2006,13 @@ shows `"***"`.
 ### `--troeName`
 
 `-troeName` · `CORAINE_TROENAME` · String · default: `corh`
-· values: a MongoDB database name · plugin: mongoc-troe
+· values: a MongoDB database name, at most 44 characters · plugin: mongoc-troe
 
-The database of the default tenant's history, and the prefix of the others: tenant `t1` is in `corh-t1`.
-On the server of `--database mongoc` it must differ from `--dbName` (default `cor`). Every broker that
-writes the same history - the instances of a [High Availability](high-availability.md) set - uses the same
-name.
+The database of the default tenant's history, and the prefix of the others: tenant `t1` is in `corh-t1`
+([A tenant's history database name](#a-tenants-history-database-name)). On the server of `--database mongoc`
+it must differ from `--dbName` (default `cor`). Every broker that writes the same history - the instances of
+a [High Availability](high-availability.md) set - uses the same name. Longer than 44 characters it leaves a
+tenant's part no room in MongoDB's 63 bytes, and the start is refused (as timescale's `--troeName`).
 
 ### `--troeConnectTimeout`
 

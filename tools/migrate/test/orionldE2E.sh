@@ -99,6 +99,25 @@ fi
 diff <(tail -n +2 "$W/stream.ndjson") "$FIXTURE" > "$W/stream.diff" || { cat "$W/stream.diff"; fail "the stream differs from $FIXTURE"; }
 echo "   the stream is the fixture the functest imports ($(wc -l < "$FIXTURE") records)"
 
+OLDX=("$PYTHON" "$ROOT/tools/migrate/orionldExport.py" --mongo "mongodb://$MONGO:$MONGO_PORT" --db migtestorion)
+"${OLDX[@]}" --scan > "$W/scan.json" || fail "the scan"
+"${OLDX[@]}" --scan --tenantMax 1 > "$W/scan1.json" || fail "the scan, --tenantMax 1"
+echo '{ "tenants": { "t1": "u" } }' > "$W/renameTenant.json"
+"${OLDX[@]}" --tenantMax 1 --out "$W/t1left.ndjson" 2> "$W/t1left.err" && fail "a tenant longer than --tenantMax was exported"
+"${OLDX[@]}" --tenantMax 1 --rename "$W/renameTenant.json" --out "$W/t1renamed.ndjson" 2> "$W/t1renamed.err" || { cat "$W/t1renamed.err"; fail "the tenant rename"; }
+$PYTHON - "$W/scan.json" "$W/scan1.json" "$W/t1left.ndjson" "$W/t1left.err" "$W/t1renamed.ndjson" <<'EOF2' || fail "the tenant scan and rename"
+import json, sys
+s  = json.load(open(sys.argv[1]))['tenants']
+s1 = json.load(open(sys.argv[2]))['tenants']
+assert sorted(s) == ['', 't1'] and s['t1']['tenantName'] == {'valid': True, 'renamedTo': None} and s['t1']['entities'] > 0, s
+assert s1['t1']['tenantName']['valid'] is False and s1['']['tenantName']['valid'] is True, s1
+tenants = lambda f: sorted({r['tenant'] for r in map(json.loads, open(f)) if r['kind'] != 'header'})
+assert tenants(sys.argv[3]) == [''], tenants(sys.argv[3])
+assert "tenant 't1'" in open(sys.argv[4]).read() and 'not exported' in open(sys.argv[4]).read()
+assert tenants(sys.argv[5]) == ['', 'u'], tenants(sys.argv[5])
+print('   --scan: per tenant its entities and tenantName; --tenantMax 1: t1 is no tenant name - left out, or renamed to u')
+EOF2
+
 
 echo "3/4. import it - corDB and mongoc, both with timescale - and read it back"
 for store in corDB mongoc; do

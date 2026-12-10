@@ -1,0 +1,102 @@
+#
+# FILE            troe_tenant_history_db_names.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# Every tenant owns a history database of its own, whatever its name. Names that differ only in where their
+# '_' are ("ab", "_ab", "ab_"; "a_b", "a__b") are different tenants and must not share one: a name of a-z 0-9
+# only is kept as it is, every other byte is "_x<hex><hex>" (tenantHistoryName).
+#
+# Reads the history store itself (corTroeChildDbs) - every store the same answer:
+# REQUIRE_TROEDB: timescale mongoc
+#
+--NAME--
+TRoE - tenants whose names differ only in their '_' own separate history databases
+
+--TAGS--
+troe timescale mongoc temporal tenant
+
+--INIT--
+corDbDrop
+corTroeInit
+coraineStart --troe timescale --troeSync
+
+--RUN--
+
+temporalSpeeds() {
+  corCurl --url /ngsi-ld/v1/temporal/entities/urn:V1 -H "NGSILD-Tenant: $1" | python3 -c "
+import sys, json, re
+hdr=''; body=''
+for line in sys.stdin:
+  if hdr=='' and line.strip()=='': hdr='done'; continue
+  if hdr=='done': body+=line
+d = json.loads(body) if body.strip() else {}
+def short(k): return re.sub(r'^https://uri\.etsi\.org/ngsi-ld/default-context/', '', k)
+sk = next((k for k in d if short(k) == 'speed'), None)
+vals = sorted([i.get('value') for i in d.get(sk, [])]) if sk else []
+print(f'  $1: {vals}')"
+}
+
+echo "01. POST urn:V1 in five tenants - ab (speed 1), _ab (2), ab_ (3), a_b (4), a__b (5)"
+echo "==================================================================================="
+speed=1
+for tenant in ab _ab ab_ a_b a__b
+do
+  corCurl --url /ngsi-ld/v1/entities -H "NGSILD-Tenant: $tenant" --payload '{"id":"urn:V1","type":"Vehicle","speed":{"type":"Property","value":'$speed',"observedAt":"2026-04-28T09:00:00Z"}}' | head -1
+  speed=$((speed + 1))
+done
+echo
+echo
+
+
+echo "02. GET temporal/urn:V1 in each tenant - its own speed only"
+echo "============================================================"
+for tenant in ab _ab ab_ a_b a__b
+do
+  temporalSpeeds $tenant
+done
+echo
+echo
+
+
+echo "03. The history databases - one per tenant"
+echo "==========================================="
+corTroeChildDbs
+echo
+echo
+
+
+--EXPECT--
+01. POST urn:V1 in five tenants - ab (speed 1), _ab (2), ab_ (3), a_b (4), a__b (5)
+===================================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+02. GET temporal/urn:V1 in each tenant - its own speed only
+============================================================
+  ab: [1]
+  _ab: [2]
+  ab_: [3]
+  a_b: [4]
+  a__b: [5]
+
+
+03. The history databases - one per tenant
+===========================================
+_x5fab
+a_x5f_x5fb
+a_x5fb
+ab
+ab_x5f
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop
+corTroeDrop
