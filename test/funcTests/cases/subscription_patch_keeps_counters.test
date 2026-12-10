@@ -1,0 +1,128 @@
+#
+# FILE            subscription_patch_keeps_counters.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# A PATCH of a Subscription, or of a Context Source subscription, keeps its notification counters: timesSent,
+# timesFailed, lastNotification, lastSuccess, lastFailure. The counters live in the cached subscription and reach the
+# stored document with the periodic stats flush; a PATCH rebuilds the cached one from the stored document - the
+# notifications since the last flush, and their times, are carried over (as for a change from another broker).
+#
+# REQUIRE_FEATURE: SUBSCRIPTIONS
+#
+--NAME--
+A PATCH of a subscription keeps its notification counters
+
+--TAGS--
+subscription notification
+
+--INIT--
+corDbDrop
+ftClientStart
+coraineStart
+
+--RUN--
+
+#
+# 01. S1 to the ftClient, E1 created and updated: two notifications - timesSent 2
+# 02. PATCH S1's description - timesSent 2, the last times as they were
+# 03. E1 updated - timesSent 3
+# 04. CS1, a Context Source subscription to the ftClient: its initial notification - timesSent 1
+# 05. PATCH CS1's description - a PATCH of a Context Source subscription notifies again: timesSent 2 (1 without the
+#     first one carried over)
+#
+
+counters() {
+  # counters <path>
+  corCurl --url "$1" | sed '1,/^$/d' | python3 -c '
+import json, sys
+n = json.load(sys.stdin).get("notification", {})
+print("  timesSent %s, lastNotification %s, lastSuccess %s" % (n.get("timesSent", 0), "set" if "lastNotification" in n else "-", "set" if "lastSuccess" in n else "-"))
+'
+}
+
+echo "01. S1 to the ftClient, E1 created and updated - timesSent 2"
+echo "============================================================"
+corCurl --url /ngsi-ld/v1/subscriptions --payload '{"id":"urn:ngsi-ld:Subscription:S1","type":"Subscription","entities":[{"type":"T"}],"notification":{"endpoint":{"uri":"http://localhost:7701/notify"}}}' | head -1
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:E1","type":"T","a":{"type":"Property","value":1}}' | head -1
+corCurl --url /ngsi-ld/v1/entities/urn:E1/attrs -X PATCH --payload '{"a":{"type":"Property","value":2}}' | head -1
+corAwaitBody 10 /ngsi-ld/v1/subscriptions/urn:ngsi-ld:Subscription:S1 '"timesSent": 2'
+counters /ngsi-ld/v1/subscriptions/urn:ngsi-ld:Subscription:S1
+echo
+echo
+
+
+echo "02. PATCH S1's description - timesSent 2"
+echo "========================================"
+corCurl --url /ngsi-ld/v1/subscriptions/urn:ngsi-ld:Subscription:S1 -X PATCH --payload '{"description":"patched"}' | head -1
+counters /ngsi-ld/v1/subscriptions/urn:ngsi-ld:Subscription:S1
+echo
+echo
+
+
+echo "03. E1 updated - timesSent 3"
+echo "============================"
+corCurl --url /ngsi-ld/v1/entities/urn:E1/attrs -X PATCH --payload '{"a":{"type":"Property","value":3}}' | head -1
+corAwaitBody 10 /ngsi-ld/v1/subscriptions/urn:ngsi-ld:Subscription:S1 '"timesSent": 3'
+counters /ngsi-ld/v1/subscriptions/urn:ngsi-ld:Subscription:S1
+echo
+echo
+
+
+echo "04. CS1, a Context Source subscription to the ftClient - timesSent 1"
+echo "===================================================================="
+corCurl --url /ngsi-ld/v1/csourceSubscriptions --payload '{"id":"urn:ngsi-ld:Subscription:CS1","type":"Subscription","entities":[{"type":"Vehicle"}],"notification":{"endpoint":{"uri":"http://localhost:7701/csnotify"}}}' | head -1
+corAwaitBody 10 /ngsi-ld/v1/csourceSubscriptions/urn:ngsi-ld:Subscription:CS1 '"timesSent": 1'
+counters /ngsi-ld/v1/csourceSubscriptions/urn:ngsi-ld:Subscription:CS1
+echo
+echo
+
+
+echo "05. PATCH CS1's description - it notifies again: timesSent 2"
+echo "============================================================="
+corCurl --url /ngsi-ld/v1/csourceSubscriptions/urn:ngsi-ld:Subscription:CS1 -X PATCH --payload '{"description":"patched"}' | head -1
+corAwaitBody 10 /ngsi-ld/v1/csourceSubscriptions/urn:ngsi-ld:Subscription:CS1 '"timesSent": 2'
+counters /ngsi-ld/v1/csourceSubscriptions/urn:ngsi-ld:Subscription:CS1
+echo
+echo
+
+
+--EXPECT--
+01. S1 to the ftClient, E1 created and updated - timesSent 2
+============================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 204 No Content
+  timesSent 2, lastNotification set, lastSuccess set
+
+
+02. PATCH S1's description - timesSent 2
+========================================
+HTTP/1.1 204 No Content
+  timesSent 2, lastNotification set, lastSuccess set
+
+
+03. E1 updated - timesSent 3
+============================
+HTTP/1.1 204 No Content
+  timesSent 3, lastNotification set, lastSuccess set
+
+
+04. CS1, a Context Source subscription to the ftClient - timesSent 1
+====================================================================
+HTTP/1.1 201 Created
+  timesSent 1, lastNotification set, lastSuccess set
+
+
+05. PATCH CS1's description - it notifies again: timesSent 2
+=============================================================
+HTTP/1.1 204 No Content
+  timesSent 2, lastNotification set, lastSuccess set
+
+
+--TEARDOWN--
+coraineStop
+ftClientStop
+corDbDrop
