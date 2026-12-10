@@ -226,7 +226,7 @@ run of its own, on stores nothing else is using yet.
 | entity id, type(s), scope, expiresAt | yes | an entity past its expiresAt is imported, and expires as any other |
 | attribute values, every attribute type, datasetId instances, Sub-Attributes, observedAt, unitCode | yes | |
 | createdAt / modifiedAt - entity, instance, Sub-Attribute | yes | a level without its own gets the level above's |
-| tenants | yes | the source's tenant names, lowercased as coraine names tenants |
+| tenants | yes | the source's tenant names, lowercased as coraine names tenants; a name coraine cannot have (letters, digits and `_`, at most 42 characters - [Multi-tenancy](installation.md#multi-tenancy)) fails the import of its records |
 | subscription id, every member, createdAt, modifiedAt | yes | `status` is recomputed (it is computed, never stored); `isActive: false` is kept |
 | subscription counters - timesSent, timesFailed, lastNotification, lastSuccess, lastFailure | yes | |
 | registration id, every member, createdAt, modifiedAt | yes | |
@@ -265,6 +265,22 @@ collection, and history rows of an entity whose type neither the history nor the
 A history value is what the history table kept: an integral number comes back as an integer, and
 attribute types that table does not record come back as Properties.
 
+A tenant whose name coraine cannot take (letters, digits and `_`, at most 42 characters -
+[Multi-tenancy](installation.md#multi-tenancy)) - an Orion-LD tenant `site-1`, say - is renamed with
+`--rename`, a JSON file `{"tenants": {"site-1": "site_1"}}`; a new name coraine cannot take either is refused
+(exit code 2, nothing written). Not renamed, its records are left out, said on stderr with their count, and
+the exit code is 1. The longest name is the target's: 63 - 18 - the length of its `--dbName` (42 with `cor`, and
+always 42 for corDB) - `--tenantMax` gives it, when the target's `--dbName` is another.
+
+`--scan` writes, instead of the stream, the tenants of the current state, each with its entity count and its
+`tenantName` - `valid` (false: it needs a rename) and `renamedTo` (what `--rename` makes of it, else null):
+
+```json
+{ "source": "orion-ld",
+  "tenants": { "":     { "entities": 120, "tenantName": { "valid": true,  "renamedTo": null } },
+               "site-1": { "entities": 40, "tenantName": { "valid": false, "renamedTo": "site_1" } } } }
+```
+
 ## Reading an Orion (NGSIv2) database
 
 `tools/migrate/orionExport.py` (Python 3, `pymongo`) reads an Orion deployment's MongoDB, as Orion's
@@ -289,7 +305,8 @@ coraine --database mongoc --dbHost mongo --apiPlugins ngsiv2 --defaultUserContex
 | `--tenants` | comma-separated services (`default` or `''` for the default one) | all |
 | `--context` | the @context - a file or a URL - that gives every short name its long name | |
 | `--vocab` | expand a name the @context does not define with its `@vocab` (else the core context's) | off |
-| `--rename` | a JSON file of the entity types, attribute names and metadata names to rename (below) | none |
+| `--rename` | a JSON file of the entity types, attribute names, metadata names and tenants to rename (below) | none |
+| `--tenantMax` | the target's longest tenant name: 63 - 18 - the length of its `--dbName` | 42 |
 | `--relationships` | comma-separated attribute names (the NGSIv2 ones) whose values name entities: they become Relationships | none |
 | `--idRule` | how an NGSIv2 id becomes an NGSI-LD id - a template of `{id}`, `{type}`, `{servicePath}`, `{scope}` | `{id}` |
 | `--idRuleAll` | apply `--idRule` to every id, the ones that are URIs already too | off |
@@ -324,13 +341,19 @@ the new name, and `--rename` gives the reader the renames, in a JSON file keyed 
 ```json
 { "entityTypes":    { "Air-Sensor": "AirSensor" },
   "attributeNames": { "temp.in": "tempIn", "co2-level": "co2Level" },
-  "metadataNames":  { "cal-date": "calDate" } }
+  "metadataNames":  { "cal-date": "calDate" },
+  "tenants":        { "t2": "site_two" } }
 ```
 
 A new name is expanded like any other (it needs its long name in the @context, or `--vocab`); a new name that
 is no NGSI-LD name is refused (exit code 2, nothing written). A name that is no NGSI-LD name and is not renamed
 leaves its entities out, each name said on stderr with its count. Two attributes of one entity renamed to one
 name leave that entity out. `--relationships` names the NGSIv2 attributes, before renaming.
+
+`tenants` renames a service: coraine's tenant names are letters, digits and `_`, at most 42 characters
+([Multi-tenancy](installation.md#multi-tenancy)) - Orion's service names always are, unless longer. A new tenant
+name coraine cannot take is refused (exit code 2); a service whose name it cannot take, not renamed, is left
+out, said on stderr.
 
 ### Ids: URIs, by a rule the data owner picks
 
@@ -389,6 +412,8 @@ the user about before the export:
 - for an entity type, attribute name and metadata name also `validName` (false: no NGSI-LD name, it needs a
   rename) and `renamedTo` (what `--rename` makes of it, else null); `longName` and `needsOne` are for the name the
   export writes
+- the service's own name, `tenantName`: `valid` (false: no coraine tenant name, it needs a rename) and
+  `renamedTo` (what `--rename`'s `tenants` makes of it, else null)
 - the service paths; how many ids are not URIs; the id rule's results that are no URIs, and its collisions
 - every `ref*` attribute (and each one of `--relationships`): how often its value names a migrated entity, how
   often it is a URI

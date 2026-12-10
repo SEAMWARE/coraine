@@ -189,6 +189,19 @@ int mongocInit(void)
   //
   tenantDbPrefixSet(mongocDbName);
 
+  //
+  // A tenant's database is <dbName>-<tenant>, in MongoDB's 63 bytes: --dbName must leave a tenant's name room,
+  // the reserved tenants' (--reservedTenants, reserved before this prefix was known) included
+  //
+  if ((tenantNameMaxLen() < 8) || (tenantReservedValid() == false))
+  {
+    if (tenantNameMaxLen() < 8)
+      COR_E("mongoc: --dbName '%s' is too long - at most %d characters, to leave a tenant's name room in a database name of 63",
+            mongocDbName, (int) strlen(mongocDbName) + tenantNameMaxLen() - 8);
+    bson_strfreev(dbNames);
+    return -1;
+  }
+
 #if COR_FEATURE_DB_INDEXES && COR_FEATURE_Q_PREFILTER
   //
   // The declared indexes - before any tenant is set up: each setup creates the ones that cover it

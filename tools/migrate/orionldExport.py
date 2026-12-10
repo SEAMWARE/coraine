@@ -399,14 +399,34 @@ def registration(doc):
 
 # -----------------------------------------------------------------------------
 #
+# validTenant - a name coraine takes as a tenant's: letters, digits and '_' (lowercased by the broker), at most
+# TENANT_MAX characters - 63 - 18 - the length of the target's --dbName: 42 with the default 'cor' and for corDB
+# (--tenantMax; doc/installation.md#multi-tenancy). '' is the default tenant.
+#
+TENANT     = re.compile(r'^[A-Za-z0-9_]+$')
+TENANT_MAX = 42
+
+def validTenant(name):
+    return name == '' or (len(name) <= TENANT_MAX and TENANT.match(name) is not None)
+
+
+
+# -----------------------------------------------------------------------------
+#
 # Stream - the migration stream (doc/migration.md)
 #
 class Stream:
-    def __init__(self, out):
-        self.out    = out
-        self.counts = {}
+    def __init__(self, out, tenants=None):
+        self.out     = out
+        self.counts  = {}
+        self.tenants = tenants or {}       # --rename's "tenants": the source's name -> coraine's
+        self.skipped = {}                  # a tenant no coraine tenant name, and not renamed -> records left out
 
     def write(self, kind, tenant, data):
+        tenant = self.tenants.get(tenant, tenant)
+        if not validTenant(tenant):
+            self.skipped[tenant] = self.skipped.get(tenant, 0) + 1
+            return
         self.out.write(json.dumps({'kind': kind, 'tenant': tenant, 'data': data}, separators=(',', ':'), ensure_ascii=False, default=str) + '\n')
         self.counts[kind] = self.counts.get(kind, 0) + 1
 
@@ -635,14 +655,54 @@ def main():
     ap.add_argument('--tenants',   default=None, help="comma-separated tenants to export ('' or 'default' for the default tenant; default: all)")
     ap.add_argument('--noCurrent', action='store_true', help='leave the current state out')
     ap.add_argument('--out',       default='-', help='the stream file (default: stdout)')
+    ap.add_argument('--rename',    default=None, help='a JSON file {"tenants": {old: new}} - the tenants to rename (a name that is no '
+                                                      "coraine tenant name - letters, digits, '_', at most --tenantMax - must be)")
+    ap.add_argument('--tenantMax', type=int, default=42, help="the target's longest tenant name: 63 - 18 - the length of its --dbName "
+                                                              "(default: %(default)s - --dbName 'cor', and corDB)")
+    ap.add_argument('--scan',      action='store_true', help='write a JSON report of the tenants instead of the stream: per tenant its '
+                                                             'entity count and tenantName {valid, renamedTo}')
     args = ap.parse_args()
+
+    global TENANT_MAX
+    TENANT_MAX = args.tenantMax
+
+    tenantRename = {}
+    if args.rename is not None:
+        try:
+            with open(args.rename, encoding='utf-8') as f:
+                rename = json.load(f)
+        except (OSError, ValueError) as err:
+            warn('--rename %s: %s' % (args.rename, err))
+            return 2
+        bad  = [k for k in rename if k != 'tenants']
+        bad += ["tenants '%s' -> '%s' (no coraine tenant name)" % (old, new) for old, new in (rename.get('tenants') or {}).items()
+                if not isinstance(new, str) or new == '' or not validTenant(new)]
+        if bad:
+            warn('--rename %s: %s' % (args.rename, '; '.join(bad)))
+            return 2
+        tenantRename = rename.get('tenants') or {}
 
     wanted = None
     if args.tenants is not None:
         wanted = {('' if t in ('', 'default') else t) for t in args.tenants.split(',')}
 
     out    = sys.stdout if args.out == '-' else open(args.out, 'w', encoding='utf-8')
-    stream = Stream(out)
+
+    if args.scan:
+        import pymongo
+        client = pymongo.MongoClient(args.mongo)
+        report = {'source': 'orion-ld', 'tenants': {}}
+        for tenant, dbName in sorted(tenantsOf(client, args.db).items()):
+            if wanted is not None and tenant not in wanted:
+                continue
+            report['tenants'][tenant] = {'entities':   client[dbName]['entities'].estimated_document_count(),
+                                         'tenantName': {'valid': validTenant(tenant), 'renamedTo': tenantRename.get(tenant)}}
+        out.write(json.dumps(report, indent=2, ensure_ascii=False) + '\n')
+        if out is not sys.stdout:
+            out.close()
+        return 0
+
+    stream = Stream(out, tenantRename)
     stream.header('orion-ld')
 
     entityTypes = {}
@@ -651,11 +711,16 @@ def main():
     if args.troe is not None:
         exportHistory(stream, args.troe, args.troeDb or args.db, wanted, entityTypes)
 
+    for tenant, n in sorted(stream.skipped.items()):
+        warn("tenant '%s' (%d records): no coraine tenant name (letters, digits, '_', at most %d) and not renamed (--rename "
+             "\"tenants\") - not exported" % (tenant, n, TENANT_MAX))
+
     if out is not sys.stdout:
         out.close()
 
     sys.stderr.write('orionldExport: ' + ', '.join('%d %s' % (n, k) for k, n in sorted(stream.counts.items())) + '\n')
+    return 1 if stream.skipped else 0
 
 
 if __name__ == '__main__':
-    main()
+    sys.exit(main())

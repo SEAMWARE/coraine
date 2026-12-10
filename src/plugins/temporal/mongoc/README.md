@@ -65,12 +65,13 @@ shows `"***"`.
 ### `--troeName`
 
 `-troeName` · `CORAINE_TROENAME` · String · default: `corh`
-· values: a MongoDB database name · plugin: mongoc-troe
+· values: a MongoDB database name, at most 44 characters · plugin: mongoc-troe
 
-The database of the default tenant's history, and the prefix of the others: tenant `t1` is in `corh-t1`.
-On the server of `--database mongoc` it must differ from `--dbName` (default `cor`). Every broker that
-writes the same history - the instances of a [High Availability](../../../../doc/high-availability.md) set - uses the same
-name.
+The database of the default tenant's history, and the prefix of the others: tenant `t1` is in `corh-t1`
+([A tenant's history database name](../../../../doc/options.md#a-tenants-history-database-name)). On the server of `--database mongoc`
+it must differ from `--dbName` (default `cor`). Every broker that writes the same history - the instances of
+a [High Availability](../../../../doc/high-availability.md) set - uses the same name. Longer than 44 characters it leaves a
+tenant's part no room in MongoDB's 63 bytes, and the start is refused (as timescale's `--troeName`).
 
 ### `--troeConnectTimeout`
 

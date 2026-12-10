@@ -142,6 +142,27 @@ echo '{ "attributeNames": { "temp.in": "temp-in" } }' > "$W/badRename.json"
 grep -q "attributeNames 'temp.in' -> 'temp-in' (no NGSI-LD name)" "$W/refuse4.err" || { cat "$W/refuse4.err"; fail "the bad rename not said"; }
 echo "   a rename to no NGSI-LD name: refused"
 
+echo '{ "entityTypes": { "Air-Sensor": "AirSensor" }, "attributeNames": { "temp.in": "tempIn", "co2-level": "co2Level" },
+        "metadataNames": { "cal-date": "calDate" }, "tenants": { "t2": "site_two" } }' > "$W/renameTenant.json"
+"${T2[@]}" --rename "$W/renameTenant.json" --out "$W/t2tenant.ndjson" 2> "$W/t2tenant.err" || { cat "$W/t2tenant.err"; fail "the tenant rename"; }
+"${T2[@]}" --rename "$W/renameTenant.json" --scan > "$W/t2tenantScan.json" || fail "the tenant-renamed scan"
+$PYTHON - "$W/t2tenant.ndjson" "$W/t2tenantScan.json" <<'EOF2' || fail "the renamed tenant"
+import json, sys
+t = sorted({r['tenant'] for r in map(json.loads, open(sys.argv[1])) if r['kind'] != 'header'})
+assert t == ['site_two'], t
+n = json.load(open(sys.argv[2]))['tenants']['t2']['tenantName']
+assert n == {'valid': True, 'renamedTo': 'site_two'}, n
+print('   a tenant renamed (--rename "tenants"): t2 -> site_two, the scan says so')
+EOF2
+
+echo '{ "tenants": { "t2": "site-two" } }' > "$W/badTenant.json"
+"${T2[@]}" --rename "$W/badTenant.json" > /dev/null 2> "$W/refuse5.err" && fail "a rename to no coraine tenant name was taken"
+grep -q "tenants 't2' -> 'site-two' (no coraine tenant name" "$W/refuse5.err" || { cat "$W/refuse5.err"; fail "the bad tenant rename not said"; }
+echo "   a tenant rename to no coraine tenant name (site-two): refused"
+"${T2[@]}" --rename "$W/renameTenant.json" --tenantMax 7 > /dev/null 2> "$W/refuse6.err" && fail "a rename longer than --tenantMax was taken"
+grep -q "tenants 't2' -> 'site_two' (no coraine tenant name: letters, digits, '_', at most 7)" "$W/refuse6.err" || { cat "$W/refuse6.err"; fail "--tenantMax not said"; }
+echo "   --tenantMax 7 (the target's --dbName is long): a rename to site_two (8) refused"
+
 
 echo "4. export it"
 "${EXPORT[@]}" --tenants default,t1 --context "$CONTEXT" --relationships refBuilding --idRule "$RULE" --out "$W/stream.ndjson" 2> "$W/export.err" || { cat "$W/export.err"; fail "orionExport.py"; }

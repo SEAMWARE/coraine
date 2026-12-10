@@ -9,6 +9,7 @@
 
 #include <stdbool.h>                                      // bool
 #include <stddef.h>                                       // NULL
+#include <string.h>                                       // strlen
 #include <unistd.h>                                       // sleep
 
 #include "corLog/corLog.h"                                // COR_E, COR_W, COR_I
@@ -41,6 +42,13 @@
 int timescaleInit(void)
 {
   corArgsSecret("--troePwd");                      // never shown: GET /admin/config masks it
+
+  // A tenant's history database is <troeName>_<at least 18 bytes> (tenantHistoryName); PostgreSQL cuts a name past 63
+  if ((timescaleDbName != NULL) && (strlen(timescaleDbName) > 44))
+  {
+    COR_E("timescale: --troeName '%s' is too long - at most 44 characters, to leave a tenant's part of a database name room in 63", timescaleDbName);
+    return TROE_ERR;
+  }
 
   if (timescaleSqlIndexesParse(timescaleSqlIndexes) != 0)
     return TROE_ERR;

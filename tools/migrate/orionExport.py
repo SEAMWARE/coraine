@@ -600,14 +600,34 @@ def scanTenant(db, ex):
 
 # -----------------------------------------------------------------------------
 #
+# validTenant - a name coraine takes as a tenant's: letters, digits and '_' (lowercased by the broker), at most
+# TENANT_MAX characters - 63 - 18 - the length of the target's --dbName: 42 with the default 'cor' and for corDB
+# (--tenantMax; doc/installation.md#multi-tenancy). '' is the default tenant.
+#
+TENANT     = re.compile(r'^[A-Za-z0-9_]+$')
+TENANT_MAX = 42
+
+def validTenant(name):
+    return name == '' or (len(name) <= TENANT_MAX and TENANT.match(name) is not None)
+
+
+
+# -----------------------------------------------------------------------------
+#
 # Stream - the migration stream (doc/migration.md)
 #
 class Stream:
-    def __init__(self, out):
-        self.out    = out
-        self.counts = {}
+    def __init__(self, out, tenants=None):
+        self.out     = out
+        self.counts  = {}
+        self.tenants = tenants or {}       # --rename's "tenants": the source's name -> coraine's
+        self.skipped = {}                  # a tenant no coraine tenant name, and not renamed -> records left out
 
     def write(self, kind, tenant, data):
+        tenant = self.tenants.get(tenant, tenant)
+        if not validTenant(tenant):
+            self.skipped[tenant] = self.skipped.get(tenant, 0) + 1
+            return
         self.out.write(json.dumps({'kind': kind, 'tenant': tenant, 'data': data}, separators=(',', ':'), ensure_ascii=False) + '\n')
         self.counts[kind] = self.counts.get(kind, 0) + 1
 
@@ -675,8 +695,11 @@ def main():
     ap.add_argument('--tenants',       default=None, help="comma-separated services to export ('' or 'default' for the default one; default: all)")
     ap.add_argument('--context',       default=None, help='the @context (a file or a URL) that gives every short name its long name')
     ap.add_argument('--vocab',         action='store_true', help="expand a name the @context does not define with its @vocab (else the core context's) - not recommended")
-    ap.add_argument('--rename',        default=None, help='a JSON file {"entityTypes": {old: new}, "attributeNames": {...}, "metadataNames": {...}} - '
-                                                            'the NGSIv2 names to rename (a name that is no NGSI-LD name must be)')
+    ap.add_argument('--tenantMax',     type=int, default=42, help="the target's longest tenant name: 63 - 18 - the length of its --dbName "
+                                                                     "(default: %(default)s - --dbName 'cor', and corDB)")
+    ap.add_argument('--rename',        default=None, help='a JSON file {"entityTypes": {old: new}, "attributeNames": {...}, "metadataNames": {...}, '
+                                                            '"tenants": {...}} - the NGSIv2 names to rename (a name that is no NGSI-LD name must be), '
+                                                            'and the tenants (a name that is no coraine tenant name must be)')
     ap.add_argument('--relationships', default='', help='comma-separated attribute names (the NGSIv2 ones) whose values name entities: they become Relationships')
     ap.add_argument('--idRule',        default='{id}', help="how a v2 id becomes an NGSI-LD id (a URI): a template of {id}, {type}, {servicePath}, "
                                                             "{scope} (the service path with ':' for '/'), e.g. 'urn:ngsi-ld:{type}:{id}' (default: %(default)s)")
@@ -697,6 +720,8 @@ def main():
     except (OSError, ValueError) as err:
         warn('the @context %s: %s' % (args.context, err))
         return 2
+    global TENANT_MAX
+    TENANT_MAX = args.tenantMax
     rename = None
     if args.rename is not None:
         try:
@@ -705,9 +730,11 @@ def main():
         except (OSError, ValueError) as err:
             warn('--rename %s: %s' % (args.rename, err))
             return 2
-        bad = [k for k in rename if k not in RENAMED]
+        bad = [k for k in rename if k not in RENAMED and k != 'tenants']
         bad += ["%s '%s' -> '%s' (no NGSI-LD name)" % (key, old, new) for key in RENAMED for old, new in (rename.get(key) or {}).items()
                 if not isinstance(new, str) or not validName(new)]
+        bad += ["tenants '%s' -> '%s' (no coraine tenant name: letters, digits, '_', at most %d)" % (old, new, TENANT_MAX)
+                for old, new in (rename.get('tenants') or {}).items() if not isinstance(new, str) or new == '' or not validTenant(new)]
         if bad:
             warn('--rename %s: %s' % (args.rename, '; '.join(bad)))
             return 2
@@ -723,14 +750,17 @@ def main():
 
     if args.scan:
         report = {'source': 'orion', 'context': args.context, 'vocab': args.vocab, 'tenants': {}}
+        tenantRename = (rename or {}).get('tenants') or {}
         for tenant, dbName in sorted(tenants.items()):
             report['tenants'][tenant] = scanTenant(client[dbName], ex)
+            # the tenant's own name: a coraine tenant name (validTenant) or not, and what --rename makes of it
+            report['tenants'][tenant]['tenantName'] = {'valid': validTenant(tenant), 'renamedTo': tenantRename.get(tenant)}
         out.write(json.dumps(report, indent=2, ensure_ascii=False) + '\n')
         if out is not sys.stdout:
             out.close()
         return 0
 
-    stream = Stream(out)
+    stream = Stream(out, (rename or {}).get('tenants'))
     stream.header('orion')
     ok = True
     for tenant, dbName in sorted(tenants.items()):
@@ -741,6 +771,11 @@ def main():
     for (what, name), n in sorted(ex.problems.invalid.items()):
         warn("%s '%s' (%d times): no NGSI-LD name (TS 104 175 5.2.2.3: a letter, then letters, digits, '_') and not renamed (--rename) "
              "- its entities are not exported" % (what, name, n))
+
+    for tenant, n in sorted(stream.skipped.items()):
+        warn("tenant '%s' (%d records): no coraine tenant name (letters, digits, '_', at most %d) and not renamed (--rename "
+             "\"tenants\") - not exported" % (tenant, n, TENANT_MAX))
+        ok = False
 
     if out is not sys.stdout:
         out.close()

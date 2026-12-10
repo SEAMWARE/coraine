@@ -60,12 +60,16 @@ space, a `'` or a `\` in it is passed as it is.
 ### `--troeName`
 
 `-troeName` · `CORAINE_TROENAME` · String · default: `corh`
-· values: a PostgreSQL database name · plugin: timescale
+· values: a PostgreSQL database name, at most 44 characters · plugin: timescale
 
-The database of the default tenant's history, and the prefix of the others: tenant `t1` is in `corh_t1`.
-Two brokers with different names share one PostgreSQL without sharing a history. Every broker that writes
-the same history - the instances of a [High Availability](../../../../doc/high-availability.md) set, `coraine-import` - uses
-the same name.
+The database of the default tenant's history, and the prefix of the others: tenant `t1` is in `corh_t1`
+([A tenant's history database name](../../../../doc/options.md#a-tenants-history-database-name)). Two brokers with different names share
+one PostgreSQL without sharing a history. Every broker that writes the same history - the instances of a
+[High Availability](../../../../doc/high-availability.md) set, `coraine-import` - uses the same name. Longer than 44 characters
+it leaves a tenant's part no room in PostgreSQL's 63 bytes, and the start is refused:
+
+    $ coraine --troe timescale --troeName history_of_the_building_management_system_v20
+    E: ... timescale: --troeName 'history_of_the_building_management_system_v20' is too long - at most 44 characters, to leave a tenant's part of a database name room in 63
 
 ### `--troePoolSize`
 
