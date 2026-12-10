@@ -231,12 +231,10 @@ LABEL org.opencontainers.image.title="coraine" \
 
 ENV DEBIAN_FRONTEND=noninteractive
 
-# Runtime shared libraries only. curl is here for the healthcheck below; python3, pymongo and psycopg for the
-# migration readers.
+# Runtime shared libraries only. curl is here for the healthcheck below.
 RUN apt-get update && apt-get install -y --no-install-recommends \
       libssl3t64 libgeos-c1t64 libmosquitto1 libpq5 \
       libsasl2-2 libzstd1 zlib1g libgnutls30t64 curl ca-certificates \
-      python3 python3-pymongo python3-psycopg \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=builder /usr/local/bin/coraine /usr/local/bin/coraine
@@ -245,7 +243,8 @@ COPY --from=builder /usr/local/bin/coraine-import /usr/local/bin/coraine-import
 COPY --from=builder /opt/seamware/ /opt/seamware/
 COPY docker/coraine-start /usr/local/bin/coraine-start
 COPY docker/coraine-health /usr/local/bin/coraine-health
-# the migration readers (doc/migration.md): python3, pymongo and psycopg above are theirs
+# the migration readers (doc/migration.md), the version of this image's coraine-import - without Python (+56 MB, for a
+# one-off): they run outside, with any Python 3, pymongo and psycopg
 COPY tools/migrate/orionExport.py tools/migrate/orionldExport.py tools/migrate/ngsi-ld-core-context-v1.9.jsonld /opt/seamware/tools/migrate/
 
 #
