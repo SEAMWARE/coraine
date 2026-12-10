@@ -155,7 +155,7 @@ install -m 0644 "$INST/etc/contextSourceExtras.json" "$S/opt/seamware/etc/"
 install -d "$S/opt/seamware/tools/migrate"
 install -m 0755 "$WORK/tree/coraine/tools/migrate/orionExport.py" "$WORK/tree/coraine/tools/migrate/orionldExport.py" \
         "$S/opt/seamware/tools/migrate/"
-install -m 0644 "$WORK/tree/coraine/tools/migrate/ngsi-ld-core-context-v1.9.jsonld" "$S/opt/seamware/tools/migrate/"
+install -m 0644 "$WORK/tree/coraine/tools/migrate/ngsi-ld-core-context-v1.9.jsonld" "$WORK/tree/coraine/tools/migrate/v2Q.py" "$S/opt/seamware/tools/migrate/"
 install -m 0644 "$HERE/coraine/coraine.service" "$S/usr/lib/systemd/system/coraine.service"
 install -m 0644 "$HERE/coraine/default"         "$S/etc/default/coraine"
 install -m 0755 "$HERE/coraine/postinst" "$HERE/coraine/prerm" "$HERE/coraine/postrm" "$S/DEBIAN/"

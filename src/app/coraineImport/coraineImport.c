@@ -17,6 +17,11 @@
 // --troeName, ...), so a record is written by the code a live write goes through, into exactly what a
 // broker started with the same store options reads.
 //
+// --apiPlugins loads the broker's API plugins, for what a record needs of them: a subscription that notifies in
+// NGSIv2's formats (notification.format x-ngsiv2-*, x-ngsiv2-httpCustom) is refused by a broker without the NGSIv2
+// API plugin, and by the import alike. Only what loading does is done (the plugin's hooks): no route is served,
+// no option of the plugin is taken.
+//
 #include <stdbool.h>                                       // bool
 #include <stdio.h>                                         // printf, fprintf
 #include <stdlib.h>                                        // exit
@@ -40,7 +45,7 @@
 #include "db/contextCache.h"                               // contextCacheReload
 #include "troe/TroeDriver.h"                               // troe
 #include "troe/troeInit.h"                                 // troeStart, troeStop
-#include "plugin/pluginLoader.h"                           // pluginStoresLoad
+#include "plugin/pluginLoader.h"                           // pluginStoresLoad, pluginLoadApi
 #include "startup/startupCoreContext.h"                    // startupCoreContext
 #include "startup/startupLog.h"                            // startupLog
 #include "startup/startupArena.h"                          // startupArena
@@ -57,6 +62,7 @@
 //
 static char* dbName      = COR_FEATURE_MONGOC ? "mongoc" : "corDB";   // as the broker's
 static char* troeName    = "none";
+static char* apiNames    = NULL;
 static char* file        = NULL;
 static char* traceLevels = NULL;
 static bool  versionOnly = false;
@@ -73,6 +79,7 @@ static CorArg kargV[] =
   { "--file",        "-f",     CorArgString, _vp &file,        CorArgReq, _vp NULL,     NULL,      NULL,      "the migration stream: one JSON record per line, expanded NGSI-LD ('-' = stdin)" },
   { "--database",    "-db",    CorArgString, _vp &dbName,      CorArgOpt, _vp (COR_FEATURE_MONGOC ? "mongoc" : "corDB"), NULL,      NULL,      "database plugin (short name or full path) - as the broker's" },
   { "--troe",        "-troe",  CorArgString, _vp &troeName,    CorArgOpt, _vp "none",   NULL,      NULL,      "TRoE temporal-storage plugin (short name or full path; 'none': no history imported) - as the broker's" },
+  { "--apiPlugins",  "-api",   CorArgString, _vp &apiNames,    CorArgOpt, _vp NULL,     NULL,      NULL,      "API plugins (comma-separated) - as the broker's: ngsiv2 for subscriptions in NGSIv2's formats" },
   { "--traceLevels", "-t",     CorArgString, _vp &traceLevels, CorArgOpt, _vp NULL,     NULL,      NULL,      "trace levels to turn on: levels and ranges, comma-separated (220-226,403) - a release build has none" },
   { "--version",     "-V",     CorArgBool,   _vp &versionOnly, CorArgOpt, _vp false,    _vp false, _vp true,  "print version and exit" },
   CORARGS_END
@@ -107,6 +114,24 @@ int main(int argC, char* argV[])
   char* dbPeek       = corArgsPeek(argC, argV, kargV, "--database");
   char* troePeek     = corArgsPeek(argC, argV, kargV, "--troe");
   bool  startupError = pluginStoresLoad((dbPeek != NULL) ? dbPeek : dbName, (troePeek != NULL) ? troePeek : troeName);
+
+  //
+  // The API plugins - loaded only: their hooks (the NGSIv2 notification formats), not their routes nor options
+  //
+  char* apiPeek = corArgsPeek(argC, argV, kargV, "--apiPlugins");
+  if (apiPeek == NULL)
+    apiPeek = apiNames;   // CORAINE_APIPLUGINS
+
+  if (apiPeek != NULL)
+  {
+    char errBuf[1024];
+
+    if (pluginLoadApi(apiPeek, errBuf, sizeof(errBuf)) != 0)
+    {
+      fprintf(stderr, "%s\n", errBuf);
+      startupError = true;
+    }
+  }
 
   CorArgsStatus ks = corArgsParse(argC, argV);
   if (ks != CorArgsOk)

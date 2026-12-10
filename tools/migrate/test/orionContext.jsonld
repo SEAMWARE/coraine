@@ -18,6 +18,7 @@
     "floors": "ex:floors",
     "TimeInstant": "ex:TimeInstant",
     "accuracy": "ex:accuracy",
+    "humidity": "ex:humidity",
     "Float": "ex:Float"
   }
 }

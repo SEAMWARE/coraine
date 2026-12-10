@@ -79,6 +79,18 @@ same stores. The importer and a broker never share a store: the import runs befo
    coraine-import --database corDB  --dbDir /var/lib/coraine --troe corDB      --file stream.ndjson
    ```
 
+   | Option | Meaning | Default |
+   |---|---|---|
+   | `--file` | the stream (`-` = stdin) | |
+   | `--database` | the DB plugin, and that plugin's own options (`--dbHost`, `--dbDir`, ...) - as the broker's | the broker's |
+   | `--troe` | the TRoE plugin (`none`: no history imported), and its own options - as the broker's | `none` |
+   | `--apiPlugins` | API plugins to load, comma-separated - as the broker's. `ngsiv2` for a stream with subscriptions that notify in NGSIv2's formats (what the [Orion reader](#subscriptions) writes): the broker refuses such a subscription without the NGSIv2 API plugin, and so does the import. Only loaded: their routes are not served, their options not taken; a plugin that needs the broker itself (`admin`) does not load | none |
+   | `--traceLevels` | trace levels (a debug build) | none |
+
+   ```console
+   coraine-import --database mongoc --dbHost mongo --apiPlugins ngsiv2 --file stream.ndjson
+   ```
+
    The report, on stderr:
 
    ```
@@ -295,8 +307,9 @@ always 42 for corDB) - `--tenantMax` gives it, when the target's `--dbName` is a
 ## Reading an Orion (NGSIv2) database
 
 `tools/migrate/orionExport.py` (Python 3, `pymongo`) reads an Orion deployment's MongoDB, as Orion's
-published database model describes it, and writes the stream: the entities. NGSIv2 subscriptions and
-registrations are reported, not written (below). An entity migrated this way is served by both of the
+published database model describes it, and writes the stream: the entities, then the subscriptions, as NGSI-LD
+Subscriptions that notify as NGSIv2 notifies ([Subscriptions](#subscriptions)). NGSIv2 registrations are reported,
+not written ([Not migrated](#not-migrated)). An entity migrated this way is served by both of the
 broker's APIs - NGSI-LD and, with the NGSIv2 API plugin (`--apiPlugins ngsiv2`), NGSIv2 - as **one
 dataset**: the plugin answers in NGSIv2 what the migration stored as NGSI-LD.
 
@@ -304,9 +317,9 @@ dataset**: the plugin answers in NGSIv2 what the migration stored as NGSI-LD.
 tools/migrate/orionExport.py --mongo mongodb://orion-mongo:27017 --scan --context ctx.jsonld > scan.json
 tools/migrate/orionExport.py --mongo mongodb://orion-mongo:27017 --context ctx.jsonld --rename rename.json \
                              --relationships refRoom,refBuilding --idRule 'urn:ngsi-ld:{type}:{id}' \
-                             --out stream.ndjson
-coraine-import --database mongoc --dbHost mongo --file stream.ndjson
-coraine --database mongoc --dbHost mongo --apiPlugins ngsiv2 --defaultUserContext ctx.jsonld
+                             --contextUrl https://example.org/ctx.jsonld --out stream.ndjson
+coraine-import --database mongoc --dbHost mongo --apiPlugins ngsiv2 --file stream.ndjson
+coraine --database mongoc --dbHost mongo --apiPlugins ngsiv2 --defaultUserContext https://example.org/ctx.jsonld
 ```
 
 | Option | Meaning | Default |
@@ -315,6 +328,7 @@ coraine --database mongoc --dbHost mongo --apiPlugins ngsiv2 --defaultUserContex
 | `--db` | the database-name prefix Orion ran with (`-db`) | `orion` |
 | `--tenants` | comma-separated services (`default` or `''` for the default one) | all |
 | `--context` | the @context - a file or a URL - that gives every short name its long name | |
+| `--contextUrl` | the URL the broker knows that @context by (its `--defaultUserContext`): a migrated subscription with a type pattern names it (`jsonldContext`), as its pattern matches the type by the short name | `--context`, when that is a URL |
 | `--vocab` | expand a name the @context does not define with its `@vocab` (else the core context's) | off |
 | `--rename` | a JSON file of the entity types, attribute names, metadata names and tenants to rename (below) | none |
 | `--tenantMax` | the target's longest tenant name: 63 - 18 - the length of its `--dbName` | 42 |
@@ -413,6 +427,59 @@ an application's own (`Temperature`), `Text` on a null value, `geo:point` - beco
 `valueType`, expanded like any name (`geo:*` stays as it is). An attribute made a Relationship gets no
 `valueType` from NGSIv2's `Text`.
 
+### Subscriptions
+
+Each subscription of `csubs` becomes an NGSI-LD Subscription that notifies as it did: in NGSIv2's formats, with the
+NGSIv2 API plugin's extensions (corNgsiV2's README, "Notifications in NGSIv2's formats"). They are written after the
+entities, so nothing of the import notifies. Importing them needs the plugin: `coraine-import --apiPlugins ngsiv2`.
+
+| Orion (`csubs`) | NGSI-LD |
+|---|---|
+| `_id` (an ObjectId) | `id` `urn:ngsi-ld:Subscription:<the ObjectId's hex>` |
+| `description` | `description` |
+| `entities[]`: `id` | `id`, by `--idRule`: the ids of the migrated entities it names (several: one selector each); none yet, the rule's |
+| `entities[]`: `id` with `isPattern` | `idPattern`; `.*`: none. Under an `--idRule` that changes ids, an anchored pattern (`^`, `$`) gets the rule's text around `{id}` (optional, unless `--idRuleAll`); an unanchored one finds the NGSIv2 id inside the new one as it is |
+| `entities[]`: `type` | `type`, expanded; none: `*` (any type) |
+| `entities[]`: `type` with `isTypePattern` | `x-ngsiv2-typePattern`, and `jsonldContext` `--contextUrl` (the pattern matches the short name); `.*`: `type` `*` |
+| `servicePath` | `/#`: none; `/`: `!scope` in `q` (the entities with no Scope); any other: `scopeQ`, as it is |
+| `conditions` | `watchedAttributes`, expanded |
+| `expression.q`, `expression.mq` | `q`: NGSI-LD's q, as the NGSIv2 API translates them (`(q);(mq)` with both), the names expanded and renamed |
+| `expression.georel`, `geometry`, `coords` | `geoQ`, on any GeoProperty (`geoproperty` `*`), as the NGSIv2 API translates them (`box` a Polygon, `coveredBy` `within`) |
+| `altTypes` | `notificationTrigger` and `x-ngsiv2-notifyOn`: `entityCreate` `entityCreated`, `entityDelete` `entityDeleted`, `entityUpdate` `entityUpdated`, `entityChange` `entityUpdated` + `x-ngsiv2-notifyOn`; none: `entityCreated`, `entityUpdated` + `x-ngsiv2-notifyOn` |
+| `notifyOnMetadataChange` | `x-ngsiv2-notifyOn`: `false` `valueChange`, else `change` |
+| `throttling` (> 0) | `throttling` |
+| `expiration` (not the "never" value) | `expiresAt` |
+| `status` `inactive` | `isActive` false |
+| `maxFailsLimit` | `x-ngsiv2-maxFailsLimit` |
+| `format` | `notification.format` `x-ngsiv2-<format>` |
+| `attrs` | `notification.attributes`, expanded |
+| `onlyChanged` | `notification.x-ngsiv2-onlyChangedAttrs` |
+| `covered` (with `attrs`) | `notification.x-ngsiv2-covered` |
+| `reference` | `notification.endpoint.uri` |
+| `timeout` | `notification.endpoint.timeout`; custom: `x-ngsiv2-httpCustom.timeout` |
+| `custom`: `headers`, `qs`, `method`, `payload`, `json`, `ngsi` | `notification.endpoint.x-ngsiv2-httpCustom`, as they are (`ngsi`'s `md`: `metadata`); a `reference` with macros is its `url`, the endpoint's `uri` its scheme and host |
+| `count` | `notification.timesSent` |
+| `lastNotification`, `lastSuccess`, `lastFailure` | the same, as DateTimes |
+
+Dropped: `lastFailureReason`, `lastSuccessCode` (NGSI-LD's Subscription has neither), `failsCounter` (the broker
+counts from 0 after a restart too), `statusLastChange`.
+
+**Not migrated**, each said on stderr with its reason, and in the scan (`notMigrated`): a subscription that
+
+- notifies NGSIv1 (`format` `JSON`, `legacy` or none)
+- has a JEXL expression (`jexlExpression`), or JEXL in a custom template's macros (`${temperature * 2}`)
+- has `exceptAttrs` (`blacklist`), a `metadata` list, or is `oneshot`
+- notifies over Kafka, or over MQTT (NGSIv2 publishes the notification alone; an NGSI-LD MQTT notification is the
+  TS 104 243 envelope, metadata + body), or has `contextReferences`
+- names an entity type, attribute or metadata that has no NGSI-LD name and is not renamed, or no long name
+- has a `q` or `mq` NGSI-LD's q cannot say (a value with a double quote; a quoted, dotted attribute name), or a
+  geo-query NGSI-LD's cannot
+- has a type pattern and no `--contextUrl`, or an anchored id pattern under an `--idRule` that needs the type or the
+  service path the subscription does not fix
+
+The q and geo-query translation is `tools/migrate/v2Q.py`, the NGSIv2 API plugin's (corNgsiV2 `src/v2Q.c`,
+`src/v2Geo.c`) in Python; `tools/migrate/test/v2QVectors.json` holds the cases both must translate alike.
+
 ### The scan
 
 `--scan` reads everything the export would and writes, per service, a JSON report - what a front end (c3) asks
@@ -432,15 +499,15 @@ the user about before the export:
 - the entities the export would leave out, and why
 - the subscriptions: the count, per notification format, per protocol (http, mqtt, kafka), how many use custom
   notifications and which parts (`headers`, `qs`, `method`, `payload`, `json`, `ngsi`), `mq`, `jexlExpression`,
-  `altTypes`
+  `altTypes`; how many the export would migrate (`migrated`), and the ones it would not, by id, each with its
+  reasons (`notMigrated`)
 - the registrations: the count
 
 ### Not migrated
 
 - **NGSIv2 registrations** - their providers speak NGSIv2 (or NGSIv1), which NGSI-LD forwarding does not reach;
   NGSI-LD registrations take their place. The count is reported.
-- **NGSIv2 subscriptions** - not yet: they need the broker's NGSIv2 notification formats. Each one is named on
-  stderr; the scan reports what they use.
+- **The NGSIv2 subscriptions that cannot notify as they did** - [Subscriptions](#subscriptions).
 - NGSIv1 attributes with an id (`name()id` keys): the entity is left out, said on stderr.
 - `lastCorrelator`, `attrNames`, `mdNames`, `location` (the geo index): Orion's own bookkeeping.
 
@@ -477,9 +544,16 @@ A reader is a program that writes the stream; the writer does not change for a n
 - `test/funcTests/cases/migrate_import_orion.test` imports `test/funcTests/fixtures/migrate/orion-stream.ndjson` -
   what `orionExport.py` writes for the made-up Orion deployment below - into the suite's store (mongoc or corDB)
   and reads it back through the API: the ids by the id rule, the scope, the names expanded, the valueTypes, the
-  TemporalProperties and JsonProperties, the renamed Relationship target, every system timestamp.
+  TemporalProperties and JsonProperties, the renamed Relationship target, every system timestamp. Its subscriptions
+  are refused, each said: they notify in NGSIv2's formats, and the suite loads no NGSIv2 API plugin.
 - `tools/migrate/test/orionE2E.sh` is the NGSIv2 chain: it fabricates an Orion MongoDB (`migtestv2*`,
   `orionFabricate.js`), checks the scan, checks what the export refuses (an id rule that is not injective, a name
-  without a long one), exports it with `orionContext.jsonld` and checks the stream is the functest's fixture,
-  imports it into corDB and into mongoc, and reads both back through NGSI-LD and through the NGSIv2 API plugin
-  (`V2_PLUGIN=`, default `/opt/seamware/plugins/api/ngsiv2.so`): alike, and as `orionE2E.expected` says.
+  without a long one, the subscriptions that cannot be migrated - service t3 - each for its reason), exports it with
+  `orionContext.jsonld` and checks the stream is the functest's fixture, imports it into corDB and into mongoc with
+  the NGSIv2 API plugin (`V2_PLUGIN=`, default `/opt/seamware/plugins/api/ngsiv2.so`), reads both back through
+  NGSI-LD and NGSIv2, the subscriptions included, and updates an entity: the migrated subscriptions notify its
+  receiver (a normalized notification, a custom PUT, a covered simplifiedKeyValues). Alike on both stores, and as
+  `orionE2E.expected` says.
+- `tools/migrate/test/v2QTest.py` runs `v2QVectors.json` through `tools/migrate/v2Q.py`; with
+  `--c <harness>` through the NGSIv2 API plugin's own translation too (corNgsiV2's `make vectors` builds the
+  harness and runs it, in its CI).
