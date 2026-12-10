@@ -33,7 +33,7 @@
 #include "corNgsild/LdOp.h"                           // LdOpUpdateCsourceSubscription
 #include "corNgsild/LdVocab.h"                        // LD_VOCAB_*
 #include "corNgsild/LdSubCache.h"                     // LdSubCache, LdSubCacheItem
-#include "corNgsild/ldSubCache.h"                     // ldSubCacheItemLookup, ldSubCacheItemRemove, ldSubCacheItemAdd
+#include "corNgsild/ldSubCache.h"                     // ldSubCacheItemLookup, ldSubCacheItemRemove, ldSubCacheItemAdd, ldSubRunState*
 #include "corNgsild/ldSysTimestamp.h"                 // ldSysTimestampModify
 #include "corNgsild/LdRegCache.h"                     // LdRegCache
 #include "corNgsild/ldCsrSubNotify.h"                 // ldCsrSubInitialNotify
@@ -174,9 +174,18 @@ bool patchCsourceSubscription(void)
   // Re-add cache item so parsed shortcuts are rebuilt.
   // Preserve the subTree reference by cloning once more via the cache's own path.
   //
-  CorNode* newTree = corTreeClone(NULL, subTree);
+  CorNode*        newTree  = corTreeClone(NULL, subTree);
+  LdSubCacheItem* oldItemP = ldSubCacheItemLookup(cacheP, subId);
+  LdSubRunState   runState;      // the notifications since the last flush, the last times - not in subTree
+
+  if (oldItemP != NULL)
+    ldSubRunStateSave(oldItemP, &runState);
+
   ldSubCacheItemRemove(cacheP, subId);
   LdSubCacheItem* newItemP = ldSubCacheItemAdd(cacheP, newTree, NULL, LdFormatUnset);
+
+  if ((newItemP != NULL) && (oldItemP != NULL))
+    ldSubRunStateApply(newItemP, &runState);
   corTreeFree(newTree); // ItemAdd deep-clones its input; the intermediate is ours to free
 
   // Pin the rebuilt item and drop the wrlock before the reg-touching notify.
