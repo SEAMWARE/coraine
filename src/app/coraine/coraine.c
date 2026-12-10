@@ -49,7 +49,7 @@
 #include "corJson/corJsonCreate.h"                // corJsonCreate
 #include "corJson/corJsonParse.h"                 // corJsonParse
 #include "corTree/corTreeLookup.h"                // corTreeLookup
-#include "corTree/corTreeBuilder.h"               // corTreeChildAdd
+#include "corTree/corTreeBuilder.h"               // corTreeChildAdd, corTreeObject, corTreeBoolean, corTreeString
 #include "corTree/corTreeClone.h"                 // corTreeClone
 #include "corAlloc/corAlloc.h"                    // corAlloc
 #include "corAlloc/corAllocStrdup.h"              // corAllocStrdup
@@ -60,6 +60,7 @@
 #include "corNgsild/ldUrlWildcardCheck.h"          // ldUrlWildcardCheck
 #include "corNgsild/ldHooks.h"                      // ldAcceptPrecondition
 #include "corNgsild/ldNotifyDefer.h"               // ldNotifyDispatchPending
+#include "corNgsild/ldSubscriptionNotify.h"        // ldSubStoppedHook
 #include "corNgsild/ldRegCache.h"                  // ldRegCacheProbePending
 #include "corNgsild/ldNotifyStatsHook.h"           // ldNotifyStatsHookSet
 #include "corNgsild/ldLinkedEntitiesHook.h"        // ldLinkedEntitiesHookSet
@@ -67,7 +68,7 @@
 #include "corNgsild/LdPernotCache.h"               // LdPernotCache, LdPernotItem
 #include "corNgsild/LdTypeExpr.h"                   // ldTypeExprParse
 #include "corNgsild/ldEntityMatch.h"                // ldEntityMatchTypePattern
-#include "corNgsild/LdVocab.h"                      // LD_VOCAB_ENTITIES
+#include "corNgsild/LdVocab.h"                      // LD_VOCAB_ENTITIES, LD_VOCAB_IS_ACTIVE, LD_VOCAB_STATUS
 #include "corNgsild/ldPernotLoop.h"                // ldPernotLoopStart
 #include "corNgsild/ldPeriodicLoop.h"              // ldPeriodicLoopStart, ldPeriodicLoopStop
 #include "corNgsild/ldContextHost.h"               // ldContextHostReaperStart
@@ -1637,6 +1638,27 @@ static void brokerNotifyStatsHook(bool csrSub, bool success)
 
 // -----------------------------------------------------------------------------
 //
+// subStoppedStore - corNgsild stopped a subscription (x-ngsiv2-maxFailsLimit reached): its stored document says so,
+//                   isActive false and status "stopped" - read again by a PATCH, a restart, GET from another broker
+//
+static void subStoppedStore(LdSubCacheItem* itemP, void* tenantP)
+{
+  if ((tenantP == NULL) || (itemP->subId == NULL) || (db.subscriptionUpdate == NULL))
+    return;
+
+  CorNode* fragP = corTreeObject(corRest.kallocP, NULL);
+
+  corTreeChildAdd(fragP, corTreeBoolean(corRest.kallocP, LD_VOCAB_IS_ACTIVE, false));
+  corTreeChildAdd(fragP, corTreeString(corRest.kallocP, LD_VOCAB_STATUS, "stopped"));
+
+  if (db.subscriptionUpdate((Tenant*) tenantP, itemP->subId, fragP) != DB_OK)
+    COR_E("subscription %s: stopped (x-ngsiv2-maxFailsLimit), and not stored - notified again after a restart", itemP->subId);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // brokerLinkedEntitiesHook - called by corNgsild when notification.join is set
 //
 static void brokerLinkedEntitiesHook(CorNode* dataArrayP, const char* mode, int joinLevel, bool sysAttrs, void* tenantP)
@@ -2315,6 +2337,7 @@ int main(int argC, char* argV[])
   ldNotifyStatsHookSet(brokerNotifyStatsHook);
 #endif
   ldLinkedEntitiesHookSet(brokerLinkedEntitiesHook);
+  ldSubStoppedHook = subStoppedStore;
   corRestSetServiceInitHook(ldUrlWildcardOptionsInit);
   corRestSetPreServiceHook(brokerPreServiceHook);
   corRestSetPostResponseHook(brokerPostResponseHook);
