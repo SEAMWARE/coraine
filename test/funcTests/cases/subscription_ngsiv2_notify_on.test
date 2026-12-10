@@ -1,0 +1,276 @@
+#
+# FILE            subscription_ngsiv2_notify_on.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# x-ngsiv2-notifyOn - NGSIv2's alterationTypes entityChange on an NGSI-LD Subscription: which updates notify.
+# NGSI-LD notifies every update, a value written again included (no x-ngsiv2-notifyOn). "change": an update that
+# changed an attribute's value, its type or a sub-attribute (entityChange, notifyOnMetadataChange true);
+# "valueChange": an update that changed an attribute's value (notifyOnMetadataChange false). The times the broker
+# keeps are no change; an attribute created or deleted is a value change. With watchedAttributes, the change must
+# be one of a watched attribute. Creates and deletes are not filtered.
+#
+# Four subscriptions on type T, each to its own path: /update (no x-ngsiv2-notifyOn), /change, /valueChange, and
+# /watchedB ("change", watchedAttributes b). Each step writes E1 and lists the paths notified.
+#
+# REQUIRE_FEATURE: SUBSCRIPTIONS
+#
+--NAME--
+Subscription x-ngsiv2-notifyOn: only the updates that changed something notify (NGSIv2's entityChange)
+
+--TAGS--
+subscription notification ngsiv2
+
+--INIT--
+corDbDrop
+ftClientStart
+coraineStart
+
+--RUN--
+
+#
+# 01. Errors - x-ngsiv2-notifyOn "always", 7 - 400 each
+# 02. The four subscriptions (entityCreated + entityUpdated); GET shows x-ngsiv2-notifyOn as sent; E1 created (a=1) -
+#     /update, /change, /valueChange (a create is not filtered; E1 has no b: not /watchedB)
+# 03. PATCH a=1 again - /update only
+# 04. PATCH a=1 with a sub-attribute s - /update, /change
+# 05. PATCH a=1, unitCode added - /update, /change
+# 06. PATCH a=2 - /update, /change, /valueChange
+# 07. POST /attrs b=1 (created) - all four
+# 08. PATCH a=3, b=1 - /update, /change, /valueChange (b did not change: not /watchedB). Update Attributes replaces a
+#     whole: s and unitCode are gone
+# 09. PUT E1 as it is (a=3, b=1) - /update only (Replace: new times, nothing else)
+# 10. PATCH a's sub-attribute s back, "y" - /update, /change
+# 11. DELETE /attrs/b - all four
+# 12. x-ngsiv2-notifyOn removed from S3 (urn:ngsi-ld:null) - PATCH a=3 again: /update, /valueChange
+#
+
+paths() {
+  ftClientSettle
+  ftClientDump | python3 -c '
+import json, sys
+for p in sorted(req.get("url", "?") for req in json.load(sys.stdin)):
+    print("  " + p)
+'
+}
+
+sub() {
+  # sub <id> <path> <extra members>
+  corCurl --url /ngsi-ld/v1/subscriptions --payload '{
+    "id": "urn:ngsi-ld:Subscription:'$1'",
+    "type": "Subscription",
+    "entities": [ { "type": "T" } ],
+    "notificationTrigger": [ "entityCreated", "entityUpdated" ],
+    '"$3"'
+    "notification": { "endpoint": { "uri": "http://localhost:7701'$2'" } }
+  }' | sed -n '1p;/"detail"/p'
+}
+
+echo "01. Errors - x-ngsiv2-notifyOn \"always\", 7 - 400 each"
+echo "====================================================="
+sub X1 /x '"x-ngsiv2-notifyOn": "always",'
+sub X2 /x '"x-ngsiv2-notifyOn": 7,'
+echo
+echo
+
+
+echo "02. The four subscriptions; GET shows x-ngsiv2-notifyOn as sent; E1 created - all but /watchedB"
+echo "==============================================================================================="
+sub S1 /update      ''
+sub S2 /change      '"x-ngsiv2-notifyOn": "change",'
+sub S3 /valueChange '"x-ngsiv2-notifyOn": "valueChange",'
+sub S4 /watchedB    '"x-ngsiv2-notifyOn": "change", "watchedAttributes": [ "b" ],'
+corCurl --url /ngsi-ld/v1/subscriptions/urn:ngsi-ld:Subscription:S3 | sed -n '1p;/notifyOn/p'
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:E1","type":"T","a":{"type":"Property","value":1}}' | head -1
+paths
+echo
+echo
+
+
+echo "03. PATCH a=1 again - /update only"
+echo "=================================="
+corCurl --url /ngsi-ld/v1/entities/urn:E1/attrs -X PATCH --payload '{"a":{"type":"Property","value":1}}' | head -1
+paths
+echo
+echo
+
+
+echo "04. PATCH a=1 with a sub-attribute s - /update, /change"
+echo "======================================================="
+corCurl --url /ngsi-ld/v1/entities/urn:E1/attrs/a -X PATCH --payload '{"value":1,"s":{"type":"Property","value":"x"}}' | head -1
+paths
+echo
+echo
+
+
+echo "05. PATCH a=1, unitCode added - /update, /change"
+echo "================================================"
+corCurl --url /ngsi-ld/v1/entities/urn:E1/attrs/a -X PATCH --payload '{"value":1,"unitCode":"CEL"}' | head -1
+paths
+echo
+echo
+
+
+echo "06. PATCH a=2 - /update, /change, /valueChange"
+echo "=============================================="
+corCurl --url /ngsi-ld/v1/entities/urn:E1/attrs/a -X PATCH --payload '{"value":2}' | head -1
+paths
+echo
+echo
+
+
+echo "07. POST /attrs b=1 (created) - all four"
+echo "========================================"
+corCurl --url /ngsi-ld/v1/entities/urn:E1/attrs --payload '{"b":{"type":"Property","value":1}}' | head -1
+paths
+echo
+echo
+
+
+echo "08. PATCH a=3, b=1 - /update, /change, /valueChange (b did not change: not /watchedB)"
+echo "====================================================================================="
+corCurl --url /ngsi-ld/v1/entities/urn:E1/attrs -X PATCH --payload '{"a":{"type":"Property","value":3},"b":{"type":"Property","value":1}}' | head -1
+paths
+echo
+echo
+
+
+echo "09. PUT E1 as it is - /update only"
+echo "=================================="
+corCurl --url /ngsi-ld/v1/entities/urn:E1 -X PUT --payload '{"id":"urn:E1","type":"T","a":{"type":"Property","value":3},"b":{"type":"Property","value":1}}' | head -1
+paths
+echo
+echo
+
+
+echo "10. PATCH a's sub-attribute s back, \"y\" - /update, /change"
+echo "=========================================================="
+corCurl --url /ngsi-ld/v1/entities/urn:E1/attrs/a -X PATCH --payload '{"s":{"type":"Property","value":"y"}}' | head -1
+paths
+echo
+echo
+
+
+echo "11. DELETE /attrs/b - all four"
+echo "=============================="
+corCurl --url /ngsi-ld/v1/entities/urn:E1/attrs/b -X DELETE | head -1
+paths
+echo
+echo
+
+
+echo "12. x-ngsiv2-notifyOn removed from S3 (urn:ngsi-ld:null) - PATCH a=3 again: /update, /valueChange"
+echo "================================================================================================="
+corCurl --url /ngsi-ld/v1/subscriptions/urn:ngsi-ld:Subscription:S3 -X PATCH --payload '{"x-ngsiv2-notifyOn":"urn:ngsi-ld:null"}' | head -1
+corCurl --url /ngsi-ld/v1/subscriptions/urn:ngsi-ld:Subscription:S3 | sed -n '1p;/notifyOn/p'
+corCurl --url /ngsi-ld/v1/entities/urn:E1/attrs/a -X PATCH --payload '{"value":3}' | head -1
+paths
+echo
+echo
+
+
+--EXPECT--
+01. Errors - x-ngsiv2-notifyOn "always", 7 - 400 each
+=====================================================
+HTTP/1.1 400 Bad Request
+  "detail": "'x-ngsiv2-notifyOn' must be \"change\" or \"valueChange\"",
+HTTP/1.1 400 Bad Request
+  "detail": "'x-ngsiv2-notifyOn' must be \"change\" or \"valueChange\"",
+
+
+02. The four subscriptions; GET shows x-ngsiv2-notifyOn as sent; E1 created - all but /watchedB
+===============================================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 200 OK
+  "x-ngsiv2-notifyOn": "valueChange"
+HTTP/1.1 201 Created
+  /change
+  /update
+  /valueChange
+
+
+03. PATCH a=1 again - /update only
+==================================
+HTTP/1.1 204 No Content
+  /update
+
+
+04. PATCH a=1 with a sub-attribute s - /update, /change
+=======================================================
+HTTP/1.1 204 No Content
+  /change
+  /update
+
+
+05. PATCH a=1, unitCode added - /update, /change
+================================================
+HTTP/1.1 204 No Content
+  /change
+  /update
+
+
+06. PATCH a=2 - /update, /change, /valueChange
+==============================================
+HTTP/1.1 204 No Content
+  /change
+  /update
+  /valueChange
+
+
+07. POST /attrs b=1 (created) - all four
+========================================
+HTTP/1.1 204 No Content
+  /change
+  /update
+  /valueChange
+  /watchedB
+
+
+08. PATCH a=3, b=1 - /update, /change, /valueChange (b did not change: not /watchedB)
+=====================================================================================
+HTTP/1.1 204 No Content
+  /change
+  /update
+  /valueChange
+
+
+09. PUT E1 as it is - /update only
+==================================
+HTTP/1.1 204 No Content
+  /update
+
+
+10. PATCH a's sub-attribute s back, "y" - /update, /change
+==========================================================
+HTTP/1.1 204 No Content
+  /change
+  /update
+
+
+11. DELETE /attrs/b - all four
+==============================
+HTTP/1.1 204 No Content
+  /change
+  /update
+  /valueChange
+  /watchedB
+
+
+12. x-ngsiv2-notifyOn removed from S3 (urn:ngsi-ld:null) - PATCH a=3 again: /update, /valueChange
+=================================================================================================
+HTTP/1.1 204 No Content
+HTTP/1.1 200 OK
+HTTP/1.1 204 No Content
+  /update
+  /valueChange
+
+
+--TEARDOWN--
+coraineStop
+ftClientStop
+corDbDrop
