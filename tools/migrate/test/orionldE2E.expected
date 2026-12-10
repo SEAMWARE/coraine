@@ -285,14 +285,14 @@
 {
   "id": "urn:ngsi-ld:Vehicle:V1",
   "type": "Vehicle",
-  "createdAt": "2024-01-02T03:04:05.123000Z",
-  "modifiedAt": "2024-01-02T03:04:05.123000Z",
+  "createdAt": "2024-01-02T03:04:05.123Z",
+  "modifiedAt": "2024-02-02T03:04:05.456Z",
   "isParked": [
     {
       "type": "Relationship",
       "object": "urn:ngsi-ld:Parking:P1",
-      "createdAt": "2024-01-02T03:04:05.123000Z",
-      "modifiedAt": "2024-01-02T03:04:05.123000Z",
+      "createdAt": "2024-01-02T03:04:05.123Z",
+      "modifiedAt": "2024-01-02T03:04:05.123Z",
       "instanceId": "urn:ngsi-ld:attribute:instance:a-0004"
     }
   ],
@@ -300,8 +300,8 @@
     {
       "type": "Property",
       "value": 40,
-      "createdAt": "2024-01-02T03:04:05.123000Z",
-      "modifiedAt": "2024-01-02T03:04:05.123000Z",
+      "createdAt": "2024-01-02T03:04:05.123Z",
+      "modifiedAt": "2024-01-02T03:04:05.123Z",
       "observedAt": "2024-01-02T03:00:00Z",
       "instanceId": "urn:ngsi-ld:attribute:instance:a-0001",
       "unitCode": "KMH",
@@ -315,8 +315,8 @@
     {
       "type": "Property",
       "value": 42,
-      "createdAt": "2024-02-02T03:04:05.456000Z",
-      "modifiedAt": "2024-02-02T03:04:05.456000Z",
+      "createdAt": "2024-02-02T03:04:05.456Z",
+      "modifiedAt": "2024-02-02T03:04:05.456Z",
       "observedAt": "2024-02-02T03:03:20Z",
       "instanceId": "urn:ngsi-ld:attribute:instance:a-0002",
       "unitCode": "KMH"
@@ -342,8 +342,8 @@
           52.5
         ]
       },
-      "createdAt": "2024-01-02T03:04:05.123000Z",
-      "modifiedAt": "2024-01-02T03:04:05.123000Z",
+      "createdAt": "2024-01-02T03:04:05.123Z",
+      "modifiedAt": "2024-01-02T03:04:05.123Z",
       "instanceId": "urn:ngsi-ld:attribute:instance:a-0003"
     }
   ]
@@ -353,8 +353,8 @@
 {
   "id": "urn:ngsi-ld:Vehicle:V9",
   "createdAt": "2024-01-02T03:04:06Z",
-  "modifiedAt": "2024-02-02T03:04:05.456000Z",
-  "deletedAt": "2024-02-02T03:04:05.456000Z",
+  "modifiedAt": "2024-02-02T03:04:05.456Z",
+  "deletedAt": "2024-02-02T03:04:05.456Z",
   "name": [
     {
       "type": "Property",

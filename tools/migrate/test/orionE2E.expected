@@ -1,0 +1,402 @@
+== GET /ngsi-ld/v1/entities?type=Room,Building&options=sysAttrs&orderBy=id&local=true 
+[
+  {
+    "id": "urn:ngsi-ld:Building:B1",
+    "type": "Building",
+    "floors": {
+      "type": "Property",
+      "value": 3,
+      "createdAt": "2024-01-02T03:04:05.123Z",
+      "modifiedAt": "2024-01-02T03:04:05.123Z"
+    },
+    "expiresAt": "2030-01-01T00:00:00Z",
+    "createdAt": "2024-01-02T03:04:05.123Z",
+    "modifiedAt": "2024-01-02T05:04:05.5Z"
+  },
+  {
+    "id": "urn:ngsi-ld:Building:HQ",
+    "type": "Building",
+    "footprint": {
+      "type": "GeoProperty",
+      "value": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              0,
+              0
+            ],
+            [
+              1,
+              0
+            ],
+            [
+              1,
+              1
+            ],
+            [
+              0,
+              0
+            ]
+          ]
+        ]
+      },
+      "createdAt": "2024-01-02T03:04:05.123Z",
+      "modifiedAt": "2024-01-02T03:04:05.123Z"
+    },
+    "createdAt": "2024-01-02T03:04:05.123Z",
+    "modifiedAt": "2024-01-02T05:04:05.5Z"
+  },
+  {
+    "id": "urn:ngsi-ld:Room:north:floor2:Room1",
+    "type": "Room",
+    "scope": "/north/floor2",
+    "temperature": {
+      "type": "Property",
+      "value": 19,
+      "createdAt": "2024-01-02T03:04:05.123Z",
+      "modifiedAt": "2024-01-02T03:04:05.123Z"
+    },
+    "refBuilding": {
+      "type": "Relationship",
+      "object": "urn:ngsi-ld:Building:HQ",
+      "createdAt": "2024-01-02T03:04:05.123Z",
+      "modifiedAt": "2024-01-02T03:04:05.123Z"
+    },
+    "createdAt": "2024-01-02T03:04:05.123Z",
+    "modifiedAt": "2024-01-02T05:04:05.5Z"
+  },
+  {
+    "id": "urn:ngsi-ld:Room:Room1",
+    "type": "Room",
+    "temperature": {
+      "type": "Property",
+      "value": 23.5,
+      "TimeInstant": {
+        "type": "TemporalProperty",
+        "dateTimeValue": "2024-01-02T05:04:05.5Z",
+        "createdAt": "2024-01-02T03:04:05.123Z",
+        "modifiedAt": "2024-01-02T05:04:05.5Z"
+      },
+      "unitCode": "CEL",
+      "accuracy": {
+        "type": "Property",
+        "value": 0.5,
+        "createdAt": "2024-01-02T03:04:05.123Z",
+        "modifiedAt": "2024-01-02T05:04:05.5Z"
+      },
+      "createdAt": "2024-01-02T03:04:05.123Z",
+      "modifiedAt": "2024-01-02T05:04:05.5Z"
+    },
+    "name": {
+      "type": "Property",
+      "value": "Kitchen",
+      "createdAt": "2024-01-02T03:04:05.123Z",
+      "modifiedAt": "2024-01-02T03:04:05.123Z"
+    },
+    "occupied": {
+      "type": "Property",
+      "value": false,
+      "createdAt": "2024-01-02T03:04:05.123Z",
+      "modifiedAt": "2024-01-02T03:04:05.123Z"
+    },
+    "layout": {
+      "type": "Property",
+      "value": {
+        "walls": 4,
+        "windows": [
+          "N",
+          "S"
+        ]
+      },
+      "createdAt": "2024-01-02T03:04:05.123Z",
+      "modifiedAt": "2024-01-02T03:04:05.123Z"
+    },
+    "tags": {
+      "type": "JsonProperty",
+      "json": [
+        "a",
+        []
+      ],
+      "createdAt": "2024-01-02T03:04:05.123Z",
+      "modifiedAt": "2024-01-02T03:04:05.123Z"
+    },
+    "lastClean": {
+      "type": "TemporalProperty",
+      "dateTimeValue": "2024-01-01T00:00:00Z",
+      "createdAt": "2024-01-02T03:04:05.123Z",
+      "modifiedAt": "2024-01-02T03:04:05.123Z"
+    },
+    "pressure": {
+      "type": "Property",
+      "value": 1013,
+      "valueType": "Float",
+      "createdAt": "2024-01-02T03:04:05.123Z",
+      "modifiedAt": "2024-01-02T03:04:05.123Z"
+    },
+    "comment": {
+      "type": "JsonProperty",
+      "json": null,
+      "valueType": "Text",
+      "createdAt": "2024-01-02T03:04:05.123Z",
+      "modifiedAt": "2024-01-02T03:04:05.123Z"
+    },
+    "location": {
+      "type": "GeoProperty",
+      "value": {
+        "type": "Point",
+        "coordinates": [
+          -3.691944,
+          40.418889
+        ]
+      },
+      "valueType": "geo:point",
+      "createdAt": "2024-01-02T03:04:05.123Z",
+      "modifiedAt": "2024-01-02T03:04:05.123Z"
+    },
+    "area": {
+      "type": "GeoProperty",
+      "value": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -4,
+              40
+            ],
+            [
+              -3,
+              40
+            ],
+            [
+              -3,
+              41
+            ],
+            [
+              -4,
+              41
+            ],
+            [
+              -4,
+              40
+            ]
+          ]
+        ]
+      },
+      "valueType": "geo:box",
+      "createdAt": "2024-01-02T03:04:05.123Z",
+      "modifiedAt": "2024-01-02T03:04:05.123Z"
+    },
+    "refBuilding": {
+      "type": "Relationship",
+      "object": "urn:ngsi-ld:Building:B1",
+      "createdAt": "2024-01-02T03:04:05.123Z",
+      "modifiedAt": "2024-01-02T03:04:05.123Z"
+    },
+    "createdAt": "2024-01-02T03:04:05.123Z",
+    "modifiedAt": "2024-01-02T05:04:05.5Z"
+  }
+]
+
+== GET /ngsi-ld/v1/entities?type=Room (NGSILD-Tenant: t1)
+[
+  {
+    "id": "urn:ngsi-ld:Room:R9",
+    "type": "Room",
+    "temperature": {
+      "type": "Property",
+      "value": 7
+    }
+  }
+]
+
+== GET /v2/entities?type=Room,Building&orderBy=id 
+[
+  {
+    "id": "urn:ngsi-ld:Building:B1",
+    "type": "Building",
+    "floors": {
+      "type": "Number",
+      "value": 3,
+      "metadata": {}
+    }
+  },
+  {
+    "id": "urn:ngsi-ld:Building:HQ",
+    "type": "Building",
+    "footprint": {
+      "type": "geo:json",
+      "value": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              0,
+              0
+            ],
+            [
+              1,
+              0
+            ],
+            [
+              1,
+              1
+            ],
+            [
+              0,
+              0
+            ]
+          ]
+        ]
+      },
+      "metadata": {}
+    }
+  },
+  {
+    "id": "urn:ngsi-ld:Room:north:floor2:Room1",
+    "type": "Room",
+    "temperature": {
+      "type": "Number",
+      "value": 19,
+      "metadata": {}
+    },
+    "refBuilding": {
+      "type": "Relationship",
+      "value": "urn:ngsi-ld:Building:HQ",
+      "metadata": {}
+    }
+  },
+  {
+    "id": "urn:ngsi-ld:Room:Room1",
+    "type": "Room",
+    "temperature": {
+      "type": "Number",
+      "value": 23.5,
+      "metadata": {
+        "TimeInstant": {
+          "type": "DateTime",
+          "value": "2024-01-02T05:04:05.5Z"
+        },
+        "unitCode": {
+          "type": "Text",
+          "value": "CEL"
+        },
+        "accuracy": {
+          "type": "Number",
+          "value": 0.5
+        }
+      }
+    },
+    "name": {
+      "type": "Text",
+      "value": "Kitchen",
+      "metadata": {}
+    },
+    "occupied": {
+      "type": "Boolean",
+      "value": false,
+      "metadata": {}
+    },
+    "layout": {
+      "type": "StructuredValue",
+      "value": {
+        "walls": 4,
+        "windows": [
+          "N",
+          "S"
+        ]
+      },
+      "metadata": {}
+    },
+    "tags": {
+      "type": "StructuredValue",
+      "value": [
+        "a",
+        []
+      ],
+      "metadata": {}
+    },
+    "lastClean": {
+      "type": "DateTime",
+      "value": "2024-01-01T00:00:00Z",
+      "metadata": {}
+    },
+    "pressure": {
+      "type": "Float",
+      "value": 1013,
+      "metadata": {}
+    },
+    "comment": {
+      "type": "Text",
+      "value": null,
+      "metadata": {}
+    },
+    "location": {
+      "type": "geo:point",
+      "value": {
+        "type": "Point",
+        "coordinates": [
+          -3.691944,
+          40.418889
+        ]
+      },
+      "metadata": {}
+    },
+    "area": {
+      "type": "geo:box",
+      "value": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -4,
+              40
+            ],
+            [
+              -3,
+              40
+            ],
+            [
+              -3,
+              41
+            ],
+            [
+              -4,
+              41
+            ],
+            [
+              -4,
+              40
+            ]
+          ]
+        ]
+      },
+      "metadata": {}
+    },
+    "refBuilding": {
+      "type": "Relationship",
+      "value": "urn:ngsi-ld:Building:B1",
+      "metadata": {}
+    }
+  }
+]
+
+== GET /v2/entities?options=keyValues (Fiware-ServicePath: /north/floor2)
+[
+  {
+    "id": "urn:ngsi-ld:Room:north:floor2:Room1",
+    "type": "Room",
+    "temperature": 19,
+    "refBuilding": "urn:ngsi-ld:Building:HQ"
+  }
+]
+
+== GET /v2/entities?type=Room&options=keyValues (Fiware-Service: t1)
+[
+  {
+    "id": "urn:ngsi-ld:Room:R9",
+    "type": "Room",
+    "temperature": 7
+  }
+]
+

@@ -1,0 +1,691 @@
+#!/usr/bin/env python3
+#
+# FILE            orionExport.py
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+# SPDX-License-Identifier: Apache-2.0
+#
+# The READER half of a migration from an Orion (NGSIv2) deployment to coraine (doc/migration.md):
+# reads Orion's MongoDB, as Orion's published database model describes it, and writes a coraine
+# migration stream - one JSON record per line, expanded NGSI-LD, system timestamps as they were.
+# The WRITER half is coraine-import.
+#
+#   orionExport.py --scan --context ctx.jsonld > scan.json                  # what is there, what lacks a long name
+#   orionExport.py --context ctx.jsonld --relationships refRoom > stream.ndjson
+#   coraine-import -db corDB --dbDir /var/lib/coraine --file stream.ndjson
+#
+# NGSIv2 expands nothing; NGSI-LD names everything by IRI. Every entity type, attribute name and metadata
+# name - and every NGSIv2 attribute type that becomes a valueType - is expanded with the user's @context
+# (--context), the same @context the broker's NGSIv2 API then expands v2 requests with, so both APIs
+# serve ONE dataset. A name the @context does not define is an error, unless --vocab.
+#
+# Needs pymongo.
+#
+import argparse
+import datetime
+import json
+import os
+import re
+import sys
+import urllib.request
+
+
+
+# -----------------------------------------------------------------------------
+#
+# warn -
+#
+def warn(text):
+    sys.stderr.write('orionExport: ' + text + '\n')
+
+
+
+# -----------------------------------------------------------------------------
+#
+# Time - Orion keeps creDate/modDate (and a DateTime attribute's value) as epoch seconds, a double with
+# a millisecond fraction; expDate as a BSON Date
+#
+def isoFromEpoch(seconds):
+    if seconds is None:
+        return None
+    ms = int(round(float(seconds) * 1000))
+    dt = datetime.datetime.fromtimestamp(ms // 1000, tz=datetime.timezone.utc)
+    return dt.strftime('%Y-%m-%dT%H:%M:%S') + '.%03dZ' % (ms % 1000)
+
+
+def isoFromDate(d):
+    if d.tzinfo is not None:
+        d = d.astimezone(datetime.timezone.utc).replace(tzinfo=None)
+    return d.strftime('%Y-%m-%dT%H:%M:%S') + '.%03dZ' % (d.microsecond // 1000)
+
+
+
+# -----------------------------------------------------------------------------
+#
+# dotted - a key of a Mongo document cannot hold a '.', so Orion writes '=' for each '.' of a name
+#
+def dotted(eqName):
+    return eqName.replace('=', '.')
+
+
+
+# -----------------------------------------------------------------------------
+#
+# isUri - an NGSI-LD id is a URI: a scheme, a colon, something after it
+#
+URI = re.compile(r'^[A-Za-z][A-Za-z0-9+.-]*:[^\s]+$')
+
+def isUri(s):
+    return isinstance(s, str) and URI.match(s) is not None
+
+
+
+# -----------------------------------------------------------------------------
+#
+# Context - the user's @context (and the NGSI-LD core context), enough of JSON-LD to expand terms
+#
+# A term the core context defines stays short (the core context cannot be overridden, and the stream
+# carries core terms short). A term of the user's context becomes its IRI; a compact IRI 'p:x' whose
+# prefix the context defines becomes the prefix's IRI + x; any other 'scheme:...' is an IRI already.
+# Nothing else expands - unless 'vocab' is set: then the context's @vocab (else the core context's
+# default-context) expands it.
+#
+HERE         = os.path.dirname(os.path.abspath(__file__))
+CORE_FILE    = os.path.join(HERE, 'ngsi-ld-core-context-v1.9.jsonld')
+CORE_VOCAB   = 'https://uri.etsi.org/ngsi-ld/default-context/'
+
+class Context:
+    def __init__(self, source, vocab):
+        with open(CORE_FILE, encoding='utf-8') as f:
+            core = json.load(f)['@context']
+        self.core   = {k for k, v in core.items() if not k.startswith('@')}
+        self.terms  = {}
+        self.vocab  = None
+        self.useVocab = vocab
+        self.loaded = set()
+        if source is not None:
+            self.load(source)
+
+    def fetch(self, source):
+        if re.match(r'^https?://', source):
+            req = urllib.request.Request(source, headers={'Accept': 'application/ld+json, application/json'})
+            with urllib.request.urlopen(req, timeout=30) as r:
+                return json.loads(r.read().decode('utf-8'))
+        with open(source, encoding='utf-8') as f:
+            return json.load(f)
+
+    def load(self, source):
+        if source in self.loaded:
+            return
+        self.loaded.add(source)
+        if 'ngsi-ld-core-context' in source:           # the core context: already in
+            return
+        doc = self.fetch(source)
+        self.add(doc.get('@context') if isinstance(doc, dict) and '@context' in doc else doc)
+
+    def add(self, ctx):
+        if ctx is None:
+            return
+        if isinstance(ctx, str):
+            self.load(ctx)
+        elif isinstance(ctx, list):
+            for c in ctx:
+                self.add(c)
+        elif isinstance(ctx, dict):
+            for k, v in ctx.items():
+                if k == '@vocab':
+                    self.vocab = v
+                elif k.startswith('@'):
+                    continue
+                elif isinstance(v, str):
+                    self.terms[k] = v
+                elif isinstance(v, dict) and isinstance(v.get('@id'), str):
+                    self.terms[k] = v['@id']
+
+    def iri(self, value, depth=0):
+        # a term definition's value: a compact IRI resolves through its prefix
+        if depth < 10 and ':' in value and not value.startswith('//'):
+            prefix, rest = value.split(':', 1)
+            if prefix in self.terms and not rest.startswith('//'):
+                return self.iri(self.terms[prefix], depth + 1) + rest
+        if depth < 10 and value in self.terms:
+            return self.iri(self.terms[value], depth + 1)
+        return value
+
+    def expand(self, name):
+        # the long name of a short one; None: undefined
+        if name in self.core:
+            return name
+        if name in self.terms:
+            return self.iri(self.terms[name])
+        if ':' in name:
+            prefix, rest = name.split(':', 1)
+            if prefix in self.terms and not rest.startswith('//'):
+                return self.iri(name)
+            if URI.match(name):
+                return name
+        if self.useVocab:
+            return (self.vocab or CORE_VOCAB) + name
+        return None
+
+
+
+# -----------------------------------------------------------------------------
+#
+# Geo - an NGSIv2 geo attribute as a GeoJSON geometry (lon,lat, as NGSI-LD and GeoJSON have it)
+#
+# NGSIv2's geo:point, geo:line, geo:box and geo:polygon write points 'lat, lon'; geo:json is GeoJSON.
+#
+GEO_TYPES = ('geo:point', 'geo:line', 'geo:box', 'geo:polygon', 'geo:json')
+
+def lonLat(s):
+    lat, lon = [float(x) for x in s.split(',')]
+    return [lon, lat]
+
+
+def geometry(v2Type, value):
+    if v2Type == 'geo:json':
+        return value
+    if v2Type == 'geo:point':
+        return {'type': 'Point', 'coordinates': lonLat(value)}
+    if v2Type == 'geo:line':
+        return {'type': 'LineString', 'coordinates': [lonLat(p) for p in value]}
+    if v2Type == 'geo:polygon':
+        ring = [lonLat(p) for p in value]
+        if ring[0] != ring[-1]:
+            ring.append(ring[0])
+        return {'type': 'Polygon', 'coordinates': [ring]}
+    if v2Type == 'geo:box':
+        (w, s), (e, n) = lonLat(value[0]), lonLat(value[1])
+        return {'type': 'Polygon', 'coordinates': [[[w, s], [e, s], [e, n], [w, n], [w, s]]]}
+    raise ValueError('not a geo type: ' + v2Type)
+
+
+
+# -----------------------------------------------------------------------------
+#
+# hasEmptyArray - NGSI-LD takes no empty array as a value (doc/migration.md), but a JsonProperty's json
+#
+def hasEmptyArray(v):
+    if isinstance(v, list):
+        return len(v) == 0 or any(hasEmptyArray(x) for x in v)
+    if isinstance(v, dict):
+        return any(hasEmptyArray(x) for x in v.values())
+    return False
+
+
+
+# -----------------------------------------------------------------------------
+#
+# derivedV2Type - the NGSIv2 type the broker's NGSIv2 API gives an attribute that has no valueType
+#
+# The API types an NGSI-LD attribute by its form: a Property by its JSON value (Number, Text, Boolean,
+# StructuredValue, None), a TemporalProperty by its key (DateTime, Date, Time), a GeoProperty geo:json,
+# a JsonProperty by its json the same way as a Property's value. An NGSIv2 type that this already gives
+# back is not stored; any other becomes the attribute's valueType - so a migrated entity reads back
+# through the NGSIv2 API as it was.
+#
+def jsonKind(v):
+    if v is None:                 return 'None'
+    if isinstance(v, bool):       return 'Boolean'
+    if isinstance(v, (int, float)): return 'Number'
+    if isinstance(v, str):        return 'Text'
+    return 'StructuredValue'
+
+
+def derivedV2Type(ld):
+    t = ld['type']
+    if t == 'Property':          return jsonKind(ld.get('value'))
+    if t == 'JsonProperty':      return jsonKind(ld.get('json'))
+    if t == 'GeoProperty':       return 'geo:json'
+    if t == 'TemporalProperty':  return 'DateTime'
+    return t
+
+
+
+# -----------------------------------------------------------------------------
+#
+# Exporter - one pass over a deployment: scan (count, report) or export (write the stream)
+#
+class Problems:
+    def __init__(self):
+        self.undefined = {}      # (what, name) -> count
+
+    def undefinedName(self, what, name):
+        self.undefined[(what, name)] = self.undefined.get((what, name), 0) + 1
+
+
+class Exporter:
+    def __init__(self, ctx, relationships, idRule, idRuleAll):
+        self.ctx           = ctx
+        self.relationships = set(relationships)
+        self.idRule        = idRule
+        self.idRuleAll     = idRuleAll
+        self.problems      = Problems()
+
+    # --- names
+    def name(self, what, short):
+        long = self.ctx.expand(short)
+        if long is None:
+            self.problems.undefinedName(what, short)
+        return long
+
+    # --- ids (D6/D7: an NGSI-LD id is a URI; the data owner picks how a v2 id becomes one)
+    def newId(self, v2Id, v2Type, servicePath):
+        if isUri(v2Id) and not self.idRuleAll:
+            return v2Id
+        scope = servicePath.strip('/').replace('/', ':')
+        out   = self.idRule.replace('{id}', v2Id).replace('{type}', v2Type).replace('{servicePath}', servicePath).replace('{scope}', scope)
+        out   = re.sub(':{2,}', ':', out)
+        return out
+
+    # --- values
+    def timeValue(self, v):
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            return isoFromEpoch(v)
+        if isinstance(v, datetime.datetime):
+            return isoFromDate(v)
+        return v
+
+    def valueOf(self, v2Type, value, geo):
+        # an NGSIv2 attribute (or metadata) value as an NGSI-LD attribute without its sub-attributes
+        if geo:
+            try:
+                return {'type': 'GeoProperty', 'value': geometry(v2Type if v2Type in GEO_TYPES else 'geo:point', value)}
+            except (ValueError, TypeError, IndexError, AttributeError):
+                pass   # not a geometry: kept as the value it is, below
+        if v2Type == 'DateTime' and value is not None:
+            return {'type': 'TemporalProperty', 'dateTimeValue': self.timeValue(value)}
+        if value is None or hasEmptyArray(value):
+            return {'type': 'JsonProperty', 'json': value}
+        return {'type': 'Property', 'value': value}
+
+    def withValueType(self, ld, v2Type, what):
+        if v2Type in (None, '') or v2Type == derivedV2Type(ld):
+            return ld
+        vt = v2Type if v2Type in GEO_TYPES else self.name(what, v2Type)
+        if vt is not None:
+            ld['valueType'] = vt
+        return ld
+
+    def relationship(self, value, servicePath, attrName, refs):
+        # a reference attribute's value: the id it names, as the migration renames it
+        def one(v2Id):
+            if not isinstance(v2Id, str):
+                return None
+            cands = refs.get(v2Id, [])
+            if len(cands) > 1:
+                cands = [c for c in cands if c[1] == servicePath] or cands
+            if len(cands) > 1 and attrName.startswith('ref'):
+                cands = [c for c in cands if c[2] == attrName[3:]] or cands
+            if len(cands) == 1:
+                return cands[0][0]
+            if len(cands) == 0 and isUri(v2Id):
+                return v2Id
+            return None
+        if isinstance(value, list):
+            ids = [one(v) for v in value]
+            return None if None in ids or len(ids) == 0 else {'type': 'ListRelationship', 'objectList': ids}
+        target = one(value)
+        return None if target is None else {'type': 'Relationship', 'object': target}
+
+    def metadata(self, mdName, md):
+        v2Type = md.get('type')
+        value  = md.get('value')
+        if mdName == 'unitCode' and isinstance(value, str):
+            return ('unitCode', value)
+        long = self.name('metadata name', mdName)
+        ld   = self.withValueType(self.valueOf(v2Type, value, v2Type in GEO_TYPES), v2Type, 'metadata type')
+        return (long, ld)
+
+    def attribute(self, doc, eqName, a, servicePath, refs, entityRef):
+        name   = dotted(eqName)
+        v2Type = a.get('type')
+        value  = a.get('value')
+        mds    = a.get('md') or {}
+
+        # a geo attribute: a geo:* type (unless metadata ignoreType says it is none), or NGSIv1's
+        # 'lat, lon' with metadata location WGS84
+        legacyGeo = isinstance(mds.get('location'), dict) and str(mds['location'].get('value', '')).upper() in ('WGS84', 'WSG84')
+        ignored   = isinstance(mds.get('ignoreType'), dict) and mds['ignoreType'].get('value') is True
+        geo       = legacyGeo or (v2Type in GEO_TYPES and not ignored)
+
+        if name in self.relationships:
+            ld = self.relationship(value, servicePath, name, refs)
+            if ld is None:
+                raise ValueError("%s: attribute '%s': %r names no entity of the migration and is no URI" % (entityRef, name, value))
+            if v2Type == 'Text':      # NGSIv2's string: the user made it a Relationship
+                v2Type = None
+        else:
+            ld = self.valueOf(v2Type, value, geo)
+        ld = self.withValueType(ld, v2Type, 'attribute type')
+
+        for eqMd, md in mds.items():
+            mdName = dotted(eqMd)
+            if legacyGeo and mdName == 'location':
+                continue
+            if not isinstance(md, dict):
+                continue
+            k, v = self.metadata(mdName, md)
+            if k is not None:
+                ld[k] = v
+
+        if a.get('creDate') is not None: ld['createdAt']  = isoFromEpoch(a['creDate'])
+        if a.get('modDate') is not None: ld['modifiedAt'] = isoFromEpoch(a['modDate'])
+
+        return (self.name('attribute name', name), ld)
+
+    def entity(self, doc, newId, refs):
+        _id         = doc['_id']
+        servicePath = _id.get('servicePath') or '/'
+        entityRef   = '%s (type %s, servicePath %s)' % (_id['id'], _id.get('type'), servicePath)
+        out         = {'id': newId, 'type': self.name('entity type', _id.get('type'))}
+
+        if servicePath not in ('/', ''):
+            out['scope'] = servicePath
+
+        for eqName, a in (doc.get('attrs') or {}).items():
+            if not isinstance(a, dict):
+                continue
+            if '()' in eqName:
+                raise ValueError("%s: attribute '%s' is an NGSIv1 attribute with an id - not migrated" % (entityRef, eqName))
+            name, ld = self.attribute(doc, eqName, a, servicePath, refs, entityRef)
+            if name is not None:
+                out[name] = ld
+
+        if doc.get('creDate') is not None: out['createdAt']  = isoFromEpoch(doc['creDate'])
+        if doc.get('modDate') is not None: out['modifiedAt'] = isoFromEpoch(doc['modDate'])
+        if isinstance(doc.get('expDate'), datetime.datetime):
+            out['expiresAt'] = isoFromDate(doc['expDate'])
+
+        return out
+
+
+
+# -----------------------------------------------------------------------------
+#
+# tenantsOf - Orion keeps one database per service (tenant): '<prefix>' for the default one and
+# '<prefix>-<service>' for each other
+#
+def tenantsOf(client, prefix):
+    tenants = {}
+    for name in client.list_database_names():
+        if name == prefix:
+            tenants[''] = name
+        elif name.startswith(prefix + '-'):
+            tenants[name[len(prefix) + 1:]] = name
+    return tenants
+
+
+
+# -----------------------------------------------------------------------------
+#
+# idMap - every entity of a tenant: its v2 key (id, type, servicePath) -> its NGSI-LD id, the v2 ids
+# a reference may name, and the NGSI-LD ids two v2 entities would share (a rule that is not injective)
+#
+def idMap(db, ex):
+    newIds = {}
+    refs   = {}
+    owners = {}
+    for doc in db['entities'].find({}, {'_id': 1}):
+        _id = doc['_id']
+        key = (_id['id'], _id.get('type', ''), _id.get('servicePath') or '/')
+        nid = ex.newId(*key)
+        newIds[key] = nid
+        refs.setdefault(key[0], []).append((nid, key[2], key[1]))
+        owners.setdefault(nid, []).append(key)
+    collisions = {nid: keys for nid, keys in owners.items() if len(keys) > 1}
+    nonUri     = sorted(nid for nid in owners if not isUri(nid))
+    return newIds, refs, collisions, nonUri
+
+
+
+# -----------------------------------------------------------------------------
+#
+# Subscriptions and registrations - reported, not migrated (yet)
+#
+# NGSIv2 registrations are never migrated: their providers speak NGSIv2/v1, NGSI-LD forwarding cannot
+# reach them; NGSI-LD registrations replace them. NGSIv2 subscriptions wait for the NGSIv2 notification
+# formats of the broker.
+#
+CUSTOM_PARTS = ('headers', 'qs', 'method', 'payload', 'json', 'ngsi')
+
+def subscriptionsReport(db):
+    rep = {'count': 0, 'formats': {}, 'protocols': {}, 'custom': 0, 'customParts': {}, 'withExpression': 0, 'withMq': 0,
+           'withJexlExpression': 0, 'withAltTypes': 0}
+    for doc in db['csubs'].find():
+        rep['count'] += 1
+        f = doc.get('format') or 'normalized'
+        rep['formats'][f] = rep['formats'].get(f, 0) + 1
+        proto = 'kafka' if doc.get('kafkaTopic') else 'mqtt' if doc.get('topic') else 'http'
+        rep['protocols'][proto] = rep['protocols'].get(proto, 0) + 1
+        if doc.get('custom') is True:
+            rep['custom'] += 1
+            for p in CUSTOM_PARTS:
+                if p in doc:
+                    rep['customParts'][p] = rep['customParts'].get(p, 0) + 1
+        expr = doc.get('expression') or {}
+        if any(expr.get(k) for k in ('q', 'georel', 'geometry', 'coords')): rep['withExpression'] += 1
+        if expr.get('mq'):              rep['withMq'] += 1
+        if doc.get('jexlExpression'):   rep['withJexlExpression'] += 1
+        if doc.get('altTypes'):         rep['withAltTypes'] += 1
+    return rep
+
+
+
+# -----------------------------------------------------------------------------
+#
+# scanTenant - what a tenant holds, and what of it the @context leaves without a long name
+#
+def bump(d, k, n=1):
+    d[k] = d.get(k, 0) + n
+
+
+def scanTenant(db, ex):
+    newIds, refs, collisions, nonUri = idMap(db, ex)
+
+    types, attrs, mds, attrTypes, mdTypes, paths = {}, {}, {}, {}, {}, {}
+    refAttrs   = {}
+    jsonValues = {'null': 0, 'emptyArray': 0}
+    v2Ids      = 0
+    errors     = []
+    ex.problems = Problems()
+    for doc in db['entities'].find():
+        _id = doc['_id']
+        key = (_id['id'], _id.get('type', ''), _id.get('servicePath') or '/')
+        try:
+            ex.entity(doc, newIds[key], refs)     # what the export would do: the names it lacks, the errors
+        except ValueError as err:
+            errors.append(str(err))
+        bump(types, _id.get('type', ''))
+        bump(paths, _id.get('servicePath') or '/')
+        if not isUri(_id['id']):
+            v2Ids += 1
+        for eqName, a in (doc.get('attrs') or {}).items():
+            if not isinstance(a, dict):
+                continue
+            name = dotted(eqName)
+            bump(attrs, name)
+            bump(attrTypes, a.get('type') or '')
+            v = a.get('value')
+            if v is None:          jsonValues['null'] += 1
+            elif hasEmptyArray(v): jsonValues['emptyArray'] += 1
+            if name.startswith('ref') or name in ex.relationships:
+                r = refAttrs.setdefault(name, {'count': 0, 'namesAnEntity': 0, 'uri': 0})
+                r['count'] += 1
+                vs = v if isinstance(v, list) else [v]
+                if vs and all(isinstance(x, str) and x in refs for x in vs): r['namesAnEntity'] += 1
+                if vs and all(isUri(x) for x in vs):                         r['uri'] += 1
+            for eqMd, md in (a.get('md') or {}).items():
+                bump(mds, dotted(eqMd))
+                if isinstance(md, dict):
+                    bump(mdTypes, md.get('type') or '')
+
+    # needsOne: the export would need a long name for it and the @context has none. An NGSIv2 type
+    # needs one only where it becomes a valueType - where the NGSIv2 API would not give it back without
+    def named(d, what):
+        out = {}
+        for k, n in sorted(d.items()):
+            long = k if k in GEO_TYPES else ex.ctx.expand(k)
+            out[k] = {'count': n, 'longName': long, 'needsOne': (what, k) in ex.problems.undefined}
+        return out
+
+    return {
+        'entities':          sum(types.values()),
+        'servicePaths':      paths,
+        'entityTypes':       named(types, 'entity type'),
+        'attributeNames':    named(attrs, 'attribute name'),
+        'metadataNames':     named({k: v for k, v in mds.items() if k != 'unitCode'}, 'metadata name'),
+        'attributeTypes':    named(attrTypes, 'attribute type'),
+        'metadataTypes':     named(mdTypes, 'metadata type'),
+        'referenceAttributes': refAttrs,
+        'idsNotUris':        v2Ids,
+        'idRule':            {'rule': ex.idRule, 'appliesTo': 'all ids' if ex.idRuleAll else 'ids that are not URIs',
+                              'resultsNotUris': nonUri[:20], 'resultsNotUrisCount': len(nonUri),
+                              'collisions': [{'id': nid, 'v2Entities': [{'id': k[0], 'type': k[1], 'servicePath': k[2]} for k in keys]}
+                                             for nid, keys in sorted(collisions.items())[:20]],
+                              'collisionsCount': len(collisions)},
+        'jsonPropertyValues': jsonValues,
+        'entityErrors':      errors,
+        'subscriptions':     subscriptionsReport(db),
+        'registrations':     {'count': db['registrations'].estimated_document_count(), 'migrated': False},
+    }
+
+
+
+# -----------------------------------------------------------------------------
+#
+# Stream - the migration stream (doc/migration.md)
+#
+class Stream:
+    def __init__(self, out):
+        self.out    = out
+        self.counts = {}
+
+    def write(self, kind, tenant, data):
+        self.out.write(json.dumps({'kind': kind, 'tenant': tenant, 'data': data}, separators=(',', ':'), ensure_ascii=False) + '\n')
+        self.counts[kind] = self.counts.get(kind, 0) + 1
+
+    def header(self, source):
+        self.out.write(json.dumps({'kind': 'header', 'format': 'coraine-migration', 'version': 1, 'source': source,
+                                   'exportedAt': datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}) + '\n')
+
+
+
+# -----------------------------------------------------------------------------
+#
+# exportTenant - a tenant's entities, as NGSI-LD; False: something was left out
+#
+def exportTenant(stream, db, tenant, ex):
+    newIds, refs, collisions, nonUri = idMap(db, ex)
+
+    if collisions:
+        for nid, keys in sorted(collisions.items()):
+            warn("%s: the id rule gives %d entities the id '%s': %s" % (db.name, len(keys), nid, ', '.join('%s/%s%s' % (k[1], k[0], '' if k[2] == '/' else ' in ' + k[2]) for k in keys)))
+        warn('%s: the id rule is not injective - nothing of this tenant is exported (pick a rule with {type} and/or {scope})' % db.name)
+        return False
+
+    ok = True
+    for nid in nonUri:
+        warn("%s: entity id '%s' is no URI - not exported (an NGSI-LD id is a URI: --idRule)" % (db.name, nid))
+        ok = False
+
+    for doc in db['entities'].find():
+        _id = doc['_id']
+        key = (_id['id'], _id.get('type', ''), _id.get('servicePath') or '/')
+        nid = newIds[key]
+        if not isUri(nid):
+            continue
+        before = len(ex.problems.undefined)
+        try:
+            e = ex.entity(doc, nid, refs)
+        except ValueError as err:
+            warn('%s: %s - entity not exported' % (db.name, err))
+            ok = False
+            continue
+        if None in e or e.get('type') is None or len(ex.problems.undefined) != before:
+            ok = False
+            continue
+        stream.write('entity', tenant, e)
+
+    for doc in db['csubs'].find({}, {'_id': 1}):
+        warn('%s: subscription %s - NGSIv2 subscriptions are not migrated yet' % (db.name, doc['_id']))
+    n = db['registrations'].estimated_document_count()
+    if n > 0:
+        warn('%s: %d NGSIv2 registrations - not migrated (NGSI-LD registrations replace them)' % (db.name, n))
+
+    return ok
+
+
+
+# -----------------------------------------------------------------------------
+#
+# main
+#
+def main():
+    ap = argparse.ArgumentParser(description='Read an Orion (NGSIv2) MongoDB and write a coraine migration stream (doc/migration.md) - '
+                                             'import it with coraine-import. --scan reports instead of exporting.')
+    ap.add_argument('--mongo',         default='mongodb://localhost:27017', help='MongoDB URI (default: %(default)s)')
+    ap.add_argument('--db',            default='orion', help='the database name prefix Orion ran with (-db; default: %(default)s)')
+    ap.add_argument('--tenants',       default=None, help="comma-separated services to export ('' or 'default' for the default one; default: all)")
+    ap.add_argument('--context',       default=None, help='the @context (a file or a URL) that gives every short name its long name')
+    ap.add_argument('--vocab',         action='store_true', help="expand a name the @context does not define with its @vocab (else the core context's) - not recommended")
+    ap.add_argument('--relationships', default='', help='comma-separated attribute names whose values name entities: they become Relationships')
+    ap.add_argument('--idRule',        default='{id}', help="how a v2 id becomes an NGSI-LD id (a URI): a template of {id}, {type}, {servicePath}, "
+                                                            "{scope} (the service path with ':' for '/'), e.g. 'urn:ngsi-ld:{type}:{id}' (default: %(default)s)")
+    ap.add_argument('--idRuleAll',     action='store_true', help='apply --idRule to every id, also the ones that are URIs already')
+    ap.add_argument('--scan',          action='store_true', help='write a JSON report of what is there, and of what has no long name, instead of the stream')
+    ap.add_argument('--out',           default='-', help='the stream (or report) file (default: stdout)')
+    args = ap.parse_args()
+
+    if '{id}' not in args.idRule:
+        ap.error('--idRule must hold {id}')
+    if args.context is None and not args.vocab and not args.scan:
+        ap.error('--context is needed (or --vocab): NGSI-LD names every type and attribute by IRI')
+
+    import pymongo
+
+    try:
+        ctx = Context(args.context, args.vocab)
+    except (OSError, ValueError) as err:
+        warn('the @context %s: %s' % (args.context, err))
+        return 2
+    rels   = [r for r in args.relationships.split(',') if r != '']
+    ex     = Exporter(ctx, rels, args.idRule, args.idRuleAll)
+    wanted = None
+    if args.tenants is not None:
+        wanted = {('' if t in ('', 'default') else t) for t in args.tenants.split(',')}
+
+    client  = pymongo.MongoClient(args.mongo, tz_aware=True)
+    tenants = {t: d for t, d in tenantsOf(client, args.db).items() if wanted is None or t in wanted}
+    out     = sys.stdout if args.out == '-' else open(args.out, 'w', encoding='utf-8')
+
+    if args.scan:
+        report = {'source': 'orion', 'context': args.context, 'vocab': args.vocab, 'tenants': {}}
+        for tenant, dbName in sorted(tenants.items()):
+            report['tenants'][tenant] = scanTenant(client[dbName], ex)
+        out.write(json.dumps(report, indent=2, ensure_ascii=False) + '\n')
+        if out is not sys.stdout:
+            out.close()
+        return 0
+
+    stream = Stream(out)
+    stream.header('orion')
+    ok = True
+    for tenant, dbName in sorted(tenants.items()):
+        ok = exportTenant(stream, client[dbName], tenant, ex) and ok
+
+    for (what, name), n in sorted(ex.problems.undefined.items()):
+        warn("%s '%s' (%d times): the @context gives it no long name - its entities are not exported" % (what, name, n))
+
+    if out is not sys.stdout:
+        out.close()
+
+    warn(', '.join('%d %s' % (n, k) for k, n in sorted(stream.counts.items())) or 'nothing exported')
+    return 0 if ok else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

@@ -11,8 +11,8 @@ It has two halves that meet in one intermediate representation, the **migration 
  ─────────────────     ──────────────────────     ───────────────────     ─────────────────────     ─────────────────────────
  Orion-LD  MongoDB ──▶ tools/migrate/           ──▶                   ──▶ coraine-import       ──▶ current state: mongoc | corDB
  Orion-LD  TRoE    ──▶   orionldExport.py           one JSON record       (the broker's code    history:       timescale | corDB
- (later) NGSIv2 ...──▶ (one reader per source)      per line, expanded     and store plugins)
-                                                    NGSI-LD
+ Orion     MongoDB ──▶   orionExport.py             per line, expanded     and store plugins)
+                       (one reader per source)      NGSI-LD
 ```
 
 A reader knows its source and nothing about coraine's storage. The writer, `coraine-import`, is a
@@ -265,17 +265,130 @@ collection, and history rows of an entity whose type neither the history nor the
 A history value is what the history table kept: an integral number comes back as an integer, and
 attribute types that table does not record come back as Properties.
 
+## Reading an Orion (NGSIv2) database
+
+`tools/migrate/orionExport.py` (Python 3, `pymongo`) reads an Orion deployment's MongoDB, as Orion's
+published database model describes it, and writes the stream: the entities. NGSIv2 subscriptions and
+registrations are reported, not written (below). An entity migrated this way is served by both of the
+broker's APIs - NGSI-LD and, with the NGSIv2 API plugin (`--apiPlugins ngsiv2`), NGSIv2 - as **one
+dataset**: the plugin answers in NGSIv2 what the migration stored as NGSI-LD.
+
+```console
+tools/migrate/orionExport.py --mongo mongodb://orion-mongo:27017 --scan --context ctx.jsonld > scan.json
+tools/migrate/orionExport.py --mongo mongodb://orion-mongo:27017 --context ctx.jsonld \
+                             --relationships refRoom,refBuilding --idRule 'urn:ngsi-ld:{type}:{id}' \
+                             --out stream.ndjson
+coraine-import --database mongoc --dbHost mongo --file stream.ndjson
+coraine --database mongoc --dbHost mongo --apiPlugins ngsiv2 --defaultUserContext ctx.jsonld
+```
+
+| Option | Meaning | Default |
+|---|---|---|
+| `--mongo` | MongoDB URI | `mongodb://localhost:27017` |
+| `--db` | the database-name prefix Orion ran with (`-db`) | `orion` |
+| `--tenants` | comma-separated services (`default` or `''` for the default one) | all |
+| `--context` | the @context - a file or a URL - that gives every short name its long name | |
+| `--vocab` | expand a name the @context does not define with its `@vocab` (else the core context's) | off |
+| `--relationships` | comma-separated attribute names whose values name entities: they become Relationships | none |
+| `--idRule` | how an NGSIv2 id becomes an NGSI-LD id - a template of `{id}`, `{type}`, `{servicePath}`, `{scope}` | `{id}` |
+| `--idRuleAll` | apply `--idRule` to every id, the ones that are URIs already too | off |
+| `--scan` | write a JSON report instead of the stream | |
+| `--out` | the stream (or report) file | stdout |
+
+Exit code 0: everything the stream is for was written. 1: something was left out, each said on stderr.
+
+### Names: one @context for both APIs
+
+NGSIv2 expands nothing; NGSI-LD names every entity type, attribute and Sub-Attribute by IRI. The reader
+expands every entity type, attribute name and metadata name - and every NGSIv2 attribute type that becomes a
+`valueType` (below) - with the @context given (`--context`). The broker then runs with the same @context as
+its default user context (`--defaultUserContext`): the NGSIv2 API expands the names of NGSIv2 requests with it
+and compacts its answers with it, so NGSIv2 clients keep their short names and NGSI-LD clients see the same
+entities by the same IRIs.
+
+A name of the NGSI-LD core context (`location`, `DateTime`, `Relationship`, ...) stays short, as the core
+context cannot be overridden. A name the @context does not define is an error: its entities are not written,
+and stderr names it with its count. Whether such a name may instead be expanded through the context's `@vocab`
+is the end user's choice - `--vocab`, off by default. We do not recommend it: `@vocab` gives any word an IRI,
+typos included, and the IRI it gives is one nobody chose.
+
+### Ids: URIs, by a rule the data owner picks
+
+An NGSI-LD entity id is a URI, and it is the entity's whole key; an NGSIv2 entity is keyed by its id, type and
+service path together, and its id is any string. `--idRule` turns each NGSIv2 id that is not a URI into one:
+a template of `{id}`, `{type}`, `{servicePath}` and `{scope}` (the service path with `:` for each `/`; an empty
+one leaves no `::` behind). An id that is a URI already is kept - with `--idRuleAll` the rule applies to it too.
+
+- `urn:ngsi-ld:{type}:{id}` - the type inside the id, as NGSI-LD ids usually are
+- `urn:ngsi-ld:{type}:{scope}:{id}` - and the service path, when the same id and type live under several
+
+A rule that gives two NGSIv2 entities one id is refused: nothing of that service is written, and stderr names
+the id and the entities. A rule whose result is no URI leaves that entity out. `--scan` reports both for the
+rule given, before anything is written.
+
+A Relationship's target is renamed with the same rule: the NGSIv2 id it holds is looked up among the
+migrated entities (the same service path first, then the type that a `ref<Type>` name names); a target that
+names no migrated entity is kept when it is a URI and refused otherwise.
+
+### The conversion
+
+| Orion | NGSI-LD |
+|---|---|
+| `_id.id` | `id`, by `--idRule` |
+| `_id.type` | `type`, expanded |
+| `_id.servicePath` | `scope` (the root `/`: no scope) |
+| an attribute of type `Number`, `Text`, `Boolean`, `StructuredValue`, any other | Property |
+| `DateTime` (stored as epoch seconds) | TemporalProperty, `dateTimeValue` |
+| `geo:point`, `geo:line`, `geo:box`, `geo:polygon` (`"lat, lon"` points) | GeoProperty, GeoJSON (`[lon, lat]`): Point, LineString, Polygon, Polygon |
+| `geo:json` | GeoProperty, as it is |
+| NGSIv1's `"lat, lon"` with metadata `location` `WGS84` | GeoProperty Point (the metadata dropped) |
+| a geo type with metadata `ignoreType: true` | Property, its value as it is |
+| an attribute named in `--relationships` | Relationship (an array of ids: ListRelationship) |
+| a value null, or holding an empty array anywhere | JsonProperty, `json` the value as it is |
+| metadata | Sub-Attributes, converted the same way; `TimeInstant` stays a Sub-Attribute of that name |
+| metadata `unitCode` (a string) | `unitCode` |
+| `creDate`, `modDate` (entity, attribute) | `createdAt`, `modifiedAt` (a Sub-Attribute gets its attribute's) |
+| `expDate` (transient entities) | `expiresAt` |
+| one database per service: `<db>`, `<db>-<service>` | tenants |
+
+**The NGSIv2 attribute type** is kept so that the entity reads back through the NGSIv2 API as it was. That
+API types an attribute without `valueType` by its form: a Property or JsonProperty by its JSON value (`Number`,
+`Text`, `Boolean`, `StructuredValue`, `None`), a TemporalProperty `DateTime`, a GeoProperty `geo:json`, a
+Relationship `Relationship`. Where that gives the NGSIv2 type back, nothing more is stored; any other type -
+an application's own (`Temperature`), `Text` on a null value, `geo:point` - becomes the attribute's
+`valueType`, expanded like any name (`geo:*` stays as it is). An attribute made a Relationship gets no
+`valueType` from NGSIv2's `Text`.
+
+### The scan
+
+`--scan` reads everything the export would and writes, per service, a JSON report - what a front end (c3) asks
+the user about before the export:
+
+- every entity type, attribute name, metadata name, attribute type and metadata type, with its count, its long
+  name and `needsOne`: true when the export would need a long name the @context does not give
+- the service paths; how many ids are not URIs; the id rule's results that are no URIs, and its collisions
+- every `ref*` attribute (and each one of `--relationships`): how often its value names a migrated entity, how
+  often it is a URI
+- how many values become JsonProperties (null, holding an empty array)
+- the entities the export would leave out, and why
+- the subscriptions: the count, per notification format, per protocol (http, mqtt, kafka), how many use custom
+  notifications and which parts (`headers`, `qs`, `method`, `payload`, `json`, `ngsi`), `mq`, `jexlExpression`,
+  `altTypes`
+- the registrations: the count
+
+### Not migrated
+
+- **NGSIv2 registrations** - their providers speak NGSIv2 (or NGSIv1), which NGSI-LD forwarding does not reach;
+  NGSI-LD registrations take their place. The count is reported.
+- **NGSIv2 subscriptions** - not yet: they need the broker's NGSIv2 notification formats. Each one is named on
+  stderr; the scan reports what they use.
+- NGSIv1 attributes with an id (`name()id` keys): the entity is left out, said on stderr.
+- `lastCorrelator`, `attrNames`, `mdNames`, `location` (the geo index): Orion's own bookkeeping.
+
 ## Readers to come
 
 A reader is a program that writes the stream; the writer does not change for a new source.
 
-- **Orion (NGSIv2).** A script: the current state only - entities (attributes and their metadata -
-  metadata become Sub-Attributes, `dateCreated` / `dateModified` the system timestamps),
-  subscriptions, registrations. NGSIv2 expands nothing, so the reader takes the user's @context (a file
-  or a URL) and expands every name with it, before the stream is written: **a term the context does
-  not define is an error**. Whether a term may instead be expanded through the context's `@vocab` is
-  the end user's choice - an option of the reader, off by default. We do not recommend it: `@vocab`
-  gives any word an IRI, typos included, and the IRI it gives is one nobody chose.
 - **History kept outside the broker** - CrateDB or PostgreSQL tables written by a history service of
   an NGSIv2 deployment. A reader per layout, writing `temporalEntity` / `temporalInstance` records;
   where the source has no instance ids, the reader omits `instanceId` and the TRoE plugin generates them.
@@ -300,4 +413,14 @@ A reader is a program that writes the stream; the writer does not change for a n
   and PostgreSQL databases named `migtest*`), reads it with `orionldExport.py`, checks the stream is the
   functest's fixture, imports it with `coraine-import` into corDB + timescale and into mongoc + timescale, and checks both
   read back alike and as `orionldE2E.expected` says. It needs a python with `pymongo` and `psycopg`
-  (`PYTHON=`), and drops only the `migtest*` databases it made.
+  (`PYTHON=`), and drops only the `migtest*` databases it made. `COR_MONGO_HOST`/`COR_MONGO_PORT` and
+  `COR_TROE_HOST`/`COR_TROE_PORT`/`COR_TROE_USER` (+ `PGPASSWORD`) say where the stores are, as for the functests.
+- `test/funcTests/cases/migrate_import_orion.test` imports `test/funcTests/fixtures/migrate/orion-stream.ndjson` -
+  what `orionExport.py` writes for the made-up Orion deployment below - into the suite's store (mongoc or corDB)
+  and reads it back through the API: the ids by the id rule, the scope, the names expanded, the valueTypes, the
+  TemporalProperties and JsonProperties, the renamed Relationship target, every system timestamp.
+- `tools/migrate/test/orionE2E.sh` is the NGSIv2 chain: it fabricates an Orion MongoDB (`migtestv2*`,
+  `orionFabricate.js`), checks the scan, checks what the export refuses (an id rule that is not injective, a name
+  without a long one), exports it with `orionContext.jsonld` and checks the stream is the functest's fixture,
+  imports it into corDB and into mongoc, and reads both back through NGSI-LD and through the NGSIv2 API plugin
+  (`V2_PLUGIN=`, default `/opt/seamware/plugins/api/ngsiv2.so`): alike, and as `orionE2E.expected` says.
