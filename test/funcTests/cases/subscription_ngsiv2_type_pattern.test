@@ -1,0 +1,241 @@
+#
+# FILE            subscription_ngsiv2_type_pattern.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# entities[].x-ngsiv2-typePattern - NGSIv2's typePattern on an NGSI-LD Subscription: a regular expression on the
+# entity type, in place of 'type'. It sees the type as the subscription's @context names it (no @context: the
+# core context's names - what NGSIv2 shows), and, like idPattern, it is not anchored. On-change and periodic
+# subscriptions both honour it.
+#
+# The fixture: Rooms R1 and R2, a RoomSensor S1, a Car C1 (default vocabulary), and a Lamp L1 whose type comes
+# from a user @context (ctxLamp: Lamp -> http://example.org/Lamp). Each on-change section creates one
+# subscription, updates all five entities, and lists the entities notified.
+#
+# REQUIRE_FEATURE: SUBSCRIPTIONS
+#
+--NAME--
+Subscription entities[].x-ngsiv2-typePattern: a regular expression on the entity type
+
+--TAGS--
+subscription ngsiv2 pernot
+
+--INIT--
+corDbDrop
+ftClientStart
+contextServerStart
+coraineStart
+
+--RUN--
+
+#
+# 01. The fixture: R1, R2 (Room), S1 (RoomSensor), C1 (Car), L1 (Lamp, from ctxLamp)
+# 02. Errors - type and x-ngsiv2-typePattern both, neither, not a regex, empty, not a string
+# 03. x-ngsiv2-typePattern "^Room$" - R1, R2; GET shows the member as sent
+# 04. x-ngsiv2-typePattern "Room" (not anchored) - R1, R2, S1
+# 05. x-ngsiv2-typePattern "^Lamp$" under ctxLamp - L1
+# 06. x-ngsiv2-typePattern "^Lamp$" without a @context - nothing (L1's type is http://example.org/Lamp then)
+# 07. x-ngsiv2-typePattern "^Room" with an id - R2 only
+# 08. Periodic: x-ngsiv2-typePattern "^Room" - R1, R2, S1
+#
+
+contextServerPush /jsonldContexts/ctxLamp '{
+  "@context": { "Lamp": "http://example.org/Lamp" }
+}'
+LAMP_LINK="Link: <http://localhost:$CONTEXT_SERVER_PORT/jsonldContexts/ctxLamp>; rel=\"http://www.w3.org/ns/json-ld#context\"; type=\"application/ld+json\""
+
+
+echo "01. The fixture: R1, R2 (Room), S1 (RoomSensor), C1 (Car), L1 (Lamp, from ctxLamp)"
+echo "=================================================================================="
+corCurl --url /ngsi-ld/v1/entityOperations/create --payload '[
+  {"id": "urn:E:R1", "type": "Room",       "n": {"type": "Property", "value": 0}},
+  {"id": "urn:E:R2", "type": "Room",       "n": {"type": "Property", "value": 0}},
+  {"id": "urn:E:S1", "type": "RoomSensor", "n": {"type": "Property", "value": 0}},
+  {"id": "urn:E:C1", "type": "Car",        "n": {"type": "Property", "value": 0}}
+]' | head -1
+corCurl --url /ngsi-ld/v1/entities --payload '{"id": "urn:E:L1", "type": "Lamp", "n": {"type": "Property", "value": 0}}' -H "$LAMP_LINK" | head -1
+corCurl --url '/ngsi-ld/v1/entities/urn:E:L1?options=keyValues' | tail -n +2 | grep '"type"'
+echo
+echo
+
+
+#
+# subCreate <sub-id> <entities> [Link header] - create an on-change subscription, print the status line
+#
+subCreate() {
+  local id=$1 entities=$2 link=$3
+  corCurl --url /ngsi-ld/v1/subscriptions --payload '{
+    "id": "urn:ngsi-ld:Subscription:'$id'",
+    "type": "Subscription",
+    "entities": '"$entities"',
+    "notification": { "endpoint": { "uri": "http://localhost:'$FT_CLIENT_PORT'/notify" } }
+  }' ${link:+-H "$link"} | head -1
+}
+
+
+#
+# notified <sub-id> - update all five entities, list the ids notified (sorted), delete the subscription
+#
+notified() {
+  local id=$1 value=$2
+  for e in R1 R2 S1 C1 L1; do
+    corCurl --url /ngsi-ld/v1/entities/urn:E:$e/attrs/n -X PATCH --payload '{"type": "Property", "value": '$value'}' > /dev/null
+  done
+  ftClientSettle 500
+  echo "notified: [$(ftClientDump | grep -o '"id": "urn:E:[A-Z0-9]*"' | sed 's/.*urn:E://; s/"//' | sort | paste -sd' ')]"
+  corCurl --url /ngsi-ld/v1/subscriptions/urn:ngsi-ld:Subscription:$id -X DELETE | head -1
+}
+
+
+echo "02. Errors - type and x-ngsiv2-typePattern both, neither, not a regex, empty, not a string"
+echo "=========================================================================================="
+for entities in '[{"type": "Room", "x-ngsiv2-typePattern": "^Room$"}]' \
+                '[{"idPattern": ".*"}]' \
+                '[{"x-ngsiv2-typePattern": "Room("}]' \
+                '[{"x-ngsiv2-typePattern": ""}]' \
+                '[{"x-ngsiv2-typePattern": 12}]'; do
+  corCurl --url /ngsi-ld/v1/subscriptions --payload '{
+    "type": "Subscription",
+    "entities": '"$entities"',
+    "notification": { "endpoint": { "uri": "http://localhost:'$FT_CLIENT_PORT'/notify" } }
+  }' | grep '"detail"\|^HTTP'
+done
+echo
+echo
+
+
+echo '03. x-ngsiv2-typePattern "^Room$" - R1, R2; GET shows the member as sent'
+echo '========================================================================'
+subCreate S3 '[{"idPattern": ".*", "x-ngsiv2-typePattern": "^Room$"}]'
+corCurl --url /ngsi-ld/v1/subscriptions/urn:ngsi-ld:Subscription:S3 | tail -n +2 | sed -n '/"entities"/,/]/p'
+notified S3 3
+echo
+echo
+
+
+echo '04. x-ngsiv2-typePattern "Room" (not anchored) - R1, R2, S1'
+echo '==========================================================='
+subCreate S4 '[{"x-ngsiv2-typePattern": "Room"}]'
+notified S4 4
+echo
+echo
+
+
+echo '05. x-ngsiv2-typePattern "^Lamp$" under ctxLamp - L1'
+echo '===================================================='
+subCreate S5 '[{"x-ngsiv2-typePattern": "^Lamp$"}]' "$LAMP_LINK"
+notified S5 5
+echo
+echo
+
+
+echo '06. x-ngsiv2-typePattern "^Lamp$" without a @context - nothing'
+echo '=============================================================='
+subCreate S6 '[{"x-ngsiv2-typePattern": "^Lamp$"}]'
+notified S6 6
+echo
+echo
+
+
+echo '07. x-ngsiv2-typePattern "^Room" with an id - R2 only'
+echo '====================================================='
+subCreate S7 '[{"id": "urn:E:R2", "x-ngsiv2-typePattern": "^Room"}]'
+notified S7 7
+echo
+echo
+
+
+echo '08. Periodic: x-ngsiv2-typePattern "^Room" - R1, R2, S1'
+echo '======================================================='
+corCurl --url /ngsi-ld/v1/subscriptions --payload '{
+  "id": "urn:ngsi-ld:Subscription:S8",
+  "type": "Subscription",
+  "entities": [{"x-ngsiv2-typePattern": "^Room"}],
+  "timeInterval": 3600,
+  "notification": { "endpoint": { "uri": "http://localhost:'$FT_CLIENT_PORT'/notify" } }
+}' | head -1
+ftClientWait 1 || echo "NO notification"
+ftClientSettle
+echo "notified: [$(ftClientDump | grep -o '"id": "urn:E:[A-Z0-9]*"' | sed 's/.*urn:E://; s/"//' | sort | paste -sd' ')]"
+corCurl --url /ngsi-ld/v1/subscriptions/urn:ngsi-ld:Subscription:S8 -X DELETE | head -1
+echo
+echo
+
+
+--EXPECT--
+01. The fixture: R1, R2 (Room), S1 (RoomSensor), C1 (Car), L1 (Lamp, from ctxLamp)
+==================================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+  "type": "http://example.org/Lamp"
+
+
+02. Errors - type and x-ngsiv2-typePattern both, neither, not a regex, empty, not a string
+==========================================================================================
+HTTP/1.1 400 Bad Request
+  "detail": "'entities[]': 'type' and 'x-ngsiv2-typePattern' exclude each other",
+HTTP/1.1 400 Bad Request
+  "detail": "'entities[].type' is mandatory",
+HTTP/1.1 400 Bad Request
+  "detail": "'entities[].x-ngsiv2-typePattern' is not a valid regular expression: Unmatched ( or \\(",
+HTTP/1.1 400 Bad Request
+  "detail": "'entities[].x-ngsiv2-typePattern' must not be empty",
+HTTP/1.1 400 Bad Request
+  "detail": "'entities[].x-ngsiv2-typePattern' must be a string",
+
+
+03. x-ngsiv2-typePattern "^Room$" - R1, R2; GET shows the member as sent
+========================================================================
+HTTP/1.1 201 Created
+  "entities": [
+    {
+      "idPattern": ".*",
+      "x-ngsiv2-typePattern": "^Room$"
+    }
+  ],
+notified: [R1 R2]
+HTTP/1.1 204 No Content
+
+
+04. x-ngsiv2-typePattern "Room" (not anchored) - R1, R2, S1
+===========================================================
+HTTP/1.1 201 Created
+notified: [R1 R2 S1]
+HTTP/1.1 204 No Content
+
+
+05. x-ngsiv2-typePattern "^Lamp$" under ctxLamp - L1
+====================================================
+HTTP/1.1 201 Created
+notified: [L1]
+HTTP/1.1 204 No Content
+
+
+06. x-ngsiv2-typePattern "^Lamp$" without a @context - nothing
+==============================================================
+HTTP/1.1 201 Created
+notified: []
+HTTP/1.1 204 No Content
+
+
+07. x-ngsiv2-typePattern "^Room" with an id - R2 only
+=====================================================
+HTTP/1.1 201 Created
+notified: [R2]
+HTTP/1.1 204 No Content
+
+
+08. Periodic: x-ngsiv2-typePattern "^Room" - R1, R2, S1
+=======================================================
+HTTP/1.1 201 Created
+notified: [R1 R2 S1]
+HTTP/1.1 204 No Content
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop
+ftClientStop
+contextServerStop
