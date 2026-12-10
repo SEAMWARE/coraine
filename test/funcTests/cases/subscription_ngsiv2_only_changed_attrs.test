@@ -1,0 +1,184 @@
+#
+# FILE            subscription_ngsiv2_only_changed_attrs.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# notification.x-ngsiv2-onlyChangedAttrs - NGSIv2's onlyChangedAttrs on an NGSI-LD Subscription: an update's
+# notification carries only the attributes the update wrote (its change report), on top of notification.attributes;
+# with an x-ngsiv2-notifyOn, only those whose change reached its level. Any notification format. A create is not
+# filtered.
+#
+# Four subscriptions on type T, each to its own path: /all (no onlyChangedAttrs), /only, /onlyAttrs (plus
+# notification.attributes a, b) and /onlyValueChange (plus x-ngsiv2-notifyOn "valueChange"). Each step writes E1 and
+# lists, per path, the attributes the notification carried. The NGSIv2 formats: corNgsiV2's tests.
+#
+# REQUIRE_FEATURE: SUBSCRIPTIONS
+#
+--NAME--
+Subscription x-ngsiv2-onlyChangedAttrs: a notification carries only the attributes the update wrote
+
+--TAGS--
+subscription notification ngsiv2
+
+--INIT--
+corDbDrop
+ftClientStart
+coraineStart
+
+--RUN--
+
+#
+# 01. Errors - x-ngsiv2-onlyChangedAttrs "yes", 1 - 400 each
+# 02. The four subscriptions; GET shows x-ngsiv2-onlyChangedAttrs as sent; E1 created (a, b, c) - every path gets a,b,c
+#     (/onlyAttrs a,b): a create is not filtered
+# 03. PATCH a=2 - a, on all filtered paths
+# 04. PATCH a=2 again, b=5 - /only, /onlyAttrs: a,b; /onlyValueChange: b (a did not change)
+# 05. PATCH c=9 - /only, /onlyValueChange: c; /onlyAttrs: no attribute left
+# 06. x-ngsiv2-onlyChangedAttrs false on S2 - PATCH a=3: /only gets a,b,c again
+#
+
+attrsPerPath() {
+  ftClientSettle
+  ftClientDump | python3 -c '
+import json, sys
+members = ("id", "type", "@context")
+for req in sorted(json.load(sys.stdin), key=lambda r: r.get("url", "?")):
+    for e in req.get("body", {}).get("data", []):
+        names = sorted(k for k in e if k not in members)
+        print("  %-17s %s" % (req.get("url", "?"), ",".join(names) if names else "(no attribute)"))
+'
+}
+
+sub() {
+  # sub <id> <path> <extra notification members>
+  corCurl --url /ngsi-ld/v1/subscriptions --payload '{
+    "id": "urn:ngsi-ld:Subscription:'$1'",
+    "type": "Subscription",
+    "entities": [ { "type": "T" } ],
+    "notificationTrigger": [ "entityCreated", "entityUpdated" ],
+    '"$4"'
+    "notification": { '"$3"' "endpoint": { "uri": "http://localhost:7701'$2'" } }
+  }' | sed -n '1p;/"detail"/p'
+}
+
+echo "01. Errors - x-ngsiv2-onlyChangedAttrs \"yes\", 1 - 400 each"
+echo "==========================================================="
+sub X1 /x '"x-ngsiv2-onlyChangedAttrs": "yes",'
+sub X2 /x '"x-ngsiv2-onlyChangedAttrs": 1,'
+echo
+echo
+
+
+echo "02. The four subscriptions; GET shows x-ngsiv2-onlyChangedAttrs; E1 created - a,b,c everywhere (/onlyAttrs a,b)"
+echo "==============================================================================================================="
+sub S1 /all             ''
+sub S2 /only            '"x-ngsiv2-onlyChangedAttrs": true,'
+sub S3 /onlyAttrs       '"x-ngsiv2-onlyChangedAttrs": true, "attributes": [ "a", "b" ],'
+sub S4 /onlyValueChange '"x-ngsiv2-onlyChangedAttrs": true,' '"x-ngsiv2-notifyOn": "valueChange",'
+corCurl --url /ngsi-ld/v1/subscriptions/urn:ngsi-ld:Subscription:S2 | sed -n '1p;/onlyChangedAttrs/{s/^ */  /;p}'
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:E1","type":"T","a":{"type":"Property","value":1},"b":{"type":"Property","value":1},"c":{"type":"Property","value":1}}' | head -1
+attrsPerPath
+echo
+echo
+
+
+echo "03. PATCH a=2 - a, on all filtered paths"
+echo "========================================"
+corCurl --url /ngsi-ld/v1/entities/urn:E1/attrs -X PATCH --payload '{"a":{"type":"Property","value":2}}' | head -1
+attrsPerPath
+echo
+echo
+
+
+echo "04. PATCH a=2 again, b=5 - a,b; /onlyValueChange: b"
+echo "==================================================="
+corCurl --url /ngsi-ld/v1/entities/urn:E1/attrs -X PATCH --payload '{"a":{"type":"Property","value":2},"b":{"type":"Property","value":5}}' | head -1
+attrsPerPath
+echo
+echo
+
+
+echo "05. PATCH c=9 - c; /onlyAttrs: no attribute left"
+echo "================================================"
+corCurl --url /ngsi-ld/v1/entities/urn:E1/attrs -X PATCH --payload '{"c":{"type":"Property","value":9}}' | head -1
+attrsPerPath
+echo
+echo
+
+
+echo "06. x-ngsiv2-onlyChangedAttrs false on S2 - PATCH a=3: /only gets a,b,c again"
+echo "============================================================================="
+corCurl --url /ngsi-ld/v1/subscriptions/urn:ngsi-ld:Subscription:S2 -X PATCH --payload '{"notification":{"x-ngsiv2-onlyChangedAttrs":false,"endpoint":{"uri":"http://localhost:7701/only"}}}' | head -1
+corCurl --url /ngsi-ld/v1/entities/urn:E1/attrs -X PATCH --payload '{"a":{"type":"Property","value":3}}' | head -1
+attrsPerPath
+echo
+echo
+
+
+--EXPECT--
+01. Errors - x-ngsiv2-onlyChangedAttrs "yes", 1 - 400 each
+===========================================================
+HTTP/1.1 400 Bad Request
+  "detail": "'notification.x-ngsiv2-onlyChangedAttrs' must be a boolean",
+HTTP/1.1 400 Bad Request
+  "detail": "'notification.x-ngsiv2-onlyChangedAttrs' must be a boolean",
+
+
+02. The four subscriptions; GET shows x-ngsiv2-onlyChangedAttrs; E1 created - a,b,c everywhere (/onlyAttrs a,b)
+===============================================================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 200 OK
+  "x-ngsiv2-onlyChangedAttrs": true
+HTTP/1.1 201 Created
+  /all              a,b,c
+  /only             a,b,c
+  /onlyAttrs        a,b
+  /onlyValueChange  a,b,c
+
+
+03. PATCH a=2 - a, on all filtered paths
+========================================
+HTTP/1.1 204 No Content
+  /all              a,b,c
+  /only             a
+  /onlyAttrs        a
+  /onlyValueChange  a
+
+
+04. PATCH a=2 again, b=5 - a,b; /onlyValueChange: b
+===================================================
+HTTP/1.1 204 No Content
+  /all              a,b,c
+  /only             a,b
+  /onlyAttrs        a,b
+  /onlyValueChange  b
+
+
+05. PATCH c=9 - c; /onlyAttrs: no attribute left
+================================================
+HTTP/1.1 204 No Content
+  /all              a,b,c
+  /only             c
+  /onlyAttrs        (no attribute)
+  /onlyValueChange  c
+
+
+06. x-ngsiv2-onlyChangedAttrs false on S2 - PATCH a=3: /only gets a,b,c again
+=============================================================================
+HTTP/1.1 204 No Content
+HTTP/1.1 204 No Content
+  /all              a,b,c
+  /only             a,b,c
+  /onlyAttrs        a
+  /onlyValueChange  a
+
+
+--TEARDOWN--
+coraineStop
+ftClientStop
+corDbDrop
