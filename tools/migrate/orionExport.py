@@ -13,13 +13,18 @@
 # The WRITER half is coraine-import.
 #
 #   orionExport.py --scan --context ctx.jsonld > scan.json                  # what is there, what lacks a long name
-#   orionExport.py --context ctx.jsonld --relationships refRoom > stream.ndjson
+#   orionExport.py --context ctx.jsonld --rename rename.json --relationships refRoom > stream.ndjson
 #   coraine-import -db corDB --dbDir /var/lib/coraine --file stream.ndjson
 #
 # NGSIv2 expands nothing; NGSI-LD names everything by IRI. Every entity type, attribute name and metadata
 # name - and every NGSIv2 attribute type that becomes a valueType - is expanded with the user's @context
 # (--context), the same @context the broker's NGSIv2 API then expands v2 requests with, so both APIs
 # serve ONE dataset. A name the @context does not define is an error, unless --vocab.
+#
+# NGSI-LD restricts entity type, Property and Relationship names (TS 104 175 5.2.2.3): a letter, then letters,
+# digits and '_' (or prefix:name). NGSIv2 allows far more ('temp-in', 'a.b', '1stFloor'): such a name is renamed
+# (--rename, the new names picked by the user, the scan lists the names that need it), or its entities are
+# not exported.
 #
 # Needs pymongo.
 #
@@ -79,6 +84,18 @@ URI = re.compile(r'^[A-Za-z][A-Za-z0-9+.-]*:[^\s]+$')
 
 def isUri(s):
     return isinstance(s, str) and URI.match(s) is not None
+
+
+
+# -----------------------------------------------------------------------------
+#
+# validName - an NGSI-LD entity type, Property or Relationship name (TS 104 175 5.2.2.3): a Unicode letter, then
+# letters, digits and '_'; or prefix:name, both halves so. A name that is an IRI already is a long name: valid.
+#
+NAME = re.compile(r'^[^\W\d_]\w*(:[^\W\d_]\w*)?$')
+
+def validName(name):
+    return NAME.match(name) is not None or (':' in name and isUri(name) and '//' in name)
 
 
 
@@ -252,21 +269,37 @@ def derivedV2Type(ld):
 class Problems:
     def __init__(self):
         self.undefined = {}      # (what, name) -> count
+        self.invalid   = {}      # (what, name) -> count: not an NGSI-LD name, and not renamed
 
     def undefinedName(self, what, name):
         self.undefined[(what, name)] = self.undefined.get((what, name), 0) + 1
 
+    def invalidName(self, what, name):
+        self.invalid[(what, name)] = self.invalid.get((what, name), 0) + 1
+
+
+# RENAMED - the names --rename renames: the scan's keys, and the kind of name each holds
+RENAMED = {'entityTypes': 'entity type', 'attributeNames': 'attribute name', 'metadataNames': 'metadata name'}
 
 class Exporter:
-    def __init__(self, ctx, relationships, idRule, idRuleAll):
+    def __init__(self, ctx, relationships, idRule, idRuleAll, rename=None):
         self.ctx           = ctx
         self.relationships = set(relationships)
         self.idRule        = idRule
         self.idRuleAll     = idRuleAll
+        self.rename        = {what: (rename or {}).get(key, {}) for key, what in RENAMED.items()}
         self.problems      = Problems()
 
     # --- names
-    def name(self, what, short):
+    def newName(self, what, v2Name):
+        # the name the export writes: the user's rename, else the NGSIv2 name
+        return self.rename.get(what, {}).get(v2Name, v2Name)
+
+    def name(self, what, v2Name):
+        short = self.newName(what, v2Name)
+        if what in RENAMED.values() and not validName(short):
+            self.problems.invalidName(what, v2Name)
+            return None
         long = self.ctx.expand(short)
         if long is None:
             self.problems.undefinedName(what, short)
@@ -393,6 +426,8 @@ class Exporter:
                 raise ValueError("%s: attribute '%s' is an NGSIv1 attribute with an id - not migrated" % (entityRef, eqName))
             name, ld = self.attribute(doc, eqName, a, servicePath, refs, entityRef)
             if name is not None:
+                if name in out:
+                    raise ValueError("%s: two attributes are '%s' after renaming" % (entityRef, name))
                 out[name] = ld
 
         if doc.get('creDate') is not None: out['createdAt']  = isoFromEpoch(doc['creDate'])
@@ -525,11 +560,19 @@ def scanTenant(db, ex):
 
     # needsOne: the export would need a long name for it and the @context has none. An NGSIv2 type
     # needs one only where it becomes a valueType - where the NGSIv2 API would not give it back without
+    # A name (entity type, attribute, metadata) also says if it is an NGSI-LD name (validName) and what --rename
+    # makes of it (renamedTo); longName and needsOne are for the name the export writes.
     def named(d, what):
         out = {}
         for k, n in sorted(d.items()):
-            long = k if k in GEO_TYPES else ex.ctx.expand(k)
-            out[k] = {'count': n, 'longName': long, 'needsOne': (what, k) in ex.problems.undefined}
+            new  = ex.newName(what, k)
+            long = k if k in GEO_TYPES else ex.ctx.expand(new)
+            out[k] = {'count': n, 'longName': long, 'needsOne': (what, new) in ex.problems.undefined}
+            if what in RENAMED.values():
+                out[k]['validName'] = validName(k)
+                out[k]['renamedTo'] = new if new != k else None
+                if not validName(new):
+                    out[k]['longName'] = None
         return out
 
     return {
@@ -598,14 +641,14 @@ def exportTenant(stream, db, tenant, ex):
         nid = newIds[key]
         if not isUri(nid):
             continue
-        before = len(ex.problems.undefined)
+        before = sum(ex.problems.undefined.values()) + sum(ex.problems.invalid.values())
         try:
             e = ex.entity(doc, nid, refs)
         except ValueError as err:
             warn('%s: %s - entity not exported' % (db.name, err))
             ok = False
             continue
-        if None in e or e.get('type') is None or len(ex.problems.undefined) != before:
+        if None in e or e.get('type') is None or sum(ex.problems.undefined.values()) + sum(ex.problems.invalid.values()) != before:
             ok = False
             continue
         stream.write('entity', tenant, e)
@@ -632,7 +675,9 @@ def main():
     ap.add_argument('--tenants',       default=None, help="comma-separated services to export ('' or 'default' for the default one; default: all)")
     ap.add_argument('--context',       default=None, help='the @context (a file or a URL) that gives every short name its long name')
     ap.add_argument('--vocab',         action='store_true', help="expand a name the @context does not define with its @vocab (else the core context's) - not recommended")
-    ap.add_argument('--relationships', default='', help='comma-separated attribute names whose values name entities: they become Relationships')
+    ap.add_argument('--rename',        default=None, help='a JSON file {"entityTypes": {old: new}, "attributeNames": {...}, "metadataNames": {...}} - '
+                                                            'the NGSIv2 names to rename (a name that is no NGSI-LD name must be)')
+    ap.add_argument('--relationships', default='', help='comma-separated attribute names (the NGSIv2 ones) whose values name entities: they become Relationships')
     ap.add_argument('--idRule',        default='{id}', help="how a v2 id becomes an NGSI-LD id (a URI): a template of {id}, {type}, {servicePath}, "
                                                             "{scope} (the service path with ':' for '/'), e.g. 'urn:ngsi-ld:{type}:{id}' (default: %(default)s)")
     ap.add_argument('--idRuleAll',     action='store_true', help='apply --idRule to every id, also the ones that are URIs already')
@@ -652,8 +697,22 @@ def main():
     except (OSError, ValueError) as err:
         warn('the @context %s: %s' % (args.context, err))
         return 2
+    rename = None
+    if args.rename is not None:
+        try:
+            with open(args.rename, encoding='utf-8') as f:
+                rename = json.load(f)
+        except (OSError, ValueError) as err:
+            warn('--rename %s: %s' % (args.rename, err))
+            return 2
+        bad = [k for k in rename if k not in RENAMED]
+        bad += ["%s '%s' -> '%s' (no NGSI-LD name)" % (key, old, new) for key in RENAMED for old, new in (rename.get(key) or {}).items()
+                if not isinstance(new, str) or not validName(new)]
+        if bad:
+            warn('--rename %s: %s' % (args.rename, '; '.join(bad)))
+            return 2
     rels   = [r for r in args.relationships.split(',') if r != '']
-    ex     = Exporter(ctx, rels, args.idRule, args.idRuleAll)
+    ex     = Exporter(ctx, rels, args.idRule, args.idRuleAll, rename)
     wanted = None
     if args.tenants is not None:
         wanted = {('' if t in ('', 'default') else t) for t in args.tenants.split(',')}
@@ -679,6 +738,9 @@ def main():
 
     for (what, name), n in sorted(ex.problems.undefined.items()):
         warn("%s '%s' (%d times): the @context gives it no long name - its entities are not exported" % (what, name, n))
+    for (what, name), n in sorted(ex.problems.invalid.items()):
+        warn("%s '%s' (%d times): no NGSI-LD name (TS 104 175 5.2.2.3: a letter, then letters, digits, '_') and not renamed (--rename) "
+             "- its entities are not exported" % (what, name, n))
 
     if out is not sys.stdout:
         out.close()

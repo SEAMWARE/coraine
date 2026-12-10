@@ -275,7 +275,7 @@ dataset**: the plugin answers in NGSIv2 what the migration stored as NGSI-LD.
 
 ```console
 tools/migrate/orionExport.py --mongo mongodb://orion-mongo:27017 --scan --context ctx.jsonld > scan.json
-tools/migrate/orionExport.py --mongo mongodb://orion-mongo:27017 --context ctx.jsonld \
+tools/migrate/orionExport.py --mongo mongodb://orion-mongo:27017 --context ctx.jsonld --rename rename.json \
                              --relationships refRoom,refBuilding --idRule 'urn:ngsi-ld:{type}:{id}' \
                              --out stream.ndjson
 coraine-import --database mongoc --dbHost mongo --file stream.ndjson
@@ -289,7 +289,8 @@ coraine --database mongoc --dbHost mongo --apiPlugins ngsiv2 --defaultUserContex
 | `--tenants` | comma-separated services (`default` or `''` for the default one) | all |
 | `--context` | the @context - a file or a URL - that gives every short name its long name | |
 | `--vocab` | expand a name the @context does not define with its `@vocab` (else the core context's) | off |
-| `--relationships` | comma-separated attribute names whose values name entities: they become Relationships | none |
+| `--rename` | a JSON file of the entity types, attribute names and metadata names to rename (below) | none |
+| `--relationships` | comma-separated attribute names (the NGSIv2 ones) whose values name entities: they become Relationships | none |
 | `--idRule` | how an NGSIv2 id becomes an NGSI-LD id - a template of `{id}`, `{type}`, `{servicePath}`, `{scope}` | `{id}` |
 | `--idRuleAll` | apply `--idRule` to every id, the ones that are URIs already too | off |
 | `--scan` | write a JSON report instead of the stream | |
@@ -311,6 +312,25 @@ context cannot be overridden. A name the @context does not define is an error: i
 and stderr names it with its count. Whether such a name may instead be expanded through the context's `@vocab`
 is the end user's choice - `--vocab`, off by default. We do not recommend it: `@vocab` gives any word an IRI,
 typos included, and the IRI it gives is one nobody chose.
+
+### Names NGSI-LD does not allow: renamed
+
+NGSI-LD restricts entity type, Property and Relationship names (TS 104 175 § 5.2.2.3): a Unicode letter, then
+letters, digits and `_` - or `prefix:name`, both halves so. NGSIv2 allows far more: `temp-in`, `co2.level`,
+`1stFloor` are NGSIv2 names and no NGSI-LD names. No encoding helps (`a.b` is no IRI either; an IRI starts with
+a scheme and a `:`), and NGSI-LD's `q` could not name such an attribute. Such a name is renamed: the user picks
+the new name, and `--rename` gives the reader the renames, in a JSON file keyed as the scan is:
+
+```json
+{ "entityTypes":    { "Air-Sensor": "AirSensor" },
+  "attributeNames": { "temp.in": "tempIn", "co2-level": "co2Level" },
+  "metadataNames":  { "cal-date": "calDate" } }
+```
+
+A new name is expanded like any other (it needs its long name in the @context, or `--vocab`); a new name that
+is no NGSI-LD name is refused (exit code 2, nothing written). A name that is no NGSI-LD name and is not renamed
+leaves its entities out, each name said on stderr with its count. Two attributes of one entity renamed to one
+name leave that entity out. `--relationships` names the NGSIv2 attributes, before renaming.
 
 ### Ids: URIs, by a rule the data owner picks
 
@@ -366,6 +386,9 @@ the user about before the export:
 
 - every entity type, attribute name, metadata name, attribute type and metadata type, with its count, its long
   name and `needsOne`: true when the export would need a long name the @context does not give
+- for an entity type, attribute name and metadata name also `validName` (false: no NGSI-LD name, it needs a
+  rename) and `renamedTo` (what `--rename` makes of it, else null); `longName` and `needsOne` are for the name the
+  export writes
 - the service paths; how many ids are not URIs; the id rule's results that are no URIs, and its collisions
 - every `ref*` attribute (and each one of `--relationships`): how often its value names a migrated entity, how
   often it is a URI

@@ -7,7 +7,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // A made-up Orion (NGSIv2) deployment, as Orion's published database model describes its MongoDB:
-// 'migtestv2' (the default service) and 'migtestv2-t1' (service t1). Run by orionE2E.sh:
+// 'migtestv2' (the default service), 'migtestv2-t1' (service t1) and 'migtestv2-t2' (service t2: names that are
+// no NGSI-LD names, renamed by orionE2E.sh). Run by orionE2E.sh:
 //
 //   mongosh --quiet --host localhost:27018 orionFabricate.js
 //
@@ -77,3 +78,11 @@ d.registrations.insertOne(
 d = db.getSiblingDB('migtestv2-t1');
 d.dropDatabase();
 d.entities.insertOne(entity('urn:ngsi-ld:Room:R9', 'Room', '/', { temperature: attr('Number', 7) }));
+
+d = db.getSiblingDB('migtestv2-t2');
+d.dropDatabase();
+d.entities.insertOne(entity('urn:ngsi-ld:AirSensor:A1', 'Air-Sensor', '/', {
+  'temp=in':   attr('Number', 21, { 'cal-date': { type: 'Text', value: '2024-01-01' } }),
+  'co2-level': attr('Number', 410),
+  humidity:    attr('Number', 40)
+}));

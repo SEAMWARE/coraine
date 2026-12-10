@@ -9,11 +9,12 @@
 #
 # The NGSIv2 migration, end to end, on a made-up Orion deployment:
 #
-#   1. fabricate an Orion MongoDB: 'migtestv2' (default service) + 'migtestv2-t1'      - orionFabricate.js
+#   1. fabricate an Orion MongoDB: 'migtestv2' (default service) + 'migtestv2-t1' + 'migtestv2-t2' - orionFabricate.js
 #   2. scan it with orionExport.py --scan, and check what the scan says the export would need: a long
 #      name for the NGSIv2 type Text (a Text whose value is null becomes a JsonProperty with valueType Text)
-#   3. what the export refuses: an id rule that gives two entities one id, a @context without Text
-#   4. export it, and compare the stream with the one the broker's functest imports
+#   3. what the export refuses: an id rule that gives two entities one id, a @context without Text, names that
+#      are no NGSI-LD names (service t2) - and the same names renamed (--rename), and a rename to no NGSI-LD name
+#   4. export it (the default service and t1), and compare the stream with the one the broker's functest imports
 #      (test/funcTests/fixtures/migrate/orion-stream.ndjson) - the reader's test
 #   5. import the stream with coraine-import into corDB and into mongoc
 #   6. start coraine on each migrated store - with the NGSIv2 API plugin, when there is one - and GET
@@ -95,6 +96,11 @@ s = r['subscriptions']
 assert s['count'] == 2 and s['custom'] == 1 and s['customParts'] == {'headers': 1, 'qs': 1, 'method': 1, 'payload': 1}, s
 assert r['registrations']['count'] == 1
 print('   lacking a long name: Text; 3 ids are no URIs; refBuilding names an entity 2 of 2; 1 custom subscription (headers, qs, method, payload)')
+t2  = json.load(open(sys.argv[1]))['tenants']['t2']
+bad = sorted(k for part in ('entityTypes', 'attributeNames', 'metadataNames') for k, v in t2[part].items() if not v['validName'])
+assert bad == ['Air-Sensor', 'cal-date', 'co2-level', 'temp.in'], bad
+assert t2['attributeNames']['humidity']['validName'] is True and t2['attributeNames']['temp.in']['renamedTo'] is None
+print('   service t2: no NGSI-LD names: Air-Sensor, cal-date, co2-level, temp.in')
 EOF
 
 
@@ -106,9 +112,39 @@ grep -q "attribute type 'Text' (1 times): the @context gives it no long name" "$
 grep -q 'urn:ngsi-ld:Room:Room1"' "$W/noText.ndjson" && fail "the entity with the undefined name was exported"
 echo "   an id rule that is not injective: the tenant refused; a name without a long one: its entity left out"
 
+T2=("${EXPORT[@]}" --tenants t2 --context "$CONTEXT" --vocab)
+"${T2[@]}" > "$W/t2.ndjson" 2> "$W/refuse3.err" && fail "names that are no NGSI-LD names were taken"
+for n in "entity type 'Air-Sensor'" "attribute name 'temp.in'" "attribute name 'co2-level'" "metadata name 'cal-date'"; do
+  grep -q "$n (1 times): no NGSI-LD name" "$W/refuse3.err" || { cat "$W/refuse3.err"; fail "not said: $n"; }
+done
+grep -q '"kind":"entity"' "$W/t2.ndjson" && fail "the entity with names that are no NGSI-LD names was exported"
+echo "   names that are no NGSI-LD names, not renamed: said, the entity left out"
+
+echo '{ "entityTypes": { "Air-Sensor": "AirSensor" }, "attributeNames": { "temp.in": "tempIn", "co2-level": "co2Level" },
+        "metadataNames": { "cal-date": "calDate" } }' > "$W/rename.json"
+"${T2[@]}" --rename "$W/rename.json" --out "$W/t2.ndjson" 2> "$W/t2.err" || { cat "$W/t2.err"; fail "the renamed export"; }
+"${T2[@]}" --rename "$W/rename.json" --scan > "$W/t2scan.json" || fail "the renamed scan"
+$PYTHON - "$W/t2.ndjson" "$W/t2scan.json" <<'EOF' || fail "the renamed names"
+import json, sys
+V = 'https://uri.etsi.org/ngsi-ld/default-context/'
+e = [json.loads(l)['data'] for l in open(sys.argv[1]) if '"kind":"entity"' in l]
+assert len(e) == 1 and e[0]['type'] == V + 'AirSensor', e
+assert sorted(k for k in e[0] if k.startswith('http')) == [V + 'co2Level', V + 'humidity', V + 'tempIn'], e[0]
+assert V + 'calDate' in e[0][V + 'tempIn'], e[0][V + 'tempIn']
+r = json.load(open(sys.argv[2]))['tenants']['t2']
+a = r['attributeNames']['temp.in']
+assert a == {'count': 1, 'longName': V + 'tempIn', 'needsOne': False, 'validName': False, 'renamedTo': 'tempIn'}, a
+print('   renamed (--rename): AirSensor, tempIn, co2Level, tempIn.calDate - the scan says what each becomes')
+EOF
+
+echo '{ "attributeNames": { "temp.in": "temp-in" } }' > "$W/badRename.json"
+"${T2[@]}" --rename "$W/badRename.json" > /dev/null 2> "$W/refuse4.err" && fail "a rename to no NGSI-LD name was taken"
+grep -q "attributeNames 'temp.in' -> 'temp-in' (no NGSI-LD name)" "$W/refuse4.err" || { cat "$W/refuse4.err"; fail "the bad rename not said"; }
+echo "   a rename to no NGSI-LD name: refused"
+
 
 echo "4. export it"
-"${EXPORT[@]}" --context "$CONTEXT" --relationships refBuilding --idRule "$RULE" --out "$W/stream.ndjson" 2> "$W/export.err" || { cat "$W/export.err"; fail "orionExport.py"; }
+"${EXPORT[@]}" --tenants default,t1 --context "$CONTEXT" --relationships refBuilding --idRule "$RULE" --out "$W/stream.ndjson" 2> "$W/export.err" || { cat "$W/export.err"; fail "orionExport.py"; }
 sed 's/^/   /' "$W/export.err"
 if [ $UPDATE == 1 ]; then
   tail -n +2 "$W/stream.ndjson" > "$FIXTURE"
