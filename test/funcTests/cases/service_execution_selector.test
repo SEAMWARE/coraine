@@ -31,11 +31,13 @@ ftExecStart
 # 02. Invoke: delta 10, current = brightness, unit = brightness.unit, step = config[step], other = urn:L2's brightness - the executor gets the values
 # 03. GET the execution - its input as given, the selectors kept
 # 04. A selector of an attribute urn:L1 does not have - 400, the execution failed
+# 05. A path deeper into the value: q's one bracket, the members dotted inside it - config[mode.night]; a member with a dot: config[a%2Eb]
+# 06. Two brackets is no q-language path - config[mode][night]: 400, the execution failed
 #
 
 echo "01. Lamps urn:L1 (brightness 40, unit lux; config {step 3}) and urn:L2 (brightness 90); changeBrightnessBy (/echo) for Lamps"
 echo "========================================================================================================================="
-corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:L1","type":"Lamp","brightness":{"type":"Property","value":40,"unit":{"type":"Property","value":"lux"}},"config":{"type":"Property","value":{"step":3}}}' | head -1
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:L1","type":"Lamp","brightness":{"type":"Property","value":40,"unit":{"type":"Property","value":"lux"}},"config":{"type":"Property","value":{"step":3,"mode":{"night":1},"a.b":7}}}' | head -1
 corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:L2","type":"Lamp","brightness":{"type":"Property","value":90}}' | head -1
 corCurl --url /ngsi-ld/v1/serviceRegistrations --payload "{\"type\":\"ServiceRegistration\",\"endpoint\":\"http://localhost:$FT_EXEC_PORT/echo\",\"entities\":[{\"type\":\"Lamp\"}],\"serviceInformation\":{\"serviceName\":\"changeBrightnessBy\"}}" | head -1
 echo
@@ -69,6 +71,27 @@ echo
 echo "04. A selector of an attribute urn:L1 does not have - 400, the execution failed"
 echo "==============================================================================="
 corCurl --url /ngsi-ld/v1/entities/urn:L1/services/changeBrightnessBy --payload '{"x":{"type":"AttributeSelector","attributeSelector":"color"}}' > /tmp/se.out
+sed -n '1p;/"detail"/p' /tmp/se.out
+ID=$(grep -i '^Service-Execution:' /tmp/se.out | awk '{print $2}' | tr -d '\r')
+corCurl --url /ngsi-ld/v1/services/$ID | sed -n '/^{/,$p' | python3 -c "import json,sys; e=json.load(sys.stdin); print(e['executionStatus'], e['executionError']['title'])"
+echo
+echo
+
+
+echo "05. A path deeper into the value: q's one bracket, the members dotted inside it - config[mode.night]; a member with a dot: config[a%2Eb]"
+echo "======================================================================================================================================"
+payload='{
+  "night":  { "type": "AttributeSelector", "attributeSelector": "config[mode.night]" },
+  "dotted": { "type": "AttributeSelector", "attributeSelector": "config[a%2Eb]" }
+}'
+corCurl --url /ngsi-ld/v1/entities/urn:L1/services/changeBrightnessBy --payload "$payload" | sed -n '1p;/^{/,$p'
+echo
+echo
+
+
+echo "06. Two brackets is no q-language path - config[mode][night]: 400, the execution failed"
+echo "========================================================================================"
+corCurl --url /ngsi-ld/v1/entities/urn:L1/services/changeBrightnessBy --payload '{"x":{"type":"AttributeSelector","attributeSelector":"config[mode][night]"}}' > /tmp/se.out
 sed -n '1p;/"detail"/p' /tmp/se.out
 ID=$(grep -i '^Service-Execution:' /tmp/se.out | awk '{print $2}' | tr -d '\r')
 corCurl --url /ngsi-ld/v1/services/$ID | sed -n '/^{/,$p' | python3 -c "import json,sys; e=json.load(sys.stdin); print(e['executionStatus'], e['executionError']['title'])"
@@ -110,6 +133,27 @@ HTTP/1.1 200 OK
 ===============================================================================
 HTTP/1.1 400 Bad Request
   "detail": "input 'x': no attribute 'color' on entity 'urn:L1'",
+failed Bad Request Data
+
+
+05. A path deeper into the value: q's one bracket, the members dotted inside it - config[mode.night]; a member with a dot: config[a%2Eb]
+======================================================================================================================================
+HTTP/1.1 200 OK
+{
+  "got": {
+    "dotted": 7,
+    "id": "urn:L1",
+    "night": 1,
+    "type": "Lamp"
+  }
+}
+
+
+
+06. Two brackets is no q-language path - config[mode][night]: 400, the execution failed
+========================================================================================
+HTTP/1.1 400 Bad Request
+  "detail": "input 'x': no attribute 'config[mode][night]' on entity 'urn:L1'",
 failed Bad Request Data
 
 

@@ -110,7 +110,8 @@ service.
 ```
 
 `attributeSelector` is an attribute (`brightness`), a sub-attribute (`brightness.unit`) or a member of a
-JSON value (`config[mode][night]`); without `entityId` it is the execution's own entity. The member is
+JSON value (`config[mode.night]`: q's path, one bracket with the members dotted inside it; a member name with a
+dot writes it `%2E`); without `entityId` it is the execution's own entity. The member is
 replaced by the attribute's value (or `object`); one that names nothing fails the execution (400). Only
 top-level input members are read this way, and the schema checks the input as written.
 
