@@ -28,12 +28,13 @@ coraine-import -db corDB --dbDir /var/lib/coraine --troe corDB --file stream.ndj
 
 **Where the readers are.** In the source, `tools/migrate/`; installed - the `coraine` .deb and the container image -
 `/opt/seamware/tools/migrate/`, with the core `@context` the readers use (`ngsi-ld-core-context-v1.9.jsonld`), and
-`coraine-import` in the `PATH`. The image holds Python 3, `pymongo` and `psycopg`; the .deb Recommends them
-(`python3`, `python3-pymongo`, `python3-psycopg`). From the image:
+`coraine-import` in the `PATH`. The .deb Recommends what they run on (`python3`, `python3-pymongo`,
+`python3-psycopg`). The image holds no Python (56 MB, for a one-off); the readers of an image's version run outside it:
 
 ```console
-docker run --rm -v $PWD:/work -w /work --entrypoint /opt/seamware/tools/migrate/orionldExport.py \
-       quay.io/seamware/coraine:<version> --mongo mongodb://orion-mongo:27017 --db orion --out stream.ndjson
+c=$(docker create quay.io/seamware/coraine:<version>) && docker cp $c:/opt/seamware/tools/migrate ./migrate && docker rm $c
+docker run --rm -v $PWD:/work -w /work python:3.14-slim sh -c \
+  'pip install -q pymongo "psycopg[binary]" && migrate/orionldExport.py --mongo mongodb://orion-mongo:27017 --db orion --out stream.ndjson'
 ```
 
 `coraine-import` takes the broker's store options, by the broker's names (`--database`/`-db`,
