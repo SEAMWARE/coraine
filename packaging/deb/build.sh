@@ -151,6 +151,11 @@ install -d "$S/DEBIAN" "$S/usr/bin" "$S/opt/seamware/etc" "$S/usr/lib/systemd/sy
 install -m 0755 "$INST/bin/coraine" "$INST/bin/coraine-import" "$S/usr/bin/"
 cp -r "$INST/plugins" "$S/opt/seamware/plugins"
 install -m 0644 "$INST/etc/contextSourceExtras.json" "$S/opt/seamware/etc/"
+# the migration readers (doc/migration.md) - the Python 3 half of a migration, coraine-import its writer
+install -d "$S/opt/seamware/tools/migrate"
+install -m 0755 "$WORK/tree/coraine/tools/migrate/orionExport.py" "$WORK/tree/coraine/tools/migrate/orionldExport.py" \
+        "$S/opt/seamware/tools/migrate/"
+install -m 0644 "$WORK/tree/coraine/tools/migrate/ngsi-ld-core-context-v1.9.jsonld" "$S/opt/seamware/tools/migrate/"
 install -m 0644 "$HERE/coraine/coraine.service" "$S/usr/lib/systemd/system/coraine.service"
 install -m 0644 "$HERE/coraine/default"         "$S/etc/default/coraine"
 install -m 0755 "$HERE/coraine/postinst" "$HERE/coraine/prerm" "$HERE/coraine/postrm" "$S/DEBIAN/"
@@ -348,7 +353,7 @@ Architecture: $ARCH
 Maintainer: $MAINTAINER
 Installed-Size: $(du -sk --exclude=DEBIAN "$S" | cut -f1)
 Depends: $SHLIBS, adduser$(echo "$SHLIBS" | grep -q 'libzstd1' || printf ', libzstd1'), coraine-cep (= $DEBVER)
-Recommends: ca-certificates
+Recommends: ca-certificates, python3, python3-pymongo, python3-psycopg
 Section: net
 Priority: optional
 Homepage: https://github.com/SEAMWARE/coraine
@@ -357,8 +362,10 @@ Description: NGSI-LD context broker (ETSI GS CIM 009)
  startup. With its own store, corDB (in memory, and on disk with --dbDir), it
  needs no external service; MongoDB and TimescaleDB are options.
  .
- This package holds the broker, coraine-import (moves another broker's
- database into coraine's stores), the plugins - corDB, ramDB, mongoc,
+ This package holds the broker, coraine-import and the migration readers in
+ /opt/seamware/tools/migrate (move an Orion or Orion-LD database into
+ coraine's stores; the readers need python3, python3-pymongo and, for
+ Orion-LD history, python3-psycopg), the plugins - corDB, ramDB, mongoc,
  timescale, the admin API, the auth plugins (fdsc, oidc), the WebSocket
  transport, the MQTT and Modbus bridges (the CEP bridge: coraine-cep) - the
  systemd unit coraine.service,

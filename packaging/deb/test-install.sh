@@ -13,7 +13,8 @@
 #   4. the broker started as the unit starts it (user coraine, /etc/default/coraine) answers
 #      GET /version, creates and retrieves an entity; stopped with SIGTERM it exits 0, and started again
 #      it still has the entity (corDB on disk, /var/lib/coraine/db)
-#   5. every plugin loads: the DB plugins, the temporal ones, the API plugin, the bridges, the transport
+#   5. every plugin loads: the DB plugins, the temporal ones, the API plugin, the bridges, the transport;
+#      the migration readers run (with the packages coraine Recommends)
 #   6. remove and purge leave no broker behind (and the data, by design)
 #
 # Copyright 2026 Seamware
@@ -137,9 +138,21 @@ coraine --database corDB --bridges cep -U > /tmp/u.log 2>&1 || { cat /tmp/u.log;
 grep -q -- "--cep-tenant" /tmp/u.log || { cat /tmp/u.log; fail "--bridges cep: no cep options"; }
 echo "--bridges cep: loads (coraine-cep)"
 
+step "5b. the migration readers (Recommends: python3, python3-pymongo, python3-psycopg)"
+for f in orionExport.py orionldExport.py ngsi-ld-core-context-v1.9.jsonld; do
+  [ -f "/opt/seamware/tools/migrate/$f" ] || fail "no /opt/seamware/tools/migrate/$f"
+done
+apt-get install -y --no-install-recommends python3 python3-pymongo python3-psycopg > /tmp/apt.log || { cat /tmp/apt.log; fail "apt-get install python3 python3-pymongo python3-psycopg"; }
+for t in orionExport.py orionldExport.py; do
+  /opt/seamware/tools/migrate/$t --help > /tmp/m.log 2>&1 || { cat /tmp/m.log; fail "$t --help"; }
+done
+python3 -c 'import pymongo, psycopg' || fail "pymongo or psycopg does not import"
+echo "orionExport.py, orionldExport.py and the core context in /opt/seamware/tools/migrate; both run, pymongo and psycopg import"
+
 step "6. remove, purge"
 apt-get remove -y coraine > /dev/null
 [ ! -e /usr/bin/coraine ] || fail "remove left /usr/bin/coraine"
+[ ! -e /opt/seamware/tools/migrate ] || fail "remove left /opt/seamware/tools/migrate"
 apt-get purge -y coraine > /dev/null
 [ ! -e /etc/default/coraine ] || fail "purge left /etc/default/coraine"
 [ -d /var/lib/coraine/db ] || fail "purge took the data (it must not)"
