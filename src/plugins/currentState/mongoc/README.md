@@ -86,7 +86,13 @@ start: `mongoc: invalid URI '<uri>': <the driver's reason>`.
 · values: a MongoDB database name · plugin: mongoc
 
 The database of the default tenant, and the prefix of the others: tenant `t1` is in `<dbName>-t1`. At
-start the broker finds every database named `<dbName>-<something>` and sets each up as a tenant. Two
+start the broker finds every database named `<dbName>-<something>` and sets each up as a tenant. Its length
+sets the longest tenant name, 63 - 18 - the length of `--dbName` (42 with `cor`;
+[Multi-tenancy](../../../../doc/installation.md#multi-tenancy)); longer than 37 characters it leaves a tenant fewer than 8,
+and the start is refused:
+
+    $ coraine --database mongoc --dbName building_management_system_tenants_v2x
+    E: ... mongoc: --dbName 'building_management_system_tenants_v2x' is too long - at most 37 characters, to leave a tenant's name room in a database name of 63 Two
 brokers with different `--dbName` share one MongoDB without seeing each other's data. The value may not be
 that of `--globalDb`; the start is refused:
 
