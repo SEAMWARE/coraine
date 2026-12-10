@@ -22,7 +22,7 @@
 #include "corNgsild/LdPernotCache.h"                  // LdPernotCache
 #include "corNgsild/ldPernotCache.h"                  // ldPernotCacheItemLookup, ldPernotCacheItemReplace
 #include "corNgsild/LdSubCache.h"                     // LdSubCache, LdSubCacheItem, LdSubSubordinate
-#include "corNgsild/ldSubCache.h"                     // ldSubCacheItemRemove, ldSubCacheItemAdd
+#include "corNgsild/ldSubCache.h"                     // ldSubCacheItemRemove, ldSubCacheItemAdd, ldSubRunStateSave/Apply
 #include "corNgsild/ldSysTimestamp.h"                 // ldSysTimestampModify
 #include "corNgsild/LdRegCache.h"                     // LdRegCache
 #include "corNgsild/ldDistSub.h"                      // ldDistSubReconcile, ldDistSubSubordinatesFragment
@@ -337,8 +337,11 @@ bool patchSubscription(void)
   if (subCacheP != NULL)
   {
     LdSubCacheItem* oldItemP = ldSubCacheItemLookup(subCacheP, subId);
+    LdSubRunState   runState;     // the notifications since the last flush, the last times - not in mergedSubP
+
     if (oldItemP != NULL)
     {
+      ldSubRunStateSave(oldItemP, &runState);
       savedSubordinateP     = oldItemP->subordinateP;
       savedSubordinateRunNo = oldItemP->subordinateRunNo;
       oldItemP->subordinateP = NULL;   // detach so cache-free won't release
@@ -347,6 +350,9 @@ bool patchSubscription(void)
     ldSubCacheItemRemove(subCacheP, subId);
 
     newItemP = ldSubCacheItemAdd(subCacheP, mergedSubP, NULL, notifFormat);
+
+    if ((newItemP != NULL) && (oldItemP != NULL))
+      ldSubRunStateApply(newItemP, &runState);
 
     // Reattach the subordinate mapping that survived the cache rebuild.
     if (newItemP != NULL && savedSubordinateP != NULL)

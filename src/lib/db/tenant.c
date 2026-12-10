@@ -24,7 +24,7 @@
 #include "corNgsild/LdProblem.h"                          // LD_ERROR_NONEXISTENT_TENANT
 
 #include "corNgsild/LdSubCache.h"                         // LdSubCache
-#include "corNgsild/ldSubCache.h"                         // ldSubCacheCreate, ldSubCacheItemAdd
+#include "corNgsild/ldSubCache.h"                         // ldSubCacheCreate, ldSubCacheItemAdd, ldSubRunStateSave/Apply
 #include "corNgsild/LdPernotCache.h"                      // LdPernotCache
 #include "corNgsild/ldPernotCache.h"                      // ldPernotCacheCreate
 #include "corNgsild/LdEntityMap.h"                         // LdEntityMapStore
@@ -835,8 +835,8 @@ int tenantSubCacheItemStore(Tenant* tP, CorNode* subP, bool replace)
 
   LdSubSubordinate* savedSubordinateP     = NULL;
   int               savedSubordinateRunNo = 0;
-  int               unflushedSent         = 0;
-  int               unflushedFailed       = 0;
+  LdSubRunState     runState;
+  bool              hadOld                = false;
 
   if (replace && (subId != NULL))
   {
@@ -860,8 +860,8 @@ int tenantSubCacheItemStore(Tenant* tP, CorNode* subP, bool replace)
       savedSubordinateRunNo = oldP->subordinateRunNo;
       oldP->subordinateP    = NULL;   // detached: the item release must not free it
 
-      unflushedSent   = oldP->timesSent   - oldP->lastFlushedSent;
-      unflushedFailed = oldP->timesFailed - oldP->lastFlushedFailed;
+      ldSubRunStateSave(oldP, &runState);
+      hadOld = true;
 
       ldSubCacheItemRemove(cacheP, subId);
     }
@@ -881,8 +881,8 @@ int tenantSubCacheItemStore(Tenant* tP, CorNode* subP, bool replace)
 
     // lastFlushed* stays as read from the document, so this is exactly what the
     // next flush will $inc.
-    newP->timesSent   += unflushedSent;
-    newP->timesFailed += unflushedFailed;
+    if (hadOld)
+      ldSubRunStateApply(newP, &runState);
   }
 
   ldSubCacheUnlock(cacheP);
