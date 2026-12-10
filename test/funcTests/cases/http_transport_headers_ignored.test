@@ -1,0 +1,161 @@
+#
+# FILE            http_transport_headers_ignored.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# REQUIRE_FEATURE: REGISTRATIONS
+#
+# HTTP's own headers cannot be set by a registration's contextSourceInfo (ignored) nor by a subscription's
+# receiverInfo (400, as for Content-Length and Host before):
+# TS 104 175 § 9.5.1 - what sets up the connection or is specific to an interaction "cannot be overridden by
+# contextSourceInfo. If present, such information shall be ignored"; TS 104 176 § 6.5.4 - "the same applies for
+# headers generally set by HTTP itself". The connection's headers (RFC 9110 § 7.6.1, RFC 9112 § 9.6: Connection,
+# Keep-Alive, Proxy-Connection, Transfer-Encoding, TE, Trailer, Upgrade) and Content-Length are dropped - the
+# client keeps its connections itself, persistent and pooled. A custom header of the same array goes out.
+#
+--NAME--
+contextSourceInfo and receiverInfo cannot set HTTP's own headers (Connection, Transfer-Encoding, ...)
+
+--TAGS--
+distops registration subscription notification receiverInfo
+
+--INIT--
+corDbDrop
+coraineStart -dist
+ftClientStart --port 7711 --status 200
+
+--RUN--
+
+#
+# 01. A registration whose contextSourceInfo names HTTP's own headers, and X-Custom - 201
+# 02. GET ?type=T - forwarded: X-Custom arrives; none of HTTP's own headers as contextSourceInfo gave them
+# 03. A subscription whose receiverInfo sets one of HTTP's connection headers - 400 each (as Content-Length, Host,
+#     Transfer-Encoding and Date always were: spec-doubt #100)
+# 04. A subscription with receiverInfo X-Tag, an entity of type V - the notification has X-Tag, no Connection
+#
+
+transport='
+    { "key": "Connection",        "value": "close" },
+    { "key": "Keep-Alive",        "value": "timeout=1" },
+    { "key": "Proxy-Connection",  "value": "close" },
+    { "key": "Transfer-Encoding", "value": "gzip" },
+    { "key": "TE",                "value": "trailers" },
+    { "key": "Trailer",           "value": "X-Checksum" },
+    { "key": "Upgrade",           "value": "h2c" },
+    { "key": "Content-Length",    "value": "999" },'
+
+# The headers of the requests ftClient received, one "name: value" per line, only the ones of interest, sorted
+headers() {
+  ftClientDump --port 7711 | python3 -c '
+import json, sys
+want = {"connection", "keep-alive", "proxy-connection", "transfer-encoding", "te", "trailer", "upgrade", "content-length", "x-custom", "x-tag"}
+for req in json.load(sys.stdin):
+    h = req.get("headers", {})
+    print("  " + req.get("verb", "?") + " " + req.get("url", "?"))
+    for k in sorted(h, key=str.lower):
+        if k.lower() in want:
+            v = h[k]
+            if k.lower() == "content-length":
+                v = "(set by HTTP)" if v != "999" else "999"
+            print("    %s: %s" % (k, v))
+'
+}
+
+echo "01. A registration whose contextSourceInfo names HTTP's own headers, and X-Custom - 201"
+echo "======================================================================================="
+corCurl --url /ngsi-ld/v1/csourceRegistrations --payload '{
+  "id": "urn:ngsi-ld:CSR:1",
+  "type": "ContextSourceRegistration",
+  "endpoint": "http://localhost:7711",
+  "mode": "inclusive",
+  "operations": ["retrieveOps"],
+  "contextSourceInfo": ['"$transport"'
+    { "key": "X-Custom",          "value": "allowed-value" }
+  ],
+  "information": [ { "entities": [ { "type": "T" } ] } ]
+}' | head -1
+echo
+echo
+
+
+echo "02. GET ?type=T - forwarded: X-Custom arrives; none of HTTP's own headers as contextSourceInfo gave them"
+echo "======================================================================================================="
+corCurl --url '/ngsi-ld/v1/entities?type=T' | head -1
+headers
+echo
+echo
+
+
+echo "03. A subscription whose receiverInfo sets one of HTTP's connection headers - 400 each, the header named"
+echo "========================================================================================================"
+for h in Connection Keep-Alive Proxy-Connection TE Trailer Upgrade
+do
+  corCurl --url /ngsi-ld/v1/subscriptions --payload '{
+    "type": "Subscription",
+    "entities": [ { "type": "V" } ],
+    "notification": { "endpoint": { "uri": "http://localhost:7711/notify", "receiverInfo": [ { "key": "'$h'", "value": "x" } ] } }
+  }' | sed -n '1p;/"detail"/p'
+done
+echo
+echo
+
+
+echo "04. A subscription with receiverInfo X-Tag, an entity of type V - the notification has X-Tag, no Connection"
+echo "==========================================================================================================="
+corCurl --url /ngsi-ld/v1/subscriptions --payload '{
+  "id": "urn:ngsi-ld:Subscription:S1",
+  "type": "Subscription",
+  "entities": [ { "type": "V" } ],
+  "notification": { "endpoint": { "uri": "http://localhost:7711/notify", "receiverInfo": [ { "key": "X-Tag", "value": "tagged" } ] } }
+}' | head -1
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:V1","type":"V","a":1}' | head -1
+ftClientWait 1 --port 7711
+headers
+echo
+echo
+
+
+--EXPECT--
+01. A registration whose contextSourceInfo names HTTP's own headers, and X-Custom - 201
+=======================================================================================
+HTTP/1.1 201 Created
+
+
+02. GET ?type=T - forwarded: X-Custom arrives; none of HTTP's own headers as contextSourceInfo gave them
+=======================================================================================================
+HTTP/1.1 200 OK
+  GET /ngsi-ld/v1/entities
+    X-Custom: allowed-value
+
+
+03. A subscription whose receiverInfo sets one of HTTP's connection headers - 400 each, the header named
+========================================================================================================
+HTTP/1.1 400 Bad Request
+  "detail": "'notification.endpoint.receiverInfo' must not set the broker-managed header 'Connection'",
+HTTP/1.1 400 Bad Request
+  "detail": "'notification.endpoint.receiverInfo' must not set the broker-managed header 'Keep-Alive'",
+HTTP/1.1 400 Bad Request
+  "detail": "'notification.endpoint.receiverInfo' must not set the broker-managed header 'Proxy-Connection'",
+HTTP/1.1 400 Bad Request
+  "detail": "'notification.endpoint.receiverInfo' must not set the broker-managed header 'TE'",
+HTTP/1.1 400 Bad Request
+  "detail": "'notification.endpoint.receiverInfo' must not set the broker-managed header 'Trailer'",
+HTTP/1.1 400 Bad Request
+  "detail": "'notification.endpoint.receiverInfo' must not set the broker-managed header 'Upgrade'",
+
+
+04. A subscription with receiverInfo X-Tag, an entity of type V - the notification has X-Tag, no Connection
+===========================================================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+  POST /notify
+    Content-Length: (set by HTTP)
+    X-Tag: tagged
+
+
+--TEARDOWN--
+ftClientStop --port 7711
+coraineStop
+corDbDrop
