@@ -1,0 +1,167 @@
+#
+# FILE            subscription_local_only.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# localOnly (TS 104 175 § 5.2.12): "the subscription only pertains to the Entities stored locally" - a distributed
+# broker does not fan a localOnly subscription out to the registered Context Sources (§ 5.8.1.4): no subordinate
+# subscription is made for it. A PATCH to localOnly true deletes the subordinates it had; back to false, they are
+# made again. localOnly is a boolean.
+#
+--NAME--
+localOnly subscriptions are not fanned out to Context Sources; a PATCH to true deletes the subordinates
+
+--TAGS--
+subscriptions distributed
+
+--INIT--
+corDbDrop
+corDbDrop -role CP1
+coraineStart -dist
+coraineStart -role CP1 -dist
+
+--RUN--
+
+#
+# 01. A registration of CP1 for Vehicle, with the subscription operations
+# 02. POST urn:L1 (Vehicle, localOnly true) - 201; CP1 holds no subscription
+# 03. POST urn:L2 (Vehicle) - 201; CP1 holds its subordinate
+# 04. PATCH urn:L2 localOnly true - 204; CP1 holds no subscription
+# 05. PATCH urn:L2 localOnly false - 204; CP1 holds its subordinate again
+# 06. POST with localOnly "yes" - 400
+#
+
+#
+# cp1Subs - the ids of the subscriptions CP1 holds, sorted
+#
+cp1Subs() {
+  corCurl --port $CP1_PORT --url /ngsi-ld/v1/subscriptions | tr -d '\r' | sed -n '/^\[/,$p' | python3 -c 'import sys,json; print("CP1 subscriptions:", sorted(s["id"] for s in json.load(sys.stdin)))'
+}
+
+echo "01. A registration of CP1 for Vehicle, with the subscription operations"
+echo "======================================================================="
+corCurl --url /ngsi-ld/v1/csourceRegistrations --payload '{
+  "id": "urn:CSR:Vehicle",
+  "type": "ContextSourceRegistration",
+  "endpoint": "http://localhost:'$CP1_PORT'",
+  "mode": "inclusive",
+  "operations": ["createEntity", "createSubscription", "retrieveSubscription", "updateSubscription", "deleteSubscription"],
+  "information": [ { "entities": [ { "type": "Vehicle" } ] } ]
+}'
+echo
+echo
+
+
+echo "02. POST urn:L1 (Vehicle, localOnly true) - 201; CP1 holds no subscription"
+echo "=========================================================================="
+corCurl --url /ngsi-ld/v1/subscriptions --payload '{ "id": "urn:L1", "type": "Subscription", "entities": [ { "type": "Vehicle" } ], "localOnly": true, "notification": { "endpoint": { "uri": "http://example.com/notify" } } }'
+cp1Subs
+echo
+echo
+
+
+echo "03. POST urn:L2 (Vehicle) - 201; CP1 holds its subordinate"
+echo "=========================================================="
+corCurl --url /ngsi-ld/v1/subscriptions --payload '{ "id": "urn:L2", "type": "Subscription", "entities": [ { "type": "Vehicle" } ], "notification": { "endpoint": { "uri": "http://example.com/notify" } } }'
+cp1Subs
+echo
+echo
+
+
+echo "04. PATCH urn:L2 localOnly true - 204; CP1 holds no subscription"
+echo "================================================================"
+corCurl -X PATCH --url /ngsi-ld/v1/subscriptions/urn:L2 --payload '{ "localOnly": true }'
+cp1Subs
+echo
+echo
+
+
+echo "05. PATCH urn:L2 localOnly false - 204; CP1 holds its subordinate again"
+echo "======================================================================="
+corCurl -X PATCH --url /ngsi-ld/v1/subscriptions/urn:L2 --payload '{ "localOnly": false }'
+cp1Subs
+echo
+echo
+
+
+echo '06. POST with localOnly "yes" - 400'
+echo "==================================="
+corCurl --url /ngsi-ld/v1/subscriptions --payload '{ "type": "Subscription", "entities": [ { "type": "Vehicle" } ], "localOnly": "yes", "notification": { "endpoint": { "uri": "http://example.com/notify" } } }'
+echo
+echo
+
+
+--EXPECT--
+01. A registration of CP1 for Vehicle, with the subscription operations
+=======================================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/csourceRegistrations/urn:CSR:Vehicle
+Content-Length: 0
+
+
+
+
+02. POST urn:L1 (Vehicle, localOnly true) - 201; CP1 holds no subscription
+==========================================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/subscriptions/urn:L1
+Content-Length: 0
+
+
+CP1 subscriptions: []
+
+
+03. POST urn:L2 (Vehicle) - 201; CP1 holds its subordinate
+==========================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/subscriptions/urn:L2
+Content-Length: 0
+
+
+CP1 subscriptions: ['urn:L2:1']
+
+
+04. PATCH urn:L2 localOnly true - 204; CP1 holds no subscription
+================================================================
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+CP1 subscriptions: []
+
+
+05. PATCH urn:L2 localOnly false - 204; CP1 holds its subordinate again
+=======================================================================
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+CP1 subscriptions: ['urn:L2:2']
+
+
+06. POST with localOnly "yes" - 400
+===================================
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 164
+
+{
+  "detail": "'localOnly' must be a boolean",
+  "status": 400,
+  "title": "Invalid Subscription",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+
+--TEARDOWN--
+coraineStop
+coraineStop -role CP1
+corDbDrop
+corDbDrop -role CP1

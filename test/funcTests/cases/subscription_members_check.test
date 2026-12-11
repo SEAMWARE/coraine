@@ -1,0 +1,137 @@
+#
+# FILE            subscription_members_check.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# The Subscription members csf (a query string, § 7.2.3), lang (a string), localOnly and splitEntities (booleans)
+# - TS 104 175 § 5.2.12 - are checked on create and PATCH: 400 BadRequestData. An invalid csf was stored and
+# answered 201 with an error body ("status": 201) - it is refused now. Valid values are taken, and GET shows them.
+#
+--NAME--
+Subscription csf, lang, localOnly, splitEntities: checked - an invalid csf is a 400, not a 201 with an error body
+
+--TAGS--
+subscriptions
+
+--INIT--
+corDbDrop
+coraineStart
+
+--RUN--
+
+#
+# 01. csf "providedBy==x" (an unquoted string) - 400, nothing stored
+# 02. lang 5 - 400
+# 03. splitEntities "x" - 400
+# 04. All four valid - 201; GET shows them
+# 05. PATCH csf "a==" - 400; the subscription unchanged
+#
+
+SUB='"type": "Subscription", "entities": [{"type": "Room"}], "notification": {"endpoint": {"uri": "http://localhost:9/n"}}'
+
+echo "01. csf \"providedBy==x\" (an unquoted string) - 400, nothing stored"
+echo "=================================================================="
+corCurl --url /ngsi-ld/v1/subscriptions --payload '{"id": "urn:C1", '"$SUB"', "csf": "providedBy==x"}'
+corCurl --url /ngsi-ld/v1/subscriptions/urn:C1 | head -1
+echo
+echo
+
+
+echo "02. lang 5 - 400"
+echo "================"
+corCurl --url /ngsi-ld/v1/subscriptions --payload '{'"$SUB"', "lang": 5}'
+echo
+echo
+
+
+echo "03. splitEntities \"x\" - 400"
+echo "==========================="
+corCurl --url /ngsi-ld/v1/subscriptions --payload '{'"$SUB"', "splitEntities": "x"}'
+echo
+echo
+
+
+echo "04. All four valid - 201; GET shows them"
+echo "========================================"
+corCurl --url /ngsi-ld/v1/subscriptions --payload '{"id": "urn:C2", '"$SUB"', "csf": "providedBy==\"x\"", "lang": "fr", "localOnly": true, "splitEntities": false}' | head -1
+corCurl --url /ngsi-ld/v1/subscriptions/urn:C2 | tr -d '\r' | sed -n '/^{/,$p' | python3 -c 'import sys,json; d=json.load(sys.stdin); print({k: d[k] for k in ("csf", "lang", "localOnly", "splitEntities")})'
+echo
+echo
+
+
+echo "05. PATCH csf \"a==\" - 400; the subscription unchanged"
+echo "======================================================"
+corCurl -X PATCH --url /ngsi-ld/v1/subscriptions/urn:C2 --payload '{"csf": "a=="}' | grep -E '^HTTP|"detail"'
+corCurl --url /ngsi-ld/v1/subscriptions/urn:C2 | tr -d '\r' | sed -n '/^{/,$p' | python3 -c 'import sys,json; print("csf:", json.load(sys.stdin)["csf"])'
+echo
+echo
+
+
+--EXPECT--
+01. csf "providedBy==x" (an unquoted string) - 400, nothing stored
+==================================================================
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 192
+
+{
+  "detail": "'x' is not a valid value - a string must be quoted: \"x\"",
+  "status": 400,
+  "title": "Invalid Subscription",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+HTTP/1.1 404 Not Found
+
+
+02. lang 5 - 400
+================
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 158
+
+{
+  "detail": "'lang' must be a string",
+  "status": 400,
+  "title": "Invalid Subscription",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+
+03. splitEntities "x" - 400
+===========================
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 168
+
+{
+  "detail": "'splitEntities' must be a boolean",
+  "status": 400,
+  "title": "Invalid Subscription",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+
+04. All four valid - 201; GET shows them
+========================================
+HTTP/1.1 201 Created
+{'csf': 'providedBy=="x"', 'lang': 'fr', 'localOnly': True, 'splitEntities': False}
+
+
+05. PATCH csf "a==" - 400; the subscription unchanged
+======================================================
+HTTP/1.1 400 Bad Request
+  "detail": "unfinished statement (operator with no value) in q expression",
+csf: providedBy=="x"
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop
