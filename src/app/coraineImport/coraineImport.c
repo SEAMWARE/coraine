@@ -22,6 +22,10 @@
 // API plugin, and by the import alike. Only what loading does is done (the plugin's hooks): no route is served,
 // no option of the plugin is taken.
 //
+// --bridges loads the broker's bridge plugins alike, for the notification schemes they bring: a subscription that
+// notifies over MQTT (mqtt[s]://) is refused by a broker without the MQTT bridge, and by the import alike. The bridge
+// is loaded only - no transport brought up, nothing published - and none of its options is taken.
+//
 #include <stdbool.h>                                       // bool
 #include <stdio.h>                                         // printf, fprintf
 #include <stdlib.h>                                        // exit
@@ -45,7 +49,8 @@
 #include "db/contextCache.h"                               // contextCacheReload
 #include "troe/TroeDriver.h"                               // troe
 #include "troe/troeInit.h"                                 // troeStart, troeStop
-#include "plugin/pluginLoader.h"                           // pluginStoresLoad, pluginLoadApi
+#include "plugin/pluginLoader.h"                           // pluginStoresLoad, pluginLoadApi, pluginLoadBridges
+#include "bridge/bridgeNotify.h"                           // bridgeNotifyInit
 #include "startup/startupCoreContext.h"                    // startupCoreContext
 #include "startup/startupLog.h"                            // startupLog
 #include "startup/startupArena.h"                          // startupArena
@@ -63,6 +68,7 @@
 static char* dbName      = COR_FEATURE_MONGOC ? "mongoc" : "corDB";   // as the broker's
 static char* troeName    = "none";
 static char* apiNames    = NULL;
+static char* bridgeNames = NULL;
 static char* file        = NULL;
 static char* traceLevels = NULL;
 static bool  versionOnly = false;
@@ -80,6 +86,7 @@ static CorArg kargV[] =
   { "--database",    "-db",    CorArgString, _vp &dbName,      CorArgOpt, _vp (COR_FEATURE_MONGOC ? "mongoc" : "corDB"), NULL,      NULL,      "database plugin (short name or full path) - as the broker's" },
   { "--troe",        "-troe",  CorArgString, _vp &troeName,    CorArgOpt, _vp "none",   NULL,      NULL,      "TRoE temporal-storage plugin (short name or full path; 'none': no history imported) - as the broker's" },
   { "--apiPlugins",  "-api",   CorArgString, _vp &apiNames,    CorArgOpt, _vp NULL,     NULL,      NULL,      "API plugins (comma-separated) - as the broker's: ngsiv2 for subscriptions in NGSIv2's formats" },
+  { "--bridges",     "-br",    CorArgString, _vp &bridgeNames, CorArgOpt, _vp NULL,     NULL,      NULL,      "bridge plugins (comma-separated) - as the broker's: mqtt for subscriptions that notify over MQTT" },
   { "--traceLevels", "-t",     CorArgString, _vp &traceLevels, CorArgOpt, _vp NULL,     NULL,      NULL,      "trace levels to turn on: levels and ranges, comma-separated (220-226,403) - a release build has none" },
   { "--version",     "-V",     CorArgBool,   _vp &versionOnly, CorArgOpt, _vp false,    _vp false, _vp true,  "print version and exit" },
   CORARGS_END
@@ -131,6 +138,26 @@ int main(int argC, char* argV[])
       fprintf(stderr, "%s\n", errBuf);
       startupError = true;
     }
+  }
+
+  //
+  // The bridges - loaded only: the notification schemes they bring (mqtt, mqtts), not their transports nor options
+  //
+  char* bridgePeek = corArgsPeek(argC, argV, kargV, "--bridges");
+  if (bridgePeek == NULL)
+    bridgePeek = bridgeNames;   // CORAINE_BRIDGES
+
+  if (bridgePeek != NULL)
+  {
+    char errBuf[1024];
+
+    if (pluginLoadBridges(bridgePeek, errBuf, sizeof(errBuf)) != 0)
+    {
+      fprintf(stderr, "%s\n", errBuf);
+      startupError = true;
+    }
+    else
+      bridgeNotifyInit(false);
   }
 
   CorArgsStatus ks = corArgsParse(argC, argV);

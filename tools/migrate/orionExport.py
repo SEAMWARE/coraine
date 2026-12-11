@@ -492,9 +492,9 @@ def idMap(db, ex):
 # Fiware-ServicePath. The names are the export's: renamed (--rename), expanded with the @context.
 #
 # A subscription that cannot notify as it did is not migrated, and each reason is said (stderr, and the scan):
-# NGSIv1 notifications, a JEXL expression, exceptAttrs (blacklist), a metadata list, oneshot, Kafka, MQTT (NGSIv2
-# publishes the notification alone, NGSI-LD the TS 104 243 envelope), contextReferences, JEXL in a custom template's
-# macros, a name with no NGSI-LD name, a q the translation refuses.
+# NGSIv1 notifications, a JEXL expression, a metadata list, oneshot, Kafka, MQTT retain or mqttCustom, contextReferences,
+# JEXL in a custom template's macros, a name with no NGSI-LD name, a q the translation refuses. An MQTT subscription
+# is migrated (mqttEndpoint): it publishes in NGSIv2's format, the body alone, as Orion does.
 #
 # NGSIv2 registrations are never migrated: their providers speak NGSIv2/v1, NGSI-LD forwarding cannot reach them;
 # NGSI-LD registrations replace them.
@@ -630,15 +630,41 @@ class SubExport:
             p = p[:-1] + '(' + after + ')' + opt + '$'
         return p
 
+    #
+    # mqttEndpoint - an NGSIv2 MQTT notification (reference mqtt[s]://host:port, topic, qos, user, passwd) as the
+    # NGSI-LD MQTT endpoint (TS 104 243): mqtt[s]://[user[:passwd]@]host:port/<topic> - the topic as it is, a leading
+    # '/' kept - and notifierInfo MQTT-QoS, MQTT-Version mqtt3.1.1 (the version Orion publishes with). An x-ngsiv2-*
+    # format publishes the notification alone, as NGSIv2 does. Not migrated: retain (the MQTT notifier has none),
+    # mqttCustom, a user or password the URI cannot carry as it is (':', '@', '/').
+    #
+    def mqttEndpoint(self, doc, ref, why):
+        u = urllib.parse.urlsplit(ref)
+        if u.scheme not in ('mqtt', 'mqtts') or not u.netloc:
+            why.append('MQTT url %s is no mqtt[s]://host[:port]' % ref)
+            return None
+        if flag(doc, 'retain'):
+            why.append('MQTT retain - not done in the broker')
+        if flag(doc, 'custom'):
+            why.append('mqttCustom - not done in the broker')
+        auth = ''
+        user, passwd = doc.get('user'), doc.get('passwd')
+        for what, v in (('user', user), ('password', passwd)):
+            if v and any(c in v for c in ':@/'):
+                why.append("MQTT %s with ':', '@' or '/' - the endpoint URI cannot carry it" % what)
+        if user:
+            auth = user + ((':' + passwd) if passwd else '') + '@'
+        ep = {'uri': '%s://%s%s/%s' % (u.scheme, auth, u.netloc.rsplit('@', 1)[-1], doc['topic']),
+              'notifierInfo': [{'key': 'MQTT-QoS', 'value': str(int(doc.get('qos') or 0))},
+                               {'key': 'MQTT-Version', 'value': 'mqtt3.1.1'}]}
+        return ep
+
     def endpoint(self, doc, why):
         ref = doc.get('reference') or ''
         if doc.get('kafkaTopic'):
             why.append('Kafka notifications - NGSI-LD has no Kafka endpoint')
             return None
         if doc.get('topic'):
-            why.append('MQTT - NGSIv2 publishes the notification alone, an NGSI-LD MQTT notification is the TS 104 243 '
-                       'envelope (metadata + body)')
-            return None
+            return self.mqttEndpoint(doc, ref, why)
 
         if not flag(doc, 'custom'):
             ep = {'uri': ref}
@@ -695,8 +721,6 @@ class SubExport:
             why.append('a JEXL expression (jexlExpression) - not done in the broker')
         if doc.get('status') == 'oneshot':
             why.append('oneshot - not done in the broker')
-        if flag(doc, 'blacklist') and doc.get('attrs'):
-            why.append('exceptAttrs (blacklist) - not done in the broker')
         if doc.get('metadata'):
             why.append('notification.metadata %s - not done in the broker' % doc['metadata'])
 
@@ -752,7 +776,9 @@ class SubExport:
 
         notification = {'format': 'x-ngsiv2-' + (fmt if fmt in V2_FORMATS else 'normalized')}
         attrs = [self.name('attribute name', dotted(a), why) for a in doc.get('attrs') or [] if isinstance(a, str)]
-        if attrs and not flag(doc, 'blacklist'):
+        if attrs and flag(doc, 'blacklist'):
+            notification['omit'] = attrs                   # exceptAttrs: every attribute but these
+        elif attrs:
             notification['attributes'] = attrs
         if flag(doc, 'onlyChanged'):
             notification['x-ngsiv2-onlyChangedAttrs'] = True

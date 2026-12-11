@@ -85,6 +85,7 @@ same stores. The importer and a broker never share a store: the import runs befo
    | `--database` | the DB plugin, and that plugin's own options (`--dbHost`, `--dbDir`, ...) - as the broker's | the broker's |
    | `--troe` | the TRoE plugin (`none`: no history imported), and its own options - as the broker's | `none` |
    | `--apiPlugins` | API plugins to load, comma-separated - as the broker's. `ngsiv2` for a stream with subscriptions that notify in NGSIv2's formats (what the [Orion reader](#subscriptions) writes): the broker refuses such a subscription without the NGSIv2 API plugin, and so does the import. Only loaded: their routes are not served, their options not taken; a plugin that needs the broker itself (`admin`) does not load | none |
+   | `--bridges` | bridge plugins to load, comma-separated - as the broker's. `mqtt` for a stream with subscriptions that notify over MQTT (`mqtt[s]://`): the broker refuses such a subscription without the MQTT bridge, and so does the import. Only loaded: no transport is brought up, nothing published, their options not taken | none |
    | `--traceLevels` | trace levels (a debug build) | none |
 
    ```console
@@ -318,8 +319,8 @@ tools/migrate/orionExport.py --mongo mongodb://orion-mongo:27017 --scan --contex
 tools/migrate/orionExport.py --mongo mongodb://orion-mongo:27017 --context ctx.jsonld --rename rename.json \
                              --relationships refRoom,refBuilding --idRule 'urn:ngsi-ld:{type}:{id}' \
                              --contextUrl https://example.org/ctx.jsonld --out stream.ndjson
-coraine-import --database mongoc --dbHost mongo --apiPlugins ngsiv2 --file stream.ndjson
-coraine --database mongoc --dbHost mongo --apiPlugins ngsiv2 --defaultUserContext https://example.org/ctx.jsonld
+coraine-import --database mongoc --dbHost mongo --apiPlugins ngsiv2 --bridges mqtt --file stream.ndjson
+coraine --database mongoc --dbHost mongo --apiPlugins ngsiv2 --bridges mqtt --defaultUserContext https://example.org/ctx.jsonld
 ```
 
 | Option | Meaning | Default |
@@ -431,7 +432,8 @@ an application's own (`Temperature`), `Text` on a null value, `geo:point` - beco
 
 Each subscription of `csubs` becomes an NGSI-LD Subscription that notifies as it did: in NGSIv2's formats, with the
 NGSIv2 API plugin's extensions (corNgsiV2's README, "Notifications in NGSIv2's formats"). They are written after the
-entities, so nothing of the import notifies. Importing them needs the plugin: `coraine-import --apiPlugins ngsiv2`.
+entities, so nothing of the import notifies. Importing them needs the plugin: `coraine-import --apiPlugins ngsiv2`;
+the MQTT ones need the MQTT bridge too (`--bridges mqtt`), on the importer and on the broker.
 
 | Orion (`csubs`) | NGSI-LD |
 |---|---|
@@ -452,10 +454,12 @@ entities, so nothing of the import notifies. Importing them needs the plugin: `c
 | `status` `inactive` | `isActive` false |
 | `maxFailsLimit` | `x-ngsiv2-maxFailsLimit` |
 | `format` | `notification.format` `x-ngsiv2-<format>` |
-| `attrs` | `notification.attributes`, expanded |
+| `attrs` | `notification.attributes`, expanded; with `blacklist` (`exceptAttrs`): `notification.omit` - every attribute but these |
 | `onlyChanged` | `notification.x-ngsiv2-onlyChangedAttrs` |
 | `covered` (with `attrs`) | `notification.x-ngsiv2-covered` |
 | `reference` | `notification.endpoint.uri` |
+| MQTT: `reference` (`mqtt[s]://host:port`), `topic`, `user`, `passwd` | `notification.endpoint.uri` `mqtt[s]://[user[:passwd]@]host:port/<topic>` - the topic as it is, a leading `/` kept (`/rooms/temp`: `mqtt://host:1883//rooms/temp`). Published as NGSIv2 publishes: the notification alone, no TS 104 243 envelope |
+| MQTT: `qos` | `notification.endpoint.notifierInfo` `MQTT-QoS`; and `MQTT-Version` `mqtt3.1.1`, the version Orion publishes with |
 | `timeout` | `notification.endpoint.timeout`; custom: `x-ngsiv2-httpCustom.timeout` |
 | `custom`: `headers`, `qs`, `method`, `payload`, `json`, `ngsi` | `notification.endpoint.x-ngsiv2-httpCustom`, as they are (`ngsi`'s `md`: `metadata`); a `reference` with macros is its `url`, the endpoint's `uri` its scheme and host |
 | `count` | `notification.timesSent` |
@@ -468,9 +472,10 @@ counts from 0 after a restart too), `statusLastChange`.
 
 - notifies NGSIv1 (`format` `JSON`, `legacy` or none)
 - has a JEXL expression (`jexlExpression`), or JEXL in a custom template's macros (`${temperature * 2}`)
-- has `exceptAttrs` (`blacklist`), a `metadata` list, or is `oneshot`
-- notifies over Kafka, or over MQTT (NGSIv2 publishes the notification alone; an NGSI-LD MQTT notification is the
-  TS 104 243 envelope, metadata + body), or has `contextReferences`
+- has a `metadata` list, or is `oneshot`
+- notifies over Kafka, or has `contextReferences`
+- notifies over MQTT with `retain` (the MQTT notifier has none), with a custom notification (`mqttCustom`), or with a
+  `user` or `passwd` that holds `:`, `@` or `/` (the endpoint URI carries them as they are)
 - names an entity type, attribute or metadata that has no NGSI-LD name and is not renamed, or no long name
 - has a `q` or `mq` NGSI-LD's q cannot say (a value with a double quote; a quoted, dotted attribute name), or a
   geo-query NGSI-LD's cannot
