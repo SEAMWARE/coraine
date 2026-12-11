@@ -1,0 +1,306 @@
+#
+# FILE            distsub_split_entities_patch.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# PATCH of a distributed subscription and splitEntities (TS 104-175 § 5.2.12, § 10.5.x): what a subordinate
+# carries depends on it - with split entities no q, geoQ, scopeQ, notification attributes/pick/omit, and
+# notified normalized with sysAttrs. A PATCH cannot take a member away from a subordinate, so a PATCH that
+# changes splitEntities deletes each subordinate and creates it again. A PATCH of the q of a split subscription
+# sends the subordinates nothing - they have no q.
+#
+# REQUIRE_FEATURE: REGISTRATIONS SUBSCRIPTIONS
+#
+--NAME--
+DistSub - split entities: a PATCH of splitEntities recreates the subordinates, a PATCH of q alone skips them
+
+--TAGS--
+distops subscription distsub split patch
+
+--INIT--
+corDbDrop
+corDbDrop -role CP1
+coraineStart -dist
+coraineStart -role CP1 -dist
+
+--RUN--
+
+#
+# 01. Register CP1 on CB (Room, with create/update/deleteSubscription)
+# 02. Create S1 on CB - no splitEntities (the default here: not split), with q and notification attributes
+# 03. GET the subordinate on CP1 - q and attributes as given
+# 04. PATCH S1 splitEntities true
+# 05. GET the subordinates on CP1 - a new one (urn:S1:2), no q, no attributes, normalized + sysAttrs
+# 06. PATCH S1 q only
+# 07. GET the subordinates on CP1 - urn:S1:2 untouched
+# 08. PATCH S1 splitEntities false
+# 09. GET the subordinates on CP1 - a new one (urn:S1:3) with the new q and the attributes
+#
+
+echo "01. Register CP1 on CB"
+echo "======================"
+payload='{
+  "id": "urn:CSR:CP1",
+  "type": "ContextSourceRegistration",
+  "endpoint": "http://localhost:'$CP1_PORT'",
+  "mode": "inclusive",
+  "operations": ["retrieveEntity", "queryEntity", "createSubscription", "updateSubscription", "deleteSubscription"],
+  "information": [ { "entities": [ { "type": "Room" } ] } ]
+}'
+corCurl --url /ngsi-ld/v1/csourceRegistrations --payload "$payload"
+echo
+echo
+
+
+echo "02. Create S1 on CB - no splitEntities, with q and notification attributes"
+echo "=========================================================================="
+corCurl --url /ngsi-ld/v1/subscriptions --payload '{"id":"urn:S1","type":"Subscription","entities":[{"type":"Room"}],"q":"temperature>20","notification":{"attributes":["temperature"],"endpoint":{"uri":"http://localhost:7711/s1"}}}'
+echo
+echo
+
+
+echo "03. GET the subordinate on CP1 - q and attributes as given"
+echo "=========================================================="
+corCurl --port $CP1_PORT --url /ngsi-ld/v1/subscriptions
+echo
+echo
+
+
+echo "04. PATCH S1 splitEntities true"
+echo "==============================="
+corCurl --url /ngsi-ld/v1/subscriptions/urn:S1 -X PATCH --payload '{"splitEntities":true}'
+echo
+echo
+
+
+echo "05. GET the subordinates on CP1 - a new one, no q, no attributes, normalized + sysAttrs"
+echo "======================================================================================"
+corCurl --port $CP1_PORT --url /ngsi-ld/v1/subscriptions
+echo
+echo
+
+
+echo "06. PATCH S1 q only"
+echo "==================="
+corCurl --url /ngsi-ld/v1/subscriptions/urn:S1 -X PATCH --payload '{"q":"temperature>30"}'
+echo
+echo
+
+
+echo "07. GET the subordinates on CP1 - urn:S1:2 untouched"
+echo "===================================================="
+corCurl --port $CP1_PORT --url /ngsi-ld/v1/subscriptions
+echo
+echo
+
+
+echo "08. PATCH S1 splitEntities false"
+echo "================================"
+corCurl --url /ngsi-ld/v1/subscriptions/urn:S1 -X PATCH --payload '{"splitEntities":false}'
+echo
+echo
+
+
+echo "09. GET the subordinates on CP1 - a new one with the new q and the attributes"
+echo "============================================================================="
+corCurl --port $CP1_PORT --url /ngsi-ld/v1/subscriptions
+echo
+
+--EXPECT--
+01. Register CP1 on CB
+======================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/csourceRegistrations/urn:CSR:CP1
+Content-Length: 0
+
+
+
+
+02. Create S1 on CB - no splitEntities, with q and notification attributes
+==========================================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/subscriptions/urn:S1
+Content-Length: 0
+
+
+
+
+03. GET the subordinate on CP1 - q and attributes as given
+==========================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 536
+
+[
+  {
+    "entities": [
+      {
+        "type": "Room"
+      }
+    ],
+    "id": "urn:S1:1",
+    "jsonldContext": "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld",
+    "notification": {
+      "attributes": [
+        "temperature"
+      ],
+      "endpoint": {
+        "uri": "http://localhost:1026/ngsi-ld/ex/v1/notifications/urn:S1"
+      }
+    },
+    "notificationTrigger": [
+      "attributeCreated",
+      "attributeUpdated"
+    ],
+    "q": "temperature>20",
+    "status": "active",
+    "type": "Subscription"
+  }
+]
+
+
+
+04. PATCH S1 splitEntities true
+===============================
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+
+
+05. GET the subordinates on CP1 - a new one, no q, no attributes, normalized + sysAttrs
+======================================================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 537
+
+[
+  {
+    "entities": [
+      {
+        "type": "Room"
+      }
+    ],
+    "id": "urn:S1:2",
+    "jsonldContext": "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld",
+    "notification": {
+      "endpoint": {
+        "uri": "http://localhost:1026/ngsi-ld/ex/v1/notifications/urn:S1"
+      },
+      "format": "normalized",
+      "sysAttrs": true
+    },
+    "notificationTrigger": [
+      "attributeCreated",
+      "attributeUpdated"
+    ],
+    "splitEntities": true,
+    "status": "active",
+    "type": "Subscription"
+  }
+]
+
+
+
+06. PATCH S1 q only
+===================
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+
+
+07. GET the subordinates on CP1 - urn:S1:2 untouched
+====================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 537
+
+[
+  {
+    "entities": [
+      {
+        "type": "Room"
+      }
+    ],
+    "id": "urn:S1:2",
+    "jsonldContext": "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld",
+    "notification": {
+      "endpoint": {
+        "uri": "http://localhost:1026/ngsi-ld/ex/v1/notifications/urn:S1"
+      },
+      "format": "normalized",
+      "sysAttrs": true
+    },
+    "notificationTrigger": [
+      "attributeCreated",
+      "attributeUpdated"
+    ],
+    "splitEntities": true,
+    "status": "active",
+    "type": "Subscription"
+  }
+]
+
+
+
+08. PATCH S1 splitEntities false
+================================
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+
+
+09. GET the subordinates on CP1 - a new one with the new q and the attributes
+=============================================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 564
+
+[
+  {
+    "entities": [
+      {
+        "type": "Room"
+      }
+    ],
+    "id": "urn:S1:3",
+    "jsonldContext": "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld",
+    "notification": {
+      "attributes": [
+        "temperature"
+      ],
+      "endpoint": {
+        "uri": "http://localhost:1026/ngsi-ld/ex/v1/notifications/urn:S1"
+      }
+    },
+    "notificationTrigger": [
+      "attributeCreated",
+      "attributeUpdated"
+    ],
+    "q": "temperature>30",
+    "splitEntities": false,
+    "status": "active",
+    "type": "Subscription"
+  }
+]
+
+
+--TEARDOWN--
+coraineStop
+coraineStop -role CP1
+corDbDrop
+corDbDrop -role CP1

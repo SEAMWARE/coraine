@@ -83,6 +83,7 @@
 #include "auth/auth.h"                               // authEntityArrayFilter, authEntityTreeAllowed, authEntityWanted, authEntityDeny
 #endif
 #include "serviceRoutines/entityMapBuild.h"          // entityMapHeader, entityMapFill
+#include "serviceRoutines/getEntity.h"               // apiAttrToStorageWrap
 #include "serviceRoutines/getEntities.h"             // Own interface, GET_ENTITIES_PARAM_PAGE
 
 
@@ -503,43 +504,6 @@ static const char* intersectAndPick(char** exportV, char** wanted, CorAlloc* kaP
 
 // -----------------------------------------------------------------------------
 //
-// apiAttrToStorageWrap - wrap upstream API-format entity into storage format
-//
-// Wraps each attribute: "speed": {type,value} → "speed": {"@none": {type,value}}
-//
-static void apiAttrToStorageWrap(CorNode* entityP)
-{
-  if (entityP == NULL || entityP->type != CorObject)
-    return;
-
-  CorNode* curP = entityP->value.head;
-  while (curP != NULL)
-  {
-    CorNode* nextP = curP->next;
-
-    if (curP->name == NULL || curP->name[0] == '@' ||
-        ldTermId(curP) == CorTermId ||
-        ldTermId(curP) == CorTermType ||
-        curP->type != CorObject)
-    {
-      curP = nextP;
-      continue;
-    }
-
-    CorNode* wrapperP = corTreeObject(corRest.kallocP, curP->name);
-    corTreeChildReplace(entityP, curP, wrapperP);
-    ldNodeRename(curP, (char*) "@none");
-    curP->next = NULL;
-    corTreeChildAdd(wrapperP, curP);
-
-    curP = nextP;
-  }
-}
-
-
-
-// -----------------------------------------------------------------------------
-//
 // srcMapAdd - record that `source` contributes to `entityId`
 //
 // The srcMap is a CorObject keyed by entityId whose value is a CorArray of
@@ -662,7 +626,7 @@ static CorNode* retrieveEntityFromCSR(LdRegCacheItem* csr,
 
   corLdExpandTree(treeP, corNgsild.contextP, &corRest.kalloc);
   ldStripAtContext(treeP);
-  apiAttrToStorageWrap(treeP);
+  apiAttrToStorageWrap(treeP, corRest.kallocP);
 
   // § 4.5.5.2 — entity-level expiresAt cascades to each Attribute, with
   // attr-level values further in the future shortened to entity-level.
@@ -1939,7 +1903,7 @@ static MapSource* mapSourcesFetch(LdEntityMapEntry** sliceV, int sliceN, const c
         eP->next = NULL;
         corLdExpandTree(eP, respCtxP, &corRest.kalloc);
         ldStripAtContext(eP);
-        apiAttrToStorageWrap(eP);
+        apiAttrToStorageWrap(eP, corRest.kallocP);
         ldExpiresAtPropagate(eP, corRest.kallocP);   // § 4.5.5.2, as the retrieve of one did
         corTreeChildAdd(msP->arrayP, eP);
 
@@ -3973,7 +3937,7 @@ static bool queryEntities(PagePosition* posP)
             remoteEntity->next = NULL;
             corLdExpandTree(remoteEntity, respCtxP, &corRest.kalloc);
             ldStripAtContext(remoteEntity);
-            apiAttrToStorageWrap(remoteEntity);
+            apiAttrToStorageWrap(remoteEntity, corRest.kallocP);
 
             //
             // A POST Query of several EntitySelectors: the source was asked for their types in OR (a URL has no

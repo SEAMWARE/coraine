@@ -20,6 +20,12 @@
 //     (Authorization and the like - the Context Source never had it),
 //     its timeout, and its transport when the endpoint is not HTTP.
 //
+// A subscription with split entities (splitEntities, ldSubSplitEntities): its subordinates were given no
+// filters (ldDistSub) - each entity of the notification is assembled from the local store and every other
+// Context Source with information about it (§ 4.5.5.3), and the subscription's q, geoQ and scopeQ decide on
+// the whole entity; what matches is notified as one of the subscription's own notifications (TS 104-175
+// § 10.5.x, "If a Notification with a subscriptionId is received ...").
+//
 // Always replies 204 to the remote when the local sub exists — the
 // fact that our subscriber accepted or refused the re-dispatch is
 // not something the remote should care about. Missing parent → 404.
@@ -28,6 +34,7 @@
 #include <string.h>                                  // strlen, strcmp, strncasecmp
 #include <stdio.h>                                   // snprintf
 
+#include "corLog/corLog.h"                           // COR_W
 #include "corRest/CorRestState.h"                      // corRest
 #include "corRest/corRestClient.h"                     // CorRestClientRequest, corRestClientSend
 #include "corTree/CorNode.h"                         // CorNode
@@ -46,10 +53,142 @@
 #include "corNgsild/ldNotifyTransport.h"              // ldNotifyIsHttp, ldNotifyTransportSend
 #include "corNgsild/ldReceiverInfoHeaders.h"          // ldReceiverInfoHeadersAdd
 #include "corNgsild/ldTenantHeader.h"                 // ldTenantHeaderAdd
+#include "corNgsild/ldStripAtContext.h"              // ldStripAtContext
+#include "corNgsild/ldExpiresAtPropagate.h"          // ldExpiresAtPropagate
+#include "corNgsild/ldDistMerge.h"                   // ldDistMergeSourceInto
+#include "corNgsild/ldSubscriptionNotify.h"          // ldSubscriptionNotifyAssembled
 
+#include "db/DbDriver.h"                             // db
+#include "db/dbExpiredEntities.h"                    // dbExpiredEntityIs
 #include "db/Tenant.h"                               // Tenant
+#include "serviceRoutines/getEntity.h"               // distributedRetrieveOne, apiAttrToStorageWrap
 
 #include "serviceRoutines/postExNotification.h"      // Own interface
+
+
+
+// -----------------------------------------------------------------------------
+//
+// notifierRegId - the registration whose Context Source sent the notification: the one of the subordinate it names
+//
+static const char* notifierRegId(LdSubCacheItem* itemP, const char* remoteSubId)
+{
+  if (remoteSubId == NULL)
+    return NULL;
+
+  for (LdSubSubordinate* subP = itemP->subordinateP; subP != NULL; subP = subP->next)
+  {
+    if ((subP->remoteSubId != NULL) && (strcmp(subP->remoteSubId, remoteSubId) == 0))
+      return subP->regId;
+  }
+
+  return NULL;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// exNotificationSplit - the notification of a subscription with split entities
+//
+// Each entity of data[]: the notified part (normalized, with sysAttrs - splitReduce), the local part and the
+// parts of every other Context Source that registered it (distributedRetrieveOne, the source that notified
+// skipped), merged by § 4.5.5.3. An entity an exclusive source failed to give is left out: filtered on a
+// part of it, it could be notified for what it does not hold.
+//
+static void exNotificationSplit(LdSubCache* subCacheP, LdSubCacheItem* itemP, CorNode* bodyTree, const char* skipRegId)
+{
+  Tenant*  tenantP = (Tenant*) corNgsild.tenantP;
+  CorNode* dataP   = corTreeLookup(bodyTree, "data");
+
+  if ((dataP == NULL) || (dataP->type != CorArray))
+    return;
+
+  int entityN = 0;
+  for (CorNode* eP = dataP->value.head; eP != NULL; eP = eP->next)
+    ++entityN;
+
+  CorNode** entityV = (CorNode**) corAlloc(&corRest.kalloc, (entityN + 1) * sizeof(CorNode*));
+  int       ix      = 0;
+
+  for (CorNode* eP = dataP->value.head; eP != NULL; )
+  {
+    CorNode* nextP = eP->next;
+    CorNode* idP   = corTreeLookup(eP, "id");
+
+    eP->next = NULL;
+
+    if ((eP->type != CorObject) || (idP == NULL) || (idP->type != CorString))
+    {
+      eP = nextP;
+      continue;
+    }
+
+    ldStripAtContext(eP);
+    apiAttrToStorageWrap(eP, corRest.kallocP);
+    ldExpiresAtPropagate(eP, corRest.kallocP);
+
+    //
+    // The entity's types - the registrations of the other sources are matched by them
+    //
+    CorNode* typeP = corTreeLookup(eP, "type");
+    char**   typeV = NULL;
+
+    if ((typeP != NULL) && (typeP->type == CorString))
+    {
+      typeV    = (char**) corAlloc(&corRest.kalloc, 2 * sizeof(char*));
+      typeV[0] = typeP->value.s;
+      typeV[1] = NULL;
+    }
+    else if ((typeP != NULL) && (typeP->type == CorArray))
+    {
+      int n = 0;
+      for (CorNode* tP = typeP->value.head; tP != NULL; tP = tP->next)
+        ++n;
+
+      typeV = (char**) corAlloc(&corRest.kalloc, (n + 1) * sizeof(char*));
+      n     = 0;
+      for (CorNode* tP = typeP->value.head; tP != NULL; tP = tP->next)
+      {
+        if (tP->type == CorString)
+          typeV[n++] = tP->value.s;
+      }
+      typeV[n] = NULL;
+    }
+
+    bool            matched = false;
+    DistRetrieveErr err;
+    CorNode*        wholeP  = distributedRetrieveOne(idP->value.s, typeV, NULL, tenantP, true, &matched, &err, NULL, skipRegId);
+
+    if (err.status != 0)
+    {
+      COR_W("subscription '%s' (split entities): entity '%s' left out of a notification - registration '%s' did not give its part (%d)",
+            itemP->subId, idP->value.s, (err.regId != NULL) ? err.regId : "?", err.status);
+      eP = nextP;
+      continue;
+    }
+
+    if (matched == false)                         // no registration but the notifier's: the local part only
+    {
+      wholeP = NULL;
+      db.entityRetrieve(tenantP, idP->value.s, &wholeP);
+
+      if ((wholeP != NULL) && dbExpiredEntityIs(tenantP, wholeP, NULL))
+        wholeP = NULL;
+    }
+
+    if (wholeP == NULL)
+      wholeP = eP;
+    else
+      ldDistMergeSourceInto(wholeP, eP, corRest.requestStartTime, corRest.kallocP, false);
+
+    entityV[ix++] = wholeP;
+    eP            = nextP;
+  }
+
+  if (ix > 0)
+    ldSubscriptionNotifyAssembled(subCacheP, itemP, entityV, ix);
+}
 
 
 
@@ -60,7 +199,7 @@
 // itemP is pinned by the caller for the whole call - this POSTs to the subscriber and writes the
 // item's counters, all with no cache lock held.
 //
-static bool exNotificationForward(LdSubCacheItem* itemP, const char* parentSubId)
+static bool exNotificationForward(LdSubCache* subCacheP, LdSubCacheItem* itemP, const char* parentSubId)
 {
   //
   // Body is parsed by the framework. parseHook left it in the same
@@ -80,9 +219,14 @@ static bool exNotificationForward(LdSubCacheItem* itemP, const char* parentSubId
   // Rewrite subscriptionId from derived to parent. Notifications without
   // the field are still re-dispatched (best-effort).
   //
-  CorNode* subIdP = corTreeLookup(bodyTree, "subscriptionId");
+  CorNode*    subIdP      = corTreeLookup(bodyTree, "subscriptionId");
+  const char* remoteSubId = NULL;
+
   if (subIdP != NULL && subIdP->type == CorString)
+  {
+    remoteSubId     = subIdP->value.s;
     subIdP->value.s = (char*) parentSubId;
+  }
 
   //
   // Drop the subscriber forward when the parent is paused / expired.
@@ -91,6 +235,13 @@ static bool exNotificationForward(LdSubCacheItem* itemP, const char* parentSubId
   bool isActive = (itemP->status == LdSubStatusActive);
   if (!isActive || itemP->endpointUri == NULL)
   {
+    corRest.out.httpStatusCode = 204;
+    return true;
+  }
+
+  if (itemP->splitEntities == true)
+  {
+    exNotificationSplit(subCacheP, itemP, bodyTree, notifierRegId(itemP, remoteSubId));
     corRest.out.httpStatusCode = 204;
     return true;
   }
@@ -235,7 +386,7 @@ bool postExNotification(void)
     return true;
   }
 
-  bool r = exNotificationForward(itemP, parentSubId);
+  bool r = exNotificationForward(subCacheP, itemP, parentSubId);
 
   ldSubCacheItemUnpin(itemP);
   return r;

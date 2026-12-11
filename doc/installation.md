@@ -596,6 +596,7 @@ the ones most deployments set.
 | `--entityMapMemory` | 64 | memory all EntityMaps may hold together, MiB (0 = no cap, and no automatic EntityMaps) - see [EntityMaps](#entitymaps) |
 | `--distributed` / `-dist` | off | forward operations to registered Context Sources |
 | `--noSplitEntities` | off | each entity lives wholly at one source |
+| `--subSplitEntities` / `-sse` | off | a Subscription without `splitEntities` has split entities: its Context Sources get no filters, and each entity they notify is assembled from every source before the filters - see [options](options.md#--subsplitentities) |
 | `--orderDistributed` / `-od` | off | accept `orderBy` without `local=true` and order the merged local and Context Source matches - see [Ordering and the local scope](#ordering-and-the-local-scope) |
 | `--httpEndpoint` / `-he` | auto | externally reachable base URL |
 | `--csourceAlias` | endpoint authority | alias used in `Via` loop detection |

@@ -1,0 +1,397 @@
+#
+# FILE            distsub_split_entities.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# Subscriptions with split entities (TS 104-175 § 5.2.12 splitEntities, § 10.5.x): an entity is held in parts -
+# temperature on CP1, humidity on CP2, floor in CB's own store. Three subscriptions on CB, all with
+# q=temperature>20;humidity<50;floor==3:
+#
+#   S1 - no splitEntities: the deployment's default, which CB's --subSplitEntities sets to true
+#   S2 - splitEntities false: its subordinates carry the q - CP2 holds no temperature and never matches
+#   S3 - splitEntities true, notification.attributes [temperature, humidity]
+#
+# A subordinate of a split subscription carries no q (nor geoQ, scopeQ, notification attributes/pick/omit),
+# and notifies normalized with sysAttrs. When CP2 notifies CB, CB assembles the entity from its own store and
+# CP1 (not CP2 again), applies the q to the whole entity and notifies S1 and S3 - S3 with its attributes only.
+# A change that leaves the assembled entity outside the q notifies nobody.
+#
+# REQUIRE_FEATURE: REGISTRATIONS SUBSCRIPTIONS
+#
+--NAME--
+DistSub - split entities: subordinates without filters, the entity assembled before the q
+
+--TAGS--
+distops subscription distsub notification split
+
+--INIT--
+corDbDrop
+corDbDrop -role CP1
+corDbDrop -role CP2
+ftClientStart --port 7711 --status 201
+ftClientStart --port 7712 --status 201
+ftClientStart --port 7713 --status 201
+coraineStart -dist --subSplitEntities
+coraineStart -role CP1 -dist
+coraineStart -role CP2 -dist
+
+--RUN--
+
+#
+# 01. The entity in three parts: temperature on CP1, humidity (60 - outside the q) on CP2, floor on CB
+# 02. Register CP1 and CP2 on CB (Room, inclusive, with createSubscription)
+# 03. Create S1 (no splitEntities), S2 (false) and S3 (true, attributes) on CB
+# 04. GET the subordinates on CP2: S1's and S3's without q, normalized + sysAttrs; S2's as it was
+# 05. PATCH humidity to 40 on CP2 - the assembled entity matches the q: S1 and S3 are notified
+# 06. ftClientDump of S1, S2 and S3
+# 07. PATCH humidity to 70 on CP2 - the assembled entity does not match: nobody is notified
+# 08. Notification counts of S1, S2 and S3 (each dump above emptied its receiver) - nothing new
+#
+
+echo "01. The entity in three parts: temperature on CP1, humidity on CP2, floor on CB"
+echo "==============================================================================="
+corCurl --port $CP1_PORT --url /ngsi-ld/v1/entities --payload '{"id":"urn:R1","type":"Room","temperature":{"type":"Property","value":25}}'
+echo
+corCurl --port $CP2_PORT --url /ngsi-ld/v1/entities --payload '{"id":"urn:R1","type":"Room","humidity":{"type":"Property","value":60}}'
+echo
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:R1","type":"Room","floor":{"type":"Property","value":3}}'
+echo
+echo
+
+
+echo "02. Register CP1 and CP2 on CB"
+echo "=============================="
+for cp in 1 2
+do
+  port=$CP1_PORT
+  [ $cp == 2 ] && port=$CP2_PORT
+  payload='{
+    "id": "urn:CSR:CP'$cp'",
+    "type": "ContextSourceRegistration",
+    "endpoint": "http://localhost:'$port'",
+    "mode": "inclusive",
+    "operations": ["retrieveEntity", "queryEntity", "createSubscription", "updateSubscription", "deleteSubscription"],
+    "information": [ { "entities": [ { "type": "Room" } ] } ]
+  }'
+  corCurl --url /ngsi-ld/v1/csourceRegistrations --payload "$payload"
+  echo
+done
+echo
+
+
+echo "03. Create S1 (no splitEntities), S2 (false) and S3 (true, attributes) on CB"
+echo "============================================================================"
+corCurl --url /ngsi-ld/v1/subscriptions --payload '{"id":"urn:S1","type":"Subscription","entities":[{"type":"Room"}],"q":"temperature>20;humidity<50;floor==3","notification":{"endpoint":{"uri":"http://localhost:7711/s1"}}}'
+echo
+corCurl --url /ngsi-ld/v1/subscriptions --payload '{"id":"urn:S2","type":"Subscription","entities":[{"type":"Room"}],"q":"temperature>20;humidity<50;floor==3","splitEntities":false,"notification":{"endpoint":{"uri":"http://localhost:7712/s2"}}}'
+echo
+corCurl --url /ngsi-ld/v1/subscriptions --payload '{"id":"urn:S3","type":"Subscription","entities":[{"type":"Room"}],"q":"temperature>20;humidity<50;floor==3","splitEntities":true,"notification":{"attributes":["temperature","humidity"],"endpoint":{"uri":"http://localhost:7713/s3"}}}'
+echo
+echo
+
+
+echo "04. GET the subordinates on CP2: S1's and S3's without q, normalized + sysAttrs; S2's as it was"
+echo "============================================================================================="
+corCurl --port $CP2_PORT --url /ngsi-ld/v1/subscriptions
+echo
+echo
+
+
+echo "05. PATCH humidity to 40 on CP2 - the assembled entity matches the q: S1 and S3 are notified"
+echo "============================================================================================"
+corCurl --port $CP2_PORT --url /ngsi-ld/v1/entities/urn:R1/attrs -X PATCH --payload '{"humidity":{"type":"Property","value":40}}'
+echo
+ftClientWait 1 --port 7711
+ftClientWait 1 --port 7713
+echo
+
+
+echo "06. ftClientDump of S1, S2 and S3"
+echo "================================="
+echo "S1:"
+ftClientDump --port 7711
+echo
+echo "S2:"
+ftClientSettle
+ftClientDump --port 7712
+echo
+echo "S3:"
+ftClientDump --port 7713
+echo
+echo
+
+
+echo "07. PATCH humidity to 70 on CP2 - the assembled entity does not match: nobody is notified"
+echo "=========================================================================================="
+corCurl --port $CP2_PORT --url /ngsi-ld/v1/entities/urn:R1/attrs -X PATCH --payload '{"humidity":{"type":"Property","value":70}}'
+echo
+echo
+
+
+echo "08. Notification counts of S1, S2 and S3 - nothing new"
+echo "======================================================"
+ftClientSettle 500
+echo "S1: $(ftClientCount --port 7711)"
+echo "S2: $(ftClientCount --port 7712)"
+echo "S3: $(ftClientCount --port 7713)"
+echo
+
+--EXPECT--
+01. The entity in three parts: temperature on CP1, humidity on CP2, floor on CB
+===============================================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/entities/urn:R1
+Content-Length: 0
+
+
+
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/entities/urn:R1
+Content-Length: 0
+
+
+
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/entities/urn:R1
+Content-Length: 0
+
+
+
+
+02. Register CP1 and CP2 on CB
+==============================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/csourceRegistrations/urn:CSR:CP1
+Content-Length: 0
+
+
+
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/csourceRegistrations/urn:CSR:CP2
+Content-Length: 0
+
+
+
+
+03. Create S1 (no splitEntities), S2 (false) and S3 (true, attributes) on CB
+============================================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/subscriptions/urn:S1
+Content-Length: 0
+
+
+
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/subscriptions/urn:S2
+Content-Length: 0
+
+
+
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/subscriptions/urn:S3
+Content-Length: 0
+
+
+
+
+04. GET the subordinates on CP2: S1's and S3's without q, normalized + sysAttrs; S2's as it was
+=============================================================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 1573
+
+[
+  {
+    "entities": [
+      {
+        "type": "Room"
+      }
+    ],
+    "id": "urn:S1:2",
+    "jsonldContext": "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld",
+    "notification": {
+      "endpoint": {
+        "uri": "http://localhost:1026/ngsi-ld/ex/v1/notifications/urn:S1"
+      },
+      "format": "normalized",
+      "sysAttrs": true
+    },
+    "notificationTrigger": [
+      "attributeCreated",
+      "attributeUpdated"
+    ],
+    "status": "active",
+    "type": "Subscription"
+  },
+  {
+    "entities": [
+      {
+        "type": "Room"
+      }
+    ],
+    "id": "urn:S2:2",
+    "jsonldContext": "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld",
+    "notification": {
+      "endpoint": {
+        "uri": "http://localhost:1026/ngsi-ld/ex/v1/notifications/urn:S2"
+      }
+    },
+    "notificationTrigger": [
+      "attributeCreated",
+      "attributeUpdated"
+    ],
+    "q": "temperature>20;humidity<50;floor==3",
+    "splitEntities": false,
+    "status": "active",
+    "type": "Subscription"
+  },
+  {
+    "entities": [
+      {
+        "type": "Room"
+      }
+    ],
+    "id": "urn:S3:2",
+    "jsonldContext": "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld",
+    "notification": {
+      "endpoint": {
+        "uri": "http://localhost:1026/ngsi-ld/ex/v1/notifications/urn:S3"
+      },
+      "format": "normalized",
+      "sysAttrs": true
+    },
+    "notificationTrigger": [
+      "attributeCreated",
+      "attributeUpdated"
+    ],
+    "splitEntities": true,
+    "status": "active",
+    "type": "Subscription"
+  }
+]
+
+
+
+05. PATCH humidity to 40 on CP2 - the assembled entity matches the q: S1 and S3 are notified
+============================================================================================
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+
+
+06. ftClientDump of S1, S2 and S3
+=================================
+S1:
+[
+  {
+    "body": {
+      "data": [
+        {
+          "floor": {
+            "type": "Property",
+            "value": 3
+          },
+          "humidity": {
+            "type": "Property",
+            "value": 40
+          },
+          "id": "urn:R1",
+          "temperature": {
+            "type": "Property",
+            "value": 25
+          },
+          "type": "Room"
+        }
+      ],
+      "id": "REGEX(urn:ngsi-ld:Notification:.*)",
+      "notifiedAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "subscriptionId": "urn:S1",
+      "type": "Notification"
+    },
+    "headers": {
+      "Content-Length": "REGEX(\d+)",
+      "Content-Type": "application/json",
+      "Host": "localhost:7711",
+      "Link": "<https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel=\"http://www.w3.org/ns/json-ld#context\"; type=\"application/ld+json\"",
+      "User-Agent": "REGEX(Coraine/.*)"
+    },
+    "url": "/s1",
+    "verb": "POST"
+  }
+]
+
+S2:
+[]
+S3:
+[
+  {
+    "body": {
+      "data": [
+        {
+          "humidity": {
+            "type": "Property",
+            "value": 40
+          },
+          "id": "urn:R1",
+          "temperature": {
+            "type": "Property",
+            "value": 25
+          },
+          "type": "Room"
+        }
+      ],
+      "id": "REGEX(urn:ngsi-ld:Notification:.*)",
+      "notifiedAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "subscriptionId": "urn:S3",
+      "type": "Notification"
+    },
+    "headers": {
+      "Content-Length": "REGEX(\d+)",
+      "Content-Type": "application/json",
+      "Host": "localhost:7713",
+      "Link": "<https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel=\"http://www.w3.org/ns/json-ld#context\"; type=\"application/ld+json\"",
+      "User-Agent": "REGEX(Coraine/.*)"
+    },
+    "url": "/s3",
+    "verb": "POST"
+  }
+]
+
+
+07. PATCH humidity to 70 on CP2 - the assembled entity does not match: nobody is notified
+==========================================================================================
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+
+
+08. Notification counts of S1, S2 and S3 - nothing new
+======================================================
+S1: 0
+S2: 0
+S3: 0
+
+--TEARDOWN--
+coraineStop
+coraineStop -role CP1
+coraineStop -role CP2
+ftClientStop --port 7711
+ftClientStop --port 7712
+ftClientStop --port 7713
+corDbDrop
+corDbDrop -role CP1
+corDbDrop -role CP2
