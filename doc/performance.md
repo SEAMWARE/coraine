@@ -1182,11 +1182,13 @@ coraine over cor://, the same requests:
 - **By id**, 16 connections: coraine-mongo 5.0 times orion-nomutex, coraine-corDB 16.8 times; over cor:// 1.6 times
   their HTTP rate. With its default mutex Orion answers one request at a time: 16 connections add latency, not rate.
 - **`q` on MongoDB**, 16 connections: coraine-mongo answers fewer than orion-nomutex. MongoDB is where the time goes
-  for both - the 1 000 documents of the type are read for the 10 that match - and coraine's query costs MongoDB more:
-  it asks for the entities in creation order (`{createdAt: 1, _id: 1}`, through the index `{type, createdAt, _id}`, [the
-  default order](#the-default-order-and-its-index-on-mongoc)), Orion for none (a collection scan). MongoDB's own time,
-  the query alone, 200 times: 0.97 ms with the order, 0.55 ms without. 2 439 × 0.97 ms and 4 464 × 0.55 ms are both
-  ~2.4 cores of MongoDB. coraine's documents are the smaller ones (508 bytes, Orion's 804).
+  for both - the 1 000 documents of the type are read for the 10 that match - and both ask for the page in creation
+  order, Orion `{creDate: 1}`, coraine `{createdAt: 1, _id: 1}` ([the default order](#the-default-order-and-its-index-on-mongoc)).
+  Orion has no index for it: a collection scan, the matches sorted in memory. coraine has `{type, createdAt, _id}`:
+  MongoDB walks it in order and fetches each document. MongoDB's own time, the query alone, 200 times: 0.97 ms
+  through the index, 0.55 ms by a collection scan. 2 439 × 0.97 ms and 4 464 × 0.55 ms are both ~2.4 cores of
+  MongoDB. The page of `type` is the other way round: through the index coraine reads the 20 entities of the page,
+  Orion all 1 000, sorted in memory. coraine's documents are the smaller ones (508 bytes, Orion's 804).
 - **The memory** of each broker at the end of the run (`docker stats`): orion 12 MiB, orion-nomutex 13 MiB,
   coraine-mongo 27 MiB, coraine-corDB 10 MiB.
 
