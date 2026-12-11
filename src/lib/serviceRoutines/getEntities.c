@@ -3114,6 +3114,26 @@ static bool queryEntities(PagePosition* posP)
   bool splitModeSetting = corNgsild.splitEntitiesSet ? corNgsild.splitEntitiesVal : ldSplitEntities;
 
   //
+  // Whether the response can show a createdAt / modifiedAt below the entity, or anything here reads one: if
+  // neither, the store need not put back the times it keeps in a form of its own (DbQueryFilter.noAttrTimes) - the
+  // render strips them (ldStripSysAttrs). Not with ?sysAttrs, an order the broker sorts by, a linked q or a join
+  // (evaluated here, after the store), and not with Context Sources to merge (ldDistMerge compares the instances'
+  // modifiedAt): the tenant has no registration NOW - and the query is then answered as one that came before any
+  // registration, the distributed part skipped below, so a registration created meanwhile cannot meet a copy
+  // without its times.
+  //
+  Tenant* qTenantP   = (Tenant*) corNgsild.tenantP;
+  bool    noRegs     = (qTenantP == NULL) || (qTenantP->regCacheP == NULL) || (((LdRegCache*) qTenantP->regCacheP)->itemList == NULL);
+  bool    noDistPart = (corNgsild.local == true) || noRegs;
+
+  filter.noAttrTimes = (corNgsild.sysAttrs == false)                                                           &&
+                       (corNgsild.format != LdFormatTemporalValues) && (corNgsild.format != LdFormatAggregatedValues) &&
+                       (brokerPaginates == false)                                                              &&
+                       ((corNgsild.qExpr == NULL) || (corNgsild.qExpr->linkedDepth == 0))                     &&
+                       (corNgsild.join == NULL)                                                                &&
+                       (noDistPart == true);
+
+  //
   // Query the local database (full filters for now — re-queried without
   // filters if split mode activates below)
   //
@@ -3332,7 +3352,7 @@ static bool queryEntities(PagePosition* posP)
   // Split mode:    forward without filters, merge all attrs per entity,
   //                then apply filters post-assembly
   //
-  if (corNgsild.local == false)
+  if ((corNgsild.local == false) && (filter.noAttrTimes == false))   // noAttrTimes: no registration when the store was asked
   {
     Tenant*           tP    = (Tenant*) corNgsild.tenantP;
     LdRegCacheItem**  matchV = NULL;
