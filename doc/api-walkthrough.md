@@ -153,6 +153,29 @@ As for a query (§ 5.3.3.2), the geometry is taken before `pick`, `omit` and `at
 that leaves the GeoProperty out still has it as the `geometry` - the GeoProperty is in `properties` only
 when the projection keeps it. The same holds for `location` without a `geometryProperty`.
 
+`"oneshot": true` - an extension, NGSIv2's `status` `"oneshot"` - asks for the next notification only: the first one
+pauses the subscription (`isActive` false, `status` `"paused"`), stored, and a PATCH of `isActive` true asks for one
+more. Of matching updates at the same time, one notifies. The notification is the one whether it is delivered or not
+(a failed one shows in `timesFailed` and `lastFailure`):
+
+```sh
+curl -X POST http://localhost:1026/ngsi-ld/v1/subscriptions \
+  -H 'Content-Type: application/json' \
+  -d '{
+        "id": "urn:ngsi-ld:Subscription:Next",
+        "type": "Subscription",
+        "entities": [ { "type": "Vehicle" } ],
+        "oneshot": true,
+        "notification": { "endpoint": { "uri": "http://localhost:9977/notify" } }
+      }'
+
+# notified - arm it again
+curl -X PATCH http://localhost:1026/ngsi-ld/v1/subscriptions/urn:ngsi-ld:Subscription:Next \
+  -H 'Content-Type: application/json' -d '{ "isActive": true }'
+```
+
+Refused (400): anything but a boolean; `true` with `timeInterval`; on a Context Source subscription.
+
 ## 6. Delete
 
 ```sh

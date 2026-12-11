@@ -87,10 +87,10 @@ d.csubs.insertMany([
     entities: [ { id: '.*', type: '', isPattern: true } ], attrs: [ 'temperature', 'humidity' ], conditions: [],
     expression: { q: 'dateModified>2024-01-01', georel: 'coveredBy', geometry: 'box', coords: '41,-2;40,-4' },
     format: 'simplifiedKeyValues', status: 'active', altTypes: [ 'entityUpdate', 'entityCreate' ], covered: true },
-  // exceptAttrs (blacklist): NGSI-LD's notification.omit - every attribute but these
+  // exceptAttrs (blacklist): NGSI-LD's notification.omit - every attribute but these; oneshot: notifies once, then paused
   { _id: ObjectId('65a1b2c3d4e5f6a7b8c9d0e5'), servicePath: '/#', expiration: NEVER, reference: 'http://localhost:19833/except',
     entities: [ { id: 'Room1', type: 'Room', isPattern: false } ], attrs: [ 'layout', 'tags', 'area', 'location', 'refBuilding' ],
-    blacklist: true, conditions: [ 'temperature' ], format: 'keyValues', status: 'active' },
+    blacklist: true, conditions: [ 'temperature' ], format: 'keyValues', status: 'oneshot' },
   // MQTT: the topic (a leading '/'), QoS 1, a user and password - published as NGSIv2 publishes, the body alone
   { _id: ObjectId('65a1b2c3d4e5f6a7b8c9d0e6'), servicePath: '/#', expiration: NEVER, reference: 'mqtt://localhost:11892',
     topic: '/rooms/temp', qos: 1, retain: false, user: 'iot', passwd: 'pw1', entities: [ { id: 'Room1', type: 'Room', isPattern: false } ],
@@ -110,15 +110,13 @@ d.entities.insertOne(entity('urn:ngsi-ld:Room:R9', 'Room', '/', { temperature: a
 d = db.getSiblingDB('migtestv2-t3');
 d.dropDatabase();
 d.csubs.insertMany([
-  // a JEXL filter, a metadata list, oneshot, NGSIv1, Kafka, JEXL in a macro, MQTT retain, a name with no
+  // a JEXL filter, a metadata list, NGSIv1, Kafka, JEXL in a macro, MQTT retain, a name with no
   // NGSI-LD name, a q that has no NGSI-LD form, an anchored id pattern the id rule cannot follow (the rule names the
   // scope, the subscription is on every service path)
   { _id: ObjectId('65a1b2c3d4e5f6a7b8c9d0f0'), servicePath: '/#', reference: 'http://r/1', format: 'normalized', status: 'active',
     entities: [ { id: '.*', type: 'Room', isPattern: true } ], jexlExpression: 'temperature > 40' },
   { _id: ObjectId('65a1b2c3d4e5f6a7b8c9d0f2'), servicePath: '/#', reference: 'http://r/3', format: 'normalized', status: 'active',
     entities: [ { id: '.*', type: 'Room', isPattern: true } ], metadata: [ 'previousValue' ] },
-  { _id: ObjectId('65a1b2c3d4e5f6a7b8c9d0f3'), servicePath: '/#', reference: 'http://r/4', format: 'normalized', status: 'oneshot',
-    entities: [ { id: '.*', type: 'Room', isPattern: true } ] },
   { _id: ObjectId('65a1b2c3d4e5f6a7b8c9d0f4'), servicePath: '/#', reference: 'http://r/5', format: 'JSON', status: 'active',
     entities: [ { id: '.*', type: 'Room', isPattern: true } ] },
   { _id: ObjectId('65a1b2c3d4e5f6a7b8c9d0f5'), servicePath: '/#', reference: 'kafka://k:9092', kafkaTopic: 't', format: 'normalized',

@@ -593,6 +593,7 @@
       "entityCreated",
       "entityUpdated"
     ],
+    "oneshot": true,
     "status": "active",
     "type": "Subscription",
     "watchedAttributes": [
@@ -650,3 +651,10 @@
 {"body": {"data": [{"comment": null, "id": "urn:ngsi-ld:Room:Room1", "lastClean": "2024-01-01T00:00:00Z", "name": "Kitchen", "occupied": false, "pressure": 1013, "temperature": 45, "type": "Room"}], "subscriptionId": "65a1b2c3d4e5f6a7b8c9d0e5"}, "headers": {"Content-Type": "application/json", "Fiware-ServicePath": "/", "Ngsiv2-AttrsFormat": "keyValues"}, "method": "POST", "path": "/except"}
 {"body": {"data": [{"id": "urn:ngsi-ld:Room:Room1", "temperature": {"metadata": {}, "type": "Number", "value": 45}, "type": "Room"}], "subscriptionId": "65a1b2c3d4e5f6a7b8c9d0e6"}, "headers": {}, "method": "MQTT", "path": "/rooms/temp"}
 {"body": {"humidity": null, "id": "urn:ngsi-ld:Room:Room1", "temperature": 45, "type": "Room"}, "headers": {"Content-Type": "application/json", "Fiware-ServicePath": "/", "Ngsiv2-AttrsFormat": "simplifiedKeyValues"}, "method": "POST", "path": "/geo"}
+== GET the oneshot subscription - paused (isActive, status, oneshot)
+{"isActive": false, "oneshot": true, "status": "paused"}
+== PATCH Room1's temperature to 46 - the notifications, sorted: not the oneshot one
+{"body": "T=46", "headers": {"Content-Type": "text/plain", "Fiware-ServicePath": "/", "Ngsiv2-AttrsFormat": "custom", "X-Auth": "k"}, "method": "PUT", "path": "/x/urn:ngsi-ld:Room:Room1?a=urn%3Angsi-ld%3ARoom%3ARoom1"}
+{"body": {"data": [{"area": {"metadata": {}, "type": "geo:box", "value": {"coordinates": [[[-4, 40], [-3, 40], [-3, 41], [-4, 41], [-4, 40]]], "type": "Polygon"}}, "comment": {"metadata": {}, "type": "Text", "value": null}, "id": "urn:ngsi-ld:Room:Room1", "lastClean": {"metadata": {}, "type": "DateTime", "value": "2024-01-01T00:00:00Z"}, "layout": {"metadata": {}, "type": "StructuredValue", "value": {"walls": 4, "windows": ["N", "S"]}}, "location": {"metadata": {}, "type": "geo:point", "value": {"coordinates": [-3.691944, 40.418889], "type": "Point"}}, "name": {"metadata": {}, "type": "Text", "value": "Kitchen"}, "occupied": {"metadata": {}, "type": "Boolean", "value": false}, "pressure": {"metadata": {}, "type": "Float", "value": 1013}, "refBuilding": {"metadata": {}, "type": "Relationship", "value": "urn:ngsi-ld:Building:B1"}, "tags": {"metadata": {}, "type": "StructuredValue", "value": ["a", []]}, "temperature": {"metadata": {}, "type": "Number", "value": 46}, "type": "Room"}], "subscriptionId": "65a1b2c3d4e5f6a7b8c9d0e1"}, "headers": {"Content-Type": "application/json", "Fiware-ServicePath": "/", "Ngsiv2-AttrsFormat": "normalized"}, "method": "POST", "path": "/notify"}
+{"body": {"data": [{"id": "urn:ngsi-ld:Room:Room1", "temperature": {"metadata": {}, "type": "Number", "value": 46}, "type": "Room"}], "subscriptionId": "65a1b2c3d4e5f6a7b8c9d0e6"}, "headers": {}, "method": "MQTT", "path": "/rooms/temp"}
+{"body": {"humidity": null, "id": "urn:ngsi-ld:Room:Room1", "temperature": 46, "type": "Room"}, "headers": {"Content-Type": "application/json", "Fiware-ServicePath": "/", "Ngsiv2-AttrsFormat": "simplifiedKeyValues"}, "method": "POST", "path": "/geo"}

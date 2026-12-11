@@ -60,7 +60,8 @@
 #include "corNgsild/ldUrlWildcardCheck.h"          // ldUrlWildcardCheck
 #include "corNgsild/ldHooks.h"                      // ldAcceptPrecondition
 #include "corNgsild/ldNotifyDefer.h"               // ldNotifyDispatchPending
-#include "corNgsild/ldSubscriptionNotify.h"        // ldSubStoppedHook
+#include "corNgsild/ldSubscriptionNotify.h"        // ldSubStatusHook
+#include "corNgsild/LdSubStatus.h"                // ldSubStatusToString
 #include "corNgsild/ldRegCache.h"                  // ldRegCacheProbePending
 #include "corNgsild/ldNotifyStatsHook.h"           // ldNotifyStatsHookSet
 #include "corNgsild/ldLinkedEntitiesHook.h"        // ldLinkedEntitiesHookSet
@@ -1638,10 +1639,11 @@ static void brokerNotifyStatsHook(bool csrSub, bool success)
 
 // -----------------------------------------------------------------------------
 //
-// subStoppedStore - corNgsild stopped a subscription (x-ngsiv2-maxFailsLimit reached): its stored document says so,
-//                   isActive false and status "stopped" - read again by a PATCH, a restart, GET from another broker
+// subStatusStore - corNgsild gave a subscription a status itself - stopped (x-ngsiv2-maxFailsLimit reached) or paused
+//                  (oneshot notified): its stored document says so, isActive false and the status - read again by a
+//                  PATCH, a restart, GET from another broker
 //
-static void subStoppedStore(LdSubCacheItem* itemP, void* tenantP)
+static void subStatusStore(LdSubCacheItem* itemP, void* tenantP)
 {
   if ((tenantP == NULL) || (itemP->subId == NULL) || (db.subscriptionUpdate == NULL))
     return;
@@ -1649,10 +1651,10 @@ static void subStoppedStore(LdSubCacheItem* itemP, void* tenantP)
   CorNode* fragP = corTreeObject(corRest.kallocP, NULL);
 
   corTreeChildAdd(fragP, corTreeBoolean(corRest.kallocP, LD_VOCAB_IS_ACTIVE, false));
-  corTreeChildAdd(fragP, corTreeString(corRest.kallocP, LD_VOCAB_STATUS, "stopped"));
+  corTreeChildAdd(fragP, corTreeString(corRest.kallocP, LD_VOCAB_STATUS, ldSubStatusToString(itemP->status)));
 
   if (db.subscriptionUpdate((Tenant*) tenantP, itemP->subId, fragP) != DB_OK)
-    COR_E("subscription %s: stopped (x-ngsiv2-maxFailsLimit), and not stored - notified again after a restart", itemP->subId);
+    COR_E("subscription %s: %s, and not stored - notified again after a restart", itemP->subId, ldSubStatusToString(itemP->status));
 }
 
 
@@ -2337,7 +2339,7 @@ int main(int argC, char* argV[])
   ldNotifyStatsHookSet(brokerNotifyStatsHook);
 #endif
   ldLinkedEntitiesHookSet(brokerLinkedEntitiesHook);
-  ldSubStoppedHook = subStoppedStore;
+  ldSubStatusHook = subStatusStore;
   corRestSetServiceInitHook(ldUrlWildcardOptionsInit);
   corRestSetPreServiceHook(brokerPreServiceHook);
   corRestSetPostResponseHook(brokerPostResponseHook);

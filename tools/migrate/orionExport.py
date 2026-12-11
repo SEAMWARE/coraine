@@ -492,7 +492,7 @@ def idMap(db, ex):
 # Fiware-ServicePath. The names are the export's: renamed (--rename), expanded with the @context.
 #
 # A subscription that cannot notify as it did is not migrated, and each reason is said (stderr, and the scan):
-# NGSIv1 notifications, a JEXL expression, a metadata list, oneshot, Kafka, MQTT retain or mqttCustom, contextReferences,
+# NGSIv1 notifications, a JEXL expression, a metadata list, Kafka, MQTT retain or mqttCustom, contextReferences,
 # JEXL in a custom template's macros, a name with no NGSI-LD name, a q the translation refuses. An MQTT subscription
 # is migrated (mqttEndpoint): it publishes in NGSIv2's format, the body alone, as Orion does.
 #
@@ -719,8 +719,6 @@ class SubExport:
             why.append('notification format %s - NGSIv1' % (fmt if fmt is not None else 'none (NGSIv1)'))
         if doc.get('jexlExpression'):
             why.append('a JEXL expression (jexlExpression) - not done in the broker')
-        if doc.get('status') == 'oneshot':
-            why.append('oneshot - not done in the broker')
         if doc.get('metadata'):
             why.append('notification.metadata %s - not done in the broker' % doc['metadata'])
 
@@ -771,6 +769,8 @@ class SubExport:
             out['expiresAt'] = isoFromEpoch(doc['expiration'])
         if doc.get('status') == 'inactive':
             out['isActive'] = False
+        elif doc.get('status') == 'oneshot':
+            out['oneshot'] = True                          # notifies once, then paused (inactive) - a PATCH of isActive true arms it again
         if doc.get('maxFailsLimit') and doc['maxFailsLimit'] > 0:
             out['x-ngsiv2-maxFailsLimit'] = int(doc['maxFailsLimit'])
 

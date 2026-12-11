@@ -452,6 +452,7 @@ the MQTT ones need the MQTT bridge too (`--bridges mqtt`), on the importer and o
 | `throttling` (> 0) | `throttling` |
 | `expiration` (not the "never" value) | `expiresAt` |
 | `status` `inactive` | `isActive` false |
+| `status` `oneshot` | `oneshot` true - notifies once, then paused, until a PATCH sets `isActive` true ([api-walkthrough](api-walkthrough.md#5-subscribe)) |
 | `maxFailsLimit` | `x-ngsiv2-maxFailsLimit` |
 | `format` | `notification.format` `x-ngsiv2-<format>` |
 | `attrs` | `notification.attributes`, expanded; with `blacklist` (`exceptAttrs`): `notification.omit` - every attribute but these |
@@ -472,7 +473,7 @@ counts from 0 after a restart too), `statusLastChange`.
 
 - notifies NGSIv1 (`format` `JSON`, `legacy` or none)
 - has a JEXL expression (`jexlExpression`), or JEXL in a custom template's macros (`${temperature * 2}`)
-- has a `metadata` list, or is `oneshot`
+- has a `metadata` list
 - notifies over Kafka, or has `contextReferences`
 - notifies over MQTT with `retain` (the MQTT notifier has none), with a custom notification (`mqttCustom`), or with a
   `user` or `passwd` that holds `:`, `@` or `/` (the endpoint URI carries them as they are)

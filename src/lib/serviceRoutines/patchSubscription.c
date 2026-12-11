@@ -292,7 +292,7 @@ bool patchSubscription(void)
     const char* newStatus = isExpired ? "expired" : (isActive ? "active" : "paused");
 
     //
-    // Stopped by x-ngsiv2-maxFailsLimit (stored by subStoppedStore): stays stopped until this PATCH sets isActive true
+    // Stopped by x-ngsiv2-maxFailsLimit (stored by subStatusStore): stays stopped until this PATCH sets isActive true
     //
     if ((newStatus[0] == 'p') && (statusP != NULL) && (statusP->type == CorString) && (strcmp(statusP->value.s, "stopped") == 0))
       newStatus = "stopped";

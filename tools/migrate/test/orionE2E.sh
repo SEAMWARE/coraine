@@ -22,8 +22,8 @@
 #   5. import the stream with coraine-import into corDB and into mongoc
 #   6. start coraine on each migrated store, with the NGSIv2 API plugin, and GET everything back through NGSI-LD and
 #      NGSIv2, the subscriptions too; then update an entity: the migrated subscriptions notify the receiver as NGSIv2
-#      did (normalized, a custom PUT, simplifiedKeyValues with covered). The two stores must answer the same, and as
-#      orionE2E.expected says
+#      did (normalized, a custom PUT, simplifiedKeyValues with covered), the oneshot one once - then paused. The two
+#      stores must answer the same, and as orionE2E.expected says
 #
 # The receiver (localhost:$RECEIVER_PORT, a python http.server) also serves the @context, for --contextUrl: a
 # subscription with a typePattern names it (jsonldContext).
@@ -174,13 +174,13 @@ assert r['registrations']['count'] == 1
 print('   lacking a long name: Text; 3 ids are no URIs; refBuilding names an entity 2 of 2; 6 subscriptions, all migrated')
 t3 = json.load(open(sys.argv[1]))['tenants']['t3']['subscriptions']
 why = {k[-2:]: ' '.join(v) for k, v in t3['notMigrated'].items()}
-for oid, reason in (('f0', 'jexlExpression'), ('f2', 'notification.metadata'), ('f3', 'oneshot'),
+for oid, reason in (('f0', 'jexlExpression'), ('f2', 'notification.metadata'),
                     ('f4', 'format JSON - NGSIv1'), ('f5', 'Kafka'), ('f6', 'JEXL in the custom template: ${temperature * 2}'),
                     ('f7', 'MQTT retain'), ('f8', "attribute name 'temp-in' is no NGSI-LD name"), ('f9', 'double quote'),
                     ('fa', "idPattern '^Room' is anchored and the id rule needs the service path")):
     assert reason in why.pop(oid, ''), (oid, reason, t3['notMigrated'])
 assert why == {} and t3['migrated'] == 0, why
-print('   service t3: 10 subscriptions not migrated, each with its reason')
+print('   service t3: 9 subscriptions not migrated, each with its reason')
 t2  = json.load(open(sys.argv[1]))['tenants']['t2']
 bad = sorted(k for part in ('entityTypes', 'attributeNames', 'metadataNames') for k, v in t2[part].items() if not v['validName'])
 assert bad == ['Air-Sensor', 'cal-date', 'co2-level', 'temp.in'], bad
@@ -198,9 +198,9 @@ grep '"kind":"entity"' "$W/noText.ndjson" | grep -q '"id":"urn:ngsi-ld:Room:Room
 echo "   an id rule that is not injective: the tenant refused; a name without a long one: its entity left out"
 
 "${EXPORT[@]}" --tenants t3 --context "$CONTEXT" --idRule "$RULE" > "$W/t3.ndjson" 2> "$W/refuse7.err" && fail "subscriptions that cannot be migrated were taken"
-[ "$(grep -c 'not migrated - ' "$W/refuse7.err")" == 10 ] || { cat "$W/refuse7.err"; fail "not every subscription left out was said"; }
+[ "$(grep -c 'not migrated - ' "$W/refuse7.err")" == 9 ] || { cat "$W/refuse7.err"; fail "not every subscription left out was said"; }
 grep -q '"kind":"subscription"' "$W/t3.ndjson" && fail "a subscription that cannot be migrated was exported"
-echo "   service t3: 10 subscriptions that cannot notify as they did - each said, none exported"
+echo "   service t3: 9 subscriptions that cannot notify as they did - each said, none exported"
 
 T2=("${EXPORT[@]}" --tenants t2 --context "$CONTEXT" --vocab)
 "${T2[@]}" > "$W/t2.ndjson" 2> "$W/refuse3.err" && fail "names that are no NGSI-LD names were taken"
@@ -299,6 +299,18 @@ for store in corDB mongoc; do
     curl -s -X PATCH "http://localhost:$PORT/ngsi-ld/v1/entities/urn:ngsi-ld:Room:Room1/attrs" -H 'Content-Type: application/json' \
          -d '{ "https://example.org/temperature": { "type": "Property", "value": 45 } }'
     for i in $(seq 1 50); do [ "$(wc -l < "$W/notified.log")" -ge 5 ] && break; sleep 0.1; done
+    sleep 0.5    # nothing more is to come
+    sort "$W/notified.log"
+
+    # The exceptAttrs one is Orion's status "oneshot": notified once, it is paused - Room1 to 46 notifies the other four
+    echo "== GET the oneshot subscription - paused (isActive, status, oneshot)"
+    curl -s "http://localhost:$PORT/ngsi-ld/v1/subscriptions/urn:ngsi-ld:Subscription:65a1b2c3d4e5f6a7b8c9d0e5" |
+      "$PYTHON" -c 'import json, sys; s = json.load(sys.stdin); print(json.dumps({k: s.get(k) for k in ("isActive", "status", "oneshot")}, sort_keys=True))'
+    echo "== PATCH Room1's temperature to 46 - the notifications, sorted: not the oneshot one"
+    : > "$W/notified.log"
+    curl -s -X PATCH "http://localhost:$PORT/ngsi-ld/v1/entities/urn:ngsi-ld:Room:Room1/attrs" -H 'Content-Type: application/json' \
+         -d '{ "https://example.org/temperature": { "type": "Property", "value": 46 } }'
+    for i in $(seq 1 50); do [ "$(wc -l < "$W/notified.log")" -ge 4 ] && break; sleep 0.1; done
     sleep 0.5    # nothing more is to come
     sort "$W/notified.log"
   } > "$W/get-$store.out"
