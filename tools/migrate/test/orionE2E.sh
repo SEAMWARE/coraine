@@ -148,6 +148,7 @@ c.loop_forever()
 EOF
 echo $! > "$W/mqttSub.pid"
 for i in $(seq 1 50); do grep -q ready "$W/mqttSub.log" && break; sleep 0.1; done
+grep -q ready "$W/mqttSub.log" || { cat "$W/mqttSub.log"; fail "the MQTT receiver did not start (paho-mqtt for $PYTHON?)"; }
 
 
 echo "1. fabricate the Orion database"
@@ -174,13 +175,13 @@ assert r['registrations']['count'] == 1
 print('   lacking a long name: Text; 3 ids are no URIs; refBuilding names an entity 2 of 2; 6 subscriptions, all migrated')
 t3 = json.load(open(sys.argv[1]))['tenants']['t3']['subscriptions']
 why = {k[-2:]: ' '.join(v) for k, v in t3['notMigrated'].items()}
-for oid, reason in (('f0', 'jexlExpression'), ('f2', 'notification.metadata'),
+for oid, reason in (('f0', 'jexlExpression'),
                     ('f4', 'format JSON - NGSIv1'), ('f5', 'Kafka'), ('f6', 'JEXL in the custom template: ${temperature * 2}'),
                     ('f7', 'MQTT retain'), ('f8', "attribute name 'temp-in' is no NGSI-LD name"), ('f9', 'double quote'),
                     ('fa', "idPattern '^Room' is anchored and the id rule needs the service path")):
     assert reason in why.pop(oid, ''), (oid, reason, t3['notMigrated'])
 assert why == {} and t3['migrated'] == 0, why
-print('   service t3: 9 subscriptions not migrated, each with its reason')
+print('   service t3: 8 subscriptions not migrated, each with its reason')
 t2  = json.load(open(sys.argv[1]))['tenants']['t2']
 bad = sorted(k for part in ('entityTypes', 'attributeNames', 'metadataNames') for k, v in t2[part].items() if not v['validName'])
 assert bad == ['Air-Sensor', 'cal-date', 'co2-level', 'temp.in'], bad
@@ -198,9 +199,9 @@ grep '"kind":"entity"' "$W/noText.ndjson" | grep -q '"id":"urn:ngsi-ld:Room:Room
 echo "   an id rule that is not injective: the tenant refused; a name without a long one: its entity left out"
 
 "${EXPORT[@]}" --tenants t3 --context "$CONTEXT" --idRule "$RULE" > "$W/t3.ndjson" 2> "$W/refuse7.err" && fail "subscriptions that cannot be migrated were taken"
-[ "$(grep -c 'not migrated - ' "$W/refuse7.err")" == 9 ] || { cat "$W/refuse7.err"; fail "not every subscription left out was said"; }
+[ "$(grep -c 'not migrated - ' "$W/refuse7.err")" == 8 ] || { cat "$W/refuse7.err"; fail "not every subscription left out was said"; }
 grep -q '"kind":"subscription"' "$W/t3.ndjson" && fail "a subscription that cannot be migrated was exported"
-echo "   service t3: 9 subscriptions that cannot notify as they did - each said, none exported"
+echo "   service t3: 8 subscriptions that cannot notify as they did - each said, none exported"
 
 T2=("${EXPORT[@]}" --tenants t2 --context "$CONTEXT" --vocab)
 "${T2[@]}" > "$W/t2.ndjson" 2> "$W/refuse3.err" && fail "names that are no NGSI-LD names were taken"

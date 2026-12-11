@@ -486,13 +486,14 @@ def idMap(db, ex):
 # Subscriptions - an NGSIv2 subscription (csubs) as an NGSI-LD Subscription that notifies as NGSIv2 notifies
 #
 # The NGSI-LD side of each NGSIv2 feature is the broker's (corNgsiV2's README): the formats x-ngsiv2-*, httpCustom,
-# typePattern, alterationTypes (notificationTrigger + x-ngsiv2-notifyOn), onlyChangedAttrs, covered, maxFailsLimit.
+# typePattern, alterationTypes (notificationTrigger + x-ngsiv2-notifyOn), onlyChangedAttrs, covered, maxFailsLimit,
+# notification.metadata (x-ngsiv2-metadata).
 # q and mq become one NGSI-LD q (v2Q.py, as the NGSIv2 API translates them), the geo-query a geoQ on any GeoProperty,
 # the service path a scopeQ - '/' the entities with no Scope (q '!scope'), '/#' all of them - as the NGSIv2 API's
 # Fiware-ServicePath. The names are the export's: renamed (--rename), expanded with the @context.
 #
 # A subscription that cannot notify as it did is not migrated, and each reason is said (stderr, and the scan):
-# NGSIv1 notifications, a JEXL expression, a metadata list, Kafka, MQTT retain or mqttCustom, contextReferences,
+# NGSIv1 notifications, a JEXL expression, Kafka, MQTT retain or mqttCustom, contextReferences,
 # JEXL in a custom template's macros, a name with no NGSI-LD name, a q the translation refuses. An MQTT subscription
 # is migrated (mqttEndpoint): it publishes in NGSIv2's format, the body alone, as Orion does.
 #
@@ -525,6 +526,10 @@ def macros(v):
 def flag(doc, key):
     # Orion stores its booleans as booleans, older versions as strings
     return str(doc.get(key, False)).lower() == 'true'
+
+
+# the names of an NGSIv2 notification.metadata kept as they are: every metadata, the builtin ones, unitCode (NGSI-LD's)
+MD_AS_IS = ('*', 'dateCreated', 'dateModified', 'previousValue', 'actionType', 'unitCode')
 
 
 class SubExport:
@@ -719,8 +724,6 @@ class SubExport:
             why.append('notification format %s - NGSIv1' % (fmt if fmt is not None else 'none (NGSIv1)'))
         if doc.get('jexlExpression'):
             why.append('a JEXL expression (jexlExpression) - not done in the broker')
-        if doc.get('metadata'):
-            why.append('notification.metadata %s - not done in the broker' % doc['metadata'])
 
         if doc.get('description'):
             out['description'] = doc['description']
@@ -786,6 +789,18 @@ class SubExport:
             if flag(doc, 'onlyChanged'):
                 why.append('covered and onlyChangedAttrs together')
             notification['x-ngsiv2-covered'] = True
+        # notification.metadata: x-ngsiv2-metadata - '*' and the builtin ones as they are, a user's metadata by its
+        # name (--rename): the broker expands it with the default user @context, as the NGSIv2 API does
+        mds = []
+        for m in doc.get('metadata') or []:
+            if not isinstance(m, str):
+                continue
+            if m in MD_AS_IS:
+                mds.append(m)
+            elif self.name('metadata name', m, why) is not None:
+                mds.append(self.ex.newName('metadata name', m))
+        if mds:
+            notification['x-ngsiv2-metadata'] = mds
         ep = self.endpoint(doc, why)
         if ep is not None:
             notification['endpoint'] = ep
