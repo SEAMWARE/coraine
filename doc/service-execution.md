@@ -47,7 +47,8 @@ store (corDB, mongoc); otherwise its routes answer 422.
 | `serviceInformation` | required: `serviceName` (required, expanded like an attribute name), `title`, `description`, `mode` (`synchronous` - the default - or `asynchronous`), `inputSchema`, `outputSchema` (a JSON Schema object, or `true` / `false`) |
 | `q`, `scopeQ`, `geoQ` | narrow the entities further, on the entity as stored |
 | `executionTimeout` | ISO 8601 duration; default 30 s for a synchronous service, 1 h for an asynchronous one |
-| `notification` | `{ "endpoint": { "uri": ... } }` - where the executions' changes are notified |
+| `receiverInfo` | optional: `[ { "key", "value" } ]` - headers on every request to an `http`/`https` or `cor://` executor, its credentials (`Authorization`) say. Not `Service-Execution`, `Content-Type`, `Link`, `NGSILD-Tenant` nor HTTP's own headers (`Content-Length`, `Host`, the connection's) - 400. This broker's name; GR CIM-055 has no member for it yet |
+| `notification` | `{ "endpoint": { "uri": ..., "receiverInfo": [ { "key", "value" } ] } }` - where the executions' changes are notified; `receiverInfo` (optional, the same rules): headers on the notifications |
 | `id` | optional; generated `urn:ngsi-ld:ServiceRegistration:...` |
 
 **A service name is unique within an entity.** A registration whose `serviceName` is already offered by
@@ -152,8 +153,8 @@ then one of `completed`, `failed` or `cancelled`.
 - **Notifications** - every change of an execution (executing, progress, its end) is notified to the
   execution's `notification.endpoint.uri` - from `POST /services`, else the registration's:
   `{ "id", "type": "Notification", "notifiedAt", "data": [ <the execution> ] }`, compacted with the
-  @context of the request that started it. A non-HTTP URI goes through a transport
-  ([WebSocket](websocket.md)).
+  @context of the request that started it, with the endpoint's `receiverInfo` as headers (HTTP and cor://).
+  A non-HTTP URI goes through a transport ([WebSocket](websocket.md)).
 
 ## Executors
 
@@ -171,7 +172,11 @@ Content-Type: application/json
 ```
 
 - the entity's `id` and `type` (compacted), and the input members, selectors read;
+- the registration's `receiverInfo` as headers (`Authorization: Bearer ...`, say) - on the cancel too;
 - connect timeout 5 s, response timeout the execution's.
+
+An `http`/`https` endpoint with user information (`http://user:password@host/...`) is refused, 400: an http(s) URI
+has none (RFC 9110 4.2.4); the credentials go in `receiverInfo`.
 
 | Mode | The executor answers |
 |---|---|
@@ -289,4 +294,5 @@ deleting an ended one deletes its children too.
 GR CIM-055 is not final. Expect changes in the status names and the query and discovery parameters
 ([roadmap](roadmap.md)). Not built: the combination methods `conditional`, `timetriggered` and
 `recurring` (501, "still to be specified"). `GET /ngsi-ld/v1/services` is this broker's own - the report
-lists it as missing. Trace level 403 (`CtService`) traces executions.
+lists it as missing. A Service Registration's `receiverInfo` (the executor's headers) is this broker's name; a
+name in GR CIM-055 is to be proposed. Trace level 403 (`CtService`) traces executions.

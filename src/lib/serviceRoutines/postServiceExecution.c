@@ -24,6 +24,7 @@
 
 #include "serviceExecution/seExecution.h"             // seExecute
 #include "serviceExecution/seCombined.h"              // seCombinedCreate
+#include "serviceExecution/seRegistrationCheck.h"     // seReceiverInfoCheck
 #include "serviceRoutines/postServiceExecution.h"     // Own interface
 
 
@@ -93,7 +94,15 @@ bool postServiceExecution(void)
     return true;
   }
 
-  if ((notificationP != NULL) && ((notificationP->type != CorObject) || (corTreeLookup(corTreeLookup(notificationP, "endpoint"), "uri") == NULL)))
+  //
+  // corTreeLookup takes no NULL container: "notification": {} has no endpoint to look the uri up in
+  //
+  CorNode* nEndpointP = ((notificationP != NULL) && (notificationP->type == CorObject)) ? corTreeLookup(notificationP, "endpoint") : NULL;
+
+  if ((nEndpointP != NULL) && (nEndpointP->type != CorObject))
+    nEndpointP = NULL;
+
+  if ((notificationP != NULL) && ((notificationP->type != CorObject) || (nEndpointP == NULL) || (corTreeLookup(nEndpointP, "uri") == NULL)))
   {
     ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Bad Request Data", "'notification' needs an endpoint with a uri");
     return true;
@@ -103,7 +112,7 @@ bool postServiceExecution(void)
   // An endpoint other than http(s) is a transport's or a bridge's - asked as for a subscription: a WebSocket
   // connection only when this request came over it (another's would get the execution's notifications)
   //
-  CorNode* uriP = (notificationP != NULL) ? corTreeLookup(corTreeLookup(notificationP, "endpoint"), "uri") : NULL;
+  CorNode* uriP = (nEndpointP != NULL) ? corTreeLookup(nEndpointP, "uri") : NULL;
 
   if ((uriP != NULL) && ((uriP->type != CorString) || ((ldNotifyIsHttp(uriP->value.s) == false) && (ldNotifyTransportHas(uriP->value.s) == false) && (strncmp(uriP->value.s, "cor://", 6) != 0))))
   {
@@ -118,6 +127,11 @@ bool postServiceExecution(void)
             "'notification.endpoint.uri': an http(s) URI has no user information (RFC 9110 4.2.4)");
     return true;
   }
+
+  CorNode* riP = (nEndpointP != NULL) ? corTreeLookup(nEndpointP, "receiverInfo") : NULL;
+
+  if ((riP != NULL) && (seReceiverInfoCheck(riP, "notification.endpoint.receiverInfo") == false))
+    return true;                                      // seReceiverInfoCheck has raised the 400
 
   return seExecute(SeCreate, entityIdP->value.s, serviceNameP->value.s, inputP, notificationP);
 }

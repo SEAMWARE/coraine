@@ -28,7 +28,7 @@
 #   POST /noCancel       202; then nothing
 #   POST /notify         a notification, recorded
 #
-#   GET  /log            every request received, a JSON array of { method, path, serviceExecution, tenant, body }
+#   GET  /log            every request received, a JSON array of { method, path, serviceExecution, tenant, authorization, body }
 #   GET  /notifications  the notifications received, a JSON array of their bodies
 #
 import json
@@ -92,7 +92,7 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             body = raw.decode(errors="replace")
         entry = {"method": self.command, "path": self.path, "serviceExecution": self.headers.get("Service-Execution"),
-                 "tenant": self.headers.get("NGSILD-Tenant"), "body": body}
+                 "tenant": self.headers.get("NGSILD-Tenant"), "authorization": self.headers.get("Authorization"), "body": body}
         with lock:
             log.append(entry)
         return entry

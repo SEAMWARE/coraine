@@ -7,6 +7,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 #include <string.h>                                   // strcmp
+#include <strings.h>                                  // strcasecmp
 #include <regex.h>                                    // regcomp, regfree
 
 #include "corBase/corUriHasUserinfo.h"                // corUriHasUserinfo
@@ -24,6 +25,7 @@
 #include "corJsonld/corLdCompact.h"                   // corLdCompact
 
 #include "corNgsild/ldNotifyTransport.h"              // ldNotifyIsHttp
+#include "corNgsild/ldHeaderIsTransport.h"            // ldHeaderIsTransport
 #include "bridge/bridgeService.h"                     // bridgeServiceHas
 #include "corNgsild/ldForwarding.h"                   // ldForwardingForEndpoint
 #include "serviceExecution/seExecution.h"             // seRemoteExecutors
@@ -60,6 +62,38 @@ static const char* shortName(const char* name)
 static bool isString(CorNode* nodeP)
 {
   return (nodeP != NULL) && (nodeP->type == CorString) && (nodeP->value.s[0] != 0);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// seReceiverInfoCheck - receiverInfo: an array of { key, value } strings, headers the broker adds to its requests
+//
+// Not the broker's own headers (Service-Execution, Content-Type, Link, NGSILD-Tenant) nor HTTP's (Content-Length,
+// Host, the connection's - ldHeaderIsTransport). 'what' names the member in the 400.
+//
+bool seReceiverInfoCheck(CorNode* riP, const char* what)
+{
+  if ((riP->type != CorArray) || (riP->value.head == NULL))
+    return bad("'%s' must be a non-empty array of { key, value }", what);
+
+  for (CorNode* kvP = riP->value.head; kvP != NULL; kvP = kvP->next)
+  {
+    CorNode* keyP   = (kvP->type == CorObject) ? corTreeLookup(kvP, "key")   : NULL;
+    CorNode* valueP = (kvP->type == CorObject) ? corTreeLookup(kvP, "value") : NULL;
+
+    if ((isString(keyP) == false) || (valueP == NULL) || (valueP->type != CorString) || (kvP->value.head->next->next != NULL))
+      return bad("'%s' items must be { key: string, value: string }", what);
+
+    const char* key = keyP->value.s;
+
+    if ((strcasecmp(key, "Service-Execution") == 0) || (strcasecmp(key, "Content-Type") == 0) || (strcasecmp(key, "Link") == 0) ||
+        (strcasecmp(key, "NGSILD-Tenant") == 0) || (ldHeaderIsTransport(key) == true))
+      return bad("'%s' must not set the broker-managed header '%s'", what, key);
+  }
+
+  return true;
 }
 
 
@@ -232,6 +266,16 @@ bool seRegistrationCheck(CorNode* regP)
 
       if ((ldNotifyIsHttp(uriP->value.s) == true) && (corUriHasUserinfo(uriP->value.s) == true))
         return bad("'notification.endpoint.uri': an http(s) URI has no user information (RFC 9110 4.2.4)");
+
+      CorNode* riP = corTreeLookup(endpointP, "receiverInfo");
+
+      if ((riP != NULL) && (seReceiverInfoCheck(riP, "notification.endpoint.receiverInfo") == false))
+        return false;
+    }
+    else if (strcmp(mP->name, "receiverInfo") == 0)
+    {
+      if (seReceiverInfoCheck(mP, "receiverInfo") == false)
+        return false;
     }
     else if ((strcmp(mP->name, "createdAt") == 0) || (strcmp(mP->name, "modifiedAt") == 0))
       continue;                                       // the broker's own, on a stored registration
