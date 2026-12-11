@@ -1,0 +1,230 @@
+#
+# FILE            service_execution_receiver_info.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# receiverInfo in Service Execution (doc/service-execution.md):
+#
+#   - a Service Registration's receiverInfo: headers on every request to its http(s) executor - the invocation and
+#     the cancel (the executor's credentials: Authorization). This broker's name for it; GR CIM-055 has none yet.
+#   - notification.endpoint.receiverInfo - a registration's notification, an execution's own (POST /services):
+#     headers on the execution's notifications
+#   - refused, 400: not an array of { key, value } strings; a header the broker sets (Service-Execution,
+#     Content-Type, Link, NGSILD-Tenant) or HTTP's own (Host, Content-Length, the connection's)
+#
+# Also: POST /services with "notification": {} - 400 (it used to look the uri up in an endpoint that was not there).
+#
+# REQUIRE_FEATURE: SERVICE_EXECUTION
+#
+--NAME--
+Service Execution - receiverInfo: headers to the executor and on the notifications
+
+--TAGS--
+service execution receiverInfo
+
+--INIT--
+corDbDrop
+coraineStart
+ftExecStart
+
+--RUN--
+
+#
+# answer - the status line and, for an error, its detail
+#
+answer() {
+  tr -d '\r' > /tmp/se_ri.out
+  head -1 /tmp/se_ri.out
+  sed -n '/^{/,$p' /tmp/se_ri.out | python3 -c '
+import sys, json
+text = sys.stdin.read()
+if text.strip() != "":
+  b = json.loads(text)
+  if "detail" in b: print(b["detail"])'
+}
+
+#
+# reg <name> <path> <receiverInfo> [notification receiverInfo] - a Service Registration of an asynchronous service on urn:D1's type
+#
+reg() {
+  local nri=""
+  [ -n "$4" ] && nri=', "receiverInfo": '$4
+  corCurl --url /ngsi-ld/v1/serviceRegistrations --payload '{ "type": "ServiceRegistration", "endpoint": "http://localhost:'"$FT_EXEC_PORT"'/'"$2"'", "entities": [ { "type": "Door" } ], "receiverInfo": '"$3"', "notification": { "endpoint": { "uri": "http://localhost:'"$FT_EXEC_PORT"'/notify"'"$nri"' } }, "serviceInformation": { "serviceName": "'"$1"'", "mode": "asynchronous" } }' | answer
+}
+
+invoke() {
+  corCurl --url "/ngsi-ld/v1/entities/urn:D1/services/$1" --payload '{}' > /tmp/se_ri_invoke.out
+  head -1 /tmp/se_ri_invoke.out | tr -d '\r'
+  grep -i '^Service-Execution:' /tmp/se_ri_invoke.out | awk '{print $2}' | tr -d '\r' > /tmp/se_ri.id
+}
+
+awaitStatus() {
+  for i in $(seq 1 100); do
+    s=$(corCurl --url /ngsi-ld/v1/services/$1 | sed -n '/^{/,$p' | python3 -c "import json,sys; print(json.load(sys.stdin)['executionStatus'])")
+    [ "$s" == "$2" ] && break
+    sleep 0.1
+  done
+  echo "$s"
+}
+
+#
+# heard <method> <path prefix> <n> [token] - waits for n such requests at the executor (with that token in their
+#                                            Authorization, when given), then: those, by method, path and Authorization
+#
+heard() {
+  local filter="r['method'] == '$1' and r['path'].startswith('$2') and ('$4' == '' or '$4' in (r['authorization'] or ''))"
+  for i in $(seq 1 50); do
+    [ "$(ftExecLog | python3 -c "import json,sys; print(len([r for r in json.load(sys.stdin) if $filter]))")" -ge "$3" ] && break
+    sleep 0.1
+  done
+  sleep 0.2
+  ftExecLog | python3 -c "
+import json,sys
+for r in json.load(sys.stdin):
+  if $filter:
+    print(r['method'], r['path'].split('/urn:')[0], 'Authorization:', r['authorization'])" | sort | uniq -c
+}
+
+
+echo "01. Door urn:D1; open (/async): receiverInfo Authorization exec-token, notifications with Authorization notif-token - 201"
+echo "======================================================================================================================="
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:D1","type":"Door"}' | head -1
+reg open async '[ { "key": "Authorization", "value": "Bearer exec-token" }, { "key": "X-Site", "value": "north" } ]' '[ { "key": "Authorization", "value": "Bearer notif-token" } ]'
+echo
+echo
+
+
+echo "02. Invoke open - the executor got exec-token; every notification notif-token"
+echo "============================================================================="
+invoke open
+awaitStatus "$(cat /tmp/se_ri.id)" completed
+heard POST /async 1
+heard POST /notify 3
+echo
+echo
+
+
+echo "03. hold (/asyncHold, exec-token): invoke, then DELETE - the cancel carries exec-token too"
+echo "=========================================================================================="
+reg hold asyncHold '[ { "key": "Authorization", "value": "Bearer exec-token" } ]'
+invoke hold
+awaitStatus "$(cat /tmp/se_ri.id)" executing
+corCurl --url "/ngsi-ld/v1/services/$(cat /tmp/se_ri.id)" -X DELETE | head -1
+heard DELETE /asyncHold 1
+echo
+echo
+
+
+echo "04. POST /services: open, notifying with the execution's own receiverInfo (own-token)"
+echo "====================================================================================="
+corCurl --url /ngsi-ld/v1/services --payload '{"type":"ServiceExecution","entityId":"urn:D1","serviceName":"open","notification":{"endpoint":{"uri":"http://localhost:'$FT_EXEC_PORT'/notify","receiverInfo":[{"key":"Authorization","value":"Bearer own-token"}]}}}' > /tmp/se_ri_invoke.out
+head -1 /tmp/se_ri_invoke.out | tr -d '\r'
+ID=$(grep -i '^Service-Execution:' /tmp/se_ri_invoke.out | awk '{print $2}' | tr -d '\r')
+awaitStatus "$ID" completed
+heard POST /notify 3 own-token
+echo
+echo
+
+
+echo "05. GET the registration of open - receiverInfo as stored"
+echo "========================================================="
+corCurl --url '/ngsi-ld/v1/serviceRegistrations' | tr -d '\r' | sed -n '/^\[/,$p' | python3 -c '
+import json, sys
+for r in json.load(sys.stdin):
+  if r["serviceInformation"]["serviceName"] == "open":
+    print(json.dumps(r["receiverInfo"]), json.dumps(r["notification"]["endpoint"]["receiverInfo"]))'
+echo
+echo
+
+
+echo "06. Refused, 400: receiverInfo not an array, an item without value, Content-Type, Service-Execution, Host; the notification's Link"
+echo "================================================================================================================================="
+reg r1 async '{ "key": "Authorization", "value": "x" }'
+reg r2 async '[ { "key": "Authorization" } ]'
+reg r3 async '[ { "key": "Content-Type", "value": "text/plain" } ]'
+reg r4 async '[ { "key": "service-execution", "value": "x" } ]'
+reg r5 async '[ { "key": "Host", "value": "x" } ]'
+reg r6 async '[ { "key": "Authorization", "value": "x" } ]' '[ { "key": "Link", "value": "<x>" } ]'
+echo
+echo
+
+
+echo "07. POST /services refused, 400: the notification's receiverInfo setting NGSILD-Tenant; a notification with no endpoint; the broker still up"
+echo "=========================================================================================================================================="
+corCurl --url /ngsi-ld/v1/services --payload '{"type":"ServiceExecution","entityId":"urn:D1","serviceName":"open","notification":{"endpoint":{"uri":"http://localhost:'$FT_EXEC_PORT'/notify","receiverInfo":[{"key":"NGSILD-Tenant","value":"t9"}]}}}' | answer
+corCurl --url /ngsi-ld/v1/services --payload '{"type":"ServiceExecution","entityId":"urn:D1","serviceName":"open","notification":{}}' | answer
+corCurl --url /ngsi-ld/v1/entities/urn:D1 | head -1
+echo
+echo
+
+
+--EXPECT--
+01. Door urn:D1; open (/async): receiverInfo Authorization exec-token, notifications with Authorization notif-token - 201
+=======================================================================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+02. Invoke open - the executor got exec-token; every notification notif-token
+=============================================================================
+HTTP/1.1 202 Accepted
+completed
+      1 POST /async Authorization: Bearer exec-token
+      3 POST /notify Authorization: Bearer notif-token
+
+
+03. hold (/asyncHold, exec-token): invoke, then DELETE - the cancel carries exec-token too
+==========================================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 202 Accepted
+executing
+HTTP/1.1 204 No Content
+      1 DELETE /asyncHold Authorization: Bearer exec-token
+
+
+04. POST /services: open, notifying with the execution's own receiverInfo (own-token)
+=====================================================================================
+HTTP/1.1 201 Created
+completed
+      3 POST /notify Authorization: Bearer own-token
+
+
+05. GET the registration of open - receiverInfo as stored
+=========================================================
+[{"key": "Authorization", "value": "Bearer exec-token"}, {"key": "X-Site", "value": "north"}] [{"key": "Authorization", "value": "Bearer notif-token"}]
+
+
+06. Refused, 400: receiverInfo not an array, an item without value, Content-Type, Service-Execution, Host; the notification's Link
+=================================================================================================================================
+HTTP/1.1 400 Bad Request
+'receiverInfo' must be a non-empty array of { key, value }
+HTTP/1.1 400 Bad Request
+'receiverInfo' items must be { key: string, value: string }
+HTTP/1.1 400 Bad Request
+'receiverInfo' must not set the broker-managed header 'Content-Type'
+HTTP/1.1 400 Bad Request
+'receiverInfo' must not set the broker-managed header 'service-execution'
+HTTP/1.1 400 Bad Request
+'receiverInfo' must not set the broker-managed header 'Host'
+HTTP/1.1 400 Bad Request
+'notification.endpoint.receiverInfo' must not set the broker-managed header 'Link'
+
+
+07. POST /services refused, 400: the notification's receiverInfo setting NGSILD-Tenant; a notification with no endpoint; the broker still up
+==========================================================================================================================================
+HTTP/1.1 400 Bad Request
+'notification.endpoint.receiverInfo' must not set the broker-managed header 'NGSILD-Tenant'
+HTTP/1.1 400 Bad Request
+'notification' needs an endpoint with a uri
+HTTP/1.1 200 OK
+
+
+--TEARDOWN--
+ftExecStop
+coraineStop
+corDbDrop
+rm -f /tmp/se_ri.out /tmp/se_ri_invoke.out /tmp/se_ri.id

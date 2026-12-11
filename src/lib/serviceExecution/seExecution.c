@@ -203,6 +203,59 @@ void seExecutionRenderAll(CorNode* execP)
 
 // -----------------------------------------------------------------------------
 //
+// receiverInfoCount - the number of { key, value } items in a receiverInfo (NULL: 0)
+//
+static int receiverInfoCount(CorNode* riP)
+{
+  int n = 0;
+
+  if ((riP != NULL) && (riP->type == CorArray))
+  {
+    for (CorNode* kvP = riP->value.head; kvP != NULL; kvP = kvP->next)
+      ++n;
+  }
+
+  return n;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// receiverInfoAdd - a receiverInfo's { key, value } items as headers: to an HTTP request (reqP), or appended to a
+//                   cor:// request's header vector (headerV, *headersP the count so far)
+//
+// The registration check admitted only { key: string, value: string } items, none of them a header the broker sets.
+//
+static void receiverInfoAdd(CorNode* riP, CorRestClientRequest* reqP, CorRestKeyValue* headerV, int* headersP)
+{
+  if ((riP == NULL) || (riP->type != CorArray))
+    return;
+
+  for (CorNode* kvP = riP->value.head; kvP != NULL; kvP = kvP->next)
+  {
+    const char* key   = str(kvP, "key");
+    const char* value = str(kvP, "value");
+
+    if ((key == NULL) || (value == NULL))
+      continue;
+
+    if (reqP != NULL)
+      corRestClientRequestHeader(reqP, key, value);
+    else
+    {
+      headerV[*headersP].key   = (char*) key;
+      headerV[*headersP].value = (char*) value;
+      headerV[*headersP].bit   = 0;
+      *headersP += 1;
+    }
+  }
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // notify - the execution's change, to its notification endpoint
 //
 // An NGSI-LD Notification, data = [ the execution ], compacted with the @context of the request that
@@ -219,6 +272,7 @@ static void notify(CorNode* execP)
   CorNode*    notificationP = corTreeLookup(execP, "notification");
   CorNode*    endpointP     = (notificationP != NULL) ? corTreeLookup(notificationP, "endpoint") : NULL;
   const char* uri           = (endpointP != NULL) ? str(endpointP, "uri") : NULL;
+  CorNode*    riP           = (endpointP != NULL) ? corTreeLookup(endpointP, "receiverInfo") : NULL;   // headers on the notification
 
   if (uri == NULL)
     return;
@@ -265,7 +319,7 @@ static void notify(CorNode* execP)
     const LdForwardingPlugin* pluginP = ldForwardingForEndpoint(uri);
     LdForwardRequest          freq;
     LdForwardResponse         fresp;
-    CorRestKeyValue           headerV[3];
+    CorRestKeyValue*          headerV = (CorRestKeyValue*) corAlloc(&corRest.kalloc, (3 + receiverInfoCount(riP)) * sizeof(CorRestKeyValue));
     int                       headers = 0;
 
     headerV[headers].key = (char*) "Content-Type"; headerV[headers].value = (char*) "application/json"; headerV[headers++].bit = 0;
@@ -277,6 +331,7 @@ static void notify(CorNode* execP)
     {
       headerV[headers].key = (char*) "NGSILD-Tenant"; headerV[headers].value = (char*) corNgsild.tenantName; headerV[headers++].bit = 0;
     }
+    receiverInfoAdd(riP, NULL, headerV, &headers);
 
     memset(&freq, 0, sizeof(freq));
     memset(&fresp, 0, sizeof(fresp));
@@ -316,6 +371,7 @@ static void notify(CorNode* execP)
   if (link[0] != 0)
     corRestClientRequestHeader(&req, "Link", link);
   ldTenantHeaderAdd(&req, corNgsild.tenantName);
+  receiverInfoAdd(riP, &req, NULL, NULL);
   corRestClientRequestBody(&req, body, strlen(body));
   corRestClientRequestTimeout(&req, 5000, 10000);
   corRestClientSend(&req, &resp);
@@ -934,16 +990,16 @@ typedef struct SeExchange
 // -----------------------------------------------------------------------------
 //
 // exchange - one request over http(s):// or cor:// (the scheme says which), with the Service Execution
-// headers: Service-Execution, the tenant, the body's Content-Type
+// headers: Service-Execution, the tenant, the body's Content-Type - and the registration's receiverInfo (riP, NULL: none)
 //
-static void exchange(const char* url, CorRestVerb verb, const char* execId, const char* body, int requestTimeoutMs, SeExchange* xP)
+static void exchange(const char* url, CorRestVerb verb, const char* execId, const char* body, int requestTimeoutMs, CorNode* riP, SeExchange* xP)
 {
   memset(xP, 0, sizeof(SeExchange));
 
   if (strncmp(url, "cor://", 6) == 0)
   {
     const LdForwardingPlugin* pluginP = ldForwardingForEndpoint(url);
-    CorRestKeyValue           headerV[3];
+    CorRestKeyValue*          headerV = (CorRestKeyValue*) corAlloc(&corRest.kalloc, (3 + receiverInfoCount(riP)) * sizeof(CorRestKeyValue));
     int                       headers = 0;
 
     if ((pluginP == NULL) || (pluginP->send == NULL))
@@ -962,6 +1018,7 @@ static void exchange(const char* url, CorRestVerb verb, const char* execId, cons
     {
       headerV[headers].key = (char*) "NGSILD-Tenant"; headerV[headers].value = (char*) corNgsild.tenantName; headerV[headers++].bit = 0;
     }
+    receiverInfoAdd(riP, NULL, headerV, &headers);
 
     LdForwardRequest  req;
     LdForwardResponse resp;
@@ -998,6 +1055,7 @@ static void exchange(const char* url, CorRestVerb verb, const char* execId, cons
   corRestClientRequestInit(&req, verb, url, NULL);
   corRestClientRequestHeader(&req, "Service-Execution", execId);
   ldTenantHeaderAdd(&req, corNgsild.tenantName);
+  receiverInfoAdd(riP, &req, NULL, NULL);
 
   if (body != NULL)
   {
@@ -1076,7 +1134,7 @@ static void forward(CorNode* execP, bool cancel, SeForward* resultP)
 
   SeExchange x;
 
-  exchange(url, (cancel == true) ? CorVerbDelete : CorVerbPost, execId, body, (int) (timeoutNs / 1000000), &x);
+  exchange(url, (cancel == true) ? CorVerbDelete : CorVerbPost, execId, body, (int) (timeoutNs / 1000000), corTreeLookup(execP, "_receiverInfo"), &x);
 
   char shown[2048];
   COR_T(CtService, "Service Execution '%s': %s %s - %d (error %d)", execId, (cancel == true) ? "DELETE" : "POST", corUriPasswordMask(url, shown, sizeof(shown)), x.status, x.error);
@@ -1173,7 +1231,7 @@ static void* reportSender(void* arg)
 
     SeExchange x;
 
-    exchange(rP->url, CorVerbPatch, rP->execId, rP->body, 10000, &x);
+    exchange(rP->url, CorVerbPatch, rP->execId, rP->body, 10000, NULL, &x);   // to the broker we execute for: no receiverInfo
 
     if (((x.error != 0) || (x.status < 200) || (x.status > 299)) && (x.status != 409))   // 409: ended over there (cancelled, timed out)
     {
@@ -1413,6 +1471,15 @@ CorNode* seExecutionBuild(const char* entityId, const char* serviceName, CorNode
 
   corTreeChildAdd(execP, corTreeString(corRest.kallocP,  "_registration", str(regP, "id")));
   corTreeChildAdd(execP, corTreeString(corRest.kallocP,  "_endpoint",     str(regP, "endpoint")));
+
+  CorNode* riP = corTreeLookup(regP, "receiverInfo");   // headers on every request to the executor
+
+  if (riP != NULL)
+  {
+    riP = corTreeClone(corRest.kallocP, riP);
+    riP->name = (char*) "_receiverInfo";
+    corTreeChildAdd(execP, riP);
+  }
 
   corTreeChildAdd(execP, corTreeString(corRest.kallocP,  "_mode",         (sync == true) ? "synchronous" : "asynchronous"));
   corTreeChildAdd(execP, corTreeInteger(corRest.kallocP, "_timeoutNs",    timeoutNs));
