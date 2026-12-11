@@ -1,0 +1,98 @@
+#
+# FILE            url_param_via_options_audit.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# 'via' is no URL parameter and 'audit' no 'options' token in NGSI-LD (TS 104 176: Via is a header, § 6.3.18
+# lists the options): each is refused as any unknown one is - 400 InvalidRequest - not accepted and ignored. The
+# Via header is a header: a request carrying one is answered.
+#
+--NAME--
+?via= and options=audit: 400 as any unknown URL parameter or options token; the Via header is answered
+
+--TAGS--
+query
+
+--INIT--
+corDbDrop
+coraineStart
+
+--RUN--
+
+#
+# 01. GET /entities?type=Room&via=x - 400, an unknown URL parameter
+# 02. GET /entities?type=Room&options=audit - 400, an unknown 'options' token
+# 03. GET /entities?type=Room with a Via header - 200
+#
+
+echo "01. GET /entities?type=Room&via=x - 400, an unknown URL parameter"
+echo "================================================================="
+corCurl --url "/ngsi-ld/v1/entities?type=Room&via=x"
+echo
+echo
+
+
+echo "02. GET /entities?type=Room&options=audit - 400, an unknown 'options' token"
+echo "==========================================================================="
+corCurl --url "/ngsi-ld/v1/entities?type=Room&options=audit"
+echo
+echo
+
+
+echo "03. GET /entities?type=Room with a Via header - 200"
+echo "==================================================="
+corCurl --url "/ngsi-ld/v1/entities?type=Room" -H "Via: 1.1 cs1.example.org"
+echo
+echo
+
+
+--EXPECT--
+01. GET /entities?type=Room&via=x - 400, an unknown URL parameter
+=================================================================
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 168
+
+{
+  "detail": "Unknown/unsupported URL parameter: via",
+  "status": 400,
+  "title": "Invalid Request",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/InvalidRequest"
+}
+
+
+
+02. GET /entities?type=Room&options=audit - 400, an unknown 'options' token
+===========================================================================
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 161
+
+{
+  "detail": "unknown 'options' token 'audit'",
+  "status": 400,
+  "title": "Invalid Request",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/InvalidRequest"
+}
+
+
+
+03. GET /entities?type=Room with a Via header - 200
+===================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 3
+
+[]
+
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop
