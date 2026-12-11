@@ -1,0 +1,96 @@
+#
+# FILE            migrate_import_api_plugins.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# coraine-import --apiPlugins - the broker's API plugins, loaded for what a record needs of them (a subscription
+# in NGSIv2's formats needs the NGSIv2 API plugin). Like the broker's option: the plugin directory's <name>.so, a
+# list comma-separated, CORAINE_APIPLUGINS when the option is not given; a plugin that is not there stops the import
+# before anything is read - its name and path said, the usage, exit 1. The usage lists the option. A plugin that
+# needs the broker itself (admin) does not load in the importer: refused the same way, the symbol it lacks said.
+#
+# The suite has no NGSIv2 API plugin: migrate_import_orion.test shows the import refusing such subscriptions without
+# it, tools/migrate/test/orionE2E.sh imports them with it.
+#
+--NAME--
+coraine-import --apiPlugins: the broker's API plugins, as the broker names them; one not there stops the import
+
+--TAGS--
+cli migrate
+
+--INIT--
+rm -rf /tmp/corTest-migrate-api
+mkdir -p /tmp/corTest-migrate-api
+echo '{"kind":"header","format":"coraine-migration","version":1}' > /tmp/corTest-migrate-api/stream.ndjson
+
+--RUN--
+
+#
+# 01. --apiPlugins nosuch: refused - the name and the path - the usage, exit 1, nothing imported
+# 02. CORAINE_APIPLUGINS=nosuch, no option: the environment's, refused the same
+# 03. The usage lists --apiPlugins
+#
+D=/tmp/corTest-migrate-api
+
+#
+# run <args> - the importer on the stream with them: its first line, the usage, the report, the exit code
+#
+run() {
+  local out rc
+  out=$($COR_IMPORT --database corDB --dbDir $D/db --file $D/stream.ndjson "$@" 2>&1)
+  rc=$?
+  echo "$out" | head -1
+  echo "usage lines: $(echo "$out" | grep -c '^Usage: coraine-import')"
+  echo "import reports: $(echo "$out" | grep -c '^import of ')"
+  echo "exit code: $rc"
+}
+
+
+echo "01. --apiPlugins nosuch: refused - the name and the path - the usage, exit 1, nothing imported"
+echo "==============================================================================================="
+run --apiPlugins nosuch
+echo
+echo
+
+
+echo "02. CORAINE_APIPLUGINS=nosuch, no option: the environment's, refused the same"
+echo "============================================================================="
+CORAINE_APIPLUGINS=nosuch run
+echo
+echo
+
+
+echo "03. The usage lists --apiPlugins"
+echo "================================"
+$COR_IMPORT -u 2>&1 | grep -o '\[--apiPlugins/-api <API plugins (comma-separated) - as the broker.s: ngsiv2 for subscriptions in NGSIv2.s formats>\]'
+echo
+echo
+
+
+--TEARDOWN--
+rm -rf /tmp/corTest-migrate-api
+
+--EXPECT--
+01. --apiPlugins nosuch: refused - the name and the path - the usage, exit 1, nothing imported
+===============================================================================================
+API plugin 'nosuch' (REGEX(/[^ ]*/api/nosuch\.so)): not found
+usage lines: 1
+import reports: 0
+exit code: 1
+
+
+02. CORAINE_APIPLUGINS=nosuch, no option: the environment's, refused the same
+=============================================================================
+API plugin 'nosuch' (REGEX(/[^ ]*/api/nosuch\.so)): not found
+usage lines: 1
+import reports: 0
+exit code: 1
+
+
+03. The usage lists --apiPlugins
+================================
+[--apiPlugins/-api <API plugins (comma-separated) - as the broker's: ngsiv2 for subscriptions in NGSIv2's formats>]
+
+

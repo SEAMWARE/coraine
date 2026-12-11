@@ -139,7 +139,7 @@ grep -q -- "--cep-tenant" /tmp/u.log || { cat /tmp/u.log; fail "--bridges cep: n
 echo "--bridges cep: loads (coraine-cep)"
 
 step "5b. the migration readers (Recommends: python3, python3-pymongo, python3-psycopg)"
-for f in orionExport.py orionldExport.py ngsi-ld-core-context-v1.9.jsonld; do
+for f in orionExport.py orionldExport.py v2Q.py ngsi-ld-core-context-v1.9.jsonld; do
   [ -f "/opt/seamware/tools/migrate/$f" ] || fail "no /opt/seamware/tools/migrate/$f"
 done
 apt-get install -y --no-install-recommends python3 python3-pymongo python3-psycopg > /tmp/apt.log || { cat /tmp/apt.log; fail "apt-get install python3 python3-pymongo python3-psycopg"; }

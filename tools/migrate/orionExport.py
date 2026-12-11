@@ -34,7 +34,10 @@ import json
 import os
 import re
 import sys
+import urllib.parse
 import urllib.request
+
+from v2Q import QError, qTranslate, geoQ
 
 
 
@@ -289,6 +292,7 @@ class Exporter:
         self.idRuleAll     = idRuleAll
         self.rename        = {what: (rename or {}).get(key, {}) for key, what in RENAMED.items()}
         self.problems      = Problems()
+        self.contextUrl    = None
 
     # --- names
     def newName(self, what, v2Name):
@@ -479,24 +483,307 @@ def idMap(db, ex):
 
 # -----------------------------------------------------------------------------
 #
-# Subscriptions and registrations - reported, not migrated (yet)
+# Subscriptions - an NGSIv2 subscription (csubs) as an NGSI-LD Subscription that notifies as NGSIv2 notifies
 #
-# NGSIv2 registrations are never migrated: their providers speak NGSIv2/v1, NGSI-LD forwarding cannot
-# reach them; NGSI-LD registrations replace them. NGSIv2 subscriptions wait for the NGSIv2 notification
-# formats of the broker.
+# The NGSI-LD side of each NGSIv2 feature is the broker's (corNgsiV2's README): the formats x-ngsiv2-*, httpCustom,
+# typePattern, alterationTypes (notificationTrigger + x-ngsiv2-notifyOn), onlyChangedAttrs, covered, maxFailsLimit.
+# q and mq become one NGSI-LD q (v2Q.py, as the NGSIv2 API translates them), the geo-query a geoQ on any GeoProperty,
+# the service path a scopeQ - '/' the entities with no Scope (q '!scope'), '/#' all of them - as the NGSIv2 API's
+# Fiware-ServicePath. The names are the export's: renamed (--rename), expanded with the @context.
+#
+# A subscription that cannot notify as it did is not migrated, and each reason is said (stderr, and the scan):
+# NGSIv1 notifications, a JEXL expression, exceptAttrs (blacklist), a metadata list, oneshot, Kafka, MQTT (NGSIv2
+# publishes the notification alone, NGSI-LD the TS 104 243 envelope), contextReferences, JEXL in a custom template's
+# macros, a name with no NGSI-LD name, a q the translation refuses.
+#
+# NGSIv2 registrations are never migrated: their providers speak NGSIv2/v1, NGSI-LD forwarding cannot reach them;
+# NGSI-LD registrations replace them.
 #
 CUSTOM_PARTS = ('headers', 'qs', 'method', 'payload', 'json', 'ngsi')
+V2_FORMATS   = ('normalized', 'keyValues', 'values', 'simplifiedNormalized', 'simplifiedKeyValues')
+SUB_PREFIX   = 'urn:ngsi-ld:Subscription:'
+PLAIN_MACRO  = re.compile(r'^[^\s|*+/()<>=!?:\'"\[\]{},;&%^~`]+$')     # ${name} - anything else is a JEXL expression
+ERE_SPECIAL  = set('.[]()*+?{}|^$\\')
 
-def subscriptionsReport(db):
+
+def ereEscape(s):
+    # a literal in a POSIX extended regular expression (an idPattern)
+    return ''.join('\\' + c if c in ERE_SPECIAL else c for c in s)
+
+
+def macros(v):
+    # the ${...} of a custom template, everywhere in it
+    if isinstance(v, str):
+        return re.findall(r'\$\{([^}]*)\}', v)
+    if isinstance(v, dict):
+        return [m for k, x in v.items() for m in macros(k) + macros(x)]
+    if isinstance(v, list):
+        return [m for x in v for m in macros(x)]
+    return []
+
+
+def flag(doc, key):
+    # Orion stores its booleans as booleans, older versions as strings
+    return str(doc.get(key, False)).lower() == 'true'
+
+
+class SubExport:
+    def __init__(self, ex, refs, contextUrl):
+        self.ex         = ex
+        self.refs       = refs          # v2 id -> [(NGSI-LD id, servicePath, type)]: the entities of the tenant
+        self.contextUrl = contextUrl
+
+    # the long name of an NGSIv2 name; None, and the reason, if it has none
+    def name(self, what, v2Name, why):
+        short = self.ex.newName(what, v2Name)
+        if not validName(short):
+            why.append("%s '%s' is no NGSI-LD name and not renamed (--rename)" % (what, v2Name))
+            return None
+        long = self.ex.ctx.expand(short)
+        if long is None:
+            why.append("%s '%s': the @context gives it no long name" % (what, short))
+        return long
+
+    # a name in q: by IRI, its dots written %2E (in q a dot separates an attribute from its sub-attribute)
+    def qName(self, kind, v2Name, why):
+        long = self.name('attribute name' if kind == 'attribute' else 'metadata name', v2Name, why)
+        return None if long is None else long.replace('.', '%2E')
+
+    # the template parts of an idRule around {id}, for a type and a service path; None: it depends on what is unknown
+    def idAround(self, v2Type, servicePath):
+        rule = self.ex.idRule
+        if ('{type}' in rule and v2Type is None) or (('{servicePath}' in rule or '{scope}' in rule) and servicePath is None):
+            return None
+        scope = (servicePath or '/').strip('/').replace('/', ':')
+        rule  = rule.replace('{type}', v2Type or '').replace('{servicePath}', servicePath or '/').replace('{scope}', scope)
+        before, after = rule.split('{id}', 1)
+        return before, after
+
+    def selectors(self, doc, why):
+        sp    = doc.get('servicePath') or '/#'
+        spOne = None if ('#' in sp or ',' in sp) else sp
+        out   = []
+        for e in doc.get('entities') or []:
+            v2Id, v2Type = e.get('id') or '', e.get('type') or ''
+            idPattern    = flag(e, 'isPattern')
+            typePattern  = flag(e, 'isTypePattern')
+            sel = {}
+
+            if typePattern:
+                if v2Type in ('', '.*'):
+                    sel['type'] = '*'
+                else:
+                    if self.contextUrl is None:
+                        why.append("typePattern '%s': x-ngsiv2-typePattern matches the type as the subscription's "
+                                   "jsonldContext names it - --contextUrl gives the @context's URL" % v2Type)
+                    sel['x-ngsiv2-typePattern'] = v2Type
+            elif v2Type == '':
+                sel['type'] = '*'
+            else:
+                sel['type'] = self.name('entity type', v2Type, why)
+
+            exactType = None if (typePattern or v2Type == '') else v2Type
+
+            if idPattern:
+                if v2Id not in ('', '.*'):
+                    sel['idPattern'] = self.idPattern(v2Id, exactType, spOne, why)
+                out.append(sel)
+            elif v2Id != '':
+                for nid in self.exactIds(v2Id, exactType, spOne, why):
+                    out.append(dict(sel, id=nid))
+            else:
+                out.append(sel)
+        return out
+
+    # an exact NGSIv2 id: the NGSI-LD ids of the entities it names; the id rule's, if none is there yet
+    def exactIds(self, v2Id, v2Type, servicePath, why):
+        cands = [c for c in self.refs.get(v2Id, []) if (v2Type is None or c[2] == v2Type) and (servicePath is None or c[1] == servicePath)]
+        nids  = sorted({c[0] for c in cands})
+        if nids:
+            return nids
+        if isUri(v2Id) and not self.ex.idRuleAll:
+            return [v2Id]
+        around = self.idAround(v2Type, servicePath)
+        if around is None:
+            why.append("entity id '%s': no entity has it yet, and the id rule needs the %s" % (v2Id, 'type' if v2Type is None else 'service path'))
+            return []
+        nid = re.sub(':{2,}', ':', around[0] + v2Id + around[1])
+        if not isUri(nid):
+            why.append("entity id '%s': the id rule makes '%s' of it, no URI" % (v2Id, nid))
+            return []
+        return [nid]
+
+    # an NGSIv2 idPattern on the ids the id rule makes: an anchor moves past the rule's text around {id} (optional
+    # where the rule leaves URIs as they are); an unanchored pattern finds the NGSIv2 id inside the new one as it is
+    def idPattern(self, p, v2Type, servicePath, why):
+        if self.ex.idRule == '{id}' or not (p.startswith('^') or (p.endswith('$') and not p.endswith('\\$'))):
+            return p
+        around = self.idAround(v2Type, servicePath)
+        if around is None:
+            why.append("idPattern '%s' is anchored and the id rule needs the %s" % (p, 'type' if v2Type is None else 'service path'))
+            return p
+        before, after = (ereEscape(x) for x in around)
+        opt = '' if self.ex.idRuleAll else '?'
+        if p.startswith('^') and before != '':
+            p = '^(' + before + ')' + opt + p[1:]
+        if p.endswith('$') and not p.endswith('\\$') and after != '':
+            p = p[:-1] + '(' + after + ')' + opt + '$'
+        return p
+
+    def endpoint(self, doc, why):
+        ref = doc.get('reference') or ''
+        if doc.get('kafkaTopic'):
+            why.append('Kafka notifications - NGSI-LD has no Kafka endpoint')
+            return None
+        if doc.get('topic'):
+            why.append('MQTT - NGSIv2 publishes the notification alone, an NGSI-LD MQTT notification is the TS 104 243 '
+                       'envelope (metadata + body)')
+            return None
+
+        if not flag(doc, 'custom'):
+            ep = {'uri': ref}
+            if doc.get('timeout'):
+                ep['timeout'] = int(doc['timeout'])
+            return ep
+
+        # httpCustom: Orion's reference is the custom url, macros and all
+        custom = {}
+        for k in ('headers', 'qs', 'method', 'json'):
+            if doc.get(k) not in (None, {}, ''):
+                custom[k] = doc[k]
+        if 'payload' in doc and doc['payload'] is None:
+            custom['payload'] = None
+        elif doc.get('payload'):
+            custom['payload'] = doc['payload']
+        if isinstance(doc.get('ngsi'), dict):
+            ngsi = {k: v for k, v in doc['ngsi'].items() if k in ('id', 'type')}
+            for eqName, a in (doc['ngsi'].get('attrs') or {}).items():
+                a = dict(a) if isinstance(a, dict) else {'value': a}
+                if 'md' in a:
+                    a['metadata'] = a.pop('md')
+                ngsi[dotted(eqName)] = a
+            custom['ngsi'] = ngsi
+        if doc.get('timeout'):
+            custom['timeout'] = int(doc['timeout'])
+        if doc.get('contextReferences'):
+            why.append('contextReferences - not done in the broker')
+        jexl = [m for m in macros([ref, custom]) if PLAIN_MACRO.match(m) is None]
+        if jexl:
+            why.append('JEXL in the custom template: %s - not done in the broker' % ', '.join('${%s}' % m for m in jexl))
+
+        if '${' in ref:
+            custom['url'] = ref
+            u = urllib.parse.urlsplit(ref)
+            if '${' in u.netloc or u.scheme not in ('http', 'https'):
+                why.append("httpCustom url '%s': the endpoint's uri cannot be told from it" % ref)
+                return None
+            ref = '%s://%s/' % (u.scheme, u.netloc)
+        ep = {'uri': ref}
+        if custom:
+            ep['x-ngsiv2-httpCustom'] = custom
+        return ep
+
+    def subscription(self, doc):
+        why = []
+        oid = str(doc['_id'])
+        out = {'id': SUB_PREFIX + oid, 'type': 'Subscription'}
+
+        fmt = doc.get('format')
+        if fmt not in V2_FORMATS:
+            why.append('notification format %s - NGSIv1' % (fmt if fmt is not None else 'none (NGSIv1)'))
+        if doc.get('jexlExpression'):
+            why.append('a JEXL expression (jexlExpression) - not done in the broker')
+        if doc.get('status') == 'oneshot':
+            why.append('oneshot - not done in the broker')
+        if flag(doc, 'blacklist') and doc.get('attrs'):
+            why.append('exceptAttrs (blacklist) - not done in the broker')
+        if doc.get('metadata'):
+            why.append('notification.metadata %s - not done in the broker' % doc['metadata'])
+
+        if doc.get('description'):
+            out['description'] = doc['description']
+
+        out['entities'] = self.selectors(doc, why)
+        if any('x-ngsiv2-typePattern' in s for s in out['entities']) and self.contextUrl is not None:
+            out['jsonldContext'] = self.contextUrl
+
+        conds = [self.name('attribute name', dotted(c), why) for c in doc.get('conditions') or [] if isinstance(c, str)]
+        if conds:
+            out['watchedAttributes'] = conds
+
+        expr = doc.get('expression') or {}
+        sp   = doc.get('servicePath') or '/#'
+        try:
+            q = qTranslate(expr.get('q'), expr.get('mq'), lambda kind, n: self.qName(kind, n, why))
+            if sp == '/':
+                q = '!scope' if q is None else '(' + q + ');!scope'
+            if q is not None:
+                out['q'] = q
+            g = geoQ(expr.get('georel'), expr.get('geometry'), expr.get('coords'))
+            if g is not None:
+                out['geoQ'] = g
+        except QError as err:
+            why.append(str(err))
+        if sp not in ('/', '/#'):
+            out['scopeQ'] = sp
+
+        # alterationTypes: NGSI-LD's notificationTrigger, an update filtered by x-ngsiv2-notifyOn (corNgsiV2's README)
+        alt      = doc.get('altTypes') or []
+        level    = 'valueChange' if doc.get('notifyOnMetadataChange') is False else 'change'
+        triggers = []
+        if not alt or 'entityCreate' in alt:
+            triggers.append('entityCreated')
+        if not alt or 'entityUpdate' in alt or 'entityChange' in alt:
+            triggers.append('entityUpdated')
+            if 'entityUpdate' not in alt:
+                out['x-ngsiv2-notifyOn'] = level
+        if 'entityDelete' in alt:
+            triggers.append('entityDeleted')
+        out['notificationTrigger'] = triggers
+
+        if doc.get('throttling') and doc['throttling'] > 0:
+            out['throttling'] = doc['throttling']
+        if doc.get('expiration') and 0 < doc['expiration'] < 1e11:
+            out['expiresAt'] = isoFromEpoch(doc['expiration'])
+        if doc.get('status') == 'inactive':
+            out['isActive'] = False
+        if doc.get('maxFailsLimit') and doc['maxFailsLimit'] > 0:
+            out['x-ngsiv2-maxFailsLimit'] = int(doc['maxFailsLimit'])
+
+        notification = {'format': 'x-ngsiv2-' + (fmt if fmt in V2_FORMATS else 'normalized')}
+        attrs = [self.name('attribute name', dotted(a), why) for a in doc.get('attrs') or [] if isinstance(a, str)]
+        if attrs and not flag(doc, 'blacklist'):
+            notification['attributes'] = attrs
+        if flag(doc, 'onlyChanged'):
+            notification['x-ngsiv2-onlyChangedAttrs'] = True
+        if flag(doc, 'covered') and 'attributes' in notification:
+            if flag(doc, 'onlyChanged'):
+                why.append('covered and onlyChangedAttrs together')
+            notification['x-ngsiv2-covered'] = True
+        ep = self.endpoint(doc, why)
+        if ep is not None:
+            notification['endpoint'] = ep
+
+        if doc.get('count'):
+            notification['timesSent'] = int(doc['count'])
+        for key in ('lastNotification', 'lastSuccess', 'lastFailure'):
+            if doc.get(key):
+                notification[key] = isoFromEpoch(doc[key])
+        out['notification'] = notification
+
+        return out, why
+
+
+def subscriptionsReport(db, subs):
     rep = {'count': 0, 'formats': {}, 'protocols': {}, 'custom': 0, 'customParts': {}, 'withExpression': 0, 'withMq': 0,
-           'withJexlExpression': 0, 'withAltTypes': 0}
+           'withJexlExpression': 0, 'withAltTypes': 0, 'migrated': 0, 'notMigrated': {}}
     for doc in db['csubs'].find():
         rep['count'] += 1
-        f = doc.get('format') or 'normalized'
+        f = doc.get('format') or 'legacy'
         rep['formats'][f] = rep['formats'].get(f, 0) + 1
         proto = 'kafka' if doc.get('kafkaTopic') else 'mqtt' if doc.get('topic') else 'http'
         rep['protocols'][proto] = rep['protocols'].get(proto, 0) + 1
-        if doc.get('custom') is True:
+        if flag(doc, 'custom'):
             rep['custom'] += 1
             for p in CUSTOM_PARTS:
                 if p in doc:
@@ -506,6 +793,11 @@ def subscriptionsReport(db):
         if expr.get('mq'):              rep['withMq'] += 1
         if doc.get('jexlExpression'):   rep['withJexlExpression'] += 1
         if doc.get('altTypes'):         rep['withAltTypes'] += 1
+        _, why = subs.subscription(doc)
+        if why:
+            rep['notMigrated'][str(doc['_id'])] = why
+        else:
+            rep['migrated'] += 1
     return rep
 
 
@@ -592,7 +884,7 @@ def scanTenant(db, ex):
                               'collisionsCount': len(collisions)},
         'jsonPropertyValues': jsonValues,
         'entityErrors':      errors,
-        'subscriptions':     subscriptionsReport(db),
+        'subscriptions':     subscriptionsReport(db, SubExport(ex, refs, ex.contextUrl)),
         'registrations':     {'count': db['registrations'].estimated_document_count(), 'migrated': False},
     }
 
@@ -673,8 +965,15 @@ def exportTenant(stream, db, tenant, ex):
             continue
         stream.write('entity', tenant, e)
 
-    for doc in db['csubs'].find({}, {'_id': 1}):
-        warn('%s: subscription %s - NGSIv2 subscriptions are not migrated yet' % (db.name, doc['_id']))
+    # the subscriptions after the entities: nothing of the import notifies
+    subs = SubExport(ex, refs, ex.contextUrl)
+    for doc in db['csubs'].find():
+        sub, why = subs.subscription(doc)
+        if why:
+            warn('%s: subscription %s not migrated - %s' % (db.name, doc['_id'], '; '.join(why)))
+            ok = False
+            continue
+        stream.write('subscription', tenant, sub)
     n = db['registrations'].estimated_document_count()
     if n > 0:
         warn('%s: %d NGSIv2 registrations - not migrated (NGSI-LD registrations replace them)' % (db.name, n))
@@ -700,6 +999,9 @@ def main():
     ap.add_argument('--rename',        default=None, help='a JSON file {"entityTypes": {old: new}, "attributeNames": {...}, "metadataNames": {...}, '
                                                             '"tenants": {...}} - the NGSIv2 names to rename (a name that is no NGSI-LD name must be), '
                                                             'and the tenants (a name that is no coraine tenant name must be)')
+    ap.add_argument('--contextUrl',    default=None, help="the URL the broker knows the @context by (its --defaultUserContext): a migrated "
+                                                            "subscription with a typePattern names it (jsonldContext) - default: --context, "
+                                                            "when that is a URL")
     ap.add_argument('--relationships', default='', help='comma-separated attribute names (the NGSIv2 ones) whose values name entities: they become Relationships')
     ap.add_argument('--idRule',        default='{id}', help="how a v2 id becomes an NGSI-LD id (a URI): a template of {id}, {type}, {servicePath}, "
                                                             "{scope} (the service path with ':' for '/'), e.g. 'urn:ngsi-ld:{type}:{id}' (default: %(default)s)")
@@ -740,6 +1042,9 @@ def main():
             return 2
     rels   = [r for r in args.relationships.split(',') if r != '']
     ex     = Exporter(ctx, rels, args.idRule, args.idRuleAll, rename)
+    ex.contextUrl = args.contextUrl
+    if ex.contextUrl is None and args.context is not None and re.match(r'^https?://', args.context):
+        ex.contextUrl = args.context
     wanted = None
     if args.tenants is not None:
         wanted = {('' if t in ('', 'default') else t) for t in args.tenants.split(',')}

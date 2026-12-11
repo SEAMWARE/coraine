@@ -400,3 +400,171 @@
   }
 ]
 
+== GET /ngsi-ld/v1/subscriptions (by id)
+[
+  {
+    "entities": [
+      {
+        "type": "Room"
+      }
+    ],
+    "id": "urn:ngsi-ld:Subscription:65a1b2c3d4e5f6a7b8c9d0e1",
+    "jsonldContext": "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld",
+    "notification": {
+      "endpoint": {
+        "uri": "http://localhost:19833/notify"
+      },
+      "format": "x-ngsiv2-normalized",
+      "lastFailure": "2024-01-02T03:04:05.123Z",
+      "lastNotification": "2024-01-02T05:04:05.500Z",
+      "lastSuccess": "2024-01-02T05:04:05.500Z",
+      "status": "ok",
+      "timesSent": 12
+    },
+    "notificationTrigger": [
+      "entityCreated",
+      "entityUpdated"
+    ],
+    "q": "temperature>40",
+    "status": "active",
+    "type": "Subscription",
+    "watchedAttributes": [
+      "temperature"
+    ],
+    "x-ngsiv2-notifyOn": "change"
+  },
+  {
+    "entities": [
+      {
+        "id": "urn:ngsi-ld:Room:Room1",
+        "type": "Room"
+      }
+    ],
+    "id": "urn:ngsi-ld:Subscription:65a1b2c3d4e5f6a7b8c9d0e2",
+    "jsonldContext": "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld",
+    "notification": {
+      "attributes": [
+        "temperature"
+      ],
+      "endpoint": {
+        "uri": "http://localhost:19833/",
+        "x-ngsiv2-httpCustom": {
+          "headers": {
+            "X-Auth": "k"
+          },
+          "method": "PUT",
+          "payload": "T=${temperature}",
+          "qs": {
+            "a": "${id}"
+          },
+          "timeout": 2000,
+          "url": "http://localhost:19833/x/${id}"
+        }
+      },
+      "format": "x-ngsiv2-normalized"
+    },
+    "notificationTrigger": [
+      "entityCreated",
+      "entityUpdated"
+    ],
+    "q": "!scope",
+    "status": "active",
+    "type": "Subscription",
+    "x-ngsiv2-notifyOn": "change"
+  },
+  {
+    "description": "rooms up north",
+    "entities": [
+      {
+        "idPattern": "Room",
+        "x-ngsiv2-typePattern": "^Ro"
+      }
+    ],
+    "expiresAt": "2030-01-01T00:00:00.000Z",
+    "id": "urn:ngsi-ld:Subscription:65a1b2c3d4e5f6a7b8c9d0e3",
+    "isActive": false,
+    "jsonldContext": "http://localhost:19833/orionContext.jsonld",
+    "notification": {
+      "attributes": [
+        "temperature",
+        "name"
+      ],
+      "endpoint": {
+        "uri": "http://cygnus:5050/n"
+      },
+      "format": "x-ngsiv2-keyValues",
+      "x-ngsiv2-onlyChangedAttrs": true
+    },
+    "notificationTrigger": [
+      "entityUpdated",
+      "entityDeleted"
+    ],
+    "q": "temperature==10..30;name==\"Kitchen\",\"Hall\";temperature.accuracy<1",
+    "scopeQ": "/north/#",
+    "status": "paused",
+    "throttling": 5,
+    "type": "Subscription",
+    "x-ngsiv2-maxFailsLimit": 3,
+    "x-ngsiv2-notifyOn": "valueChange"
+  },
+  {
+    "entities": [
+      {
+        "type": "*"
+      }
+    ],
+    "geoQ": {
+      "coordinates": [
+        [
+          [
+            -4,
+            40
+          ],
+          [
+            -2,
+            40
+          ],
+          [
+            -2,
+            41
+          ],
+          [
+            -4,
+            41
+          ],
+          [
+            -4,
+            40
+          ]
+        ]
+      ],
+      "geometry": "Polygon",
+      "geoproperty": "*",
+      "georel": "within"
+    },
+    "id": "urn:ngsi-ld:Subscription:65a1b2c3d4e5f6a7b8c9d0e4",
+    "jsonldContext": "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld",
+    "notification": {
+      "attributes": [
+        "temperature",
+        "humidity"
+      ],
+      "endpoint": {
+        "uri": "http://localhost:19833/geo"
+      },
+      "format": "x-ngsiv2-simplifiedKeyValues",
+      "x-ngsiv2-covered": true
+    },
+    "notificationTrigger": [
+      "entityCreated",
+      "entityUpdated"
+    ],
+    "q": "modifiedAt>2024-01-01T00:00:00Z",
+    "status": "active",
+    "type": "Subscription"
+  }
+]
+== PATCH Room1's temperature to 45 - the notifications, sorted
+{"body": "T=45", "headers": {"Content-Type": "text/plain", "Fiware-ServicePath": "/", "Ngsiv2-AttrsFormat": "custom", "X-Auth": "k"}, "method": "PUT", "path": "/x/urn:ngsi-ld:Room:Room1?a=urn%3Angsi-ld%3ARoom%3ARoom1"}
+{"body": {"data": [{"area": {"metadata": {}, "type": "geo:box", "value": {"coordinates": [[[-4, 40], [-3, 40], [-3, 41], [-4, 41], [-4, 40]]], "type": "Polygon"}}, "comment": {"metadata": {}, "type": "Text", "value": null}, "id": "urn:ngsi-ld:Room:Room1", "lastClean": {"metadata": {}, "type": "DateTime", "value": "2024-01-01T00:00:00Z"}, "layout": {"metadata": {}, "type": "StructuredValue", "value": {"walls": 4, "windows": ["N", "S"]}}, "location": {"metadata": {}, "type": "geo:point", "value": {"coordinates": [-3.691944, 40.418889], "type": "Point"}}, "name": {"metadata": {}, "type": "Text", "value": "Kitchen"}, "occupied": {"metadata": {}, "type": "Boolean", "value": false}, "pressure": {"metadata": {}, "type": "Float", "value": 1013}, "refBuilding": {"metadata": {}, "type": "Relationship", "value": "urn:ngsi-ld:Building:B1"}, "tags": {"metadata": {}, "type": "StructuredValue", "value": ["a", []]}, "temperature": {"metadata": {}, "type": "Number", "value": 45}, "type": "Room"}], "subscriptionId": "65a1b2c3d4e5f6a7b8c9d0e1"}, "headers": {"Content-Type": "application/json", "Fiware-ServicePath": "/", "Ngsiv2-AttrsFormat": "normalized"}, "method": "POST", "path": "/notify"}
+{"body": {"humidity": null, "id": "urn:ngsi-ld:Room:Room1", "temperature": 45, "type": "Room"}, "headers": {"Content-Type": "application/json", "Fiware-ServicePath": "/", "Ngsiv2-AttrsFormat": "simplifiedKeyValues"}, "method": "POST", "path": "/geo"}

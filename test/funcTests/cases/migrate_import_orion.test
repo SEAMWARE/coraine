@@ -15,10 +15,14 @@
 # array as JsonProperty, refBuilding a Relationship to the renamed entity, expDate as expiresAt, unitCode, and
 # every createdAt/modifiedAt as the source had it.
 #
+# The stream's subscriptions notify in NGSIv2's formats, which need the NGSIv2 API plugin: this suite has none, so
+# the import refuses them, says why for each, and exits 1 - the entities are imported all the same. orionE2E.sh
+# imports them with the plugin (--apiPlugins) and checks what they notify.
+#
 # REQUIRE_DB: mongoc corDB
 #
 --NAME--
-Migration import - an NGSIv2 (Orion) deployment's entities as the NGSIv2 reader writes them
+Migration import - an NGSIv2 (Orion) deployment as the NGSIv2 reader writes it: the entities; the subscriptions without the NGSIv2 plugin
 
 --TAGS--
 migrate ngsiv2
@@ -81,13 +85,17 @@ echo
 --EXPECT--
 01. Import the stream
 =====================
+/tmp/corTest-migrate-orion/orion-stream.ndjson:5: subscription: 'urn:ngsi-ld:Subscription:65a1b2c3d4e5f6a7b8c9d0e1': 'notification.format' x-ngsiv2-normalized needs the NGSIv2 API plugin (--apiPlugins ngsiv2)
+/tmp/corTest-migrate-orion/orion-stream.ndjson:6: subscription: 'urn:ngsi-ld:Subscription:65a1b2c3d4e5f6a7b8c9d0e2': 'notification.format' x-ngsiv2-normalized needs the NGSIv2 API plugin (--apiPlugins ngsiv2)
+/tmp/corTest-migrate-orion/orion-stream.ndjson:7: subscription: 'urn:ngsi-ld:Subscription:65a1b2c3d4e5f6a7b8c9d0e3': 'notification.format' x-ngsiv2-keyValues needs the NGSIv2 API plugin (--apiPlugins ngsiv2)
+/tmp/corTest-migrate-orion/orion-stream.ndjson:8: subscription: 'urn:ngsi-ld:Subscription:65a1b2c3d4e5f6a7b8c9d0e4': 'notification.format' x-ngsiv2-simplifiedKeyValues needs the NGSIv2 API plugin (--apiPlugins ngsiv2)
 import of /tmp/corTest-migrate-orion/orion-stream.ndjson:
   entities                        5 imported,      0 refused
-  subscriptions                   0 imported,      0 refused
+  subscriptions                   0 imported,      4 refused
   registrations                   0 imported,      0 refused
   temporal entity events          0 imported,      0 refused
   temporal instances              0 imported,      0 refused
-exit code: 0
+exit code: 1
 
 
 02. Start the broker on the migrated store

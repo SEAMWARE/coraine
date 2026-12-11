@@ -7,8 +7,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // A made-up Orion (NGSIv2) deployment, as Orion's published database model describes its MongoDB:
-// 'migtestv2' (the default service), 'migtestv2-t1' (service t1) and 'migtestv2-t2' (service t2: names that are
-// no NGSI-LD names, renamed by orionE2E.sh). Run by orionE2E.sh:
+// 'migtestv2' (the default service), 'migtestv2-t1' (service t1), 'migtestv2-t2' (service t2: names that are
+// no NGSI-LD names, renamed by orionE2E.sh) and 'migtestv2-t3' (service t3: subscriptions that are not migrated).
+// The migrated subscriptions notify orionE2E.sh's receiver, localhost:19833. Run by orionE2E.sh:
 //
 //   mongosh --quiet --host localhost:27018 orionFabricate.js
 //
@@ -59,15 +60,33 @@ d.entities.insertMany([
   })
 ]);
 
+// Subscriptions: one of each NGSI-LD form an NGSIv2 subscription takes (orionExport.py, SubExport); the ones that are
+// not migrated are in service t3
+const NEVER = 9223372036854;
 d.csubs.insertMany([
-  { _id: '65a1b2c3d4e5f6a7b8c9d0e1', servicePath: '/#', expiration: 9223372036854, reference: 'http://cygnus:5050/notify',
+  // a pattern on the ids of a type, q, a watched attribute, counters - Cygnus' kind
+  { _id: '65a1b2c3d4e5f6a7b8c9d0e1', servicePath: '/#', expiration: NEVER, reference: 'http://localhost:19833/notify',
     entities: [ { id: '.*', type: 'Room', isPattern: true, isTypePattern: false } ], attrs: [], conditions: [ 'temperature' ],
     expression: { q: 'temperature>40', mq: '', georel: '', geometry: '', coords: '' }, format: 'normalized', status: 'active',
-    count: 12, custom: false },
-  { _id: '65a1b2c3d4e5f6a7b8c9d0e2', servicePath: '/', expiration: 9223372036854, reference: 'http://hook:8080/x',
+    count: 12, lastNotification: T1, lastSuccess: T1, lastFailure: T0, lastFailureReason: 'timeout', lastSuccessCode: 200,
+    custom: false },
+  // a custom notification on one entity of the root service path (the id rule names it), with macros
+  { _id: '65a1b2c3d4e5f6a7b8c9d0e2', servicePath: '/', expiration: NEVER, reference: 'http://localhost:19833/x/${id}',
     entities: [ { id: 'Room1', type: 'Room', isPattern: false, isTypePattern: false } ], attrs: [ 'temperature' ], conditions: [],
     format: 'normalized', status: 'active', custom: true, method: 'PUT', headers: { 'X-Auth': 'k' }, qs: { a: '${id}' },
-    payload: 'T=${temperature}' }
+    payload: 'T=${temperature}', timeout: 2000 },
+  // a type pattern, an id pattern, alterationTypes entityChange (metadata no change), onlyChangedAttrs, mq,
+  // a service path subtree, throttling, an expiration, maxFailsLimit, inactive
+  { _id: ObjectId('65a1b2c3d4e5f6a7b8c9d0e3'), servicePath: '/north/#', expiration: 1893456000, reference: 'http://cygnus:5050/n',
+    entities: [ { id: 'Room', type: '^Ro', isPattern: true, isTypePattern: true } ], attrs: [ 'temperature', 'name' ],
+    conditions: [], expression: { q: 'temperature==10..30;name==Kitchen,Hall', mq: 'temperature.accuracy<1' },
+    format: 'keyValues', status: 'inactive', altTypes: [ 'entityChange', 'entityDelete' ], notifyOnMetadataChange: false,
+    onlyChanged: true, throttling: 5, maxFailsLimit: 3, description: 'rooms up north' },
+  // a geo-query (box), covered, a builtin attribute in q, entityUpdate (every update), no type at all
+  { _id: ObjectId('65a1b2c3d4e5f6a7b8c9d0e4'), servicePath: '/#', expiration: NEVER, reference: 'http://localhost:19833/geo',
+    entities: [ { id: '.*', type: '', isPattern: true } ], attrs: [ 'temperature', 'humidity' ], conditions: [],
+    expression: { q: 'dateModified>2024-01-01', georel: 'coveredBy', geometry: 'box', coords: '41,-2;40,-4' },
+    format: 'simplifiedKeyValues', status: 'active', altTypes: [ 'entityUpdate', 'entityCreate' ], covered: true }
 ]);
 
 d.registrations.insertOne(
@@ -78,6 +97,37 @@ d.registrations.insertOne(
 d = db.getSiblingDB('migtestv2-t1');
 d.dropDatabase();
 d.entities.insertOne(entity('urn:ngsi-ld:Room:R9', 'Room', '/', { temperature: attr('Number', 7) }));
+
+// service t3: the subscriptions that are not migrated, each for a reason of its own
+d = db.getSiblingDB('migtestv2-t3');
+d.dropDatabase();
+d.csubs.insertMany([
+  // a JEXL filter, exceptAttrs, a metadata list, oneshot, NGSIv1, Kafka, JEXL in a macro, MQTT, a name with no
+  // NGSI-LD name, a q that has no NGSI-LD form, an anchored id pattern the id rule cannot follow (the rule names the
+  // scope, the subscription is on every service path)
+  { _id: ObjectId('65a1b2c3d4e5f6a7b8c9d0f0'), servicePath: '/#', reference: 'http://r/1', format: 'normalized', status: 'active',
+    entities: [ { id: '.*', type: 'Room', isPattern: true } ], jexlExpression: 'temperature > 40' },
+  { _id: ObjectId('65a1b2c3d4e5f6a7b8c9d0f1'), servicePath: '/#', reference: 'http://r/2', format: 'normalized', status: 'active',
+    entities: [ { id: '.*', type: 'Room', isPattern: true } ], attrs: [ 'name' ], blacklist: true },
+  { _id: ObjectId('65a1b2c3d4e5f6a7b8c9d0f2'), servicePath: '/#', reference: 'http://r/3', format: 'normalized', status: 'active',
+    entities: [ { id: '.*', type: 'Room', isPattern: true } ], metadata: [ 'previousValue' ] },
+  { _id: ObjectId('65a1b2c3d4e5f6a7b8c9d0f3'), servicePath: '/#', reference: 'http://r/4', format: 'normalized', status: 'oneshot',
+    entities: [ { id: '.*', type: 'Room', isPattern: true } ] },
+  { _id: ObjectId('65a1b2c3d4e5f6a7b8c9d0f4'), servicePath: '/#', reference: 'http://r/5', format: 'JSON', status: 'active',
+    entities: [ { id: '.*', type: 'Room', isPattern: true } ] },
+  { _id: ObjectId('65a1b2c3d4e5f6a7b8c9d0f5'), servicePath: '/#', reference: 'kafka://k:9092', kafkaTopic: 't', format: 'normalized',
+    status: 'active', entities: [ { id: '.*', type: 'Room', isPattern: true } ] },
+  { _id: ObjectId('65a1b2c3d4e5f6a7b8c9d0f6'), servicePath: '/#', reference: 'http://r/7', format: 'normalized', status: 'active',
+    entities: [ { id: '.*', type: 'Room', isPattern: true } ], custom: true, payload: 'T=${temperature * 2}' },
+  { _id: ObjectId('65a1b2c3d4e5f6a7b8c9d0f7'), servicePath: '/#', reference: 'mqtt://mosquitto:1883', topic: '/rooms/temp',
+    qos: 1, retain: false, format: 'normalized', status: 'active', entities: [ { id: '.*', type: 'Room', isPattern: true } ] },
+  { _id: ObjectId('65a1b2c3d4e5f6a7b8c9d0f8'), servicePath: '/#', reference: 'http://r/9', format: 'normalized', status: 'active',
+    entities: [ { id: '.*', type: 'Room', isPattern: true } ], conditions: [ 'temp-in' ] },
+  { _id: ObjectId('65a1b2c3d4e5f6a7b8c9d0f9'), servicePath: '/#', reference: 'http://r/10', format: 'normalized', status: 'active',
+    entities: [ { id: '.*', type: 'Room', isPattern: true } ], expression: { q: 'name==\'say "hi"\'' } },
+  { _id: ObjectId('65a1b2c3d4e5f6a7b8c9d0fa'), servicePath: '/#', reference: 'http://r/11', format: 'normalized', status: 'active',
+    entities: [ { id: '^Room', type: 'Room', isPattern: true } ] }
+]);
 
 d = db.getSiblingDB('migtestv2-t2');
 d.dropDatabase();

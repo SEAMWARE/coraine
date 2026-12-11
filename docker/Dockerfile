@@ -245,7 +245,7 @@ COPY docker/coraine-start /usr/local/bin/coraine-start
 COPY docker/coraine-health /usr/local/bin/coraine-health
 # the migration readers (doc/migration.md), the version of this image's coraine-import - without Python (+56 MB, for a
 # one-off): they run outside, with any Python 3, pymongo and psycopg
-COPY tools/migrate/orionExport.py tools/migrate/orionldExport.py tools/migrate/ngsi-ld-core-context-v1.9.jsonld /opt/seamware/tools/migrate/
+COPY tools/migrate/orionExport.py tools/migrate/orionldExport.py tools/migrate/v2Q.py tools/migrate/ngsi-ld-core-context-v1.9.jsonld /opt/seamware/tools/migrate/
 
 #
 # The allocator `make tune` chose (WORKLOAD), and only that one
