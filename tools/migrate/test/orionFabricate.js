@@ -90,7 +90,11 @@ d.csubs.insertMany([
   // exceptAttrs (blacklist): NGSI-LD's notification.omit - every attribute but these
   { _id: ObjectId('65a1b2c3d4e5f6a7b8c9d0e5'), servicePath: '/#', expiration: NEVER, reference: 'http://localhost:19833/except',
     entities: [ { id: 'Room1', type: 'Room', isPattern: false } ], attrs: [ 'layout', 'tags', 'area', 'location', 'refBuilding' ],
-    blacklist: true, conditions: [ 'temperature' ], format: 'keyValues', status: 'active' }
+    blacklist: true, conditions: [ 'temperature' ], format: 'keyValues', status: 'active' },
+  // MQTT: the topic (a leading '/'), QoS 1, a user and password - published as NGSIv2 publishes, the body alone
+  { _id: ObjectId('65a1b2c3d4e5f6a7b8c9d0e6'), servicePath: '/#', expiration: NEVER, reference: 'mqtt://localhost:11892',
+    topic: '/rooms/temp', qos: 1, retain: false, user: 'iot', passwd: 'pw1', entities: [ { id: 'Room1', type: 'Room', isPattern: false } ],
+    attrs: [ 'temperature' ], conditions: [ 'temperature' ], format: 'normalized', status: 'active' }
 ]);
 
 d.registrations.insertOne(
@@ -106,7 +110,7 @@ d.entities.insertOne(entity('urn:ngsi-ld:Room:R9', 'Room', '/', { temperature: a
 d = db.getSiblingDB('migtestv2-t3');
 d.dropDatabase();
 d.csubs.insertMany([
-  // a JEXL filter, a metadata list, oneshot, NGSIv1, Kafka, JEXL in a macro, MQTT, a name with no
+  // a JEXL filter, a metadata list, oneshot, NGSIv1, Kafka, JEXL in a macro, MQTT retain, a name with no
   // NGSI-LD name, a q that has no NGSI-LD form, an anchored id pattern the id rule cannot follow (the rule names the
   // scope, the subscription is on every service path)
   { _id: ObjectId('65a1b2c3d4e5f6a7b8c9d0f0'), servicePath: '/#', reference: 'http://r/1', format: 'normalized', status: 'active',
@@ -122,7 +126,7 @@ d.csubs.insertMany([
   { _id: ObjectId('65a1b2c3d4e5f6a7b8c9d0f6'), servicePath: '/#', reference: 'http://r/7', format: 'normalized', status: 'active',
     entities: [ { id: '.*', type: 'Room', isPattern: true } ], custom: true, payload: 'T=${temperature * 2}' },
   { _id: ObjectId('65a1b2c3d4e5f6a7b8c9d0f7'), servicePath: '/#', reference: 'mqtt://mosquitto:1883', topic: '/rooms/temp',
-    qos: 1, retain: false, format: 'normalized', status: 'active', entities: [ { id: '.*', type: 'Room', isPattern: true } ] },
+    qos: 1, retain: true, format: 'normalized', status: 'active', entities: [ { id: '.*', type: 'Room', isPattern: true } ] },
   { _id: ObjectId('65a1b2c3d4e5f6a7b8c9d0f8'), servicePath: '/#', reference: 'http://r/9', format: 'normalized', status: 'active',
     entities: [ { id: '.*', type: 'Room', isPattern: true } ], conditions: [ 'temp-in' ] },
   { _id: ObjectId('65a1b2c3d4e5f6a7b8c9d0f9'), servicePath: '/#', reference: 'http://r/10', format: 'normalized', status: 'active',

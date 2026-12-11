@@ -43,6 +43,7 @@ IMPORTER=${IMPORT_BIN:-coraine-import}
 V2_PLUGIN=${V2_PLUGIN:-/opt/seamware/plugins/api/ngsiv2.so}
 PORT=${MIGTEST_PORT:-19832}
 RECEIVER_PORT=19833                     # orionFabricate.js's subscriptions notify it
+MQTT_PORT=11892                         # and its MQTT subscription publishes to it
 MONGO=${COR_MONGO_HOST:-localhost}
 MONGO_PORT=${COR_MONGO_PORT:-27017}
 FIXTURE=$ROOT/test/funcTests/fixtures/migrate/orion-stream.ndjson
@@ -71,6 +72,8 @@ dropAll() {
 cleanup() {
   [ -f "$W/broker.pid" ] && kill "$(cat "$W/broker.pid")" 2>/dev/null
   [ -f "$W/receiver.pid" ] && kill "$(cat "$W/receiver.pid")" 2>/dev/null
+  [ -f "$W/mqttSub.pid" ] && kill "$(cat "$W/mqttSub.pid")" 2>/dev/null
+  [ -f "$W/mosquitto.pid" ] && kill "$(cat "$W/mosquitto.pid")" 2>/dev/null
   [ $KEEP == 1 ] && { echo "kept: the migtest* databases and $W"; return; }
   dropAll
   rm -rf "$W"
@@ -112,6 +115,40 @@ EOF
 echo $! > "$W/receiver.pid"
 for i in $(seq 1 50); do curl -s -o /dev/null "$CTXURL" && break; sleep 0.1; done
 
+#
+# The MQTT receiver: a private mosquitto on $MQTT_PORT (anonymous - any user and password are taken) and a paho
+# subscriber to every topic, each message one JSON line in $W/notified.log as the HTTP receiver writes them:
+# method MQTT, path the topic, the body
+#
+printf 'listener %s\nallow_anonymous true\n' "$MQTT_PORT" > "$W/mosquitto.conf"
+mosquitto -c "$W/mosquitto.conf" > "$W/mosquitto.log" 2>&1 &
+echo $! > "$W/mosquitto.pid"
+for i in $(seq 1 50); do (echo > /dev/tcp/127.0.0.1/$MQTT_PORT) 2>/dev/null && break; sleep 0.1; done
+"$PYTHON" - "$W/notified.log" "$MQTT_PORT" > "$W/mqttSub.log" 2>&1 <<'EOF' &
+import json, sys, paho.mqtt.client as mqtt
+log, port = sys.argv[1], int(sys.argv[2])
+def onConnect(c, u, f, rc, p=None):
+    c.subscribe('#', qos=1)
+    print('ready', flush=True)
+def onMessage(c, u, m):
+    try:
+        body = json.loads(m.payload.decode('utf-8'))
+    except ValueError:
+        body = m.payload.decode('utf-8')
+    with open(log, 'a') as f:
+        f.write(json.dumps({'method': 'MQTT', 'path': m.topic, 'body': body, 'headers': {}}, sort_keys=True) + '\n')
+try:
+    c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
+except AttributeError:
+    c = mqtt.Client()
+c.on_connect = onConnect
+c.on_message = onMessage
+c.connect('localhost', port)
+c.loop_forever()
+EOF
+echo $! > "$W/mqttSub.pid"
+for i in $(seq 1 50); do grep -q ready "$W/mqttSub.log" && break; sleep 0.1; done
+
 
 echo "1. fabricate the Orion database"
 mongosh --quiet --host "$MONGO" --port "$MONGO_PORT" "$HERE/orionFabricate.js" || fail "mongosh"
@@ -130,16 +167,16 @@ assert r['idRule']['collisionsCount'] == 0 and r['idsNotUris'] == 3, r['idRule']
 assert r['referenceAttributes']['refBuilding'] == {'count': 2, 'namesAnEntity': 2, 'uri': 1}, r['referenceAttributes']
 assert r['jsonPropertyValues'] == {'null': 1, 'emptyArray': 1}, r['jsonPropertyValues']
 s = r['subscriptions']
-assert s['count'] == 5 and s['custom'] == 1 and s['customParts'] == {'headers': 1, 'qs': 1, 'method': 1, 'payload': 1}, s
-assert s['protocols'] == {'http': 5} and s['withExpression'] == 3 and s['withMq'] == 1 and s['withAltTypes'] == 2, s
-assert s['migrated'] == 5 and s['notMigrated'] == {}, s
+assert s['count'] == 6 and s['custom'] == 1 and s['customParts'] == {'headers': 1, 'qs': 1, 'method': 1, 'payload': 1}, s
+assert s['protocols'] == {'http': 5, 'mqtt': 1} and s['withExpression'] == 3 and s['withMq'] == 1 and s['withAltTypes'] == 2, s
+assert s['migrated'] == 6 and s['notMigrated'] == {}, s
 assert r['registrations']['count'] == 1
-print('   lacking a long name: Text; 3 ids are no URIs; refBuilding names an entity 2 of 2; 5 subscriptions, all migrated')
+print('   lacking a long name: Text; 3 ids are no URIs; refBuilding names an entity 2 of 2; 6 subscriptions, all migrated')
 t3 = json.load(open(sys.argv[1]))['tenants']['t3']['subscriptions']
 why = {k[-2:]: ' '.join(v) for k, v in t3['notMigrated'].items()}
 for oid, reason in (('f0', 'jexlExpression'), ('f2', 'notification.metadata'), ('f3', 'oneshot'),
                     ('f4', 'format JSON - NGSIv1'), ('f5', 'Kafka'), ('f6', 'JEXL in the custom template: ${temperature * 2}'),
-                    ('f7', 'MQTT - NGSIv2 publishes the notification alone'), ('f8', "attribute name 'temp-in' is no NGSI-LD name"), ('f9', 'double quote'),
+                    ('f7', 'MQTT retain'), ('f8', "attribute name 'temp-in' is no NGSI-LD name"), ('f9', 'double quote'),
                     ('fa', "idPattern '^Room' is anchored and the id rule needs the service path")):
     assert reason in why.pop(oid, ''), (oid, reason, t3['notMigrated'])
 assert why == {} and t3['migrated'] == 0, why
@@ -235,10 +272,10 @@ for store in corDB mongoc; do
     mongoc) DBARGS="-db mongoc --dbHost $MONGO --dbPort $MONGO_PORT --dbName migtestv2-cor --globalDb migtestv2-coraine" ;;
   esac
 
-  $IMPORTER $DBARGS --apiPlugins "$V2_PLUGIN" --file "$W/stream.ndjson" 2> "$W/import-$store.out" > "$W/import-$store.log" || { cat "$W/import-$store.out"; fail "import into $store"; }
+  $IMPORTER $DBARGS --apiPlugins "$V2_PLUGIN" --bridges mqtt --file "$W/stream.ndjson" 2> "$W/import-$store.out" > "$W/import-$store.log" || { cat "$W/import-$store.out"; fail "import into $store"; }
   sed 's/^/   /' "$W/import-$store.out"
 
-  $CORAINE -p $PORT -pp 2 $DBARGS --apiPlugins "$V2_PLUGIN" --defaultUserContext "$CONTEXT" > "$W/broker-$store.log" 2>&1 &
+  $CORAINE -p $PORT -pp 2 $DBARGS --apiPlugins "$V2_PLUGIN" --bridges mqtt --defaultUserContext "$CONTEXT" > "$W/broker-$store.log" 2>&1 &
   echo $! > "$W/broker.pid"
   for i in $(seq 1 50); do curl -s -o /dev/null "http://localhost:$PORT/ngsi-ld/v1/types" && break; sleep 0.1; done
 
@@ -256,11 +293,12 @@ for store in corDB mongoc; do
          "http://localhost:$PORT/ngsi-ld/v1/subscriptions" | byId
 
     # Room1 (service path /) to 45: the Cygnus-like subscription (q temperature>40), the custom PUT (Room1 of /),
-    # the geo-query (Room1 is in the box) and the exceptAttrs one (all but five attributes) notify; the inactive one does not
+    # the geo-query (Room1 is in the box), the exceptAttrs one (all but five attributes) and the MQTT one (published to
+    # /rooms/temp, the body alone) notify; the inactive one does not
     echo "== PATCH Room1's temperature to 45 - the notifications, sorted"
     curl -s -X PATCH "http://localhost:$PORT/ngsi-ld/v1/entities/urn:ngsi-ld:Room:Room1/attrs" -H 'Content-Type: application/json' \
          -d '{ "https://example.org/temperature": { "type": "Property", "value": 45 } }'
-    for i in $(seq 1 50); do [ "$(wc -l < "$W/notified.log")" -ge 4 ] && break; sleep 0.1; done
+    for i in $(seq 1 50); do [ "$(wc -l < "$W/notified.log")" -ge 5 ] && break; sleep 0.1; done
     sleep 0.5    # nothing more is to come
     sort "$W/notified.log"
   } > "$W/get-$store.out"
