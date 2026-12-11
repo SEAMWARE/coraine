@@ -1189,6 +1189,23 @@ coraine over cor://, the same requests:
   through the index, 0.55 ms by a collection scan. 2 439 × 0.97 ms and 4 464 × 0.55 ms are both ~2.4 cores of
   MongoDB. The page of `type` is the other way round: through the index coraine reads the 20 entities of the page,
   Orion all 1 000, sorted in memory. coraine's documents are the smaller ones (508 bytes, Orion's 804).
+- **The two plans at 100 000 entities** - what a q's page of 20 costs MongoDB when the store is bigger than these
+  1 000 (a scratch collection in mongoc's storage shape, 451 bytes a document, types `Common` 99 % and `Rare` 1 %,
+  MongoDB 9.0, the query alone, 20 times):
+
+  | type | q matches | through `{type, createdAt, _id}`: ms (documents read) | collection scan + sort: ms (documents read) |
+  |---|---:|---:|---:|
+  | Common | 0.1 % | 57.9 (99 000) | 25.2 (100 000) |
+  | Common | 1 % | 1.65 (2 054) | 26.1 (100 000) |
+  | Common | 10 % | 0.55 (184) | 29.0 (100 000) |
+  | Common | 50 % | 0.45 (42) | 38.1 (100 000) |
+  | Common | 100 % | 0.40 (20) | 49.8 (100 000) |
+  | Rare | any | 0.40 - 0.55 (191 at most) | 19.5 - 19.9 (100 000) |
+
+  The index is walked in the page's order and left once the page is full: ~20 / (the q's share) documents. A
+  collection scan reads every document of every type, and sorts every match. It is the cheaper plan only for a q that
+  matches almost nothing of a type that is almost the whole store - what a [declared index](#the-q-pre-filter-and-declared-indexes-on-mongoc)
+  on the q's attribute is for. coraine leaves the plan to MongoDB.
 - **The memory** of each broker at the end of the run (`docker stats`): orion 12 MiB, orion-nomutex 13 MiB,
   coraine-mongo 27 MiB, coraine-corDB 10 MiB.
 
