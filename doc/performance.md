@@ -432,6 +432,28 @@ when it did (a notification to send). With `--noInline` both go to a worker:
 
 *(`--httpLoops 1`, 2026-10-01.)*
 
+### A query's page, change by change (2026-12-11)
+
+Each row a separate A/B, the change against the build before it, ABBA (before, after, after, before), the
+mean of the two runs of each: one core (CPU 0), libmicrohttpd + `corDB` on disk (`--dbDir`), a release
+build (not PGO), 1 000 entities of five attributes, 16 connections, 10 s a case, `perf stat` on the broker.
+A page is `?type=Room&limit=20` (NGSI-LD) and `/v2/entities?type=Room` (NGSIv2, 20 by default).
+
+| Change | LD page, cycles/request | NGSIv2 page | LD retrieve | PATCH |
+|---|---:|---:|---:|---:|
+| JSON rendering: floats trimmed by integer arithmetic (corBase#24), string escapes by table (corJson#19), and the first `corJsonld` lookup change - against `main` | -17 % | -15 % | -4 % (instructions -9 %) | ±0 |
+| JSON-LD compaction hashes an IRI once, 8 bytes a step; the "already expanded" test by characters (corJsonld#36, corHash#6) | -11 % | -13 % | +3 % (requests/s) | not measured |
+| The store's tree stamped with its term ids as it is written, not every copy as it is read (corDB) | -4 % | -2 % | -1 % (instructions) | ±0 |
+| The attribute times nobody reads not put back (`DbQueryFilter.noAttrTimes`, corDB + coraine) | -7 % | -6 % | ±0 | ±0 |
+| Compaction looks a name up once when the context is the core; tree nodes not zeroed twice (corAlloc, corTree); the body's length from the render (corRest#80) | -2.5 % | -3.5 % | -1.7 % (instructions) | -1.2 % (instructions) |
+
+The last three together, requests a second: a page of 20, 22 500 -> 26 100 (NGSI-LD) and 20 800 ->
+24 200 (NGSIv2); a retrieve +1.2 %; PATCH within the noise. Responses compared byte for byte across
+the builds (a page, `sysAttrs` - with an attribute written after its entity was created -, keyValues,
+concise, pick, q, `q=modifiedAt`, `orderBy=modifiedAt`, a retrieve, NGSIv2 with and without its dates): the
+same. A retrieve and a PATCH are bound by the kernel (loopback TCP: 54 % of a retrieve's cycles), which
+none of this touches.
+
 ### Requests that wait
 
 **A write that notifies** - one broker on one core, `corHttp` + `corDB`, a subscription matching
