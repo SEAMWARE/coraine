@@ -10,7 +10,7 @@ TS 104 243 (*NGSI-LD MQTT Notification Binding*) defines it. Everything is in th
 
 | Where | What |
 |---|---|
-| `endpoint.uri` | `mqtt[s]://[<user>[:<pass>]@]<host>[:<port>]/<topic>` - ports default to 1883 / 8883 |
+| `endpoint.uri` | `mqtt[s]://[<user>[:<pass>]@]<host>[:<port>]/<topic>` - ports default to 1883 / 8883. A response (GET of the subscription) shows the password as `***`; the broker keeps it and publishes with it |
 | `endpoint.notifierInfo` | `MQTT-QoS` (`0`, `1`, `2`, default `0`), `MQTT-Version` (`mqtt3.1.1`, `mqtt5.0`, default `mqtt5.0`) |
 | `endpoint.receiverInfo` | copied into the message's `metadata` |
 

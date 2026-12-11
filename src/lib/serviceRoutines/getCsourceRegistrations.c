@@ -69,6 +69,7 @@
 #include "db/DbDriver.h"                             // db, DB_OK
 #include "db/Tenant.h"                               // Tenant
 
+#include "serviceRoutines/endpointPasswordMask.h"   // endpointPasswordMask
 #include "serviceRoutines/getCsourceRegistrations.h" // Own interface
 
 
@@ -325,6 +326,7 @@ bool getCsourceRegistrations(void)
       if (matchV[i]->regTree != NULL)
       {
         CorNode* clone = corTreeClone(corRest.kallocP, matchV[i]->regTree);
+        endpointPasswordMask(clone);
 
         // § 5.10.2.5 — strip every information[] entry that doesn't match the request's discovery filter. The pre-parsed
         // infoV linked list is in lockstep with the regTree's "information" array, so we iterate both in parallel and unlink
