@@ -2860,16 +2860,6 @@ bool getEntities(void)
   if (geopropertyAnyRefused(corNgsild.geoproperty, false))
     return true;
 
-  //
-  // Several EntitySelectors (a POST Query, § 5.2.6.6.3) at a timepoint: the history stores do not match them yet -
-  // a 501 rather than the entities of their types in OR
-  //
-  if ((corNgsild.selectorCount > 0) && (corNgsild.timepoint == true))
-  {
-    ldError(501, LD_ERROR_OP_NOT_SUPPORTED, "Not Implemented", "a timepoint query of several EntitySelectors is not implemented yet");
-    return true;
-  }
-
   // ?pageAfter / ?pageBefore - a page from a position (PagePosition)
   PagePosition pos      = { 0, NULL, false };
   bool         posError = false;

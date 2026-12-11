@@ -36,6 +36,7 @@
 
 #include "serviceRoutines/geopropertyAnyRefused.h"   // geopropertyAnyRefused, geoQAnyRefused
 #include "serviceRoutines/subscriptionQExpand.h"   // subscriptionQExpand
+#include "serviceRoutines/subscriptionPickOmit.h"   // subscriptionPickOmitExpand, subscriptionPickOmitCompact
 #if COR_FEATURE_AUTH
 #include "auth/auth.h"                               // authSubscriptionOwnerKeep
 #endif
@@ -305,6 +306,10 @@ bool patchSubscription(void)
   // A new q is stored with its attribute names EXPANDED, with this request's @context - as on create
   if (corTreeLookup(fragment, "q") != NULL)
     subscriptionQExpand(mergedSubP);
+
+  // A new notification: its pick/omit stored with their attribute names expanded, as on create (an expanded name stays)
+  if (corTreeLookup(fragment, "notification") != NULL)
+    subscriptionPickOmitExpand(mergedSubP);
 
   // § 6.4.5 — bump modifiedAt to now; createdAt (from the retrieved tree) stays
   ldSysTimestampModify(mergedSubP);

@@ -37,6 +37,8 @@
 #include "corNgsild/ldPagination.h"                   // ldTemporalPaginationLinkHeader
 #include "corNgsild/ldToAggregatedValues.h"           // ldAggrMethodValid, ldIso8601DurationParse, LdDuration
 #include "corNgsild/LdRegCache.h"                     // LdRegCache
+#include "corNgsild/LdEntitySelector.h"               // LdEntitySelector
+#include "corNgsild/LdTypeExpr.h"                     // LdTypeExpr
 #include "corTree/CorNode.h"                         // CorNode
 #include "corTree/corTreeBuilder.h"                  // corTreeArray, corTreeChildAdd, corTreeChildRemove
 #include "corTree/corTreeLookup.h"                   // corTreeLookup
@@ -56,7 +58,7 @@
 #include "corNgsild/ldPickOmit.h"                     // ldPickOmit
 #include "corNgsild/ldOrderSort.h"                    // ldOrderSort
 #include "corNgsild/ldToTemporalValues.h"             // ldToTemporalValues
-#include "corNgsild/ldEntityMatch.h"                  // ldEntityMatchScope
+#include "corNgsild/ldEntityMatch.h"                  // ldEntityMatchScope, ldEntityMatchSelectors
 #include "corNgsild/ldStripAtContext.h"               // ldStripAtContext
 #include "corNgsild/ldRegCache.h"                     // ldRegCacheMatchForQuery, ldRegOpSupported
 #include "corNgsild/ldDistOp.h"                       // ldDistOpSendReceive, ldDistOpLoopDetected, ldDistOpCsrWouldLoop
@@ -481,6 +483,16 @@ static void mergeRemoteArray(CorNode* arrayP, CorNode* remoteArrayP, bool keepOn
     CorNode* localEntity = findEntityById(arrayP, idP->value.s);
     if (localEntity == NULL)
     {
+      //
+      // Several EntitySelectors (a POST Query): a source was asked for all their types in OR (a query string has no
+      // selectors) - an entity of its answer is one of the query's only if a selector matches it
+      //
+      if ((corNgsild.selectorCount > 0) && (ldEntityMatchSelectors(idP->value.s, corTreeLookup(remEntity, "type"), corNgsild.selectorV, corNgsild.selectorCount) == false))
+      {
+        remEntity = nextRem;
+        continue;
+      }
+
       remEntity->next = NULL;
       corTreeChildAdd(arrayP, remEntity);
     }
@@ -555,6 +567,57 @@ static void scopeFilter(CorNode* arrayP, Tenant* tenantP)
       corTreeChildRemove(arrayP, ep);
 
     ep = nextEp;
+  }
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// typeSelectionToList - the type selection (?type, a POST Query's types) as the list the history stores read: typeV,
+// every type the selection names. Types in OR ("T1,T2") are exactly that list; an AND group ("(T1;T4)") is not - an
+// entity of T1 alone has one of them - so the list is then a superset, and the selection itself goes to the stores
+// as an EntitySelector of its own, which they match (a POST Query's several selectors carry it already).
+//
+static void typeSelectionToList(void)
+{
+  if ((corNgsild.typeV != NULL) || (corNgsild.typeExpr == NULL))
+    return;
+
+  LdTypeExpr* exprP = corNgsild.typeExpr;
+  int         n     = 0;
+
+  for (int gix = 0; gix < exprP->groupCount; gix++)
+    n += exprP->groupV[gix].count;
+
+  corNgsild.typeV = (char**) corAlloc(&corRest.kalloc, (n + 1) * sizeof(char*));
+
+  int tn = 0;
+  for (int gix = 0; gix < exprP->groupCount; gix++)
+  {
+    for (int tix = 0; tix < exprP->groupV[gix].count; tix++)
+    {
+      char* typeP = exprP->groupV[gix].typeV[tix];
+      bool  dup   = false;
+
+      for (int ix = 0; (ix < tn) && (dup == false); ix++)
+        dup = (strcmp(corNgsild.typeV[ix], typeP) == 0);
+
+      if (dup == false)
+        corNgsild.typeV[tn++] = typeP;
+    }
+  }
+  corNgsild.typeV[tn] = NULL;
+
+  if ((exprP->isSimple == false) && (corNgsild.selectorCount == 0))
+  {
+    LdEntitySelector* selP = (LdEntitySelector*) corAlloc(&corRest.kalloc, sizeof(LdEntitySelector));
+
+    memset(selP, 0, sizeof(LdEntitySelector));
+    selP->typeExpr = exprP;                           // no ids: ?id / ?idPattern stay the filter's own
+
+    corNgsild.selectorV     = selP;
+    corNgsild.selectorCount = 1;
   }
 }
 
@@ -978,15 +1041,7 @@ static bool temporalMapOpen(LdEntityMap** mapPP)
   //
   // The map's type, put back by bindEntityMapFilters as an expression: the temporal query reads the list
   //
-  if ((corNgsild.typeV == NULL) && (corNgsild.typeExpr != NULL) && corNgsild.typeExpr->isSimple)
-  {
-    int n = corNgsild.typeExpr->groupCount;
-
-    corNgsild.typeV = (char**) corAlloc(&corRest.kalloc, (n + 1) * sizeof(char*));
-    for (int ix = 0; ix < n; ix++)
-      corNgsild.typeV[ix] = corNgsild.typeExpr->groupV[ix].typeV[0];
-    corNgsild.typeV[n] = NULL;
-  }
+  typeSelectionToList();
 
   ldEntityMapTouch(mapP);
   *mapPP = mapP;
@@ -1318,16 +1373,6 @@ static bool temporalQuery(bool mapCreate)
     return true;
 
   //
-  // Several EntitySelectors (a POST Query, § 5.2.6.6.3): the history stores do not match them yet - a 501 rather than
-  // the entities of their types in OR
-  //
-  if (corNgsild.selectorCount > 0)
-  {
-    ldError(501, LD_ERROR_OP_NOT_SUPPORTED, "Not Implemented", "a temporal query of several EntitySelectors is not implemented yet");
-    return true;
-  }
-
-  //
   // § 11.3.3.4: "If projection attributes or filter conditions indicate the use
   // of Linked Entity retrieval, an error of type BadRequestData shall be
   // raised." Same reason as the single-entity temporal retrieval: a `{...}`
@@ -1451,6 +1496,8 @@ static bool temporalQuery(bool mapCreate)
     }
   }
 
+  typeSelectionToList();                              // an AND group ("(T1;T4)") included
+
   // § 11.3.3.4: at least one of the clause's CLOSED list must be present -
   // type / attrs / q / GeoQuery / local scope. Identical to § 10.4.3.4 for
   // /entities, and identically NOT satisfied by a list of entity ids:
@@ -1544,6 +1591,8 @@ static bool temporalQuery(bool mapCreate)
   filter.idV          = corNgsild.idV;
   filter.idPattern    = corNgsild.idPattern;
   filter.typeV        = corNgsild.typeV;
+  filter.selectorV    = corNgsild.selectorV;       // several EntitySelectors (a POST Query): the store matches them
+  filter.selectorCount = corNgsild.selectorCount;
   filter.limit        = corNgsild.limit;
   filter.offset       = corNgsild.offset;
   filter.count        = corNgsild.count;

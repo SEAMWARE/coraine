@@ -1652,9 +1652,13 @@ is `urn:A1`, and every `T2` whose id starts with `urn:B`.
   with `splitEntities=false` a source's count loses what this broker left out of the page it answered,
   so it can be higher when the source has more matches than one page.
 - One selector is the URL's `id`, `idPattern` and `type`.
-- A temporal query (`POST /temporal/entityOperations/query`) or a timepoint query
-  (`POST /temporal/timepoint/entityOperations/query`) of several selectors: 501 - the history stores do
-  not match selectors yet. One selector is served.
+- A temporal query (`POST /temporal/entityOperations/query`) and a timepoint query
+  (`POST /temporal/timepoint/entityOperations/query`) take several selectors too: each history store
+  (`--troe timescale`, `corDB`, `mongoc`) matches them - the timepoint reads on corDB and mongoc. A Context
+  Source of a temporal query is asked for the selectors' types, as above, and this broker keeps what a
+  selector matches.
+- A type selection with an AND group (`type=(T1;T4)`, in the URL or a selector) is matched on the temporal
+  API as on the Core API.
 
 ## EntityMaps
 
