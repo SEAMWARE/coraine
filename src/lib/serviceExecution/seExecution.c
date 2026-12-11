@@ -54,6 +54,7 @@
 #include "serviceExecution/seRetention.h"            // seRetentionPush, seRetentionSeeded, seRetentionMaxEnded
 #include "serviceExecution/seCombined.h"              // seCombinedChildEnded, seCombinedCancel, seCombinedChildrenEmbed
 #include "bridge/bridgeSampleIn.h"                    // bridgeThreadBind
+#include "serviceRoutines/endpointCredentialsMask.h"   // endpointCredentialsMask
 #include "serviceExecution/seExecution.h"             // Own interface
 #include "coraineTraceLevels.h"                       // CtService
 
@@ -185,6 +186,8 @@ void seExecutionRender(CorNode* execP)
     ldStripSysAttrs(execP);
   else
     ldSysTimestampsToIso(execP, &corRest.kalloc);
+
+  endpointCredentialsMask(execP);                     // notification.endpoint: a password, a credential header - "***"
 }
 
 

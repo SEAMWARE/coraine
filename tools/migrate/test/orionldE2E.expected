@@ -186,7 +186,7 @@
         "receiverInfo": [
           {
             "key": "X-Auth-Token",
-            "value": "abc"
+            "value": "***"
           }
         ]
       },

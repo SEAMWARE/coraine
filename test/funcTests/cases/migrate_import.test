@@ -399,7 +399,7 @@ Content-Length: 2005
         "receiverInfo": [
           {
             "key": "X-Auth-Token",
-            "value": "abc"
+            "value": "***"
           }
         ],
         "uri": "http://localhost:9997/notify2"

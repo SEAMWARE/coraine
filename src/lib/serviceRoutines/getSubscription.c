@@ -28,7 +28,7 @@
 #include "db/Tenant.h"                               // Tenant
 
 #include "serviceRoutines/subscriptionPickOmit.h"   // subscriptionPickOmitExpand, subscriptionPickOmitCompact
-#include "serviceRoutines/endpointPasswordMask.h"   // endpointPasswordMask
+#include "serviceRoutines/endpointCredentialsMask.h"   // endpointCredentialsMask
 #include "serviceRoutines/getSubscription.h"         // Own interface
 
 
@@ -103,7 +103,7 @@ static bool subscriptionRender(const char* subId, LdSubCacheItem* cacheItem, LdP
   LdQNode* qExpr = (cacheItem != NULL) ? cacheItem->qExpr : (pernotItem != NULL) ? pernotItem->qExpr : NULL;
   ldSubscriptionCompactQ(subP, qExpr, corNgsild.contextP, &corRest.kalloc);
   subscriptionPickOmitCompact(subP);
-  endpointPasswordMask(subP);
+  endpointCredentialsMask(subP);
 
   // § 5.2.12: notificationTrigger defaults to ["attributeCreated",
   // "attributeUpdated"] when not specified. Surface the active default

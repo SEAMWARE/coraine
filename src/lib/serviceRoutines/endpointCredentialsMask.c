@@ -1,5 +1,5 @@
 //
-// FILE            endpointPasswordMask.c
+// FILE            endpointCredentialsMask.c
 //
 // AUTHOR          Ken Zangelin
 //
@@ -11,12 +11,13 @@
 
 #include "corBase/corUriPasswordMask.h"              // corUriPasswordMask
 #include "corBase/corUriHasUserinfo.h"               // corUriHasUserinfo
+#include "corBase/corHeaderIsCredential.h"           // corHeaderIsCredential
 #include "corAlloc/corAlloc.h"                       // corAlloc
 #include "corRest/CorRestState.h"                    // corRest
 #include "corTree/CorNode.h"                         // CorNode
 #include "corTree/corTreeLookup.h"                   // corTreeLookup
 
-#include "serviceRoutines/endpointPasswordMask.h"    // Own interface
+#include "serviceRoutines/endpointCredentialsMask.h"    // Own interface
 
 
 
@@ -55,14 +56,56 @@ static void uriMask(CorNode* uriP)
 
 // -----------------------------------------------------------------------------
 //
-// endpointPasswordMask -
+// keyValueMask - a [ { key, value } ] array of headers (receiverInfo, contextSourceInfo): a credential's value as "***"
 //
-void endpointPasswordMask(CorNode* treeP)
+static void keyValueMask(CorNode* arrayP)
+{
+  if ((arrayP == NULL) || (arrayP->type != CorArray))
+    return;
+
+  for (CorNode* kvP = arrayP->value.head; kvP != NULL; kvP = kvP->next)
+  {
+    if (kvP->type != CorObject)
+      continue;
+
+    CorNode* keyP   = corTreeLookup(kvP, "key");
+    CorNode* valueP = corTreeLookup(kvP, "value");
+
+    if ((keyP != NULL) && (keyP->type == CorString) && (valueP != NULL) && (valueP->type == CorString) && (corHeaderIsCredential(keyP->value.s) == true))
+      valueP->value.s = (char*) "***";
+  }
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// headersMask - a { name: value } object of headers (x-ngsiv2-httpCustom's): a credential's value as "***"
+//
+static void headersMask(CorNode* objectP)
+{
+  if ((objectP == NULL) || (objectP->type != CorObject))
+    return;
+
+  for (CorNode* hP = objectP->value.head; hP != NULL; hP = hP->next)
+  {
+    if ((hP->type == CorString) && (corHeaderIsCredential(hP->name) == true))
+      hP->value.s = (char*) "***";
+  }
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// endpointCredentialsMask -
+//
+void endpointCredentialsMask(CorNode* treeP)
 {
   if (treeP == NULL)
     return;
 
-  // A subscription: notification.endpoint.uri
+  // A subscription, a Service Registration, a Service Execution: notification.endpoint
   CorNode* notifP = corTreeLookup(treeP, "notification");
 
   if ((notifP != NULL) && (notifP->type == CorObject))
@@ -70,12 +113,26 @@ void endpointPasswordMask(CorNode* treeP)
     CorNode* endpointP = corTreeLookup(notifP, "endpoint");
 
     if ((endpointP != NULL) && (endpointP->type == CorObject))
+    {
       uriMask(corTreeLookup(endpointP, "uri"));
+      keyValueMask(corTreeLookup(endpointP, "receiverInfo"));
+
+      CorNode* hcP = corTreeLookup(endpointP, "x-ngsiv2-httpCustom");
+
+      if ((hcP != NULL) && (hcP->type == CorObject))
+      {
+        uriMask(corTreeLookup(hcP, "url"));
+        headersMask(corTreeLookup(hcP, "headers"));
+      }
+    }
   }
 
-  // A registration: endpoint
+  // A registration, a Service Registration: endpoint
   CorNode* endpointP = corTreeLookup(treeP, "endpoint");
 
   if ((endpointP != NULL) && (endpointP->type == CorString))
     uriMask(endpointP);
+
+  keyValueMask(corTreeLookup(treeP, "contextSourceInfo"));    // a registration's - the context source's headers
+  keyValueMask(corTreeLookup(treeP, "receiverInfo"));         // a Service Registration's - the executor's headers
 }

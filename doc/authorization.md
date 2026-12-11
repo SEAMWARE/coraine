@@ -886,7 +886,24 @@ coraine --auth oidc --oidcIssuer https://keycloak.example.org/realms/city --oidc
   public one adds `--oidcDiscovery http://keycloak:8080/realms/city/.well-known/openid-configuration`; the
   `jwks_uri` in it must be one the broker can reach.
 
-## 9. Next
+## 9. Credentials the broker sends - kept, not answered
+
+The credentials a client gives the broker to send on - to a notification receiver, a context source, a service
+executor - are stored as given and used as given, and every response shows them as `***`:
+
+| Where | What is `***` |
+|---|---|
+| a subscription's, a csource subscription's `notification.endpoint` | the password in `uri` (`mqtt://user:***@host/topic`); a credential header's value in `receiverInfo` |
+| `notification.endpoint.x-ngsiv2-httpCustom` (the NGSIv2 API plugin) | the password in `url`; a credential header's value in `headers` |
+| a registration | the password in `endpoint`; a credential header's value in `contextSourceInfo` |
+| a Service Registration, a Service Execution | a credential header's value in `receiverInfo` and in `notification.endpoint.receiverInfo` ([Service Execution](service-execution.md)) |
+
+A credential header, its name in any case: `Authorization`, `Proxy-Authorization`, `Cookie`, `Set-Cookie`,
+`X-Auth-Token`, `Fiware-Token` - the list the traces mask too. Any other header is answered as it is. Only the
+authority of a URI is looked at: an `@` in its path or query is no user information. An `http`/`https` URI with user
+information is refused, 400 (RFC 9110 4.2.4): its credentials go in a header.
+
+## 10. Next
 
 - A request a policy may allow - with `--fdscNgsild`, one whose decision depends on the entity (§ 6) - has
   its `@context` fetched before `entity()` decides it: a client with a right to some entity can have the

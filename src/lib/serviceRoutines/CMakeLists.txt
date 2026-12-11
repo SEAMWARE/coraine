@@ -8,7 +8,7 @@ SET(SOURCES
   corNotInThisBuild.c
   subscriptionQExpand.c
   subscriptionPickOmit.c
-  endpointPasswordMask.c
+  endpointCredentialsMask.c
   getBuild.c
   getEntities.c
   entityMapBuild.c
