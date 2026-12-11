@@ -55,6 +55,8 @@
 #include "corNgsild/CorNgsild.h"                           // corNgsild
 #include "corNgsild/ldTermId.h"                            // ldTermId, CorTerm*
 #include "corNgsild/ldCheckDateTime.h"                     // ldIsoToNanoseconds
+#include "corNgsild/LdEntitySelector.h"                    // LdEntitySelector
+#include "corNgsild/LdTypeExpr.h"                          // LdTypeExpr, LdTypeGroup
 
 #include "troe/TroeDriver.h"                              // TroeQueryFilter, TROE_*
 #include "probe/probe.h"                                 // PROBE_SET
@@ -1057,6 +1059,133 @@ static const char* idPatternClause(const char* idPattern, CorAlloc* kaP)
 
 // -----------------------------------------------------------------------------
 //
+// sqlQuotedAppend - 'text' at buf[pos], quotes doubled; the position after it
+//
+static int sqlQuotedAppend(char* buf, int pos, const char* text)
+{
+  buf[pos++] = '\'';
+  for (const char* s = text; *s != 0; s++)
+  {
+    if (*s == '\'') buf[pos++] = '\'';
+    buf[pos++] = *s;
+  }
+  buf[pos++] = '\'';
+
+  return pos;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// selectorsClause - " AND (<selector> OR <selector> ...)" or "" without selectors: the query's EntitySelectors (a
+// POST Query, § 5.2.6.6.3), an entity matching ONE of them - its ids (entity_id IN) or, without ids, its idPattern
+// (entity_id ~), and its type selection: one of its groups, the entity's types holding all of the group's
+// (entity_type @> ARRAY[...])
+//
+static const char* selectorsClause(LdEntitySelector* selV, int n, CorAlloc* kaP)
+{
+  if ((selV == NULL) || (n <= 0))
+    return "";
+
+  int needed = 16;
+
+  for (int six = 0; six < n; six++)
+  {
+    LdEntitySelector* selP = &selV[six];
+
+    needed += 64;
+    for (int ix = 0; (selP->idV != NULL) && (selP->idV[ix] != NULL); ix++)
+      needed += (int) strlen(selP->idV[ix]) * 2 + 4;
+    if (selP->idPattern != NULL)
+      needed += (int) strlen(selP->idPattern) * 2 + 32;
+    for (int gix = 0; (selP->typeExpr != NULL) && (gix < selP->typeExpr->groupCount); gix++)
+    {
+      needed += 48;
+      for (int tix = 0; tix < selP->typeExpr->groupV[gix].count; tix++)
+        needed += (int) strlen(selP->typeExpr->groupV[gix].typeV[tix]) * 2 + 4;
+    }
+  }
+
+  char* buf = (char*) corAlloc(kaP, needed);
+  int   pos = 0;
+
+  memcpy(&buf[pos], " AND (", sizeof(" AND (") - 1);
+  pos += sizeof(" AND (") - 1;
+
+  for (int six = 0; six < n; six++)
+  {
+    LdEntitySelector* selP = &selV[six];
+
+    if (six > 0)
+    {
+      memcpy(&buf[pos], " OR ", sizeof(" OR ") - 1);
+      pos += sizeof(" OR ") - 1;
+    }
+
+    memcpy(&buf[pos], "(TRUE", sizeof("(TRUE") - 1);
+    pos += sizeof("(TRUE") - 1;
+
+    if (selP->idV != NULL)
+    {
+      memcpy(&buf[pos], " AND entity_id IN (", sizeof(" AND entity_id IN (") - 1);
+      pos += sizeof(" AND entity_id IN (") - 1;
+      for (int ix = 0; selP->idV[ix] != NULL; ix++)
+      {
+        if (ix > 0) buf[pos++] = ',';
+        pos = sqlQuotedAppend(buf, pos, selP->idV[ix]);
+      }
+      buf[pos++] = ')';
+    }
+    else if (selP->idPattern != NULL)
+    {
+      memcpy(&buf[pos], " AND entity_id ~ ", sizeof(" AND entity_id ~ ") - 1);
+      pos += sizeof(" AND entity_id ~ ") - 1;
+      pos = sqlQuotedAppend(buf, pos, selP->idPattern);
+    }
+
+    if (selP->typeExpr != NULL)
+    {
+      memcpy(&buf[pos], " AND (", sizeof(" AND (") - 1);
+      pos += sizeof(" AND (") - 1;
+
+      for (int gix = 0; gix < selP->typeExpr->groupCount; gix++)
+      {
+        LdTypeGroup* groupP = &selP->typeExpr->groupV[gix];
+
+        if (gix > 0)
+        {
+          memcpy(&buf[pos], " OR ", sizeof(" OR ") - 1);
+          pos += sizeof(" OR ") - 1;
+        }
+
+        memcpy(&buf[pos], "entity_type @> ARRAY[", sizeof("entity_type @> ARRAY[") - 1);
+        pos += sizeof("entity_type @> ARRAY[") - 1;
+        for (int tix = 0; tix < groupP->count; tix++)
+        {
+          if (tix > 0) buf[pos++] = ',';
+          pos = sqlQuotedAppend(buf, pos, groupP->typeV[tix]);
+        }
+        memcpy(&buf[pos], "]::text[]", sizeof("]::text[]") - 1);
+        pos += sizeof("]::text[]") - 1;
+      }
+
+      buf[pos++] = ')';
+    }
+
+    buf[pos++] = ')';
+  }
+
+  buf[pos++] = ')';
+  buf[pos]   = 0;
+
+  return buf;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // correlateQPred - rewrite a compiled q-predicate for use as a correlated
 // subquery in the entity-selector. troeQTreeToSql emits the outer entity_id
 // as the bind parameter $1 (its only parameter — value literals are inlined);
@@ -1720,6 +1849,21 @@ int timescaleEntityTemporalQuery(Tenant* tenantP, TroeQueryFilter* fP,
   const char* typeClause    = typesInClause(fP->typeV, &corRest.kalloc);
   const char* patternClause = idPatternClause(fP->idPattern, &corRest.kalloc);
 
+  //
+  // Several EntitySelectors (a POST Query): typeClause holds all their types in OR (a superset); the selectors decide
+  //
+  if (fP->selectorCount > 0)
+  {
+    const char* selClause = selectorsClause(fP->selectorV, fP->selectorCount, &corRest.kalloc);
+    int         pLen      = strlen(patternClause);
+    int         sLen      = strlen(selClause);
+    char*       both      = (char*) corAlloc(&corRest.kalloc, pLen + sLen + 1);
+
+    memcpy(both, patternClause, pLen);
+    memcpy(&both[pLen], selClause, sLen + 1);
+    patternClause = both;
+  }
+
   // Instance-match predicate (mirrors buildEntityTemporalDocLocked's attr
   // query): timerel window on the timeproperty column, attrs/datasetId
   // IN-clauses, and the createdAt/deletedAt op restriction. timeAt/endTimeAt
@@ -1808,7 +1952,7 @@ int timescaleEntityTemporalQuery(Tenant* tenantP, TroeQueryFilter* fP,
   const char* geoPred = geoPredicateCorrelated(fP, tCol, timePred, opPred, &corRest.kalloc);
 
   // WHERE body shared by the page query and the count query.
-  int   wSize = 16384 + (int) (strlen(qCorr) + strlen(geoPred) + strlen(candidates));
+  int   wSize = 16384 + (int) (strlen(qCorr) + strlen(geoPred) + strlen(candidates) + strlen(idClause) + strlen(typeClause) + strlen(patternClause));
   char* where = (char*) corAlloc(&corRest.kalloc, wSize);
   snprintf(where, wSize,
     "FROM (SELECT DISTINCT ON (entity_id) entity_id, entity_type, modified_at "
