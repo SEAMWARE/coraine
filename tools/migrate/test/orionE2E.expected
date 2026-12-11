@@ -582,11 +582,11 @@
       },
       "format": "x-ngsiv2-keyValues",
       "omit": [
-        "https://example.org/layout",
-        "https://example.org/tags",
-        "https://example.org/area",
+        "layout",
+        "tags",
+        "area",
         "location",
-        "https://example.org/refBuilding"
+        "refBuilding"
       ]
     },
     "notificationTrigger": [
@@ -628,7 +628,7 @@
             "value": "mqtt3.1.1"
           }
         ],
-        "uri": "mqtt://iot:pw1@localhost:11892//rooms/temp"
+        "uri": "mqtt://iot:***@localhost:11892//rooms/temp"
       },
       "format": "x-ngsiv2-normalized"
     },
