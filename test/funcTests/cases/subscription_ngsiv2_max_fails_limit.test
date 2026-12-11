@@ -1,0 +1,217 @@
+#
+# FILE            subscription_ngsiv2_max_fails_limit.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# x-ngsiv2-maxFailsLimit - NGSIv2's maxFailsLimit on an NGSI-LD Subscription: so many failed notifications in a row
+# stop it - isActive false, status "stopped" (not "paused": the broker stopped it, not its owner), stored, until a
+# PATCH sets isActive true. A success in between starts the count again. Not with timeInterval.
+#
+# S1 notifies to a port nothing listens on (cooldown 1 ms, so that each update is tried), limit 2.
+#
+# REQUIRE_FEATURE: SUBSCRIPTIONS
+#
+--NAME--
+Subscription x-ngsiv2-maxFailsLimit: failed notifications in a row stop the subscription (status "stopped")
+
+--TAGS--
+subscription notification ngsiv2
+
+--INIT--
+corDbDrop
+ftClientStart
+coraineStart
+
+--RUN--
+
+#
+# 01. Errors - 0, "2", 1.5, with timeInterval - 400 each
+# 02. S1 (limit 2, a dead endpoint), E1 created - one failure: active
+# 03. An update - the second failure in a row: stopped, isActive false
+# 04. Another update - S1 not notified (timesSent stays 2)
+# 05. PATCH S1's description - still stopped
+# 06. A restart - still stopped (stored); the counters are the stored ones: a shutdown does not write those since the
+#     last stats flush (--subStatsFlushInterval, 60 s)
+# 07. PATCH isActive true, the endpoint the ftClient - active; an update notifies
+# 08. S1 back on the dead endpoint: one failure, then (endpoint the ftClient) a success, then one failure - active:
+#     the success started the count again
+#
+
+show() {
+  corCurl --url /ngsi-ld/v1/subscriptions/urn:ngsi-ld:Subscription:S1 | sed '1,/^$/d' | python3 -c '
+import json, sys
+s = json.load(sys.stdin)
+n = s.get("notification", {})
+print("  status %s, isActive %s, timesSent %s, timesFailed %s" % (s.get("status"), s.get("isActive", "-"), n.get("timesSent", 0), n.get("timesFailed", 0)))
+'
+}
+
+update() {
+  corCurl --url /ngsi-ld/v1/entities/urn:E1/attrs -X PATCH --payload '{"a":{"type":"Property","value":'$1'}}' | head -1
+}
+
+endpoint() {
+  corCurl --url /ngsi-ld/v1/subscriptions/urn:ngsi-ld:Subscription:S1 -X PATCH --payload '{"notification":{"endpoint":{"uri":"http://localhost:'$1'/notify","cooldown":1}}}' | head -1
+}
+
+sub() {
+  # sub <id> <maxFailsLimit JSON> [extra members]
+  corCurl --url /ngsi-ld/v1/subscriptions --payload '{
+    "id": "urn:ngsi-ld:Subscription:'$1'",
+    "type": "Subscription",
+    "entities": [ { "type": "T" } ],
+    "x-ngsiv2-maxFailsLimit": '"$2"',
+    '"$3"'
+    "notification": { "endpoint": { "uri": "http://localhost:7799/notify", "cooldown": 1 } }
+  }' | sed -n '1p;/"detail"/p'
+}
+
+echo "01. Errors - 0, \"2\", 1.5, with timeInterval - 400 each"
+echo "======================================================="
+sub X1 0
+sub X2 '"2"'
+sub X3 1.5
+sub X4 2 '"timeInterval": 10,'
+echo
+echo
+
+
+echo "02. S1 (limit 2, a dead endpoint), E1 created - one failure: active"
+echo "==================================================================="
+sub S1 2
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:E1","type":"T","a":{"type":"Property","value":1}}' | head -1
+corAwaitBody 10 /ngsi-ld/v1/subscriptions/urn:ngsi-ld:Subscription:S1 '"timesFailed": 1'
+show
+echo
+echo
+
+
+echo "03. An update - the second failure in a row: stopped, isActive false"
+echo "===================================================================="
+update 2
+corAwaitBody 10 /ngsi-ld/v1/subscriptions/urn:ngsi-ld:Subscription:S1 '"status": "stopped"'
+show
+echo
+echo
+
+
+echo "04. Another update - S1 not notified (timesSent stays 2)"
+echo "========================================================"
+update 3
+show
+echo
+echo
+
+
+echo "05. PATCH S1's description - still stopped"
+echo "=========================================="
+corCurl --url /ngsi-ld/v1/subscriptions/urn:ngsi-ld:Subscription:S1 -X PATCH --payload '{"description":"stopped?"}' | head -1
+show
+echo
+echo
+
+
+echo "06. A restart - still stopped (stored); counters as stored (none flushed yet)"
+echo "============================================================================="
+coraineStop
+coraineStart
+show
+echo
+echo
+
+
+echo "07. PATCH isActive true, the endpoint the ftClient - active; an update notifies"
+echo "==============================================================================="
+corCurl --url /ngsi-ld/v1/subscriptions/urn:ngsi-ld:Subscription:S1 -X PATCH --payload '{"isActive":true}' | head -1
+endpoint 7701
+update 4
+ftClientSettle
+ftClientDump | python3 -c 'import json, sys; print("  notifications received: %d" % len(json.load(sys.stdin)))'
+show
+echo
+echo
+
+
+echo "08. Dead endpoint: a failure; ftClient: a success; dead: a failure - active (the success started the count again)"
+echo "================================================================================================================="
+endpoint 7799
+update 5
+endpoint 7701
+update 6
+endpoint 7799
+update 7
+corAwaitBody 10 /ngsi-ld/v1/subscriptions/urn:ngsi-ld:Subscription:S1 '"timesFailed": 2'
+show
+echo
+echo
+
+
+--EXPECT--
+01. Errors - 0, "2", 1.5, with timeInterval - 400 each
+=======================================================
+HTTP/1.1 400 Bad Request
+  "detail": "'x-ngsiv2-maxFailsLimit' must be an integer greater than 0, on an entity subscription",
+HTTP/1.1 400 Bad Request
+  "detail": "'x-ngsiv2-maxFailsLimit' must be an integer greater than 0, on an entity subscription",
+HTTP/1.1 400 Bad Request
+  "detail": "'x-ngsiv2-maxFailsLimit' must be an integer greater than 0, on an entity subscription",
+HTTP/1.1 400 Bad Request
+  "detail": "'timeInterval' and 'x-ngsiv2-maxFailsLimit' are mutually exclusive",
+
+
+02. S1 (limit 2, a dead endpoint), E1 created - one failure: active
+===================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+  status active, isActive -, timesSent 1, timesFailed 1
+
+
+03. An update - the second failure in a row: stopped, isActive false
+====================================================================
+HTTP/1.1 204 No Content
+  status stopped, isActive False, timesSent 2, timesFailed 2
+
+
+04. Another update - S1 not notified (timesSent stays 2)
+========================================================
+HTTP/1.1 204 No Content
+  status stopped, isActive False, timesSent 2, timesFailed 2
+
+
+05. PATCH S1's description - still stopped
+==========================================
+HTTP/1.1 204 No Content
+  status stopped, isActive False, timesSent 2, timesFailed 2
+
+
+06. A restart - still stopped (stored); counters as stored (none flushed yet)
+=============================================================================
+  status stopped, isActive False, timesSent 0, timesFailed 0
+
+
+07. PATCH isActive true, the endpoint the ftClient - active; an update notifies
+===============================================================================
+HTTP/1.1 204 No Content
+HTTP/1.1 204 No Content
+HTTP/1.1 204 No Content
+  notifications received: 1
+  status active, isActive True, timesSent 1, timesFailed 0
+
+
+08. Dead endpoint: a failure; ftClient: a success; dead: a failure - active (the success started the count again)
+=================================================================================================================
+HTTP/1.1 204 No Content
+HTTP/1.1 204 No Content
+HTTP/1.1 204 No Content
+HTTP/1.1 204 No Content
+HTTP/1.1 204 No Content
+HTTP/1.1 204 No Content
+  status active, isActive True, timesSent 4, timesFailed 2
+
+
+--TEARDOWN--
+coraineStop
+ftClientStop
+corDbDrop
