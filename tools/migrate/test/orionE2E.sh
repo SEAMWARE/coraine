@@ -130,20 +130,20 @@ assert r['idRule']['collisionsCount'] == 0 and r['idsNotUris'] == 3, r['idRule']
 assert r['referenceAttributes']['refBuilding'] == {'count': 2, 'namesAnEntity': 2, 'uri': 1}, r['referenceAttributes']
 assert r['jsonPropertyValues'] == {'null': 1, 'emptyArray': 1}, r['jsonPropertyValues']
 s = r['subscriptions']
-assert s['count'] == 4 and s['custom'] == 1 and s['customParts'] == {'headers': 1, 'qs': 1, 'method': 1, 'payload': 1}, s
-assert s['protocols'] == {'http': 4} and s['withExpression'] == 3 and s['withMq'] == 1 and s['withAltTypes'] == 2, s
-assert s['migrated'] == 4 and s['notMigrated'] == {}, s
+assert s['count'] == 5 and s['custom'] == 1 and s['customParts'] == {'headers': 1, 'qs': 1, 'method': 1, 'payload': 1}, s
+assert s['protocols'] == {'http': 5} and s['withExpression'] == 3 and s['withMq'] == 1 and s['withAltTypes'] == 2, s
+assert s['migrated'] == 5 and s['notMigrated'] == {}, s
 assert r['registrations']['count'] == 1
-print('   lacking a long name: Text; 3 ids are no URIs; refBuilding names an entity 2 of 2; 4 subscriptions, all migrated')
+print('   lacking a long name: Text; 3 ids are no URIs; refBuilding names an entity 2 of 2; 5 subscriptions, all migrated')
 t3 = json.load(open(sys.argv[1]))['tenants']['t3']['subscriptions']
 why = {k[-2:]: ' '.join(v) for k, v in t3['notMigrated'].items()}
-for oid, reason in (('f0', 'jexlExpression'), ('f1', 'exceptAttrs'), ('f2', 'notification.metadata'), ('f3', 'oneshot'),
+for oid, reason in (('f0', 'jexlExpression'), ('f2', 'notification.metadata'), ('f3', 'oneshot'),
                     ('f4', 'format JSON - NGSIv1'), ('f5', 'Kafka'), ('f6', 'JEXL in the custom template: ${temperature * 2}'),
                     ('f7', 'MQTT - NGSIv2 publishes the notification alone'), ('f8', "attribute name 'temp-in' is no NGSI-LD name"), ('f9', 'double quote'),
                     ('fa', "idPattern '^Room' is anchored and the id rule needs the service path")):
     assert reason in why.pop(oid, ''), (oid, reason, t3['notMigrated'])
 assert why == {} and t3['migrated'] == 0, why
-print('   service t3: 11 subscriptions not migrated, each with its reason')
+print('   service t3: 10 subscriptions not migrated, each with its reason')
 t2  = json.load(open(sys.argv[1]))['tenants']['t2']
 bad = sorted(k for part in ('entityTypes', 'attributeNames', 'metadataNames') for k, v in t2[part].items() if not v['validName'])
 assert bad == ['Air-Sensor', 'cal-date', 'co2-level', 'temp.in'], bad
@@ -161,9 +161,9 @@ grep '"kind":"entity"' "$W/noText.ndjson" | grep -q '"id":"urn:ngsi-ld:Room:Room
 echo "   an id rule that is not injective: the tenant refused; a name without a long one: its entity left out"
 
 "${EXPORT[@]}" --tenants t3 --context "$CONTEXT" --idRule "$RULE" > "$W/t3.ndjson" 2> "$W/refuse7.err" && fail "subscriptions that cannot be migrated were taken"
-[ "$(grep -c 'not migrated - ' "$W/refuse7.err")" == 11 ] || { cat "$W/refuse7.err"; fail "not every subscription left out was said"; }
+[ "$(grep -c 'not migrated - ' "$W/refuse7.err")" == 10 ] || { cat "$W/refuse7.err"; fail "not every subscription left out was said"; }
 grep -q '"kind":"subscription"' "$W/t3.ndjson" && fail "a subscription that cannot be migrated was exported"
-echo "   service t3: 11 subscriptions that cannot notify as they did - each said, none exported"
+echo "   service t3: 10 subscriptions that cannot notify as they did - each said, none exported"
 
 T2=("${EXPORT[@]}" --tenants t2 --context "$CONTEXT" --vocab)
 "${T2[@]}" > "$W/t2.ndjson" 2> "$W/refuse3.err" && fail "names that are no NGSI-LD names were taken"
@@ -255,12 +255,12 @@ for store in corDB mongoc; do
     curl -s -H "Link: <$CTXURL>; rel=\"http://www.w3.org/ns/json-ld#context\"; type=\"application/ld+json\"" \
          "http://localhost:$PORT/ngsi-ld/v1/subscriptions" | byId
 
-    # Room1 (service path /) to 45: the Cygnus-like subscription (q temperature>40), the custom PUT (Room1 of /) and
-    # the geo-query (Room1 is in the box) notify; the inactive one does not
+    # Room1 (service path /) to 45: the Cygnus-like subscription (q temperature>40), the custom PUT (Room1 of /),
+    # the geo-query (Room1 is in the box) and the exceptAttrs one (all but five attributes) notify; the inactive one does not
     echo "== PATCH Room1's temperature to 45 - the notifications, sorted"
     curl -s -X PATCH "http://localhost:$PORT/ngsi-ld/v1/entities/urn:ngsi-ld:Room:Room1/attrs" -H 'Content-Type: application/json' \
          -d '{ "https://example.org/temperature": { "type": "Property", "value": 45 } }'
-    for i in $(seq 1 50); do [ "$(wc -l < "$W/notified.log")" -ge 3 ] && break; sleep 0.1; done
+    for i in $(seq 1 50); do [ "$(wc -l < "$W/notified.log")" -ge 4 ] && break; sleep 0.1; done
     sleep 0.5    # nothing more is to come
     sort "$W/notified.log"
   } > "$W/get-$store.out"

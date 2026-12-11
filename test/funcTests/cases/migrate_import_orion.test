@@ -89,9 +89,10 @@ echo
 /tmp/corTest-migrate-orion/orion-stream.ndjson:6: subscription: 'urn:ngsi-ld:Subscription:65a1b2c3d4e5f6a7b8c9d0e2': 'notification.format' x-ngsiv2-normalized needs the NGSIv2 API plugin (--apiPlugins ngsiv2)
 /tmp/corTest-migrate-orion/orion-stream.ndjson:7: subscription: 'urn:ngsi-ld:Subscription:65a1b2c3d4e5f6a7b8c9d0e3': 'notification.format' x-ngsiv2-keyValues needs the NGSIv2 API plugin (--apiPlugins ngsiv2)
 /tmp/corTest-migrate-orion/orion-stream.ndjson:8: subscription: 'urn:ngsi-ld:Subscription:65a1b2c3d4e5f6a7b8c9d0e4': 'notification.format' x-ngsiv2-simplifiedKeyValues needs the NGSIv2 API plugin (--apiPlugins ngsiv2)
+/tmp/corTest-migrate-orion/orion-stream.ndjson:9: subscription: 'urn:ngsi-ld:Subscription:65a1b2c3d4e5f6a7b8c9d0e5': 'notification.format' x-ngsiv2-keyValues needs the NGSIv2 API plugin (--apiPlugins ngsiv2)
 import of /tmp/corTest-migrate-orion/orion-stream.ndjson:
   entities                        5 imported,      0 refused
-  subscriptions                   0 imported,      4 refused
+  subscriptions                   0 imported,      5 refused
   registrations                   0 imported,      0 refused
   temporal entity events          0 imported,      0 refused
   temporal instances              0 imported,      0 refused

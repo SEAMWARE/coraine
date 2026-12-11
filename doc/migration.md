@@ -452,7 +452,7 @@ entities, so nothing of the import notifies. Importing them needs the plugin: `c
 | `status` `inactive` | `isActive` false |
 | `maxFailsLimit` | `x-ngsiv2-maxFailsLimit` |
 | `format` | `notification.format` `x-ngsiv2-<format>` |
-| `attrs` | `notification.attributes`, expanded |
+| `attrs` | `notification.attributes`, expanded; with `blacklist` (`exceptAttrs`): `notification.omit` - every attribute but these |
 | `onlyChanged` | `notification.x-ngsiv2-onlyChangedAttrs` |
 | `covered` (with `attrs`) | `notification.x-ngsiv2-covered` |
 | `reference` | `notification.endpoint.uri` |
@@ -468,7 +468,7 @@ counts from 0 after a restart too), `statusLastChange`.
 
 - notifies NGSIv1 (`format` `JSON`, `legacy` or none)
 - has a JEXL expression (`jexlExpression`), or JEXL in a custom template's macros (`${temperature * 2}`)
-- has `exceptAttrs` (`blacklist`), a `metadata` list, or is `oneshot`
+- has a `metadata` list, or is `oneshot`
 - notifies over Kafka, or over MQTT (NGSIv2 publishes the notification alone; an NGSI-LD MQTT notification is the
   TS 104 243 envelope, metadata + body), or has `contextReferences`
 - names an entity type, attribute or metadata that has no NGSI-LD name and is not renamed, or no long name

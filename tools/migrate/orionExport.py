@@ -492,7 +492,7 @@ def idMap(db, ex):
 # Fiware-ServicePath. The names are the export's: renamed (--rename), expanded with the @context.
 #
 # A subscription that cannot notify as it did is not migrated, and each reason is said (stderr, and the scan):
-# NGSIv1 notifications, a JEXL expression, exceptAttrs (blacklist), a metadata list, oneshot, Kafka, MQTT (NGSIv2
+# NGSIv1 notifications, a JEXL expression, a metadata list, oneshot, Kafka, MQTT (NGSIv2
 # publishes the notification alone, NGSI-LD the TS 104 243 envelope), contextReferences, JEXL in a custom template's
 # macros, a name with no NGSI-LD name, a q the translation refuses.
 #
@@ -695,8 +695,6 @@ class SubExport:
             why.append('a JEXL expression (jexlExpression) - not done in the broker')
         if doc.get('status') == 'oneshot':
             why.append('oneshot - not done in the broker')
-        if flag(doc, 'blacklist') and doc.get('attrs'):
-            why.append('exceptAttrs (blacklist) - not done in the broker')
         if doc.get('metadata'):
             why.append('notification.metadata %s - not done in the broker' % doc['metadata'])
 
@@ -752,7 +750,9 @@ class SubExport:
 
         notification = {'format': 'x-ngsiv2-' + (fmt if fmt in V2_FORMATS else 'normalized')}
         attrs = [self.name('attribute name', dotted(a), why) for a in doc.get('attrs') or [] if isinstance(a, str)]
-        if attrs and not flag(doc, 'blacklist'):
+        if attrs and flag(doc, 'blacklist'):
+            notification['omit'] = attrs                   # exceptAttrs: every attribute but these
+        elif attrs:
             notification['attributes'] = attrs
         if flag(doc, 'onlyChanged'):
             notification['x-ngsiv2-onlyChangedAttrs'] = True
