@@ -16,6 +16,9 @@
 #   coraine-mongo  coraine (CORAINE_IMAGE, v2Compare.Dockerfile), MongoDB
 #   coraine-corDB  coraine, corDB (in the container)
 #
+# Fair by construction: every store empty at the start (checked), and the Orions given the counterparts of the
+# indexes coraine-mongo creates, before the data; every index and each request's MongoDB plan are printed.
+#
 # The Orions and coraine-mongo on that one MongoDB server, each in a database of its own; the server is started for
 # the run and removed after it. The same entities in all three: PERF_ENTITIES Rooms (urn:ngsi-ld:Room:R<n>), each with temperature
 # (n % 100, a Number), humidity (a Number), name (a Text) and location (a GeoJSON Point) - created through NGSIv2 in
@@ -120,6 +123,30 @@ do
 done
 
 #
+# Every store empty before anything is created: a fresh MongoDB container, fresh broker containers - checked
+#
+for t in $TARGETS
+do
+  n=$(curl -s -D - -o /dev/null "localhost:${HTTP_PORT[$t]}/v2/entities?limit=1&options=count" | tr -d '\r' | awk 'tolower($1) == "fiware-total-count:" {print $2}')
+  [ "$n" = 0 ] || { echo "$t: not empty before the run (Fiware-Total-Count: '$n')"; exit 1; }
+done
+
+#
+# The same indexes on both sides, before the entities are created. coraine-mongo creates its own: the entity id (_id),
+# {type, createdAt, _id} and {createdAt, _id} for a page in creation order, and a 2dsphere on location. Orion creates a
+# 2dsphere on location.coords (and expDate); its _id is {id, type, servicePath}, which a query on _id.id cannot use.
+# The Orions get the counterparts of coraine's: without them every one of their queries is a collection scan.
+#
+for db in v2cmp-o v2cmp-o2
+do
+  mongosh --port "$MONGO_PORT" --quiet --eval '
+    const e = db.getSiblingDB("'"$db"'").entities;
+    e.createIndex({ "_id.id": 1 });
+    e.createIndex({ "_id.type": 1, creDate: 1, "_id.id": 1 });
+    e.createIndex({ creDate: 1, "_id.id": 1 });' > /dev/null || exit 1
+done
+
+#
 # The entities, 100 per request
 #
 seed() {   # seed <target>
@@ -151,6 +178,19 @@ seed() {   # seed <target>
 for t in $TARGETS; do seed "$t"; done
 
 #
+# The indexes of each database, as MongoDB has them (the collections with entities)
+#
+echo
+for db in v2cmp-o v2cmp-o2 v2cmp-c
+do
+  mongosh --port "$MONGO_PORT" --quiet --eval '
+    const d = db.getSiblingDB("'"$db"'");
+    for (const c of d.getCollectionNames().sort())
+      for (const ix of d[c].getIndexes())
+        print("index '"$db"'." + c + " " + JSON.stringify(ix.key) + (ix.sparse ? " sparse" : "") + (ix.partialFilterExpression ? " partial " + JSON.stringify(ix.partialFilterExpression) : ""));'
+done
+
+#
 # Each request once on each broker: the status and the body size (the bodies in $WORK)
 #
 echo
@@ -164,6 +204,26 @@ do
     printf " %16s" "$r"
   done
   echo
+done
+
+#
+# Each request once more on the MongoDB brokers, with MongoDB's profiler on: the plan of each query it sent
+#
+echo
+declare -A DBOF=([orion]=v2cmp-o [orion-nomutex]=v2cmp-o2 [coraine-mongo]=v2cmp-c)
+for t in orion coraine-mongo
+do
+  [[ " $TARGETS " == *" $t "* ]] || continue
+  for c in $CASES
+  do
+    mongosh --port "$MONGO_PORT" --quiet --eval 'const d = db.getSiblingDB("'"${DBOF[$t]}"'"); d.setProfilingLevel(0); d.system.profile.drop(); d.setProfilingLevel(2);' > /dev/null
+    curl -s -o /dev/null "localhost:${HTTP_PORT[$t]}${PATHS[$c]}"
+    mongosh --port "$MONGO_PORT" --quiet --eval '
+      const d = db.getSiblingDB("'"${DBOF[$t]}"'"); d.setProfilingLevel(0);
+      d.system.profile.find({ ns: /entities$/ }).forEach(p => print("plan '"$t"' '"$c"' " + p.op + " " + (p.planSummary || "-") +
+        " keys " + (p.keysExamined ?? "-") + " docs " + (p.docsExamined ?? "-") + (p.hasSortStage ? " +sort" : "") + " " +
+        JSON.stringify((p.command || {}).filter || (p.command || {}).pipeline || {}).slice(0, 160)));'
+  done
 done
 
 #
