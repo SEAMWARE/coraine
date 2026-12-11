@@ -328,7 +328,7 @@ coraine --database mongoc --dbHost mongo --apiPlugins ngsiv2 --defaultUserContex
 | `--db` | the database-name prefix Orion ran with (`-db`) | `orion` |
 | `--tenants` | comma-separated services (`default` or `''` for the default one) | all |
 | `--context` | the @context - a file or a URL - that gives every short name its long name | |
-| `--contextUrl` | the URL the broker knows that @context by (its `--defaultUserContext`): a migrated subscription with a type pattern names it (`jsonldContext`), as its pattern matches the type by the short name | `--context`, when that is a URL |
+| `--contextUrl` | the URL the broker knows that @context by (its `--defaultUserContext`): a migrated subscription with a type pattern names it (`jsonldContext`), as its pattern matches the type by the short name. `coraine-import` fetches it, as the broker does for a new subscription: unreachable during the import, such a subscription is refused (`subscription jsonldContext '<url>' could not be fetched`) | `--context`, when that is a URL |
 | `--vocab` | expand a name the @context does not define with its `@vocab` (else the core context's) | off |
 | `--rename` | a JSON file of the entity types, attribute names, metadata names and tenants to rename (below) | none |
 | `--tenantMax` | the target's longest tenant name: 63 - 18 - the length of its `--dbName` | 42 |

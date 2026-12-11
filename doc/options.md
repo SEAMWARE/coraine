@@ -60,7 +60,7 @@ repository), timescale's [README](https://github.com/SEAMWARE/coraine/blob/main/
 
 ## The programs beside the broker
 
-- [coraine-import](#coraine-import) - 17
+- [coraine-import](#coraine-import) - 18
 - [coraine-build](#coraine-build) - 18
 
 ---
@@ -2542,6 +2542,26 @@ sites (`--troe corDB`) records none for the import's writes - the history is wha
 
     coraine-import --database corDB --dbDir /var/lib/coraine --troe corDB --file stream.ndjson
     coraine-import --database mongoc --dbHost mongo --troe timescale --troeHost pg --file stream.ndjson
+
+### `--apiPlugins`
+
+`-api` · `CORAINE_APIPLUGINS` · String · default: none - no API plugin
+· values: a comma-separated list of API plugins: `ngsiv2`; a short name or a path to the `.so` · plugin: coraine-import
+
+API plugins to load for what a record needs of them - the broker's `--apiPlugins`, with the same plugins and the
+same resolution (`<plugin dir>/api/<name>.so`; a name with a `/` is a path). Their routes are not served and
+their options not taken: the import uses only the hooks they install. A subscription whose `notification.format`
+is one of NGSIv2's (`x-ngsiv2-*`, what the NGSIv2 reader writes for an Orion subscription,
+[Subscriptions](migration.md#subscriptions)) needs the NGSIv2 API plugin, as on the broker; without it the
+subscription is refused and the exit code is 1:
+
+    stream.ndjson:5: subscription: 'urn:ngsi-ld:Subscription:65a1b2c3d4e5f6a7b8c9d0e1': 'notification.format' x-ngsiv2-normalized needs the NGSIv2 API plugin (--apiPlugins ngsiv2)
+
+A plugin that is not there stops the import before anything is read, with the usage
+(`API plugin 'nosuch' (/opt/seamware/plugins/api/nosuch.so): not found`, exit code 1). A plugin that needs
+the broker itself does not load in the importer: `admin` is refused the same way, naming the symbol it lacks.
+
+    coraine-import --database corDB --dbDir /var/lib/coraine --apiPlugins ngsiv2 --file stream.ndjson
 
 ### `--verbose`
 
