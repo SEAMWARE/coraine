@@ -294,6 +294,12 @@ product is heading and may wish to get involved.
     files (on disk or object storage), compressed and columnar, queried through embedded DuckDB:
     cheap storage for years of history and fast wide aggregations. Recent history, and its ingest, stay
     in the hot store. Not for current state.
+-   **GraphQL** - a GraphQL API as an API plugin beside NGSI-LD and NGSIv2, on the same stores: the schema made from
+    the @context and the entity types, NGSI-LD's `q`, `pick` and `join` as arguments, relationships followed in the
+    selection set, and GraphQL subscriptions as NGSI-LD Subscriptions (over WebSocket) whose selection set is the
+    notification's shape. Discussed in ETSI for NGSI-LD. It covers what NGSIv2 subscriptions do with JEXL to shape
+    and enrich a notification (custom payloads, `contextReferences`); JEXL's computed values (arithmetic, string
+    transformations) it does not, without computed fields of our own.
 
 ## Continuous
 
