@@ -9,6 +9,7 @@
 #include <string.h>                                   // strcmp
 #include <regex.h>                                    // regcomp, regfree
 
+#include "corBase/corUriHasUserinfo.h"                // corUriHasUserinfo
 #include "corTree/CorNode.h"                          // CorNode
 #include "corTree/corTreeLookup.h"                    // corTreeLookup
 #include "corRest/CorRestState.h"                     // corRest
@@ -228,6 +229,9 @@ bool seRegistrationCheck(CorNode* regP)
 
       if ((isString(uriP) == false) || (ldUriValid(uriP->value.s) == false))
         return bad("'notification' - where the executions are notified - needs an endpoint with a uri");
+
+      if ((ldNotifyIsHttp(uriP->value.s) == true) && (corUriHasUserinfo(uriP->value.s) == true))
+        return bad("'notification.endpoint.uri': an http(s) URI has no user information (RFC 9110 4.2.4)");
     }
     else if ((strcmp(mP->name, "createdAt") == 0) || (strcmp(mP->name, "modifiedAt") == 0))
       continue;                                       // the broker's own, on a stored registration
@@ -254,7 +258,11 @@ bool seRegistrationCheck(CorNode* regP)
     seRemoteExecutors = true;
   }
   else if (ldNotifyIsHttp(endpointP->value.s) == true)
+  {
+    if (corUriHasUserinfo(endpointP->value.s) == true)   // RFC 9110 4.2.4 - nothing would send it
+      return bad("'endpoint': an http(s) URI has no user information (RFC 9110 4.2.4)");
     seRemoteExecutors = true;                         // an invocation now may wait for the network (inlineDispatch.c)
+  }
   else if ((ldNotifyIsHttp(endpointP->value.s) == false) && (bridgeServiceHas(endpointP->value.s) == false))
     return bad("'endpoint': no loaded bridge executes services of that scheme");
 

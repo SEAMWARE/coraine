@@ -12,6 +12,7 @@
 //
 #include <string.h>                                   // strcmp
 
+#include "corBase/corUriHasUserinfo.h"                // corUriHasUserinfo
 #include "corRest/CorRestState.h"                     // corRest
 #include "corTree/CorNode.h"                          // CorNode
 #include "corTree/corTreeLookup.h"                    // corTreeLookup
@@ -108,6 +109,13 @@ bool postServiceExecution(void)
   {
     ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Bad Request Data",
             "'notification.endpoint.uri': not an endpoint this broker notifies - http(s), cor://, a bridge's scheme, or the WebSocket connection the request came over");
+    return true;
+  }
+
+  if ((uriP != NULL) && (ldNotifyIsHttp(uriP->value.s) == true) && (corUriHasUserinfo(uriP->value.s) == true))
+  {
+    ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Bad Request Data",
+            "'notification.endpoint.uri': an http(s) URI has no user information (RFC 9110 4.2.4)");
     return true;
   }
 

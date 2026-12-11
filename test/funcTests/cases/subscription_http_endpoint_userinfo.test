@@ -1,0 +1,142 @@
+#
+# FILE            subscription_http_endpoint_userinfo.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# An http(s) URI has no user information (RFC 9110 4.2.4): a subscription's notification.endpoint.uri, a csource
+# subscription's, a registration's endpoint with "user:password@" or "user@" is refused, 400 BadRequestData - on
+# create and on PATCH. Accepted, nothing would send it: every notification, every forwarded request would fail.
+# The receiver's credentials go in receiverInfo (a registration: contextSourceInfo), an Authorization header.
+#
+# What stays accepted: an '@' in an http URI's path or query (not user information), and the user information of
+# an mqtt:// URI - the MQTT binding has the credentials there.
+#
+# REQUIRE_FEATURE: SUBSCRIPTIONS REGISTRATIONS
+#
+--NAME--
+an http(s) endpoint URI with user information - 400 on subscriptions, csource subscriptions, registrations
+
+--TAGS--
+subscriptions registrations endpoint
+
+--INIT--
+corDbDrop
+coraineStart -dist --bridges mqtt
+
+--RUN--
+
+#
+# answer - the status line and, for an error, its type (short) and detail
+#
+answer() {
+  tr -d '\r' > /tmp/http_endpoint_userinfo.out
+  head -1 /tmp/http_endpoint_userinfo.out
+  sed -n '/^{/,$p' /tmp/http_endpoint_userinfo.out | python3 -c '
+import sys, json
+text = sys.stdin.read()
+if text.strip() != "":
+  b = json.loads(text)
+  print(b["type"].split("/")[-1] + ": " + b.get("detail", ""))'
+}
+
+sub() {
+  corCurl --url /ngsi-ld/v1/$1 --payload '{ "id": "'$2'", "type": "Subscription", "entities": [ { "type": "T" } ], "notification": { "endpoint": { "uri": "'$3'" } } }' | answer
+}
+
+reg() {
+  corCurl --url /ngsi-ld/v1/csourceRegistrations --payload '{ "id": "'$1'", "type": "ContextSourceRegistration", "endpoint": "'$2'", "information": [ { "entities": [ { "type": "T" } ] } ] }' | answer
+}
+
+
+echo "01. Subscriptions: http://user:password@, https://user@ - 400; an '@' in the path, mqtt://user:password@ - 201"
+echo "=============================================================================================================="
+sub subscriptions urn:S:1 "http://nuser:Zq6pw@localhost:9997/notify"
+sub subscriptions urn:S:2 "https://nuser@localhost:9997/notify"
+sub subscriptions urn:S:3 "http://localhost:9997/users/@me?to=a@b"
+sub subscriptions urn:S:4 "mqtt://nuser:Zq6pw@localhost:9997/notify"
+echo
+echo
+
+
+echo "02. PATCH S:3's endpoint to http://user:password@ - 400; the endpoint unchanged"
+echo "==============================================================================="
+corCurl --url /ngsi-ld/v1/subscriptions/urn:S:3 -X PATCH --payload '{ "notification": { "endpoint": { "uri": "http://nuser:Zq6pw@localhost:9997/notify" } } }' | answer
+corCurl --url /ngsi-ld/v1/subscriptions/urn:S:3 | tr -d '\r' | sed -n '/^{/,$p' | python3 -c 'import sys, json; print(json.load(sys.stdin)["notification"]["endpoint"]["uri"])'
+echo
+echo
+
+
+echo "03. Csource subscriptions: http://user:password@ - 400; without - 201"
+echo "====================================================================="
+sub csourceSubscriptions urn:CS:1 "http://nuser:Zq6pw@localhost:9997/notify"
+sub csourceSubscriptions urn:CS:2 "http://localhost:9997/notify"
+echo
+echo
+
+
+echo "04. Registrations: http://user:password@, https://user@ - 400; without - 201"
+echo "============================================================================"
+reg urn:R:1 "http://nuser:Zq6pw@localhost:9998"
+reg urn:R:2 "https://nuser@localhost:9998"
+reg urn:R:3 "http://localhost:9998"
+echo
+echo
+
+
+echo "05. PATCH R:3's endpoint to http://user:password@ - 400; the endpoint unchanged"
+echo "==============================================================================="
+corCurl --url /ngsi-ld/v1/csourceRegistrations/urn:R:3 -X PATCH --payload '{ "endpoint": "http://nuser:Zq6pw@localhost:9998" }' | answer
+corCurl --url /ngsi-ld/v1/csourceRegistrations/urn:R:3 | tr -d '\r' | sed -n '/^{/,$p' | python3 -c 'import sys, json; print(json.load(sys.stdin)["endpoint"])'
+echo
+echo
+
+
+--EXPECT--
+01. Subscriptions: http://user:password@, https://user@ - 400; an '@' in the path, mqtt://user:password@ - 201
+==============================================================================================================
+HTTP/1.1 400 Bad Request
+BadRequestData: 'notification.endpoint.uri': an http(s) URI has no user information (RFC 9110 4.2.4) - credentials go in 'notification.endpoint.receiverInfo' (Authorization)
+HTTP/1.1 400 Bad Request
+BadRequestData: 'notification.endpoint.uri': an http(s) URI has no user information (RFC 9110 4.2.4) - credentials go in 'notification.endpoint.receiverInfo' (Authorization)
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+02. PATCH S:3's endpoint to http://user:password@ - 400; the endpoint unchanged
+===============================================================================
+HTTP/1.1 400 Bad Request
+BadRequestData: 'notification.endpoint.uri': an http(s) URI has no user information (RFC 9110 4.2.4) - credentials go in 'notification.endpoint.receiverInfo' (Authorization)
+http://localhost:9997/users/@me?to=a@b
+
+
+03. Csource subscriptions: http://user:password@ - 400; without - 201
+=====================================================================
+HTTP/1.1 400 Bad Request
+BadRequestData: 'notification.endpoint.uri': an http(s) URI has no user information (RFC 9110 4.2.4) - credentials go in 'notification.endpoint.receiverInfo' (Authorization)
+HTTP/1.1 201 Created
+
+
+04. Registrations: http://user:password@, https://user@ - 400; without - 201
+============================================================================
+HTTP/1.1 400 Bad Request
+BadRequestData: Registration 'endpoint': an http(s) URI has no user information (RFC 9110 4.2.4) - credentials go in 'contextSourceInfo' (Authorization)
+HTTP/1.1 400 Bad Request
+BadRequestData: Registration 'endpoint': an http(s) URI has no user information (RFC 9110 4.2.4) - credentials go in 'contextSourceInfo' (Authorization)
+HTTP/1.1 201 Created
+
+
+05. PATCH R:3's endpoint to http://user:password@ - 400; the endpoint unchanged
+===============================================================================
+HTTP/1.1 400 Bad Request
+BadRequestData: Registration 'endpoint': an http(s) URI has no user information (RFC 9110 4.2.4) - credentials go in 'contextSourceInfo' (Authorization)
+http://localhost:9998
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop
+rm -f /tmp/http_endpoint_userinfo.out
