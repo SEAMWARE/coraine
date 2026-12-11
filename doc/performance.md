@@ -1093,7 +1093,8 @@ answer other than 2xx. `test/perf/splitNotifyPerf.sh`.
 | split | 16 | 11,115 / 11,478 / 11,633 | 1,323 / 1,266 / 1,253 | 2,692 / 2,609 / 2,565 | 3,429 / 3,356 / 3,288 |
 
 With 16 connections CB's core is saturated: about 49 µs of CB's CPU per notification without split, 88 µs
-with it - **39 µs more per notification**, for one other source and one entity. One connection: the median
+with it - **39 µs more per notification**, for one other source and one entity, over HTTP (keep-alive, loopback).
+That is CB's CPU only: CP1's, answering the `GET`, is not in it. One connection: the median
 notification takes 43 µs longer. Each further source registered for the entity is one more `GET`, and each
 further entity in a notification one more round of them (the parts are fetched per entity).
 
