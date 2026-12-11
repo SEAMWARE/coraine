@@ -60,7 +60,7 @@ repository), timescale's [README](https://github.com/SEAMWARE/coraine/blob/main/
 
 ## The programs beside the broker
 
-- [coraine-import](#coraine-import) - 18
+- [coraine-import](#coraine-import) - 19
 - [coraine-build](#coraine-build) - 18
 
 ---
@@ -2562,6 +2562,24 @@ A plugin that is not there stops the import before anything is read, with the us
 the broker itself does not load in the importer: `admin` is refused the same way, naming the symbol it lacks.
 
     coraine-import --database corDB --dbDir /var/lib/coraine --apiPlugins ngsiv2 --file stream.ndjson
+
+### `--bridges`
+
+`-br` · `CORAINE_BRIDGES` · String · default: none - no bridge
+· values: a comma-separated list of bridge plugins: `mqtt`; a short name or a path to the `.so` · plugin: coraine-import
+
+Bridge plugins to load for the notification schemes they bring - the broker's `--bridges`, with the same plugins
+and the same resolution (`<plugin dir>/bridge/<name>.so`). Each is loaded only: no transport is brought up,
+nothing is published, its options are not taken. A subscription that notifies over MQTT (`notification.endpoint.uri`
+`mqtt://` or `mqtts://` - an Orion MQTT subscription, [Subscriptions](migration.md#subscriptions)) needs the MQTT
+bridge, as on the broker; without it the subscription is refused and the exit code is 1:
+
+    stream.ndjson:11: subscription: 'urn:ngsi-ld:Subscription:65a1b2c3d4e5f6a7b8c9d0e6': 'notification.endpoint.uri': no notification transport for this scheme is loaded
+
+A plugin that is not there stops the import before anything is read, with the usage
+(`bridge plugin 'nosuch' (/opt/seamware/plugins/bridge/nosuch.so): not found`, exit code 1).
+
+    coraine-import --database corDB --dbDir /var/lib/coraine --apiPlugins ngsiv2 --bridges mqtt --file stream.ndjson
 
 ### `--verbose`
 

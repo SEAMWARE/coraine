@@ -1,0 +1,135 @@
+#
+# FILE            migrate_import_bridges.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# coraine-import --bridges - the broker's bridge plugins, loaded for the notification schemes they bring: a
+# subscription that notifies over MQTT (mqtt://) needs the MQTT bridge, as on the broker. Like the broker's option:
+# the plugin directory's bridge/<name>.so, a list comma-separated, CORAINE_BRIDGES when the option is not given; a
+# bridge that is not there stops the import before anything is read - its name and path said, the usage, exit 1. A
+# loaded bridge brings no transport up: nothing listens on the subscription's MQTT port, and the import does not try.
+#
+# REQUIRE_DB: corDB
+#
+--NAME--
+coraine-import --bridges: an MQTT subscription refused without the MQTT bridge, imported with it
+
+--TAGS--
+cli migrate mqtt
+
+--INIT--
+rm -rf /tmp/corTest-migrate-bridges
+mkdir -p /tmp/corTest-migrate-bridges
+cat > /tmp/corTest-migrate-bridges/stream.ndjson <<'EOS'
+{"kind":"header","format":"coraine-migration","version":1}
+{"kind":"subscription","tenant":"","data":{"id":"urn:ngsi-ld:Subscription:M1","type":"Subscription","entities":[{"type":"https://example.org/Room"}],"notification":{"endpoint":{"uri":"mqtt://localhost:11893//rooms/temp","notifierInfo":[{"key":"MQTT-QoS","value":"1"}]}}}}
+EOS
+
+--RUN--
+
+#
+# 01. Without --bridges: the MQTT subscription refused - the scheme has no transport - exit 1
+# 02. --bridges nosuch: refused - the name and the path - the usage, exit 1, nothing imported
+# 03. CORAINE_BRIDGES=nosuch, no option: the environment's, refused the same
+# 04. --bridges mqtt: imported; the broker started on the same store, with the MQTT bridge, has it
+# 05. The usage lists --bridges
+#
+D=/tmp/corTest-migrate-bridges
+
+#
+# run <args> - the importer on the stream with them: its first line (not a log line), the usage, the report's subscriptions, the exit code
+#
+run() {
+  local out rc
+  out=$($COR_IMPORT --database corDB --dbDir $D/db --file $D/stream.ndjson "$@" 2>&1)
+  rc=$?
+  echo "$out" | grep -v '^E: ' | head -1
+  echo "usage lines: $(echo "$out" | grep -c '^Usage: coraine-import')"
+  echo "subscriptions: $(echo "$out" | grep '^  subscriptions' | tr -s ' ')"
+  echo "exit code: $rc"
+}
+
+
+echo "01. Without --bridges: the MQTT subscription refused - the scheme has no transport - exit 1"
+echo "==========================================================================================="
+run
+echo
+echo
+
+
+echo "02. --bridges nosuch: refused - the name and the path - the usage, exit 1, nothing imported"
+echo "==========================================================================================="
+run --bridges nosuch
+echo
+echo
+
+
+echo "03. CORAINE_BRIDGES=nosuch, no option: the environment's, refused the same"
+echo "=========================================================================="
+CORAINE_BRIDGES=nosuch run
+echo
+echo
+
+
+echo "04. --bridges mqtt: imported; the broker started on the same store, with the MQTT bridge, has it"
+echo "================================================================================================"
+rm -rf $D/db
+run --bridges mqtt
+coraineStart --dbDir $D/db --bridges mqtt
+corCurl --url /ngsi-ld/v1/subscriptions/urn:ngsi-ld:Subscription:M1 | tr -d '\r' | sed -n '/^{/,$p' | python3 -c 'import sys, json; print(json.load(sys.stdin)["notification"]["endpoint"]["uri"])'
+coraineStop
+echo
+echo
+
+
+echo "05. The usage lists --bridges"
+echo "============================="
+$COR_IMPORT -u 2>&1 | grep -o '\[--bridges/-br <bridge plugins (comma-separated) - as the broker.s: mqtt for subscriptions that notify over MQTT>\]'
+echo
+echo
+
+
+--EXPECT--
+01. Without --bridges: the MQTT subscription refused - the scheme has no transport - exit 1
+===========================================================================================
+/tmp/corTest-migrate-bridges/stream.ndjson:2: subscription: 'urn:ngsi-ld:Subscription:M1': 'notification.endpoint.uri': no notification transport for this scheme is loaded
+usage lines: 0
+subscriptions:  subscriptions 0 imported, 1 refused
+exit code: 1
+
+
+02. --bridges nosuch: refused - the name and the path - the usage, exit 1, nothing imported
+===========================================================================================
+bridge plugin 'nosuch' (/opt/seamware/plugins/bridge/nosuch.so): not found
+usage lines: 1
+subscriptions: 
+exit code: 1
+
+
+03. CORAINE_BRIDGES=nosuch, no option: the environment's, refused the same
+==========================================================================
+bridge plugin 'nosuch' (/opt/seamware/plugins/bridge/nosuch.so): not found
+usage lines: 1
+subscriptions: 
+exit code: 1
+
+
+04. --bridges mqtt: imported; the broker started on the same store, with the MQTT bridge, has it
+================================================================================================
+import of /tmp/corTest-migrate-bridges/stream.ndjson:
+usage lines: 0
+subscriptions:  subscriptions 1 imported, 0 refused
+exit code: 0
+mqtt://localhost:11893//rooms/temp
+
+
+05. The usage lists --bridges
+=============================
+[--bridges/-br <bridge plugins (comma-separated) - as the broker's: mqtt for subscriptions that notify over MQTT>]
+
+
+--TEARDOWN--
+coraineStop
+rm -rf /tmp/corTest-migrate-bridges
