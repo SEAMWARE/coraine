@@ -104,6 +104,8 @@ echo
 
 echo "06. CB2's log: the run gone, urn:S1 deleted - once"
 echo "=================================================="
+# runsBeat says the run is gone after it deleted the run's subscriptions (step 05 saw that): its line may follow
+for i in $(seq 1 100); do command grep -q 'HA: run [0-9a-f]* gone - no beat for 60 s' /tmp/coraine.CB2.log && break; sleep 0.1; done
 command grep -c 'HA: run [0-9a-f]* gone - no beat for 60 s' /tmp/coraine.CB2.log
 command grep -c "'/ngsi-ld/v1/subscriptions/urn:S1' (tenant default) deleted - it notified a connection of a run that is gone" /tmp/coraine.CB2.log
 echo
