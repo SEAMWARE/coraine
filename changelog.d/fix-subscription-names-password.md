@@ -1,8 +1,8 @@
 ### Fixed
 
 - A subscription's `notification.pick` and `notification.omit` name attributes: they are stored expanded with the
-  request's @context and answered compacted with the @context of the GET, as `notification.attributes` is. They
-  were stored and answered as sent. The core @context gives their values no `@type: @vocab`, so JSON-LD does not
+  request's `@context` and answered compacted with the `@context` of the GET, as `notification.attributes` is. They
+  were stored and answered as sent. The core `@context` gives their values no `@type: @vocab`, so JSON-LD does not
   do it; the broker does.
 
 ### Changed behaviour
