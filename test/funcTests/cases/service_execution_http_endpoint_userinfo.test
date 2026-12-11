@@ -1,0 +1,86 @@
+#
+# FILE            service_execution_http_endpoint_userinfo.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# An http(s) URI has no user information (RFC 9110 4.2.4): a Service Registration's endpoint (the executor) or its
+# notification.endpoint.uri, a Service Execution's notification.endpoint.uri with "user:password@" is refused, 400 -
+# accepted, nothing would send it: every invocation, every notification would fail. Without it: accepted.
+#
+# REQUIRE_FEATURE: SERVICE_EXECUTION
+#
+--NAME--
+Service Execution - an http(s) endpoint URI with user information: 400
+
+--TAGS--
+service execution endpoint
+
+--INIT--
+corDbDrop
+coraineStart
+ftExecStart
+
+--RUN--
+
+#
+# answer - the status line and, for an error, its detail
+#
+answer() {
+  tr -d '\r' > /tmp/se_userinfo.out
+  head -1 /tmp/se_userinfo.out
+  sed -n '/^{/,$p' /tmp/se_userinfo.out | python3 -c '
+import sys, json
+text = sys.stdin.read()
+if text.strip() != "":
+  b = json.loads(text)
+  if "detail" in b: print(b["detail"])'
+}
+
+reg() {
+  corCurl --url /ngsi-ld/v1/serviceRegistrations --payload '{"type":"ServiceRegistration","endpoint":"'$2'","entities":[{"type":"Door"}],"notification":{"endpoint":{"uri":"'$3'"}},"serviceInformation":{"serviceName":"'$1'","mode":"asynchronous"}}' | answer
+}
+
+
+echo "01. Door urn:D1; a Service Registration: executor http://user:password@ - 400; notifying http://user:password@ - 400; neither - 201"
+echo "================================================================================================================================="
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:D1","type":"Door"}' | head -1
+reg open "http://xuser:Zq7pw@localhost:$FT_EXEC_PORT/async" "http://localhost:$FT_EXEC_PORT/notify"
+reg open "http://localhost:$FT_EXEC_PORT/async"             "http://xuser:Zq7pw@localhost:$FT_EXEC_PORT/notify"
+reg open "http://localhost:$FT_EXEC_PORT/async"             "http://localhost:$FT_EXEC_PORT/notify"
+echo
+echo
+
+
+echo "02. POST /services: a Service Execution notifying http://user:password@ - 400"
+echo "============================================================================="
+corCurl --url /ngsi-ld/v1/services --payload '{"type":"ServiceExecution","entityId":"urn:D1","serviceName":"open","notification":{"endpoint":{"uri":"http://xuser:Zq7pw@localhost:'$FT_EXEC_PORT'/notify"}}}' | answer
+echo
+echo
+
+
+--EXPECT--
+01. Door urn:D1; a Service Registration: executor http://user:password@ - 400; notifying http://user:password@ - 400; neither - 201
+=================================================================================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 400 Bad Request
+'endpoint': an http(s) URI has no user information (RFC 9110 4.2.4)
+HTTP/1.1 400 Bad Request
+'notification.endpoint.uri': an http(s) URI has no user information (RFC 9110 4.2.4)
+HTTP/1.1 201 Created
+
+
+02. POST /services: a Service Execution notifying http://user:password@ - 400
+=============================================================================
+HTTP/1.1 400 Bad Request
+'notification.endpoint.uri': an http(s) URI has no user information (RFC 9110 4.2.4)
+
+
+--TEARDOWN--
+ftExecStop
+coraineStop
+corDbDrop
+rm -f /tmp/se_userinfo.out
