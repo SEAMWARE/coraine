@@ -130,8 +130,8 @@ echo
 echo
 
 
-echo "05. GET the registration of open - receiverInfo as stored"
-echo "========================================================="
+echo "05. GET the registration of open - receiverInfo: the Authorization values ***, X-Site as stored"
+echo "==============================================================================================="
 corCurl --url '/ngsi-ld/v1/serviceRegistrations' | tr -d '\r' | sed -n '/^\[/,$p' | python3 -c '
 import json, sys
 for r in json.load(sys.stdin):
@@ -193,9 +193,9 @@ completed
       3 POST /notify Authorization: Bearer own-token
 
 
-05. GET the registration of open - receiverInfo as stored
-=========================================================
-[{"key": "Authorization", "value": "Bearer exec-token"}, {"key": "X-Site", "value": "north"}] [{"key": "Authorization", "value": "Bearer notif-token"}]
+05. GET the registration of open - receiverInfo: the Authorization values ***, X-Site as stored
+===============================================================================================
+[{"key": "Authorization", "value": "***"}, {"key": "X-Site", "value": "north"}] [{"key": "Authorization", "value": "***"}]
 
 
 06. Refused, 400: receiverInfo not an array, an item without value, Content-Type, Service-Execution, Host; the notification's Link

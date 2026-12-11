@@ -15,6 +15,7 @@
 #include "corNgsild/ldStripSysAttrs.h"                // ldStripSysAttrs
 #include "corNgsild/ldSysTimestamp.h"                 // ldSysTimestampsToIso
 
+#include "serviceRoutines/endpointCredentialsMask.h"   // endpointCredentialsMask
 #include "serviceExecution/seRegistrationRender.h"    // Own interface
 
 
@@ -34,4 +35,6 @@ void seRegistrationRender(CorNode* regP)
 
   if ((qP != NULL) && (qP->type == CorString))
     ldSubscriptionCompactQ(regP, ldQParseStored(qP->value.s, &corRest.kalloc), corNgsild.contextP, &corRest.kalloc);
+
+  endpointCredentialsMask(regP);                      // the executor's receiverInfo, the notification's: credentials "***"
 }

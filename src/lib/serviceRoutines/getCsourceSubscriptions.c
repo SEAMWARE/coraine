@@ -32,7 +32,7 @@
 
 #include "db/Tenant.h"                               // Tenant
 
-#include "serviceRoutines/endpointPasswordMask.h"   // endpointPasswordMask
+#include "serviceRoutines/endpointCredentialsMask.h"   // endpointCredentialsMask
 #include "serviceRoutines/getCsourceSubscriptions.h" // Own interface
 
 
@@ -83,7 +83,7 @@ bool getCsourceSubscriptions(void)
 
       CorNode* subP = corTreeClone(corRest.kallocP, itemP->subTree);
       ldSubscriptionCompactQ(subP, itemP->qExpr, corNgsild.contextP, &corRest.kalloc);
-      endpointPasswordMask(subP);
+      endpointCredentialsMask(subP);
       ldSubscriptionCountersInject(subP, itemP);
 
       // Hide the internal marker

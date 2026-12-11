@@ -30,7 +30,7 @@
 #include "db/Tenant.h"                               // Tenant
 
 #include "serviceRoutines/subscriptionPickOmit.h"   // subscriptionPickOmitExpand, subscriptionPickOmitCompact
-#include "serviceRoutines/endpointPasswordMask.h"   // endpointPasswordMask
+#include "serviceRoutines/endpointCredentialsMask.h"   // endpointCredentialsMask
 #include "serviceRoutines/getSubscriptions.h"        // Own interface
 
 
@@ -119,7 +119,7 @@ bool getSubscriptions(void)
       CorNode* subP = corTreeClone(corRest.kallocP, it->subTree);
       ldSubscriptionCompactQ(subP, it->qExpr, corNgsild.contextP, &corRest.kalloc);
       subscriptionPickOmitCompact(subP);
-      endpointPasswordMask(subP);
+      endpointCredentialsMask(subP);
       ldSubscriptionCountersInject(subP, it);
       subPostProcess(subP);
       corTreeChildAdd(arrayP, subP);
@@ -145,7 +145,7 @@ bool getSubscriptions(void)
       CorNode* subP = corTreeClone(corRest.kallocP, it->subTree);
       ldSubscriptionCompactQ(subP, it->qExpr, corNgsild.contextP, &corRest.kalloc);
       subscriptionPickOmitCompact(subP);
-      endpointPasswordMask(subP);
+      endpointCredentialsMask(subP);
       ldPernotCountersInject(subP, it);
       subPostProcess(subP);
       corTreeChildAdd(arrayP, subP);
