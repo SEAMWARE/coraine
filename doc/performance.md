@@ -1127,6 +1127,76 @@ one physical core via `taskset` / `--cpuset-cpus`, load generator on the others.
 > a container than natively. With both pinned the difference is gone. `perfRun.sh`
 > pins a containerized broker with `--cpuset-cpus {CPUS}` in `PERF_BROKER_CMD`.
 
+## NGSIv2: coraine against Orion
+
+GET `/v2` - the NGSIv2 API plugin ([corNgsiV2](https://github.com/SEAMWARE-cor/corNgsiV2), `--apiPlugins ngsiv2`) on
+coraine, on MongoDB and on corDB, against Orion. Measured 2026-12-11 with `test/perf/v2Compare.sh`:
+
+- **The brokers**, each in a container of its own, `--network host`, on the same two cores (CPUs 0-1); the clients on
+  the other 14; CPU idle states `deep`:
+  - `orion`: Orion 4.3.0 (`telefonicaiot/fiware-orion:4.3.0`), its defaults - `-reqMutexPolicy all`, one request
+    at a time;
+  - `orion-nomutex`: the same, `-reqMutexPolicy none`;
+  - `coraine-mongo`, `coraine-corDB`: the release image (`make docker`: `-O2`, PGO), coraine `661146f1`, with the
+    plugin compiled in its builder stage (`test/perf/v2Compare.Dockerfile`, corNgsiV2 `0344ede`).
+- **MongoDB** 9.0, one server for the Orions and coraine-mongo (each its own database), not pinned.
+- **The data**: 1 000 Rooms, each with temperature, humidity, name and location - created through NGSIv2 in Orion,
+  through NGSI-LD in coraine. Every request answers the same body on all four (its size, checked first; the members
+  in another order).
+- **The requests**: `byId` `/v2/entities/urn:ngsi-ld:Room:R500`, `byIdKv` the same `?options=keyValues`, `attr`
+  `.../attrs/temperature`, `type` `/v2/entities?type=Room` (a page of 20), `q` `/v2/entities?type=Room&q=temperature>98`
+  (10 entities).
+- **The clients**: wrk over HTTP, `corRequest` (its load mode, a release build) over cor://. 10 s a point, the median
+  of three, the brokers interleaved.
+
+Requests per second (p50 latency in µs), over HTTP:
+
+| | orion | orion-nomutex | coraine-mongo | coraine-corDB |
+|---|---:|---:|---:|---:|
+| `byId`, 1 connection | 1 504 (648) | 1 535 (638) | 12 959 (73) | 32 328 (31) |
+| `byIdKv`, 1 | 1 514 (645) | 1 511 (643) | 13 697 (69) | 35 965 (25) |
+| `attr`, 1 | 1 516 (634) | 1 532 (634) | 14 495 (65) | 36 005 (24) |
+| `type`, 1 | 979 (993) | 982 (990) | 4 791 (201) | 12 729 (75) |
+| `q`, 1 | 1 009 (963) | 1 007 (961) | 1 488 (662) | 4 934 (199) |
+| `byId`, 16 connections | 1 561 (10 205) | 7 326 (2 093) | 36 930 (407) | 122 957 (68) |
+| `byIdKv`, 16 | 1 553 (10 262) | 7 311 (2 107) | 35 649 (428) | 122 884 (78) |
+| `attr`, 16 | 1 564 (10 203) | 7 365 (2 091) | 37 437 (404) | 134 356 (76) |
+| `type`, 16 | 1 079 (14 853) | 3 694 (4 209) | 13 062 (1 109) | 25 663 (605) |
+| `q`, 16 | 1 083 (14 838) | 4 464 (3 480) | 2 439 (5 662) | 10 417 (1 541) |
+
+coraine over cor://, the same requests:
+
+| | coraine-mongo | coraine-corDB |
+|---|---:|---:|
+| `byId`, 1 connection | 17 033 (55) | 50 781 (18) |
+| `byIdKv`, 1 | 16 840 (55) | 51 746 (17) |
+| `attr`, 1 | 19 886 (47) | 57 814 (16) |
+| `type`, 1 | 5 398 (179) | 13 259 (72) |
+| `q`, 1 | 1 560 (630) | 5 226 (192) |
+| `byId`, 16 connections | 59 130 (254) | 201 089 (68) |
+| `byIdKv`, 16 | 59 412 (255) | 214 939 (63) |
+| `attr`, 16 | 62 343 (243) | 237 030 (56) |
+| `type`, 16 | 15 702 (975) | 31 488 (441) |
+| `q`, 16 | 2 378 (5 871) | 10 563 (1 323) |
+
+- **By id**, 16 connections: coraine-mongo 5.0 times orion-nomutex, coraine-corDB 16.8 times; over cor:// 1.6 times
+  their HTTP rate. With its default mutex Orion answers one request at a time: 16 connections add latency, not rate.
+- **`q` on MongoDB**, 16 connections: coraine-mongo answers fewer than orion-nomutex. MongoDB is where the time goes
+  for both - the 1 000 documents of the type are read for the 10 that match - and coraine's query costs MongoDB more:
+  it asks for the entities in creation order (`{createdAt: 1, _id: 1}`, through the index `{type, createdAt, _id}`, [the
+  default order](#the-default-order-and-its-index-on-mongoc)), Orion for none (a collection scan). MongoDB's own time,
+  the query alone, 200 times: 0.97 ms with the order, 0.55 ms without. 2 439 × 0.97 ms and 4 464 × 0.55 ms are both
+  ~2.4 cores of MongoDB. coraine's documents are the smaller ones (508 bytes, Orion's 804).
+- **The memory** of each broker at the end of the run (`docker stats`): orion 12 MiB, orion-nomutex 13 MiB,
+  coraine-mongo 27 MiB, coraine-corDB 10 MiB.
+
+To run it: `make docker DOCKER_TAG=coraine:perf`, the builder stage
+(`docker build -f docker/Dockerfile --target builder --build-arg BUILD=release -t coraine:perf-builder .`), the plugin
+(`docker build -f test/perf/v2Compare.Dockerfile -t coraine:perf-v2 ../corNgsiV2`), `make -C ../corTools BUILD=release`,
+then `MONGO_PORT=<port> test/perf/v2Compare.sh` (its header has the options).
+
+
+
 ## What the database costs
 
 Every figure above pins the *broker* to one core and lets the database have the
