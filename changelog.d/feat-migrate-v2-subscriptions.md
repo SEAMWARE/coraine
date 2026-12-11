@@ -5,7 +5,7 @@
   no type: `*`), the service path as `scopeQ` (`/`: the entities with no Scope), `q` and `mq` as one NGSI-LD `q`
   and the geo-query as a `geoQ`, translated as the NGSIv2 API translates them (`tools/migrate/v2Q.py`), the
   alterationTypes, `onlyChangedAttrs`, `covered`, `maxFailsLimit`, custom notifications, throttling, expiration,
-  status and the counters. A subscription that cannot notify as it did (NGSIv1, JEXL, `exceptAttrs`, a `metadata`
+  status and the counters; its NGSIv2 notifications carry Orion's id (the hex) as `subscriptionId`. A subscription that cannot notify as it did (NGSIv1, JEXL, `exceptAttrs`, a `metadata`
   list, `oneshot`, MQTT, Kafka) is left out, each with its reason, on stderr and in the scan (`notMigrated`). New
   option `--contextUrl`, the `@context`'s URL for a subscription with a type pattern.
   ([migration](doc/migration.md#subscriptions))

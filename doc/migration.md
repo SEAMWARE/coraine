@@ -435,7 +435,7 @@ entities, so nothing of the import notifies. Importing them needs the plugin: `c
 
 | Orion (`csubs`) | NGSI-LD |
 |---|---|
-| `_id` (an ObjectId) | `id` `urn:ngsi-ld:Subscription:<the ObjectId's hex>` |
+| `_id` (an ObjectId) | `id` `urn:ngsi-ld:Subscription:<the ObjectId's hex>`; its NGSIv2 notifications carry the hex as `subscriptionId`, as Orion's did |
 | `description` | `description` |
 | `entities[]`: `id` | `id`, by `--idRule`: the ids of the migrated entities it names (several: one selector each); none yet, the rule's |
 | `entities[]`: `id` with `isPattern` | `idPattern`; `.*`: none. Under an `--idRule` that changes ids, an anchored pattern (`^`, `$`) gets the rule's text around `{id}` (optional, unless `--idRuleAll`); an unanchored one finds the NGSIv2 id inside the new one as it is |
