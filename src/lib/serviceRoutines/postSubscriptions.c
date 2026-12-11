@@ -53,6 +53,7 @@ extern CorLdContextCache* corLdCacheGet(void);
 #include "corNgsild/ldIdGenerate.h"                  // ldIdGenerate
 #include "serviceRoutines/geopropertyAnyRefused.h"   // geopropertyAnyRefused, geoQAnyRefused
 #include "serviceRoutines/subscriptionQExpand.h"   // subscriptionQExpand
+#include "serviceRoutines/subscriptionPickOmit.h"   // subscriptionPickOmitExpand, subscriptionPickOmitCompact
 #if COR_FEATURE_AUTH
 #include "auth/auth.h"                               // authSubscriptionOwnerKeep
 #endif
@@ -198,6 +199,7 @@ bool postSubscriptions(void)
   // the expanded form it would have stored was one ldQParse could not read back.
   //
   subscriptionQExpand(subP);
+  subscriptionPickOmitExpand(subP);                   // pick/omit stored with their attribute names expanded
 
   //
   // Add "status" = "active"|"paused"|"expired" (read-only field, computed from isActive + expiresAt)

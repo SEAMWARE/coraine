@@ -22,6 +22,7 @@
 
 #include "db/Tenant.h"                               // Tenant
 
+#include "serviceRoutines/endpointPasswordMask.h"   // endpointPasswordMask
 #include "serviceRoutines/getCsourceRegistration.h"  // Own interface
 
 
@@ -55,7 +56,10 @@ bool getCsourceRegistration(void)
     LdRegCacheItem* itemP = ldRegCacheItemLookup(cacheP, regId);
 
     if ((itemP != NULL) && (itemP->regTree != NULL))
+    {
       regP = corTreeClone(corRest.kallocP, itemP->regTree);
+      endpointPasswordMask(regP);
+    }
 
     ldRegCacheUnlock(cacheP);
   }
