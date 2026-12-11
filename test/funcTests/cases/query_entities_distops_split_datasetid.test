@@ -1,0 +1,128 @@
+#
+# FILE            query_entities_distops_split_datasetid.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# A split-entities query (the default) assembles an entity from the parts its Context Sources answer with, per
+# § 4.5.5.3 - an attribute's instances keyed by their datasetId. CP1 holds temperature with datasetId urn:ds:A,
+# CP2 temperature with datasetId urn:ds:B: two instances of one attribute, and the assembled entity has both.
+#
+# REQUIRE_FEATURE: REGISTRATIONS
+#
+--NAME--
+Query Entities - split entities: the instances of an attribute from two sources, by datasetId
+
+--TAGS--
+distops split query
+
+--INIT--
+corDbDrop
+corDbDrop -role CP1
+corDbDrop -role CP2
+coraineStart -dist
+coraineStart -role CP1 -dist
+coraineStart -role CP2 -dist
+
+--RUN--
+
+#
+# 01. Room urn:R1: temperature (datasetId urn:ds:A) on CP1, temperature (datasetId urn:ds:B) on CP2
+# 02. Register CP1 and CP2 on CB
+# 03. GET /entities?type=Room on CB - temperature with both instances
+#
+
+echo "01. Room urn:R1: temperature (datasetId urn:ds:A) on CP1, temperature (datasetId urn:ds:B) on CP2"
+echo "==================================================================================================="
+corCurl --port $CP1_PORT --url /ngsi-ld/v1/entities --payload '{"id":"urn:R1","type":"Room","temperature":{"type":"Property","value":21,"datasetId":"urn:ds:A"}}'
+echo
+corCurl --port $CP2_PORT --url /ngsi-ld/v1/entities --payload '{"id":"urn:R1","type":"Room","temperature":{"type":"Property","value":22,"datasetId":"urn:ds:B"}}'
+echo
+echo
+
+
+echo "02. Register CP1 and CP2 on CB"
+echo "=============================="
+corCurl --url /ngsi-ld/v1/csourceRegistrations --payload '{"id":"urn:CSR:CP1","type":"ContextSourceRegistration","endpoint":"http://localhost:'$CP1_PORT'","mode":"inclusive","information":[{"entities":[{"type":"Room"}]}]}'
+echo
+corCurl --url /ngsi-ld/v1/csourceRegistrations --payload '{"id":"urn:CSR:CP2","type":"ContextSourceRegistration","endpoint":"http://localhost:'$CP2_PORT'","mode":"inclusive","information":[{"entities":[{"type":"Room"}]}]}'
+echo
+echo
+
+
+echo "03. GET /entities?type=Room on CB - temperature with both instances"
+echo "==================================================================="
+corCurl --url '/ngsi-ld/v1/entities?type=Room'
+echo
+
+--EXPECT--
+01. Room urn:R1: temperature (datasetId urn:ds:A) on CP1, temperature (datasetId urn:ds:B) on CP2
+===================================================================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/entities/urn:R1
+Content-Length: 0
+
+
+
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/entities/urn:R1
+Content-Length: 0
+
+
+
+
+02. Register CP1 and CP2 on CB
+==============================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/csourceRegistrations/urn:CSR:CP1
+Content-Length: 0
+
+
+
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/csourceRegistrations/urn:CSR:CP2
+Content-Length: 0
+
+
+
+
+03. GET /entities?type=Room on CB - temperature with both instances
+===================================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 274
+
+[
+  {
+    "id": "urn:R1",
+    "temperature": [
+      {
+        "datasetId": "urn:ds:A",
+        "type": "Property",
+        "value": 21
+      },
+      {
+        "datasetId": "urn:ds:B",
+        "type": "Property",
+        "value": 22
+      }
+    ],
+    "type": "Room"
+  }
+]
+
+
+--TEARDOWN--
+coraineStop
+coraineStop -role CP1
+coraineStop -role CP2
+corDbDrop
+corDbDrop -role CP1
+corDbDrop -role CP2

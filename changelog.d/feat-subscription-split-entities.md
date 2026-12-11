@@ -8,3 +8,8 @@
   A PATCH that changes `splitEntities` recreates the subordinates. The deployment's default is
   `--subSplitEntities` (default: not split) - separate from a query's, `--noSplitEntities`.
   ([Command-line options](doc/options.md#--subsplitentities))
+
+### Fixed
+
+- A distributed query with split entities (the default) kept one instance of an attribute that two Context Sources
+  held with different `datasetId`s - every forwarded instance was taken as the default instance. Both are kept.
