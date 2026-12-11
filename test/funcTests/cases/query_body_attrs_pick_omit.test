@@ -1,0 +1,127 @@
+#
+# FILE            query_body_attrs_pick_omit.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# A Query's attrs (the deprecated synonym for pick) with its pick or omit is contradictory: 400, as the URL's
+# ?attrs= with ?pick= or ?omit=. A Query in a body (POST /entityOperations/query, POST
+# /temporal/entityOperations/query) is told in the body's words - its members, not URL parameters it does not have;
+# the URL keeps the URL's.
+#
+--NAME--
+A Query's attrs with its pick or omit: 400, in the body's words for a body, the URL's for a URL
+
+--TAGS--
+batch entity temporal query
+
+--INIT--
+corDbDrop
+coraineStart --troe timescale
+
+--RUN--
+
+#
+# 01. POST /entityOperations/query - attrs + pick: 400, the Query's members named
+# 02. POST /entityOperations/query - attrs + omit: 400, the same
+# 03. POST /temporal/entityOperations/query - attrs + pick: 400, the same
+# 04. GET /entities?attrs=&pick= - 400, the URL parameters named
+#
+
+echo "01. POST /entityOperations/query - attrs + pick: 400, the Query's members named"
+echo "================================================================================"
+corCurl --url /ngsi-ld/v1/entityOperations/query --payload '{"type":"Query","entities":[{"type":"Room"}],"attrs":["temperature"],"pick":["id"]}'
+echo
+echo
+
+
+echo "02. POST /entityOperations/query - attrs + omit: 400, the same"
+echo "=============================================================="
+corCurl --url /ngsi-ld/v1/entityOperations/query --payload '{"type":"Query","entities":[{"type":"Room"}],"attrs":["temperature"],"omit":["id"]}'
+echo
+echo
+
+
+echo "03. POST /temporal/entityOperations/query - attrs + pick: 400, the same"
+echo "======================================================================="
+corCurl --url /ngsi-ld/v1/temporal/entityOperations/query --payload '{"type":"Query","entities":[{"type":"Room"}],"attrs":["temperature"],"pick":["id"],"temporalQ":{"timerel":"after","timeAt":"2020-01-01T00:00:00Z"}}'
+echo
+echo
+
+
+echo "04. GET /entities?attrs=&pick= - 400, the URL parameters named"
+echo "=============================================================="
+corCurl --url "/ngsi-ld/v1/entities?type=Room&attrs=temperature&pick=id"
+echo
+echo
+
+
+--EXPECT--
+01. POST /entityOperations/query - attrs + pick: 400, the Query's members named
+================================================================================
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 194
+
+{
+  "detail": "the Query's 'attrs' cannot be combined with its 'pick' or 'omit'",
+  "status": 400,
+  "title": "Invalid request",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+
+02. POST /entityOperations/query - attrs + omit: 400, the same
+==============================================================
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 194
+
+{
+  "detail": "the Query's 'attrs' cannot be combined with its 'pick' or 'omit'",
+  "status": 400,
+  "title": "Invalid request",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+
+03. POST /temporal/entityOperations/query - attrs + pick: 400, the same
+=======================================================================
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 194
+
+{
+  "detail": "the Query's 'attrs' cannot be combined with its 'pick' or 'omit'",
+  "status": 400,
+  "title": "Invalid request",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+
+04. GET /entities?attrs=&pick= - 400, the URL parameters named
+==============================================================
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 178
+
+{
+  "detail": "?attrs= cannot be combined with ?pick= or ?omit=",
+  "status": 400,
+  "title": "Invalid request",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop
