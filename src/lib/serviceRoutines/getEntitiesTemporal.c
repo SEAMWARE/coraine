@@ -572,6 +572,57 @@ static void scopeFilter(CorNode* arrayP, Tenant* tenantP)
 
 
 
+// -----------------------------------------------------------------------------
+//
+// typeSelectionToList - the type selection (?type, a POST Query's types) as the list the history stores read: typeV,
+// every type the selection names. Types in OR ("T1,T2") are exactly that list; an AND group ("(T1;T4)") is not - an
+// entity of T1 alone has one of them - so the list is then a superset, and the selection itself goes to the stores
+// as an EntitySelector of its own, which they match (a POST Query's several selectors carry it already).
+//
+static void typeSelectionToList(void)
+{
+  if ((corNgsild.typeV != NULL) || (corNgsild.typeExpr == NULL))
+    return;
+
+  LdTypeExpr* exprP = corNgsild.typeExpr;
+  int         n     = 0;
+
+  for (int gix = 0; gix < exprP->groupCount; gix++)
+    n += exprP->groupV[gix].count;
+
+  corNgsild.typeV = (char**) corAlloc(&corRest.kalloc, (n + 1) * sizeof(char*));
+
+  int tn = 0;
+  for (int gix = 0; gix < exprP->groupCount; gix++)
+  {
+    for (int tix = 0; tix < exprP->groupV[gix].count; tix++)
+    {
+      char* typeP = exprP->groupV[gix].typeV[tix];
+      bool  dup   = false;
+
+      for (int ix = 0; (ix < tn) && (dup == false); ix++)
+        dup = (strcmp(corNgsild.typeV[ix], typeP) == 0);
+
+      if (dup == false)
+        corNgsild.typeV[tn++] = typeP;
+    }
+  }
+  corNgsild.typeV[tn] = NULL;
+
+  if ((exprP->isSimple == false) && (corNgsild.selectorCount == 0))
+  {
+    LdEntitySelector* selP = (LdEntitySelector*) corAlloc(&corRest.kalloc, sizeof(LdEntitySelector));
+
+    memset(selP, 0, sizeof(LdEntitySelector));
+    selP->typeExpr = exprP;                           // no ids: ?id / ?idPattern stay the filter's own
+
+    corNgsild.selectorV     = selP;
+    corNgsild.selectorCount = 1;
+  }
+}
+
+
+
 #if COR_FEATURE_TEMPORAL_ENTITY_MAP
 // -----------------------------------------------------------------------------
 //
@@ -654,57 +705,6 @@ static bool temporalWindowBind(LdEntityMap* mapP)
     corNgsild.endTimeAtNs = ldIsoToNanoseconds(corNgsild.endTimeAt);
 
   return false;
-}
-
-
-
-// -----------------------------------------------------------------------------
-//
-// typeSelectionToList - the type selection (?type, a POST Query's types) as the list the history stores read: typeV,
-// every type the selection names. Types in OR ("T1,T2") are exactly that list; an AND group ("(T1;T4)") is not - an
-// entity of T1 alone has one of them - so the list is then a superset, and the selection itself goes to the stores
-// as an EntitySelector of its own, which they match (a POST Query's several selectors carry it already).
-//
-static void typeSelectionToList(void)
-{
-  if ((corNgsild.typeV != NULL) || (corNgsild.typeExpr == NULL))
-    return;
-
-  LdTypeExpr* exprP = corNgsild.typeExpr;
-  int         n     = 0;
-
-  for (int gix = 0; gix < exprP->groupCount; gix++)
-    n += exprP->groupV[gix].count;
-
-  corNgsild.typeV = (char**) corAlloc(&corRest.kalloc, (n + 1) * sizeof(char*));
-
-  int tn = 0;
-  for (int gix = 0; gix < exprP->groupCount; gix++)
-  {
-    for (int tix = 0; tix < exprP->groupV[gix].count; tix++)
-    {
-      char* typeP = exprP->groupV[gix].typeV[tix];
-      bool  dup   = false;
-
-      for (int ix = 0; (ix < tn) && (dup == false); ix++)
-        dup = (strcmp(corNgsild.typeV[ix], typeP) == 0);
-
-      if (dup == false)
-        corNgsild.typeV[tn++] = typeP;
-    }
-  }
-  corNgsild.typeV[tn] = NULL;
-
-  if ((exprP->isSimple == false) && (corNgsild.selectorCount == 0))
-  {
-    LdEntitySelector* selP = (LdEntitySelector*) corAlloc(&corRest.kalloc, sizeof(LdEntitySelector));
-
-    memset(selP, 0, sizeof(LdEntitySelector));
-    selP->typeExpr = exprP;                           // no ids: ?id / ?idPattern stay the filter's own
-
-    corNgsild.selectorV     = selP;
-    corNgsild.selectorCount = 1;
-  }
 }
 
 
