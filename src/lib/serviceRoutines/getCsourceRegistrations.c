@@ -52,8 +52,8 @@
 #include "corTree/corTreeLookup.h"                   // corTreeLookup
 
 #include "corRest/CorRestState.h"                      // corRest
+#include "corNgsild/ldCsrTemporalMatch.h"                 // ldCsrTemporalMatch
 #include "corNgsild/corNgsild.h"                       // ldError, LD_ERROR_*, corNgsild, ldContextResolve
-#include "corNgsild/ldCheckDateTime.h"                // ldIsoToNanoseconds
 #include "corNgsild/LdRegCache.h"                     // LdRegCache, LdRegCacheItem
 #include "corNgsild/ldRegCache.h"                     // ldRegCacheMatchForDiscovery
 #include "corNgsild/ldEntityMatch.h"                  // ldEntityMatchQ, ldEntityMatchScope
@@ -101,108 +101,6 @@ static bool paramSupported(const char* key)
   if (strcmp(key, "options")          == 0)     return true;   // § 6.4.5 — options=sysAttrs
   if (strcmp(key, "sysAttrs")         == 0)     return true;   // § 6.4.5 — successor of options=sysAttrs
   return false;
-}
-
-
-
-// -----------------------------------------------------------------------------
-//
-// intervalNs - extract startAtNs / endAtNs from a CSR's TimeInterval object.
-// Returns true if startAt is present (valid interval).
-//
-// CSRs store the interval as { startAt: <DateTime>, endAt: <DateTime>? }
-// where endAt is optional ("interval still open"). Accept both CorString
-// (raw ISO) and CorInt (epoch-ns) shapes.
-//
-static bool intervalNs(CorNode* intervalP, uint64_t* startNsP, uint64_t* endNsP)
-{
-  *startNsP = 0;
-  *endNsP   = 0;
-
-  if (intervalP == NULL || intervalP->type != CorObject)
-    return false;
-
-  CorNode* startP = corTreeLookup(intervalP, "startAt");
-  if (startP == NULL)
-    return false;
-
-  if      (startP->type == CorString) *startNsP = ldIsoToNanoseconds(startP->value.s);
-  else if (startP->type == CorInt)   *startNsP = (uint64_t) startP->value.i;
-  else                               return false;
-
-  CorNode* endP = corTreeLookup(intervalP, "endAt");
-  if (endP != NULL)
-  {
-    if      (endP->type == CorString) *endNsP = ldIsoToNanoseconds(endP->value.s);
-    else if (endP->type == CorInt)   *endNsP = (uint64_t) endP->value.i;
-  }
-
-  return true;
-}
-
-
-
-// -----------------------------------------------------------------------------
-//
-// csrTemporalMatch - match the request's temporal query against a CSR
-// per § 5.10.2.4.
-//
-// timeproperty selects the relevant interval:
-//   observedAt (or default) → observationInterval
-//   createdAt/modifiedAt/deletedAt → managementInterval
-//
-// If the relevant interval is not present, no match.
-//
-// Match semantics (§ 5.10.2.4):
-//   - "before" / "after": timeAt is contained in or is an endpoint of the interval
-//   - "between": [timeAt, endTimeAt] overlaps with [startAt, endAt]
-//
-// `endNs == 0` means the interval is still open (no endAt). Treated as
-// "now or later" for overlap math: timeAt point matches if startNs ≤ timeAt;
-// "between" overlaps as long as endTimeAt ≥ startNs.
-//
-static bool csrTemporalMatch(CorNode* regTree)
-{
-  const char* tp = corNgsild.timeproperty;
-  bool isManagement = (tp != NULL && (strcmp(tp, "createdAt")  == 0 ||
-                                       strcmp(tp, "modifiedAt") == 0 ||
-                                       strcmp(tp, "deletedAt")  == 0));
-
-  // The cache holds the @context-expanded tree. Look up both the short
-  // name and the v1.9 expanded IRI for robustness.
-  const char* shortName    = isManagement ? "managementInterval" : "observationInterval";
-  const char* expandedName = isManagement ? "https://uri.etsi.org/ngsi-ld/managementInterval"
-                                          : "https://uri.etsi.org/ngsi-ld/observationInterval";
-  CorNode* intervalP = corTreeLookup(regTree, shortName);
-  if (intervalP == NULL)
-    intervalP = corTreeLookup(regTree, expandedName);
-
-  uint64_t startNs = 0, endNs = 0;
-  if (!intervalNs(intervalP, &startNs, &endNs))
-    return false;  // CSR has no relevant interval — no match per spec
-
-  // § 5.10.2.4: match the CSR's interval against the query's time range. The natural reading (and what ETSI 037_09_01..04
-  // fixtures assert) is interval-overlap, not "timeAt contained in interval":
-  //   before timeAt        → CSR has data observed before timeAt → interval.start ≤ timeAt
-  //   after  timeAt        → CSR has data observed after  timeAt → interval.end   ≥ timeAt (or open-ended)
-  //   between qStart qEnd  → CSR's interval overlaps with [qStart, qEnd]
-  //
-  if (strcmp(corNgsild.timerel, "between") == 0)
-  {
-    uint64_t qStart = corNgsild.timeAtNs;
-    uint64_t qEnd   = corNgsild.endTimeAtNs;
-    // Overlap: interval [startNs, endNs|∞] intersects [qStart, qEnd].
-    if (endNs == 0)
-      return startNs <= qEnd;
-    return (startNs <= qEnd) && (endNs >= qStart);
-  }
-
-  uint64_t qAt = corNgsild.timeAtNs;
-  if (strcmp(corNgsild.timerel, "before") == 0)
-    return startNs <= qAt;
-  // after
-  if (endNs == 0) return true;       // open-ended interval extends to +∞
-  return endNs >= qAt;
 }
 
 
@@ -353,7 +251,7 @@ bool getCsourceRegistrations(void)
         {
           // Temporal query present → keep only CSRs with the relevant
           // interval AND that match the predicate.
-          if (csrTemporalMatch(tree))
+          if (ldCsrTemporalMatch(tree, corNgsild.timerel, corNgsild.timeproperty, corNgsild.timeAtNs, corNgsild.endTimeAtNs))
             matchV[n++] = matchV[i];
           else
             ldRegCacheItemUnpin(matchV[i]);
