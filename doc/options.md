@@ -1060,7 +1060,8 @@ A Subscription with split entities, fanned out to the Context Sources (`--distri
   `scopeQ` alone sends the subordinates nothing.
 
 Without split entities a subordinate carries the Subscription's filters, and the sources' notifications are
-passed on as they arrive. Needs `--distributed` to have any effect.
+passed on as they arrive. Needs `--distributed` to have any effect. What a notification costs either way:
+[Performance](performance.md#a-subscription-with-split-entities).
 
     coraine --database corDB --distributed --subSplitEntities
     # Room urn:R1: temperature at CP1, humidity at CP2, floor here; a Subscription on this broker with
