@@ -35,7 +35,7 @@ options, and its options are also documented with the plugin.
 - [@contexts](#contexts) - 2
 - [Subscriptions and notifications](#subscriptions-and-notifications) - 3
 - [Service Execution](#service-execution) - 2
-- [Distributed operations](#distributed-operations) - 6
+- [Distributed operations](#distributed-operations) - 7
 - [High availability](#high-availability) - 1
 - [Bridges](#bridges) - 5
 - [The database and the history - choosing the plugins](#the-database-and-the-history-choosing-the-plugins) - 5
@@ -1034,6 +1034,41 @@ decides for one request. Needs `--distributed` to have any effect.
     # Room:7 with humidity here and temperature at the source:
     #   default:            [{"id":"urn:ngsi-ld:Room:7", "humidity":..., "temperature":...}]
     #   --noSplitEntities:  [{"id":"urn:ngsi-ld:Room:7", "humidity":...}]
+
+### `--subSplitEntities`
+
+`-sse` · `CORAINE_SUBSPLITENTITIES` · Bool · default: `false`
+· values: a flag · plugin: core
+
+The deployment's default of a Subscription's `splitEntities` (TS 104-175 § 5.2.12): with it, a Subscription
+that has no `splitEntities` member has split entities - an entity may be held in parts, by this broker and its
+Context Sources. A Subscription's own `splitEntities` always decides for it. A query's default is a different
+setting, [`--noSplitEntities`](#--nosplitentities).
+
+A Subscription with split entities, fanned out to the Context Sources (`--distributed`):
+
+- its subordinate subscriptions get no `q`, `geoQ` or `scopeQ`, and no `notification.attributes`, `pick` or
+  `omit` - a source holding a part of an entity cannot evaluate them. They notify `normalized`, with
+  `sysAttrs` (what the merge of the parts needs), without `join`, `joinLevel`, `endpoint.accept` or the
+  NGSIv2 renderings - those the broker applies when it notifies the subscriber.
+- a source's notification is not passed on as it is: each entity in it is assembled from the part it
+  notified, the local part and the parts of every other source registered for it (§ 4.5.5.3), one request per
+  source and entity. The Subscription's `q`, `geoQ` and `scopeQ` decide on the assembled entity; what matches
+  is notified as one of the Subscription's own notifications (its format, attributes, pick/omit, join). An
+  entity an exclusive source fails to give is left out of the notification (a warning in the log).
+- a PATCH that changes `splitEntities` deletes each subordinate and creates it again; a PATCH of `q`, `geoQ` or
+  `scopeQ` alone sends the subordinates nothing.
+
+Without split entities a subordinate carries the Subscription's filters, and the sources' notifications are
+passed on as they arrive. Needs `--distributed` to have any effect. What a notification costs either way:
+[Performance](performance.md#a-subscription-with-split-entities).
+
+    coraine --database corDB --distributed --subSplitEntities
+    # Room urn:R1: temperature at CP1, humidity at CP2, floor here; a Subscription on this broker with
+    # q=temperature>20;humidity<50;floor==3 and no splitEntities. CP2's humidity goes to 40:
+    #   --subSplitEntities:  notified - urn:R1 with temperature 25, humidity 40 and floor 3
+    #   default:             not notified - CP2's subordinate has the q, and CP2 holds no temperature
+    # (test/funcTests/cases/distsub_split_entities.test runs this case)
 
 ### `--orderDistributed`
 

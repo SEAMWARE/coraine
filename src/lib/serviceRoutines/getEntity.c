@@ -192,7 +192,7 @@ static void mergeAuxiliaryInto(CorNode* destP, CorNode* srcP)
 //
 // Sub-attributes are not handled in this slice.
 //
-static void apiAttrToStorageWrap(CorNode* entityP, CorAlloc* allocP)
+void apiAttrToStorageWrap(CorNode* entityP, CorAlloc* allocP)
 {
   if (entityP == NULL || entityP->type != CorObject)
     return;
@@ -561,8 +561,11 @@ static void ensureEntityId(CorNode* treeP, const char* entityId)
 // its entry for the entity names are asked, each with the map it used (linked maps) in NGSILD-EntityMap.
 // Either way the sources that answered with the entity, and the maps they used, are recorded in it.
 //
+// `skipRegId` (NULL: none) - a registration not to ask: the one whose Context Source notified the entity
+// (split entities, postExNotification), which the caller merges itself.
+//
 CorNode* distributedRetrieveOne(const char* entityId, char** typeV, LdTypeExpr* typeExpr, Tenant* tP,
-                               bool wholeForward, bool* matchedP, DistRetrieveErr* errP, RetrieveMap* rmP)
+                               bool wholeForward, bool* matchedP, DistRetrieveErr* errP, RetrieveMap* rmP, const char* skipRegId)
 {
   if (matchedP != NULL) *matchedP = false;
   if (errP != NULL) { errP->status = 0; errP->noEndpoint = false; errP->upstreamDetail = NULL; errP->regId = NULL; errP->upstreamCode = 0; }
@@ -659,6 +662,7 @@ CorNode* distributedRetrieveOne(const char* entityId, char** typeV, LdTypeExpr* 
       LdRegCacheItem* csr = groups[g][i];
       if (csr->endpoint == NULL) continue;
       if (ldDistOpCsrWouldLoop(csr, ownAlias)) continue;
+      if ((skipRegId != NULL) && (csr->regId != NULL) && (strcmp(csr->regId, skipRegId) == 0)) continue;
 
       // § 10.4.2.4: with an EntityMap in use, "only the retrieved Entity Map" says which registrations match
       const char* linkedMapUrl = NULL;
@@ -926,7 +930,7 @@ static bool entityRetrieve(const char* entityId, RetrieveMap* rmP)
     // Request-driven retrieve: scope the reg match by the request's type
     // (NULL = no type filter), and let buildInfoPickParam honour the
     // request projection for the forward pick (wholeForward = false).
-    CorNode*         destP   = distributedRetrieveOne(entityId, corNgsild.typeV, corNgsild.typeExpr, tP, false, &matched, &err, rmP);
+    CorNode*         destP   = distributedRetrieveOne(entityId, corNgsild.typeV, corNgsild.typeExpr, tP, false, &matched, &err, rmP, NULL);
 
     if (matched)
     {

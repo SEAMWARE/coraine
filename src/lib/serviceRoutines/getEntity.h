@@ -12,6 +12,7 @@
 
 #include <stdbool.h>                              // bool
 
+#include "corAlloc/CorAlloc.h"                     // CorAlloc
 #include "corTree/CorNode.h"                       // CorNode
 #include "db/Tenant.h"                             // Tenant
 #include "corNgsild/LdTypeExpr.h"                  // LdTypeExpr
@@ -24,6 +25,15 @@
 // getEntity -
 //
 extern bool getEntity(void);
+
+
+
+// -----------------------------------------------------------------------------
+//
+// apiAttrToStorageWrap - an entity a Context Source answered or notified (API shape, expanded) in storage shape:
+// each attribute under its datasetId ("@none" when it has none) - "speed": {"@none": {type, value}}
+//
+extern void apiAttrToStorageWrap(CorNode* entityP, CorAlloc* allocP);
 
 
 
@@ -51,6 +61,7 @@ typedef struct DistRetrieveErr
 // implementation in getEntity.c for the full contract.
 //
 extern CorNode* distributedRetrieveOne(const char* entityId, char** typeV, LdTypeExpr* typeExpr, Tenant* tP,
-                                      bool wholeForward, bool* matchedP, DistRetrieveErr* errP, RetrieveMap* rmP);
+                                      bool wholeForward, bool* matchedP, DistRetrieveErr* errP, RetrieveMap* rmP,
+                                      const char* skipRegId);
 
 #endif  // GET_ENTITY_H

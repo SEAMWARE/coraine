@@ -1067,6 +1067,37 @@ execution is a document written three or four times: 2 840 services/s over 3 s f
 after 20 s. Ended executions are now kept at most `--executionMaxEnded` (1000) per tenant and
 `--executionRetention` (an hour) - the store stays small, and p99 is 1.4 ms.
 
+### A subscription with split entities
+
+What a notification costs the broker when a Subscription has split entities (`splitEntities` true, or
+[`--subSplitEntities`](options.md#--subsplitentities)), against one without. Three brokers on corDB on disk:
+CB, CP1, CP2. Room `urn:R1` in parts - temperature on CP1, humidity on CP2, floor on CB. Two subscriptions on
+CB, fanned out to CP1 and CP2: **split** (`q=temperature>20;floor==3`) and **no split** (no `q`). wrk POSTs CP2's
+notification of humidity straight to CB's `/ngsi-ld/ex/v1/notifications/<subscription>` - CB's own cost of one
+notification:
+
+- **no split**: the notification compacted and POSTed to the receiver;
+- **split**: the local part read, a `GET` to CP1 for its part, the merge (§ 4.5.5.3), the `q`, the notification
+  rendered as the subscription's own, the POST to the receiver.
+
+CB on one physical core, CP1, the receiver (`corTestClient --discard`) and wrk on the others. Release build,
+coraine 55df51bd + corNgsild main 182cfe1, 2026-12-11, AMD Ryzen 9 8940HX, CPU idle states deep; 3 runs of 10 s
+each, all shown. Every request notified (1,693,882 notifications at the receiver, the requests sent); no
+answer other than 2xx. `test/perf/splitNotifyPerf.sh`.
+
+| | connections | notifications/s | p50 µs | p95 µs | p99 µs |
+|---|---:|---:|---:|---:|---:|
+| no split | 1 | 14,703 / 15,043 / 15,945 | 61 / 61 / 59 | 109 / 82 / 74 | 1,590 / 1,262 / 106 |
+| split | 1 | 8,776 / 9,015 / 8,994 | 108 / 105 / 100 | 142 / 140 / 168 | 979 / 653 / 916 |
+| no split | 16 | 20,185 / 20,498 / 20,518 | 707 / 704 / 703 | 1,586 / 1,534 / 1,530 | 1,991 / 1,924 / 1,909 |
+| split | 16 | 11,115 / 11,478 / 11,633 | 1,323 / 1,266 / 1,253 | 2,692 / 2,609 / 2,565 | 3,429 / 3,356 / 3,288 |
+
+With 16 connections CB's core is saturated: about 49 µs of CB's CPU per notification without split, 88 µs
+with it - **39 µs more per notification**, for one other source and one entity, over HTTP (keep-alive, loopback).
+That is CB's CPU only: CP1's, answering the `GET`, is not in it. One connection: the median
+notification takes 43 µs longer. Each further source registered for the entity is one more `GET`, and each
+further entity in a notification one more round of them (the parts are fetched per entity).
+
 ## In a container
 
 Every rate above is the broker running **natively**. In a container, the same
