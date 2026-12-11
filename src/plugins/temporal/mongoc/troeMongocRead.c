@@ -41,6 +41,8 @@
 #include "corNgsild/LdQ.h"                                // LdQNode
 #include "corNgsild/ldCheckDateTime.h"                    // ldIsoToNanoseconds
 #include "corNgsild/ldEntityMatch.h"                      // ldEntityMatchQ
+#include "corNgsild/LdEntitySelector.h"                   // LdEntitySelector
+#include "corNgsild/LdTypeExpr.h"                         // LdTypeExpr, LdTypeGroup
 #include "corNgsild/ldSysTimestamp.h"                     // ldSysTimestampToIso
 #include "corNgsild/ldTermId.h"                           // ldNodeRename
 
@@ -1823,6 +1825,85 @@ typedef struct Candidate
 
 // -----------------------------------------------------------------------------
 //
+// selectorsMatchAppend - a $match stage over the entities (_id their id, types their types): ONE of the query's
+// EntitySelectors (a POST Query, § 5.2.6.6.3) matches - its ids or, without ids, its idPattern, and its type
+// selection: one of its groups, every type of the group among the entity's ($all)
+//
+static void selectorsMatchAppend(bson_t* stagesP, int* stageNoP, TroeQueryFilter* fP)
+{
+  bson_t      stage;
+  bson_t      body;
+  bson_t      orArr;
+  char        key[16];
+  const char* keyP;
+
+  bson_uint32_to_string((*stageNoP)++, &keyP, key, sizeof(key));
+  BSON_APPEND_DOCUMENT_BEGIN(stagesP, keyP, &stage);
+  BSON_APPEND_DOCUMENT_BEGIN(&stage, "$match", &body);
+  mongocArrayBegin(&body, "$or", -1, &orArr);
+
+  for (int six = 0; six < fP->selectorCount; six++)
+  {
+    LdEntitySelector* selP = &fP->selectorV[six];
+    bson_t            selDoc;
+
+    bson_uint32_to_string(six, &keyP, key, sizeof(key));
+    BSON_APPEND_DOCUMENT_BEGIN(&orArr, keyP, &selDoc);
+
+    if (selP->idV != NULL)
+      stringsInAppend(&selDoc, "_id", (const char**) selP->idV, vectorLength(selP->idV));
+    else if (selP->idPattern != NULL)
+      BSON_APPEND_REGEX(&selDoc, "_id", selP->idPattern, "");
+
+    if (selP->typeExpr != NULL)
+    {
+      bson_t groupArr;
+
+      mongocArrayBegin(&selDoc, "$or", -1, &groupArr);
+
+      for (int gix = 0; gix < selP->typeExpr->groupCount; gix++)
+      {
+        LdTypeGroup* groupP = &selP->typeExpr->groupV[gix];
+        bson_t       groupDoc;
+        bson_t       allDoc;
+        bson_t       allArr;
+        char         gKey[16];
+        const char*  gKeyP;
+
+        bson_uint32_to_string(gix, &gKeyP, gKey, sizeof(gKey));
+        BSON_APPEND_DOCUMENT_BEGIN(&groupArr, gKeyP, &groupDoc);
+        BSON_APPEND_DOCUMENT_BEGIN(&groupDoc, "types", &allDoc);
+        mongocArrayBegin(&allDoc, "$all", -1, &allArr);
+
+        for (int tix = 0; tix < groupP->count; tix++)
+        {
+          char        tKey[16];
+          const char* tKeyP;
+
+          bson_uint32_to_string(tix, &tKeyP, tKey, sizeof(tKey));
+          BSON_APPEND_UTF8(&allArr, tKeyP, groupP->typeV[tix]);
+        }
+
+        bson_append_array_end(&allDoc, &allArr);
+        bson_append_document_end(&groupDoc, &allDoc);
+        bson_append_document_end(&groupArr, &groupDoc);
+      }
+
+      bson_append_array_end(&selDoc, &groupArr);
+    }
+
+    bson_append_document_end(&orArr, &selDoc);
+  }
+
+  bson_append_array_end(&body, &orArr);
+  bson_append_document_end(&stage, &body);
+  bson_append_document_end(stagesP, &stage);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // candidatesRead - the entities by their last event: ?id, ?idPattern, ?type (any of the entity's types
 // among them), in the order of their ids
 //
@@ -1903,6 +1984,9 @@ static Candidate* candidatesRead(TroeMongocConn* cP, TroeQueryFilter* fP, int* n
     bson_append_document_end(&stage, &body);
     bson_append_document_end(&stages, &stage);
   }
+
+  if (fP->selectorCount > 0)
+    selectorsMatchAppend(&stages, &stageNo, fP);
 
   bson_uint32_to_string(stageNo++, &keyP, key, sizeof(key));
   BSON_APPEND_DOCUMENT_BEGIN(&stages, keyP, &stage);

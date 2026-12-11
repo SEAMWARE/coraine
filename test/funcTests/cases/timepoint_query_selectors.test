@@ -1,0 +1,133 @@
+#
+# FILE            timepoint_query_selectors.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# A timepoint POST query of several EntitySelectors (TS 104-175 § 5.2.6.6.3): the entities as they were, the ones ONE
+# of the selectors matches - its id (or idPattern) and its type selection, an AND group ("(T1;T4)") included. The stores
+# with timepoint reads (--troe corDB, mongoc) match them as the Core API query does.
+#
+# REQUIRE_TROEDB: corDB mongoc
+# REQUIRE_FEATURE: TIMEPOINT
+#
+--NAME--
+Timepoint POST query - several EntitySelectors: the entities ONE of them matches
+
+--TAGS--
+troe
+
+--INIT--
+corDbDrop
+coraineStart --troe timescale
+
+--RUN--
+
+#
+# q <url> <payload> - the status line and the ids of the body (or the error's title and detail)
+#
+q()
+{
+  corCurl --url "$1" --payload "$2" > /tmp/timepoint_query_selectors.out
+  tr -d '\r' < /tmp/timepoint_query_selectors.out | head -1
+  tr -d '\r' < /tmp/timepoint_query_selectors.out | sed -n '/^[[{]/,$p' | python3 -c '
+import sys, json
+b = json.load(sys.stdin)
+print("ids: %s" % sorted(e["id"] for e in b) if isinstance(b, list) else "error: %s - %s" % (b.get("title"), b.get("detail")))'
+}
+
+
+echo "01. A1 (T1), A2 (T1), B1 (T2), C1 (T3), D1 (T1 and T4), E1 (T4)"
+echo "==============================================================="
+for e in 'urn:A1 "T1"' 'urn:A2 "T1"' 'urn:B1 "T2"' 'urn:C1 "T3"' 'urn:D1 ["T1","T4"]' 'urn:E1 "T4"'
+do
+  set -- $e
+  corCurl --url /ngsi-ld/v1/entities --payload "{\"id\": \"$1\", \"type\": $2, \"n\": {\"type\": \"Property\", \"value\": 1}}" | head -1
+done
+NOW=$(python3 -c 'import datetime; print((datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(seconds=1)).strftime("%Y-%m-%dT%H:%M:%S.%fZ"))')
+sleep 1.2
+echo
+echo
+
+
+echo "02. [{id A1, type T1}, {type T2}]: A1, B1"
+echo "========================================="
+q /ngsi-ld/v1/temporal/timepoint/entityOperations/query "{\"type\": \"Query\", \"entities\": [{\"id\": \"urn:A1\", \"type\": \"T1\"}, {\"type\": \"T2\"}], \"timeAt\": \"$NOW\"}"
+echo
+echo
+
+
+echo "03. [{idPattern ^urn:A, type T1}, {type T3}]: A1, A2, C1"
+echo "========================================================"
+q /ngsi-ld/v1/temporal/timepoint/entityOperations/query "{\"type\": \"Query\", \"entities\": [{\"idPattern\": \"^urn:A\", \"type\": \"T1\"}, {\"type\": \"T3\"}], \"timeAt\": \"$NOW\"}"
+echo
+echo
+
+
+echo "04. [{type (T1;T4)}, {type T2}]: B1, D1"
+echo "======================================="
+q /ngsi-ld/v1/temporal/timepoint/entityOperations/query "{\"type\": \"Query\", \"entities\": [{\"type\": \"(T1;T4)\"}, {\"type\": \"T2\"}], \"timeAt\": \"$NOW\"}"
+echo
+echo
+
+
+echo "05. [{id [A1, B1], type T1}, {id C1, type T3}]: A1, C1 - B1 is no T1"
+echo "===================================================================="
+q /ngsi-ld/v1/temporal/timepoint/entityOperations/query "{\"type\": \"Query\", \"entities\": [{\"id\": [\"urn:A1\", \"urn:B1\"], \"type\": \"T1\"}, {\"id\": \"urn:C1\", \"type\": \"T3\"}], \"timeAt\": \"$NOW\"}"
+echo
+echo
+
+
+echo "06. [{id A1, type T1}] - one selector, the URL's id and type: A1"
+echo "================================================================"
+q /ngsi-ld/v1/temporal/timepoint/entityOperations/query "{\"type\": \"Query\", \"entities\": [{\"id\": \"urn:A1\", \"type\": \"T1\"}], \"timeAt\": \"$NOW\"}"
+echo
+echo
+
+
+
+--EXPECT--
+01. A1 (T1), A2 (T1), B1 (T2), C1 (T3), D1 (T1 and T4), E1 (T4)
+===============================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+02. [{id A1, type T1}, {type T2}]: A1, B1
+=========================================
+HTTP/1.1 200 OK
+ids: ['urn:A1', 'urn:B1']
+
+
+03. [{idPattern ^urn:A, type T1}, {type T3}]: A1, A2, C1
+========================================================
+HTTP/1.1 200 OK
+ids: ['urn:A1', 'urn:A2', 'urn:C1']
+
+
+04. [{type (T1;T4)}, {type T2}]: B1, D1
+=======================================
+HTTP/1.1 200 OK
+ids: ['urn:B1', 'urn:D1']
+
+
+05. [{id [A1, B1], type T1}, {id C1, type T3}]: A1, C1 - B1 is no T1
+====================================================================
+HTTP/1.1 200 OK
+ids: ['urn:A1', 'urn:C1']
+
+
+06. [{id A1, type T1}] - one selector, the URL's id and type: A1
+================================================================
+HTTP/1.1 200 OK
+ids: ['urn:A1']
+
+
+--TEARDOWN--
+coraineStop
+rm -f /tmp/timepoint_query_selectors.out

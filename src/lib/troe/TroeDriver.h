@@ -228,7 +228,19 @@ typedef struct TroeQueryFilter
   // same either way: the entity selector, the window, q, geo.
   //
   bool         idsOnly;
+
+  //
+  // Several EntitySelectors (a POST Query, § 5.2.6.6.3): an entity matches when ONE of them does - its ids (or,
+  // without ids, its idPattern) and its type selection (corNgsild's ldEntityMatchSelectors). idV and idPattern
+  // are then NULL, and typeV holds all their types in OR (none when one is "*") - a superset a store may narrow
+  // with first. NULL / 0: no selectors. TROE_FILTER_SELECTORS says a header has them. Last in the struct: a store
+  // built against an older header never reads them.
+  //
+  struct LdEntitySelector* selectorV;
+  int                      selectorCount;
 } TroeQueryFilter;
+
+#define TROE_FILTER_SELECTORS
 
 
 
