@@ -1,0 +1,257 @@
+#
+# FILE            subscription_oneshot.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# oneshot - NGSIv2's status "oneshot" on an NGSI-LD Subscription: "oneshot": true notifies once, then the subscription
+# is paused (isActive false, status "paused"), stored, until a PATCH sets isActive true - armed for one more. The one
+# notification is the attempt, delivered or not. Of updates at the same time, ONE notifies. Not with timeInterval, not
+# on a Context Source subscription.
+#
+# REQUIRE_FEATURE: SUBSCRIPTIONS
+#
+--NAME--
+Subscription oneshot: notifies once, then paused until a PATCH sets isActive true
+
+--TAGS--
+subscription notification ngsiv2
+
+--INIT--
+corDbDrop
+ftClientStart
+coraineStart
+
+--RUN--
+
+#
+# 01. Errors - "yes", with timeInterval, on a Context Source subscription - 400 each
+# 02. S1 (oneshot, type T, the ftClient) - active, oneshot true
+# 03. E1 created - S1 notifies once: paused, isActive false
+# 04. Two updates - S1 not notified
+# 05. A restart - still paused (stored); the counters are the stored ones: a shutdown does not write those since the
+#     last stats flush (--subStatsFlushInterval, 60 s)
+# 06. PATCH isActive true - active; an update notifies once more, paused again
+# 07. Re-armed, six updates of six entities at the same time - ONE notification
+# 08. S2 (oneshot, a dead endpoint) - the failed attempt is the one: paused
+# 09. S3 (oneshot false, type T3) - every update notifies, active
+#
+
+show() {
+  corCurl --url /ngsi-ld/v1/subscriptions/urn:ngsi-ld:Subscription:$1 | sed '1,/^$/d' | python3 -c '
+import json, sys
+s = json.load(sys.stdin)
+n = s.get("notification", {})
+print("  status %s, isActive %s, oneshot %s, timesSent %s, timesFailed %s" % (s.get("status"), s.get("isActive", "-"), s.get("oneshot", "-"), n.get("timesSent", 0), n.get("timesFailed", 0)))
+'
+}
+
+update() {
+  corCurl --url /ngsi-ld/v1/entities/$1/attrs -X PATCH --payload '{"a":{"type":"Property","value":'$2'}}' | head -1
+}
+
+sub() {
+  # sub <id> <type> <oneshot JSON> <port> [extra members]
+  corCurl --url /ngsi-ld/v1/subscriptions --payload '{
+    "id": "urn:ngsi-ld:Subscription:'$1'",
+    "type": "Subscription",
+    "entities": [ { "type": "'$2'" } ],
+    "oneshot": '"$3"',
+    '"$5"'
+    "notification": { "endpoint": { "uri": "http://localhost:'$4'/notify", "cooldown": 1 } }
+  }' | sed -n '1p;/"detail"/p'
+}
+
+notified() {
+  echo "  notifications received: $(ftClientCount)"
+}
+
+echo "01. Errors - \"yes\", with timeInterval, on a Context Source subscription - 400 each"
+echo "================================================================================="
+sub X1 T '"yes"' 7701
+sub X2 T true 7701 '"timeInterval": 10,'
+corCurl --url /ngsi-ld/v1/csourceSubscriptions --payload '{
+  "id": "urn:ngsi-ld:Subscription:X3",
+  "type": "Subscription",
+  "entities": [ { "type": "T" } ],
+  "oneshot": true,
+  "notification": { "endpoint": { "uri": "http://localhost:7701/notify" } }
+}' | sed -n '1p;/"detail"/p'
+echo
+echo
+
+
+echo "02. S1 (oneshot, type T, the ftClient) - active, oneshot true"
+echo "============================================================="
+sub S1 T true 7701
+show S1
+echo
+echo
+
+
+echo "03. E1 created - S1 notifies once: paused, isActive false"
+echo "========================================================="
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:E1","type":"T","a":{"type":"Property","value":1}}' | head -1
+ftClientWait 1
+ftClientSettle
+notified
+show S1
+echo
+echo
+
+
+echo "04. Two updates - S1 not notified"
+echo "================================="
+update urn:E1 2
+update urn:E1 3
+ftClientSettle 300
+notified
+show S1
+echo
+echo
+
+
+echo "05. A restart - still paused (stored); counters as stored (none flushed yet)"
+echo "============================================================================"
+coraineStop
+coraineStart
+show S1
+update urn:E1 4
+ftClientSettle 300
+notified
+echo
+echo
+
+
+echo "06. PATCH isActive true - active; an update notifies once more, paused again"
+echo "============================================================================"
+corCurl --url /ngsi-ld/v1/subscriptions/urn:ngsi-ld:Subscription:S1 -X PATCH --payload '{"isActive":true}' | head -1
+show S1
+update urn:E1 5
+ftClientWait 2
+ftClientSettle
+notified
+show S1
+echo
+echo
+
+
+echo "07. Re-armed, six updates of six entities at the same time - ONE notification"
+echo "============================================================================="
+corCurl --url /ngsi-ld/v1/subscriptions/urn:ngsi-ld:Subscription:S1 -X PATCH --payload '{"isActive":true}' | head -1
+pids=""
+for n in 1 2 3 4 5 6; do
+  # curl, not corCurl: corCurl's files are named after the shell's pid, one for all six
+  curl -s -o /dev/null http://localhost:$CB_PORT/ngsi-ld/v1/entities -H 'Content-Type: application/json' -d '{"id":"urn:R'$n'","type":"T","a":{"type":"Property","value":'$n'}}' &
+  pids="$pids $!"
+done
+wait $pids    # these six only - the broker the restart started is a child too
+ftClientWait 3
+ftClientSettle 300
+notified
+show S1
+echo
+echo
+
+
+echo "08. S2 (oneshot, a dead endpoint) - the failed attempt is the one: paused"
+echo "========================================================================="
+sub S2 T2 true 7799
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:F1","type":"T2","a":{"type":"Property","value":1}}' | head -1
+corAwaitBody 10 /ngsi-ld/v1/subscriptions/urn:ngsi-ld:Subscription:S2 '"timesFailed": 1'
+update urn:F1 2
+show S2
+echo
+echo
+
+
+echo "09. S3 (oneshot false, type T3) - every update notifies, active"
+echo "==============================================================="
+sub S3 T3 false 7701
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:G1","type":"T3","a":{"type":"Property","value":1}}' | head -1
+update urn:G1 2
+ftClientWait 5
+ftClientSettle
+notified
+show S3
+echo
+echo
+
+
+--EXPECT--
+01. Errors - "yes", with timeInterval, on a Context Source subscription - 400 each
+=================================================================================
+HTTP/1.1 400 Bad Request
+  "detail": "'oneshot' must be a boolean, on an entity subscription",
+HTTP/1.1 400 Bad Request
+  "detail": "'timeInterval' and 'oneshot' are mutually exclusive",
+HTTP/1.1 400 Bad Request
+  "detail": "'oneshot' must be a boolean, on an entity subscription",
+
+
+02. S1 (oneshot, type T, the ftClient) - active, oneshot true
+=============================================================
+HTTP/1.1 201 Created
+  status active, isActive -, oneshot True, timesSent 0, timesFailed 0
+
+
+03. E1 created - S1 notifies once: paused, isActive false
+=========================================================
+HTTP/1.1 201 Created
+  notifications received: 1
+  status paused, isActive False, oneshot True, timesSent 1, timesFailed 0
+
+
+04. Two updates - S1 not notified
+=================================
+HTTP/1.1 204 No Content
+HTTP/1.1 204 No Content
+  notifications received: 1
+  status paused, isActive False, oneshot True, timesSent 1, timesFailed 0
+
+
+05. A restart - still paused (stored); counters as stored (none flushed yet)
+============================================================================
+  status paused, isActive False, oneshot True, timesSent 0, timesFailed 0
+HTTP/1.1 204 No Content
+  notifications received: 1
+
+
+06. PATCH isActive true - active; an update notifies once more, paused again
+============================================================================
+HTTP/1.1 204 No Content
+  status active, isActive True, oneshot True, timesSent 0, timesFailed 0
+HTTP/1.1 204 No Content
+  notifications received: 2
+  status paused, isActive False, oneshot True, timesSent 1, timesFailed 0
+
+
+07. Re-armed, six updates of six entities at the same time - ONE notification
+=============================================================================
+HTTP/1.1 204 No Content
+  notifications received: 3
+  status paused, isActive False, oneshot True, timesSent 2, timesFailed 0
+
+
+08. S2 (oneshot, a dead endpoint) - the failed attempt is the one: paused
+=========================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 204 No Content
+  status paused, isActive False, oneshot True, timesSent 1, timesFailed 1
+
+
+09. S3 (oneshot false, type T3) - every update notifies, active
+===============================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 204 No Content
+  notifications received: 5
+  status active, isActive -, oneshot False, timesSent 2, timesFailed 0
+
+
+--TEARDOWN--
+coraineStop
+ftClientStop
+corDbDrop
