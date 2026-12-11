@@ -7,15 +7,17 @@
 #
 #   test/perf/v2Compare.sh
 #
-# Every broker in a container of its own - the release images, on the host's network, on the same pinned cores:
+# Every broker in a container of its own - the release images, on the host's network. Each stack - a broker and its
+# database - has the same PERF_BROKER_CORES cores (default 5) to share: the brokers and the MongoDB server, a container
+# of its own (MONGO_IMAGE, on MONGO_PORT), are pinned to them; corDB is in its broker. The clients on the other cores.
 #
 #   orion          Orion (ORION_IMAGE), MongoDB - its defaults: -reqMutexPolicy all (one request at a time)
 #   orion-nomutex  the same, -reqMutexPolicy none
 #   coraine-mongo  coraine (CORAINE_IMAGE, v2Compare.Dockerfile), MongoDB
 #   coraine-corDB  coraine, corDB (in the container)
 #
-# The Orions and coraine-mongo on one MongoDB server (MONGO_HOST:MONGO_PORT), each in a database of its own, dropped
-# at the start. The same entities in all three: PERF_ENTITIES Rooms (urn:ngsi-ld:Room:R<n>), each with temperature
+# The Orions and coraine-mongo on that one MongoDB server, each in a database of its own; the server is started for
+# the run and removed after it. The same entities in all three: PERF_ENTITIES Rooms (urn:ngsi-ld:Room:R<n>), each with temperature
 # (n % 100, a Number), humidity (a Number), name (a Text) and location (a GeoJSON Point) - created through NGSIv2 in
 # Orion and through NGSI-LD in coraine (the plugin has no writes yet).
 #
@@ -31,9 +33,10 @@
 # Each request is checked once on every broker first - status and body size - and the bodies are kept in the work
 # directory. The brokers run all the time, idle but for the one measured; the targets are interleaved per repeat.
 #
-# Env: PERF_DURATION (10s) PERF_REPEATS (3) PERF_CONCURRENCY ("1 16") PERF_ENTITIES (1000) PERF_BROKER_CORES (2)
+# Env: PERF_DURATION (10s) PERF_REPEATS (3) PERF_CONCURRENCY ("1 16") PERF_ENTITIES (1000) PERF_BROKER_CORES (5)
 #      PERF_PORT (4060: Orion; coraine-mongo +1, coraine-corDB +2, orion-nomutex +3; cor:// ports +11, +12)
-#      MONGO_HOST (localhost) MONGO_PORT (27017) ORION_IMAGE (telefonicaiot/fiware-orion:4.3.0)
+#      MONGO_PORT (27031) MONGO_IMAGE (quay.io/seamware/mongo-rs:2026-12-04-393fb58, MongoDB 9.0 as a one-member
+#      replica set) ORION_IMAGE (telefonicaiot/fiware-orion:4.3.0)
 #      CORAINE_IMAGE (coraine:perf-v2) CORREQUEST (corTools/obj/release/corRequest)
 #      PERF_CASES ("byId byIdKv attr type q") PERF_PROTOCOLS ("http cor")
 #
@@ -43,16 +46,16 @@ DURATION=${PERF_DURATION:-10s}
 REPEATS=${PERF_REPEATS:-3}
 CONCURRENCY=${PERF_CONCURRENCY:-1 16}
 ENTITIES=${PERF_ENTITIES:-1000}
-CORES=${PERF_BROKER_CORES:-2}
+CORES=${PERF_BROKER_CORES:-5}
 CASES=${PERF_CASES:-byId byIdKv attr type q}
 PROTOCOLS=${PERF_PROTOCOLS:-http cor}
-MONGO_HOST=${MONGO_HOST:-localhost}
-MONGO_PORT=${MONGO_PORT:-27017}
+MONGO_HOST=localhost
+MONGO_PORT=${MONGO_PORT:-27031}
+MONGO_IMAGE=${MONGO_IMAGE:-quay.io/seamware/mongo-rs:2026-12-04-393fb58}
 ORION_IMAGE=${ORION_IMAGE:-telefonicaiot/fiware-orion:4.3.0}
 CORAINE_IMAGE=${CORAINE_IMAGE:-coraine:perf-v2}
 SCRIPTDIR=$(cd "$(dirname "$0")" && pwd)
 CORREQUEST=${CORREQUEST:-$SCRIPTDIR/../../../corTools/obj/release/corRequest}   # a release build: make -C corTools BUILD=release
-MONGODROP=${MONGODROP:-$(command -v corMongoDrop || echo "$SCRIPTDIR/../../../corLibs/bin/corMongoDrop")}
 WORK=${PERF_WORK:-/tmp/v2Compare.$$}
 
 declare -A HTTP_PORT=([orion]=$PORT [coraine-mongo]=$((PORT + 1)) [coraine-corDB]=$((PORT + 2)) [orion-nomutex]=$((PORT + 3)))
@@ -79,10 +82,17 @@ stopAll() { for c in "${containers[@]}"; do docker rm -f "$c" > /dev/null 2>&1; 
 trap stopAll EXIT
 
 mkdir -p "$WORK"
-echo "== v2Compare - $("$SCRIPTDIR"/cpuIdle.sh show 2>/dev/null) - brokers on CPUs $brokerCpus, clients on $otherCpus"
-echo "== $ORION_IMAGE | $CORAINE_IMAGE ($(docker image inspect -f '{{.Id}}' "$CORAINE_IMAGE" | cut -c8-19)) | MongoDB $MONGO_HOST:$MONGO_PORT"
+echo "== v2Compare - $("$SCRIPTDIR"/cpuIdle.sh show 2>/dev/null) - brokers and MongoDB on CPUs $brokerCpus, clients on $otherCpus"
+echo "== $ORION_IMAGE | $CORAINE_IMAGE ($(docker image inspect -f '{{.Id}}' "$CORAINE_IMAGE" | cut -c8-19))"
 
-"$MONGODROP" --host "$MONGO_HOST" --port "$MONGO_PORT" --prefix v2cmp > /dev/null 2>&1
+docker rm -f v2cmp-mongo > /dev/null 2>&1
+docker run -d --name v2cmp-mongo --network host --cpuset-cpus "$brokerCpus" "$MONGO_IMAGE" \
+       --replSet rs0 --port "$MONGO_PORT" --bind_ip 127.0.0.1 > /dev/null || exit 1
+containers+=(v2cmp-mongo)
+for _ in $(seq 100); do mongosh --port "$MONGO_PORT" --quiet --eval 1 > /dev/null 2>&1 && break; sleep 0.2; done
+mongosh --port "$MONGO_PORT" --quiet --eval 'try { rs.status() } catch (e) { rs.initiate({_id: "rs0", members: [{_id: 0, host: "127.0.0.1:'"$MONGO_PORT"'"}]}) }' > /dev/null
+for _ in $(seq 100); do [ "$(mongosh --port "$MONGO_PORT" --quiet --eval 'db.hello().isWritablePrimary')" = true ] && break; sleep 0.2; done
+echo "== MongoDB $(mongosh --port "$MONGO_PORT" --quiet --eval 'db.version()') on port $MONGO_PORT, CPUs $brokerCpus"
 
 run() {   # run <name> <image> <docker args...> -- <broker args...>
   local name=$1 image=$2
@@ -206,5 +216,5 @@ do
   done
 done
 
-for t in $TARGETS; do echo "$t memory: $(docker stats --no-stream --format '{{.MemUsage}}' "v2cmp-$t")"; done
+for t in $TARGETS mongo; do echo "$t memory: $(docker stats --no-stream --format '{{.MemUsage}}' "v2cmp-$t")"; done
 echo "bodies: $WORK"
