@@ -64,9 +64,10 @@ d.entities.insertMany([
 // not migrated are in service t3
 const NEVER = 9223372036854;
 d.csubs.insertMany([
-  // a pattern on the ids of a type, q, a watched attribute, counters - Cygnus' kind
+  // a pattern on the ids of a type, q, a watched attribute, counters - Cygnus' kind; a metadata list with builtin ones
   { _id: '65a1b2c3d4e5f6a7b8c9d0e1', servicePath: '/#', expiration: NEVER, reference: 'http://localhost:19833/notify',
     entities: [ { id: '.*', type: 'Room', isPattern: true, isTypePattern: false } ], attrs: [], conditions: [ 'temperature' ],
+    metadata: [ 'accuracy', 'previousValue', 'actionType' ],
     expression: { q: 'temperature>40', mq: '', georel: '', geometry: '', coords: '' }, format: 'normalized', status: 'active',
     count: 12, lastNotification: T1, lastSuccess: T1, lastFailure: T0, lastFailureReason: 'timeout', lastSuccessCode: 200,
     custom: false },
@@ -110,13 +111,11 @@ d.entities.insertOne(entity('urn:ngsi-ld:Room:R9', 'Room', '/', { temperature: a
 d = db.getSiblingDB('migtestv2-t3');
 d.dropDatabase();
 d.csubs.insertMany([
-  // a JEXL filter, a metadata list, NGSIv1, Kafka, JEXL in a macro, MQTT retain, a name with no
+  // a JEXL filter, NGSIv1, Kafka, JEXL in a macro, MQTT retain, a name with no
   // NGSI-LD name, a q that has no NGSI-LD form, an anchored id pattern the id rule cannot follow (the rule names the
   // scope, the subscription is on every service path)
   { _id: ObjectId('65a1b2c3d4e5f6a7b8c9d0f0'), servicePath: '/#', reference: 'http://r/1', format: 'normalized', status: 'active',
     entities: [ { id: '.*', type: 'Room', isPattern: true } ], jexlExpression: 'temperature > 40' },
-  { _id: ObjectId('65a1b2c3d4e5f6a7b8c9d0f2'), servicePath: '/#', reference: 'http://r/3', format: 'normalized', status: 'active',
-    entities: [ { id: '.*', type: 'Room', isPattern: true } ], metadata: [ 'previousValue' ] },
   { _id: ObjectId('65a1b2c3d4e5f6a7b8c9d0f4'), servicePath: '/#', reference: 'http://r/5', format: 'JSON', status: 'active',
     entities: [ { id: '.*', type: 'Room', isPattern: true } ] },
   { _id: ObjectId('65a1b2c3d4e5f6a7b8c9d0f5'), servicePath: '/#', reference: 'kafka://k:9092', kafkaTopic: 't', format: 'normalized',

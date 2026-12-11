@@ -458,6 +458,7 @@ the MQTT ones need the MQTT bridge too (`--bridges mqtt`), on the importer and o
 | `attrs` | `notification.attributes`, expanded; with `blacklist` (`exceptAttrs`): `notification.omit` - every attribute but these |
 | `onlyChanged` | `notification.x-ngsiv2-onlyChangedAttrs` |
 | `covered` (with `attrs`) | `notification.x-ngsiv2-covered` |
+| `metadata` | `notification.x-ngsiv2-metadata`: `*` and the builtin ones (`dateCreated`, `dateModified`, `previousValue`, `actionType`) as they are, a metadata by its name (`--rename`) |
 | `reference` | `notification.endpoint.uri` |
 | MQTT: `reference` (`mqtt[s]://host:port`), `topic`, `user`, `passwd` | `notification.endpoint.uri` `mqtt[s]://[user[:passwd]@]host:port/<topic>` - the topic as it is, a leading `/` kept (`/rooms/temp`: `mqtt://host:1883//rooms/temp`). Published as NGSIv2 publishes: the notification alone, no TS 104 243 envelope |
 | MQTT: `qos` | `notification.endpoint.notifierInfo` `MQTT-QoS`; and `MQTT-Version` `mqtt3.1.1`, the version Orion publishes with |
@@ -473,7 +474,6 @@ counts from 0 after a restart too), `statusLastChange`.
 
 - notifies NGSIv1 (`format` `JSON`, `legacy` or none)
 - has a JEXL expression (`jexlExpression`), or JEXL in a custom template's macros (`${temperature * 2}`)
-- has a `metadata` list
 - notifies over Kafka, or has `contextReferences`
 - notifies over MQTT with `retain` (the MQTT notifier has none), with a custom notification (`mqttCustom`), or with a
   `user` or `passwd` that holds `:`, `@` or `/` (the endpoint URI carries them as they are)
