@@ -1,0 +1,123 @@
+#
+# FILE            geoproperty_any_near_order.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# georel=near with geoproperty=* comes nearest first on every store, each entity at the distance of its nearest
+# GeoProperty, and a page (offset, limit) is a page of that order. mongoc has no $geoNear over several GeoProperties
+# (it takes one field): it read the page in the store's order, as created.
+#
+#   Room:R1   location 0.5 km from the reference      created first
+#   Room:R2   location Paris, origin AT the reference created second
+#   Bus:B1    position 3.8 km from the reference      created third
+#
+# Nearest first: R2, R1, B1 - not the order they were created in.
+#
+# REQUIRE_FEATURE: GEOQ GEOPROPERTY_ANY
+#
+--NAME--
+geoproperty=* - near comes nearest first, and pages in that order, on every store
+
+--TAGS--
+geo query georel geoproperty
+
+--INIT--
+corDbDrop
+coraineStart
+
+--RUN--
+
+#
+# 01. Create R1, R2, B1
+# 02. near the reference (10 km), geoproperty=* - R2, R1, B1
+# 03. The same, limit=2 - R2, R1
+# 04. The same, offset=1, limit=1, count=true - R1, and a count of 3
+# 05. The same, offset=2 - B1
+#
+
+ids() {
+  local out
+  out=$(corCurl "$@")
+  echo "$out" | grep "^HTTP"
+  echo "$out" | grep -E '^NGSILD-Results-Count'
+  echo "$out" | grep -E '^    "id"'
+}
+
+NEAR='georel=near%3BmaxDistance==10000&geometry=Point&coordinates=%5B-3.70%2C40.42%5D&geoproperty=*'
+
+echo "01. Create R1, R2, B1"
+echo "====================="
+point() { echo '{ "type": "GeoProperty", "value": { "type": "Point", "coordinates": ['$1'] } }'; }
+corCurl --url /ngsi-ld/v1/entities --payload '{ "id": "urn:ngsi-ld:Room:R1", "type": "Room", "location": '"$(point '-3.7038, 40.4168')"' }' | grep "^HTTP"
+corCurl --url /ngsi-ld/v1/entities --payload '{ "id": "urn:ngsi-ld:Room:R2", "type": "Room", "location": '"$(point '2.3522, 48.8566')"', "origin": '"$(point '-3.7000, 40.4200')"' }' | grep "^HTTP"
+corCurl --url /ngsi-ld/v1/entities --payload '{ "id": "urn:ngsi-ld:Bus:B1", "type": "Bus", "position": '"$(point '-3.6883, 40.4530')"' }' | grep "^HTTP"
+echo
+echo
+
+
+echo "02. near the reference (10 km), geoproperty=* - R2, R1, B1"
+echo "=========================================================="
+ids --url "/ngsi-ld/v1/entities?type=Room,Bus&$NEAR"
+echo
+echo
+
+
+echo "03. The same, limit=2 - R2, R1"
+echo "=============================="
+ids --url "/ngsi-ld/v1/entities?type=Room,Bus&$NEAR&limit=2"
+echo
+echo
+
+
+echo "04. The same, offset=1, limit=1, count=true - R1, and a count of 3"
+echo "=================================================================="
+ids --url "/ngsi-ld/v1/entities?type=Room,Bus&$NEAR&offset=1&limit=1&count=true"
+echo
+echo
+
+
+echo "05. The same, offset=2 - B1"
+echo "==========================="
+ids --url "/ngsi-ld/v1/entities?type=Room,Bus&$NEAR&offset=2"
+echo
+
+--EXPECT--
+01. Create R1, R2, B1
+=====================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+02. near the reference (10 km), geoproperty=* - R2, R1, B1
+==========================================================
+HTTP/1.1 200 OK
+    "id": "urn:ngsi-ld:Room:R2",
+    "id": "urn:ngsi-ld:Room:R1",
+    "id": "urn:ngsi-ld:Bus:B1",
+
+
+03. The same, limit=2 - R2, R1
+==============================
+HTTP/1.1 200 OK
+    "id": "urn:ngsi-ld:Room:R2",
+    "id": "urn:ngsi-ld:Room:R1",
+
+
+04. The same, offset=1, limit=1, count=true - R1, and a count of 3
+==================================================================
+HTTP/1.1 200 OK
+NGSILD-Results-Count: 3
+    "id": "urn:ngsi-ld:Room:R1",
+
+
+05. The same, offset=2 - B1
+===========================
+HTTP/1.1 200 OK
+    "id": "urn:ngsi-ld:Bus:B1",
+
+--TEARDOWN--
+coraineStop
+corDbDrop
