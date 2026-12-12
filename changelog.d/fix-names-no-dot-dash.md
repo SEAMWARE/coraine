@@ -1,7 +1,8 @@
 ### Changed behaviour
 
-- An entity type, attribute or sub-attribute name with a `.` or a `-` is refused with 400 BadRequestData, as
-  TS 104 175 § 5.2.2.3 says (a letter, then letters, digits or `_`; `prefix:name`). They were tolerated. A term
+- A name (entity type, attribute, sub-attribute) is checked in this order: a URI is a long name and is accepted,
+  whatever its characters (`urn:ex:temp.in`, also in a URL path); else a short name must be a letter, then letters,
+  digits or `_` (TS 104 175 § 5.2.2.3); else 400 BadRequestData. A short name with a `.` or a `-` was tolerated. A term
   the request's `@context` defines is the user's and is not checked: `"sensor.temp": "https://example.org/sensor.temp"`
   keeps the dot. A DataChannel record column with such a name is left out, as other invalid names are. The error
   detail says "name" instead of "attribute name" (it is an entity type too).
