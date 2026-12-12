@@ -4,6 +4,58 @@ What was tried for speed and dropped, regressions and how they were found, and t
 of the changes behind today's numbers. The numbers as they are now are in
 [Performance and footprint](../performance.md). Newest first.
 
+## 2026-12-12 - the cor:// encoder: cor:// was slower than HTTP; now faster
+
+On 12-12 morning coraine answered NGSIv2 pages slower over cor:// than over HTTP. Two causes:
+- the cor:// listener ran 4 loops against libmicrohttpd's 5 workers (`v2Compare.sh` now passes `--httpLoops`);
+- the encoder (`corTreeBinEncode`) cost more than the JSON renderer, about 44k cycles a request against 34k on the
+  NGSIv2 page.
+
+The rest of the request cost the same on both protocols. Each name was hashed twice and `strcmp`ed twice (the core-term
+callback, then the names table), each string value hashed again and walked for its namespace split, each string
+copied through a libc `memcpy` call, and the recursive `nodeEncode` paid a stack canary on every node. corTree#23 (a
+per-connection string cache, an inline write path) and corNgsild#177 (cheaper term lookups) fixed it; the wire
+format is the same.
+
+**Encode of the same 20-entity page** (a standalone bench, tables kept as on a live connection):
+
+| page | JSON size + render | encode before | encode after |
+|---|---:|---:|---:|
+| NGSIv2 | 7.9 µs | 11.5 µs | 6.4 µs |
+| NGSI-LD | 6.9 µs | 6.6 µs | 3.8 µs |
+
+**Broker, ABBA** (release, corDB, 1 core, 16 connections, 1 000 entities; before = main libs, after = the two PRs):
+
+| case | before | after | change | cycles/request |
+|---|---:|---:|---:|---:|
+| cor:// NGSIv2 by id | 104 263 | 113 801 | +9.1 % | -7.7 % |
+| cor:// NGSIv2 page | 20 060 | 25 099 | +25.1 % | -20.7 % |
+| cor:// NGSI-LD page (limit 20) | 24 874 | 28 329 | +13.9 % | -11.4 % |
+| HTTP, the same three | | | +0.4 / +0.1 / -2.3 % | |
+
+cor:// against HTTP in the same broker: by id -3.7 % -> +4.7 %, NGSIv2 page -18.1 % -> +2.3 %, NGSI-LD page -8.8 % -> +6.4 %.
+
+Two attempts that gave nothing, measured and dropped:
+- a per-encode memo by node pointer: names are copied with each tree (`corTreeClone`), so pointers never repeat (-4 to +6 % in an ABBA against the same build without it: noise);
+- cor:// responses encoded plain (no codec, no tables), as an experiment on what the codec costs: slower on pages
+  (-3 % NGSIv2, -7 % NGSI-LD), +1.6 % by id. The cost was the write path, not the codec - the bench then showed a plain
+  encode at 11.2 µs, more than with the codec (8.2 µs, with the cache).
+
+### NGSIv2 over cor:// before (12-12 morning: 4 cor:// loops, the encoder before corTree#23)
+
+| | coraine-mongo | coraine-corDB |
+|---|---:|---:|
+| `byId`, 1 connection | 17 754 (55) | 42 360 (23) |
+| `byIdKv`, 1 | 17 884 (54) | 43 796 (22) |
+| `attr`, 1 | 20 408 (47) | 60 476 (16) |
+| `type`, 1 | 6 026 (163) | 16 716 (58) |
+| `q`, 1 | 1 592 (622) | 5 344 (185) |
+| `byId`, 16 connections | 58 437 (266) | 326 497 (39) |
+| `byIdKv`, 16 | 59 178 (263) | 333 646 (38) |
+| `attr`, 16 | 59 844 (261) | 353 634 (36) |
+| `type`, 16 | 21 593 (721) | 77 840 (153) |
+| `q`, 16 | 5 264 (2 920) | 20 365 (603) |
+
 ## 2026-12-12 - the speed work of 2026-12-11: every throughput section measured again
 
 Every throughput section measured again on the speed work of 2026-12-11 (coraine `f120306c` - `main` `20cc36cc` with `perf/no-attr-times` and `feat/v2-on-io-thread` - and the libraries on the branches of their open PRs (corBase#24, corAlloc#10, corHash#6, corTree#22, corJson#19, corRest#79 + #80, corJsonld#36, corDB#65 + #66); the

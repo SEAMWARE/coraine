@@ -1198,25 +1198,25 @@ Requests per second (p50 latency in µs), over HTTP:
 | `type`, 16 | 1 630 (9 686) | 5 101 (3 051) | 20 459 (748) | 108 971 (128) |
 | `q`, 16 | 748 (21 235) | 2 756 (5 458) | 5 148 (3 041) | 26 332 (549) |
 
-coraine over cor://, the same requests:
+HTTP against cor://, both in one run of their own (later on 12-12): the images rebuilt from coraine main with the
+faster cor:// encoder (corTree#23, corNgsild#177; coraine `e00c9802`, corNgsiV2 `d64545f`), coraine with
+`--httpLoops 5` - the cor:// listener with as many loops as libmicrohttpd's workers. Its HTTP numbers are within 3 % of
+the table above (one 4.9 %). Requests per second (p50 in µs), and cor:// as a multiple of HTTP:
 
-| | coraine-mongo | coraine-corDB |
-|---|---:|---:|
-| `byId`, 1 connection | 17 754 (55) | 42 360 (23) |
-| `byIdKv`, 1 | 17 884 (54) | 43 796 (22) |
-| `attr`, 1 | 20 408 (47) | 60 476 (16) |
-| `type`, 1 | 6 026 (163) | 16 716 (58) |
-| `q`, 1 | 1 592 (622) | 5 344 (185) |
-| `byId`, 16 connections | 58 437 (266) | 326 497 (39) |
-| `byIdKv`, 16 | 59 178 (263) | 333 646 (38) |
-| `attr`, 16 | 59 844 (261) | 353 634 (36) |
-| `type`, 16 | 21 593 (721) | 77 840 (153) |
-| `q`, 16 | 5 264 (2 920) | 20 365 (603) |
+| | coraine-mongo HTTP | coraine-mongo cor:// | × | coraine-corDB HTTP | coraine-corDB cor:// | × |
+|---|---:|---:|---:|---:|---:|---:|
+| `byId`, 1 connection | 12 891 (75) | 17 916 (54) | 1.39 | 41 113 (23) | 43 573 (22) | 1.06 |
+| `type`, 1 | 5 279 (182) | 6 266 (156) | 1.19 | 18 573 (51) | 18 025 (54) | 0.97 |
+| `q`, 1 | 1 529 (641) | 1 624 (608) | 1.06 | 5 554 (177) | 5 695 (174) | 1.03 |
+| `byId`, 16 connections | 44 831 (337) | 61 180 (255) | 1.36 | 372 817 (32) | 390 886 (38) | 1.05 |
+| `type`, 16 | 20 329 (751) | 22 686 (689) | 1.12 | 114 342 (126) | 119 396 (126) | 1.04 |
+| `q`, 16 | 5 088 (3 082) | 5 297 (2 902) | 1.04 | 26 320 (569) | 27 038 (565) | 1.03 |
 
-- **By id**, 16 connections: coraine-mongo 5.1 times orion-nomutex, coraine-corDB 44 times. Over cor:// coraine-mongo is
-  1.34 times its HTTP rate; coraine-corDB 0.87 times - on corDB an HTTP read of `/v2/entities` runs on the
-  I/O thread, and at 16 connections the HTTP rate spread 2-24 % over the three runs (the load generator near its
-  limit). With its default mutex Orion answers one request at a time: 16 connections add latency, not rate.
+- **By id**, 16 connections: coraine-mongo 5.1 times orion-nomutex, coraine-corDB 44 times. With its default mutex
+  Orion answers one request at a time: 16 connections add latency, not rate.
+- **cor:// against HTTP**: on MongoDB 1.36-1.39 times by id, 1.12-1.19 for a page, 1.04-1.06 with `q` (MongoDB's share
+  of the work larger); on corDB 1.03-1.06, but for the page by type over one connection, 0.97 - inside that point's
+  spread (its three cor:// runs 13 % apart). Over both protocols a read of `/v2/entities` runs on the I/O thread.
 - **The plans** are the same on both: an index lookup by id; for `type` and `q` the type's index walked in creation
   order, Orion `{creDate: 1}`, coraine `{createdAt: 1, _id: 1}` ([the default order](#the-default-order-and-its-index-on-mongoc)).
   A `type` page reads its 20 documents; a `q` page reads all 1 000 of the type for the 10 that match, on both.
