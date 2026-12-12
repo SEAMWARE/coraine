@@ -1,0 +1,135 @@
+#
+# FILE            names_long_or_short.test
+#
+# Copyright 2026 Seamware
+# SPDX-License-Identifier: Apache-2.0
+#
+# An entity type or attribute name is checked in this order: 1. a URI (a long name) - accepted, whatever its
+# characters ('.', '-', ...); 2. else a short name - a letter, then letters, digits or '_' (TS 104 175 § 5.2.2.3);
+# 3. else 400 BadRequestData. The same in a body and in a URL path.
+#
+--NAME--
+Names: a URI is accepted as is, else a short name by the grammar, else 400
+
+--TAGS--
+entity validation create
+
+--INIT--
+corDbDrop
+coraineStart
+
+--RUN--
+echo "01. Create E1: type and attributes long names with '.' and '-' (https://..., urn:...) - 201"
+echo "============================================================================================"
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:E1","type":"https://example.org/Air-Sensor","https://example.org/temp.in":{"type":"Property","value":1,"urn:ex:cal-date":{"type":"Property","value":"x"}},"urn:ex:co2-level":{"type":"Property","value":2}}'
+echo
+echo
+
+
+echo "02. URL paths with long names: GET /attrs/urn:ex:co2-level, PATCH it, GET /attrs/https%3A%2F%2Fexample.org%2Ftemp.in"
+echo "====================================================================================================================="
+corCurl --url /ngsi-ld/v1/entities/urn:E1/attrs/urn:ex:co2-level
+corCurl -X PATCH --url /ngsi-ld/v1/entities/urn:E1/attrs/urn:ex:co2-level --payload '{"type":"Property","value":3}'
+corCurl --url '/ngsi-ld/v1/entities/urn:E1/attrs/https%3A%2F%2Fexample.org%2Ftemp.in'
+echo
+echo
+
+
+echo "03. Short names with '.' or '-': in a body (type, attribute) and a URL path - each a 400"
+echo "========================================================================================="
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:E2","type":"Air-Sensor"}'
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:E2","type":"T","temp.in":{"type":"Property","value":1}}'
+corCurl --url /ngsi-ld/v1/entities/urn:E1/attrs/co2-level
+echo
+echo
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop
+
+--EXPECT--
+01. Create E1: type and attributes long names with '.' and '-' (https://..., urn:...) - 201
+============================================================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/entities/urn:E1
+Content-Length: 0
+
+
+
+
+02. URL paths with long names: GET /attrs/urn:ex:co2-level, PATCH it, GET /attrs/https%3A%2F%2Fexample.org%2Ftemp.in
+=====================================================================================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 39
+
+{
+  "type": "Property",
+  "value": 2
+}
+
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 108
+
+{
+  "type": "Property",
+  "urn:ex:cal-date": {
+    "type": "Property",
+    "value": "x"
+  },
+  "value": 1
+}
+
+
+
+03. Short names with '.' or '-': in a body (type, attribute) and a URL path - each a 400
+=========================================================================================
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 205
+
+{
+  "detail": "name 'Air-Sensor' contains a forbidden character (0x2d) — § 4.6.2",
+  "status": 400,
+  "title": "Invalid Attribute Name",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 202
+
+{
+  "detail": "name 'temp.in' contains a forbidden character (0x2e) — § 4.6.2",
+  "status": 400,
+  "title": "Invalid Attribute Name",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 182
+
+{
+  "detail": "invalid attribute name 'co2-level' (§ 4.6.2)",
+  "status": 400,
+  "title": "Invalid Attribute Name",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+

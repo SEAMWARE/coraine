@@ -9,7 +9,7 @@
 # formats (normalized / concise / simplified) and the lang URL-parameter
 # reduction (collapse the languageMap to one language: exact match, fallback to
 # the first key when the requested tag is absent and there is no @none). Sub-
-# attributes (Sub-P, Sub-R) and observedAt on the LanguageProperty are carried
+# attributes (SubP, SubR) and observedAt on the LanguageProperty are carried
 # through.
 #
 #
@@ -32,7 +32,7 @@ coraineStart
 --RUN--
 
 #
-# 01. POST entity urn:ngsi-ld:T:E1 with LanguageProperty L (+ observedAt, Sub-P, Sub-R)
+# 01. POST entity urn:ngsi-ld:T:E1 with LanguageProperty L (+ observedAt, SubP, SubR)
 # 02. GET normalized
 # 03. GET concise
 # 04. GET simplified
@@ -56,8 +56,8 @@ payload='{
       "sv": "ell"
     },
     "observedAt": "2022-04-01T18:07:00.987Z",
-    "Sub-P": 1,
-    "Sub-R": { "object": "urn:E2" }
+    "SubP": 1,
+    "SubR": { "object": "urn:E2" }
   }
 }'
 corCurl --url /ngsi-ld/v1/entities --payload "$payload"
@@ -142,11 +142,11 @@ Content-Length: REGEX(\d+)
 
 {
   "L": {
-    "Sub-P": {
+    "SubP": {
       "type": "Property",
       "value": 1
     },
-    "Sub-R": {
+    "SubR": {
       "object": "urn:E2",
       "type": "Relationship"
     },
@@ -174,8 +174,8 @@ Content-Length: REGEX(\d+)
 
 {
   "L": {
-    "Sub-P": 1,
-    "Sub-R": {
+    "SubP": 1,
+    "SubR": {
       "object": "urn:E2"
     },
     "languageMap": {
@@ -223,11 +223,11 @@ Content-Length: REGEX(\d+)
 
 {
   "L": {
-    "Sub-P": {
+    "SubP": {
       "type": "Property",
       "value": 1
     },
-    "Sub-R": {
+    "SubR": {
       "object": "urn:E2",
       "type": "Relationship"
     },
@@ -252,8 +252,8 @@ Content-Length: REGEX(\d+)
 
 {
   "L": {
-    "Sub-P": 1,
-    "Sub-R": {
+    "SubP": 1,
+    "SubR": {
       "object": "urn:E2"
     },
     "lang": "en",
@@ -292,11 +292,11 @@ Content-Length: REGEX(\d+)
 
 {
   "L": {
-    "Sub-P": {
+    "SubP": {
       "type": "Property",
       "value": 1
     },
-    "Sub-R": {
+    "SubR": {
       "object": "urn:E2",
       "type": "Relationship"
     },
