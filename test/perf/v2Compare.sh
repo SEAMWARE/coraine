@@ -33,6 +33,8 @@
 #   q        entities?type=Room&q=temperature>98     (1 % of the entities, up to 20)
 #
 # Over HTTP the client is wrk; then the same requests to the two coraine brokers over cor:// (corRequest's load mode).
+# coraine with --httpLoops PERF_BROKER_CORES: the cor:// listener runs that many loops (by default one a CPU, at most 4),
+# as many threads as libmicrohttpd's workers on the same cores - HTTP and cor:// with the same threads.
 # Each request is checked once on every broker first - status and body size - and the bodies are kept in the work
 # directory. The brokers run all the time, idle but for the one measured; the targets are interleaved per repeat.
 #
@@ -112,9 +114,9 @@ run orion "$ORION_IMAGE" -- -port "${HTTP_PORT[orion]}" -dbURI "mongodb://$MONGO
 run orion-nomutex "$ORION_IMAGE" -- -port "${HTTP_PORT[orion-nomutex]}" -dbURI "mongodb://$MONGO_HOST:$MONGO_PORT/?directConnection=true" -db v2cmp-o2 \
     -logLevel ERROR -reqMutexPolicy none
 run coraine-mongo "$CORAINE_IMAGE" -- --port "${HTTP_PORT[coraine-mongo]}" --corPort "${COR_PORT[coraine-mongo]}" --database mongoc \
-    --dbHost "$MONGO_HOST" --dbPort "$MONGO_PORT" --dbName v2cmp-c --troe none --apiPlugins ngsiv2
+    --dbHost "$MONGO_HOST" --dbPort "$MONGO_PORT" --dbName v2cmp-c --troe none --apiPlugins ngsiv2 --httpLoops "$CORES"
 run coraine-corDB "$CORAINE_IMAGE" -- --port "${HTTP_PORT[coraine-corDB]}" --corPort "${COR_PORT[coraine-corDB]}" \
-    --database corDB --troe none --apiPlugins ngsiv2
+    --database corDB --troe none --apiPlugins ngsiv2 --httpLoops "$CORES"
 
 for t in $TARGETS
 do
