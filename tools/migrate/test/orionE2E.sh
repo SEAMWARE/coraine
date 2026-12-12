@@ -166,13 +166,15 @@ lacking = sorted(k for part in ('entityTypes', 'attributeNames', 'metadataNames'
 assert lacking == ['Text'], lacking
 assert r['idRule']['collisionsCount'] == 0 and r['idsNotUris'] == 3, r['idRule']
 assert r['referenceAttributes']['refBuilding'] == {'count': 2, 'namesAnEntity': 2, 'uri': 1}, r['referenceAttributes']
-assert r['jsonPropertyValues'] == {'null': 1, 'emptyArray': 1}, r['jsonPropertyValues']
+assert r['referenceAttributes']['nextTo'] == {'count': 1, 'namesAnEntity': 1, 'uri': 0}, r['referenceAttributes']
+assert r['referenceAttributes']['owner'] == {'count': 1, 'namesAnEntity': 0, 'uri': 0}, r['referenceAttributes']
+assert r['jsonPropertyValues'] == {'null': 1, 'emptyArray': 1, 'arrayOfOne': 1}, r['jsonPropertyValues']
 s = r['subscriptions']
 assert s['count'] == 6 and s['custom'] == 1 and s['customParts'] == {'headers': 1, 'qs': 1, 'method': 1, 'payload': 1}, s
 assert s['protocols'] == {'http': 5, 'mqtt': 1} and s['withExpression'] == 3 and s['withMq'] == 1 and s['withAltTypes'] == 2, s
 assert s['migrated'] == 6 and s['notMigrated'] == {}, s
 assert r['registrations']['count'] == 1
-print('   lacking a long name: Text; 3 ids are no URIs; refBuilding names an entity 2 of 2; 6 subscriptions, all migrated')
+print('   lacking a long name: Text; 3 ids are no URIs; refBuilding names an entity 2 of 2, nextTo 1 of 1, owner none; 6 subscriptions, all migrated')
 t3 = json.load(open(sys.argv[1]))['tenants']['t3']['subscriptions']
 why = {k[-2:]: ' '.join(v) for k, v in t3['notMigrated'].items()}
 for oid, reason in (('f0', 'jexlExpression'),

@@ -22,6 +22,7 @@
 #include "corNgsild/ldParamsValidate.h"                   // ldParamsValidate
 #include "corNgsild/ldError.h"                            // ldError
 #include "corNgsild/LdProblem.h"                          // LD_ERROR_NONEXISTENT_TENANT
+#include "corNgsild/LdOp.h"                               // LdOpCreateEntity
 
 #include "corNgsild/LdSubCache.h"                         // LdSubCache
 #include "corNgsild/ldSubCache.h"                         // ldSubCacheCreate, ldSubCacheItemAdd, ldSubRunStateSave/Apply
@@ -635,7 +636,8 @@ Tenant* tenantFromRequest(bool autoCreate)
 // Service Execution, EntityMap) - and Batch Entity Upsert: on a tenant that does not exist yet there
 // is no Entity to update, so every Entity of it is created (as Create or Update Temporal Evolution, an
 // upsert too, is on § 7.8.2's list). Any other operation on a tenant that does not exist - a query, an
-// update, a PATCH, a DELETE - is a NonexistentTenant.
+// update, a PATCH, a DELETE - is a NonexistentTenant. An API plugin's route that creates entities declares it with
+// its NGSI-LD operation (NGSIv2's POST /v2/entities is a Create Entity).
 //
 static bool creates(void)
 {
@@ -658,6 +660,9 @@ static bool creates(void)
 
   if ((corRest.in.verb != CorVerbPost) || (corRest.in.urlPath == NULL))
     return false;
+
+  if ((corRest.serviceP != NULL) && ((corRest.serviceP->ldOp & (LdOpCreateEntity | LdOpBatchCreate | LdOpBatchUpsert)) != 0))
+    return true;
 
   for (int ix = 0; createPathV[ix] != NULL; ix++)
   {

@@ -413,7 +413,8 @@ names no migrated entity is kept when it is a URI and refused otherwise.
 | NGSIv1's `"lat, lon"` with metadata `location` `WGS84` | GeoProperty Point (the metadata dropped) |
 | a geo type with metadata `ignoreType: true` | Property, its value as it is |
 | an attribute named in `--relationships` | Relationship (an array of ids: ListRelationship) |
-| a value null, or holding an empty array anywhere | JsonProperty, `json` the value as it is |
+| an attribute of type `Relationship` whose value names entities of the migration or URIs | Relationship (an array of them: ListRelationship); naming none, a Property with `valueType` `Relationship` |
+| a value null, holding an empty array anywhere, or an array of one | JsonProperty, `json` the value as it is (an NGSI-LD Property's array of one is its element) |
 | metadata | Sub-Attributes, converted the same way; `TimeInstant` stays a Sub-Attribute of that name |
 | metadata `unitCode` (a string) | `unitCode` |
 | `creDate`, `modDate` (entity, attribute) | `createdAt`, `modifiedAt` (a Sub-Attribute gets its attribute's) |
@@ -423,10 +424,12 @@ names no migrated entity is kept when it is a URI and refused otherwise.
 **The NGSIv2 attribute type** is kept so that the entity reads back through the NGSIv2 API as it was. That
 API types an attribute without `valueType` by its form: a Property or JsonProperty by its JSON value (`Number`,
 `Text`, `Boolean`, `StructuredValue`, `None`), a TemporalProperty `DateTime`, a GeoProperty `geo:json`, a
-Relationship `Relationship`. Where that gives the NGSIv2 type back, nothing more is stored; any other type -
+Relationship or ListRelationship `Relationship`. Where that gives the NGSIv2 type back, nothing more is stored; any other type -
 an application's own (`Temperature`), `Text` on a null value, `geo:point` - becomes the attribute's
 `valueType`, expanded like any name (`geo:*` stays as it is). An attribute made a Relationship gets no
-`valueType` from NGSIv2's `Text`.
+`valueType` from NGSIv2's `Text`. A GeoProperty with `valueType` `geo:point`, `geo:line`, `geo:polygon` or `geo:box`
+reads back through NGSIv2 as that type's `"lat, lon"` points. An entity written through the NGSIv2 API
+(`POST /v2/entities`) is converted the same way.
 
 ### Subscriptions
 
@@ -499,9 +502,9 @@ the user about before the export:
 - the service's own name, `tenantName`: `valid` (false: no coraine tenant name, it needs a rename) and
   `renamedTo` (what `--rename`'s `tenants` makes of it, else null)
 - the service paths; how many ids are not URIs; the id rule's results that are no URIs, and its collisions
-- every `ref*` attribute (and each one of `--relationships`): how often its value names a migrated entity, how
-  often it is a URI
-- how many values become JsonProperties (null, holding an empty array)
+- every `ref*` attribute (and each one of `--relationships`, and each of NGSIv2 type `Relationship`): how often its
+  value names a migrated entity, how often it is a URI
+- how many values become JsonProperties (null, holding an empty array, an array of one)
 - the entities the export would leave out, and why
 - the subscriptions: the count, per notification format, per protocol (http, mqtt, kafka), how many use custom
   notifications and which parts (`headers`, `qs`, `method`, `payload`, `json`, `ngsi`), `mq`, `jexlExpression`,
