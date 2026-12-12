@@ -43,7 +43,20 @@
 #      MONGO_PORT (27031) MONGO_IMAGE (quay.io/seamware/mongo-rs:2026-12-04-393fb58, MongoDB 9.0 as a one-member
 #      replica set) ORION_IMAGE (telefonicaiot/fiware-orion:4.3.0)
 #      CORAINE_IMAGE (coraine:perf-v2) CORREQUEST (corTools/obj/release/corRequest)
-#      PERF_CASES ("byId byIdKv attr type q") PERF_PROTOCOLS ("http cor")
+#      PERF_CASES ("byId byIdKv attr type q") PERF_PROTOCOLS ("http cor") PERF_TARGETS (all four)
+#
+# The writes, PERF_CASES naming them (over HTTP only: cor://'s load mode sends one body to one path), each request to the
+# next entity (each wrk thread from its own place in the PERF_ENTITIES Rooms), a new value each time:
+#
+#   patch      PATCH /v2/entities/<id>/attrs                  temperature                           204
+#   postAttrs  POST /v2/entities/<id>/attrs                   temperature and humidity              204
+#   putValue   PUT /v2/entities/<id>/attrs/temperature/value  text/plain                            204
+#   opUpdate   POST /v2/op/update, actionType update          10 entities, temperature each         204
+#   opAppend   POST /v2/op/update, actionType append          10 entities, temperature each         204
+#   create     POST /v2/entities                              a new Room (an id unique to the run)  201
+#
+# For writes the Orion is the one with -reqMutexPolicy all (PERF_TARGETS="orion coraine-mongo coraine-corDB"): "none"
+# lets two concurrent updates of one entity lose one of them.
 #
 set -u
 PORT=${PERF_PORT:-4060}
@@ -65,14 +78,32 @@ WORK=${PERF_WORK:-/tmp/v2Compare.$$}
 
 declare -A HTTP_PORT=([orion]=$PORT [coraine-mongo]=$((PORT + 1)) [coraine-corDB]=$((PORT + 2)) [orion-nomutex]=$((PORT + 3)))
 declare -A COR_PORT=([coraine-mongo]=$((PORT + 11)) [coraine-corDB]=$((PORT + 12)))
-TARGETS="orion orion-nomutex coraine-mongo coraine-corDB"
+TARGETS=${PERF_TARGETS:-orion orion-nomutex coraine-mongo coraine-corDB}
 
+WRITES=" patch postAttrs putValue opUpdate opAppend create "
 declare -A PATHS=(
   [byId]="/v2/entities/urn:ngsi-ld:Room:R500"
   [byIdKv]="/v2/entities/urn:ngsi-ld:Room:R500?options=keyValues"
   [attr]="/v2/entities/urn:ngsi-ld:Room:R500/attrs/temperature"
   [type]="/v2/entities?type=Room"
   [q]="/v2/entities?type=Room&q=temperature>98"
+  [patch]="/v2/entities/urn:ngsi-ld:Room:R500/attrs"
+  [postAttrs]="/v2/entities/urn:ngsi-ld:Room:R500/attrs"
+  [putValue]="/v2/entities/urn:ngsi-ld:Room:R500/attrs/temperature/value"
+  [opUpdate]="/v2/op/update"
+  [opAppend]="/v2/op/update"
+  [create]="/v2/entities"
+)
+
+#
+# A write case's one request for the checks (curl arguments)
+#
+declare -A CHECK_ARGS=(
+  [patch]="-X PATCH -H Content-Type:application/json -d {\"temperature\":{\"value\":1,\"type\":\"Number\"}}"
+  [postAttrs]="-X POST -H Content-Type:application/json -d {\"temperature\":{\"value\":1,\"type\":\"Number\"},\"humidity\":{\"value\":1,\"type\":\"Number\"}}"
+  [putValue]="-X PUT -H Content-Type:text/plain -d 1"
+  [opUpdate]="-X POST -H Content-Type:application/json -d {\"actionType\":\"update\",\"entities\":[{\"id\":\"urn:ngsi-ld:Room:R500\",\"type\":\"Room\",\"temperature\":{\"value\":1,\"type\":\"Number\"}}]}"
+  [opAppend]="-X POST -H Content-Type:application/json -d {\"actionType\":\"append\",\"entities\":[{\"id\":\"urn:ngsi-ld:Room:R500\",\"type\":\"Room\",\"temperature\":{\"value\":1,\"type\":\"Number\"}}]}"
 )
 
 if pgrep -x chrome >/dev/null || pgrep -x chromium >/dev/null; then echo "Chrome is running - no perf"; exit 1; fi
@@ -111,7 +142,7 @@ run() {   # run <name> <image> <docker args...> -- <broker args...>
 }
 
 run orion "$ORION_IMAGE" -- -port "${HTTP_PORT[orion]}" -dbURI "mongodb://$MONGO_HOST:$MONGO_PORT/?directConnection=true" -db v2cmp-o -logLevel ERROR
-run orion-nomutex "$ORION_IMAGE" -- -port "${HTTP_PORT[orion-nomutex]}" -dbURI "mongodb://$MONGO_HOST:$MONGO_PORT/?directConnection=true" -db v2cmp-o2 \
+[[ " $TARGETS " == *" orion-nomutex "* ]] && run orion-nomutex "$ORION_IMAGE" -- -port "${HTTP_PORT[orion-nomutex]}" -dbURI "mongodb://$MONGO_HOST:$MONGO_PORT/?directConnection=true" -db v2cmp-o2 \
     -logLevel ERROR -reqMutexPolicy none
 run coraine-mongo "$CORAINE_IMAGE" -- --port "${HTTP_PORT[coraine-mongo]}" --corPort "${COR_PORT[coraine-mongo]}" --database mongoc \
     --dbHost "$MONGO_HOST" --dbPort "$MONGO_PORT" --dbName v2cmp-c --troe none --apiPlugins ngsiv2 --httpLoops "$CORES"
@@ -141,6 +172,7 @@ done
 #
 for db in v2cmp-o v2cmp-o2
 do
+  [ "$db" = v2cmp-o2 ] && [[ " $TARGETS " != *" orion-nomutex "* ]] && continue
   mongosh --port "$MONGO_PORT" --quiet --eval '
     const e = db.getSiblingDB("'"$db"'").entities;
     e.createIndex({ "_id.id": 1 });
@@ -202,7 +234,9 @@ do
   printf "%-8s" "$c"
   for t in $TARGETS
   do
-    r=$(curl -s -o "$WORK/$t.$c.json" -w '%{http_code} %{size_download}B' "localhost:${HTTP_PORT[$t]}${PATHS[$c]}")
+    [ "$c" = create ] && { printf " %16s" "-"; continue; }
+    # shellcheck disable=SC2086
+    r=$(curl -s -o "$WORK/$t.$c.json" -w '%{http_code} %{size_download}B' ${CHECK_ARGS[$c]:-} "localhost:${HTTP_PORT[$t]}${PATHS[$c]}")
     printf " %16s" "$r"
   done
   echo
@@ -218,11 +252,13 @@ do
   [[ " $TARGETS " == *" $t "* ]] || continue
   for c in $CASES
   do
+    [ "$c" = create ] && continue
     mongosh --port "$MONGO_PORT" --quiet --eval 'const d = db.getSiblingDB("'"${DBOF[$t]}"'"); d.setProfilingLevel(0); d.system.profile.drop(); d.setProfilingLevel(2);' > /dev/null
-    curl -s -o /dev/null "localhost:${HTTP_PORT[$t]}${PATHS[$c]}"
+    # shellcheck disable=SC2086
+    curl -s -o /dev/null ${CHECK_ARGS[$c]:-} "localhost:${HTTP_PORT[$t]}${PATHS[$c]}"
     mongosh --port "$MONGO_PORT" --quiet --eval '
       const d = db.getSiblingDB("'"${DBOF[$t]}"'"); d.setProfilingLevel(0);
-      d.system.profile.find({ ns: /entities$/ }).forEach(p => print("plan '"$t"' '"$c"' " + p.op + " " + (p.planSummary || "-") +
+      d.system.profile.find({ ns: /\.entities$/ }).forEach(p => print("plan '"$t"' '"$c"' " + p.op + " " + (p.planSummary || "-") +
         " keys " + (p.keysExamined ?? "-") + " docs " + (p.docsExamined ?? "-") + (p.hasSortStage ? " +sort" : "") + " " +
         JSON.stringify((p.command || {}).filter || (p.command || {}).pipeline || {}).slice(0, 160)));'
   done
@@ -240,11 +276,60 @@ function done(summary, latency, requests)
 end
 EOF
 
+#
+# A write case's script: each thread its own place in the entities, a counter for the next entity and the value;
+# 'create' an id made of the run's nonce (wrk ... -- <nonce>), the thread and the counter
+#
+writeLua() {   # writeLua <case>
+  cat "$WORK"/get.lua
+  cat <<EOF
+local threads, n, tid, nonce = 0, 0, 0, "x"
+function setup(thread) thread:set("tid", threads); threads = threads + 1 end
+function init(args) nonce = args[1] or "x"; n = tid * 7919 end
+local function room(k) return "urn:ngsi-ld:Room:R" .. (k % $ENTITIES) end
+local json = { ["Content-Type"] = "application/json" }
+EOF
+  case $1 in
+    patch) cat <<'EOF'
+request = function() n = n + 1
+  return wrk.format("PATCH", "/v2/entities/" .. room(n) .. "/attrs", json, '{"temperature":{"value":' .. (n % 1000) .. ',"type":"Number"}}') end
+EOF
+    ;;
+    postAttrs) cat <<'EOF'
+request = function() n = n + 1
+  return wrk.format("POST", "/v2/entities/" .. room(n) .. "/attrs", json,
+    '{"temperature":{"value":' .. (n % 1000) .. ',"type":"Number"},"humidity":{"value":' .. (n % 70) .. ',"type":"Number"}}') end
+EOF
+    ;;
+    putValue) cat <<'EOF'
+request = function() n = n + 1
+  return wrk.format("PUT", "/v2/entities/" .. room(n) .. "/attrs/temperature/value", { ["Content-Type"] = "text/plain" }, tostring(n % 1000)) end
+EOF
+    ;;
+    opUpdate|opAppend) cat <<EOF
+request = function()
+  local e = {}
+  for i = 1, 10 do n = n + 1; e[i] = '{"id":"' .. room(n) .. '","type":"Room","temperature":{"value":' .. (n % 1000) .. ',"type":"Number"}}' end
+  return wrk.format("POST", "/v2/op/update", json, '{"actionType":"$([ "$1" = opUpdate ] && echo update || echo append)","entities":[' .. table.concat(e, ",") .. ']}') end
+EOF
+    ;;
+    create) cat <<'EOF'
+request = function() n = n + 1
+  return wrk.format("POST", "/v2/entities", json,
+    '{"id":"urn:ngsi-ld:Room:W' .. nonce .. 't' .. tid .. 'n' .. n .. '","type":"Room","temperature":{"value":' .. (n % 1000) .. ',"type":"Number"}}') end
+EOF
+    ;;
+  esac
+}
+for c in $WRITES; do [[ " $CASES " == *" $c "* ]] && writeLua "$c" > "$WORK/$c.lua"; done
+
 measure() {   # measure <protocol> <target> <case> <conns> - "req/s p50 p99 errors"
   local p=$1 t=$2 c=$3 conns=$4 out
   if [ "$p" = http ]
   then
-    out=$(taskset -c "$otherCpus" wrk -t"$((conns < 4 ? conns : 4))" -c"$conns" -d"$DURATION" -s "$WORK/get.lua" "http://localhost:${HTTP_PORT[$t]}${PATHS[$c]}")
+    local script="$WORK/get.lua"
+    [[ $WRITES == *" $c "* ]] && script="$WORK/$c.lua"
+    out=$(taskset -c "$otherCpus" wrk -t"$((conns < 4 ? conns : 4))" -c"$conns" -d"$DURATION" -s "$script" "http://localhost:${HTTP_PORT[$t]}${PATHS[$c]}" -- "$RANDOM$RANDOM")
     rps=$(echo "$out" | awk '/Requests\/sec/ {print $2}')
     read -r p50 _ p99 < <(echo "$out" | awk '/^PCTL/ {print $2, $3, $4}')
     err=$(echo "$out" | awk '/Non-2xx/ {print $NF}')
@@ -266,6 +351,7 @@ do
   do
     for c in $CASES
     do
+      [ "$p" = cor ] && [[ $WRITES == *" $c "* ]] && continue
       for r in $(seq "$REPEATS")
       do
         for t in $targets
