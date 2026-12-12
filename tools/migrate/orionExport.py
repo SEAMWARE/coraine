@@ -228,6 +228,13 @@ def geometry(v2Type, value):
 #
 # hasEmptyArray - NGSI-LD takes no empty array as a value (doc/migration.md), but a JsonProperty's json
 #
+# arrayOfOne - nor keeps an array of one as a Property's value: in JSON-LD it is its element (an NGSI-LD answer gives
+# ["a"] as "a"); a JsonProperty's json is kept as it is
+#
+def arrayOfOne(v):
+    return isinstance(v, list) and len(v) == 1
+
+
 def hasEmptyArray(v):
     if isinstance(v, list):
         return len(v) == 0 or any(hasEmptyArray(x) for x in v)
@@ -261,6 +268,7 @@ def derivedV2Type(ld):
     if t == 'JsonProperty':      return jsonKind(ld.get('json'))
     if t == 'GeoProperty':       return 'geo:json'
     if t == 'TemporalProperty':  return 'DateTime'
+    if t == 'ListRelationship':  return 'Relationship'     # NGSIv2 has one Relationship type, for one entity or several
     return t
 
 
@@ -335,7 +343,7 @@ class Exporter:
                 pass   # not a geometry: kept as the value it is, below
         if v2Type == 'DateTime' and value is not None:
             return {'type': 'TemporalProperty', 'dateTimeValue': self.timeValue(value)}
-        if value is None or hasEmptyArray(value):
+        if value is None or hasEmptyArray(value) or arrayOfOne(value):
             return {'type': 'JsonProperty', 'json': value}
         return {'type': 'Property', 'value': value}
 
@@ -389,13 +397,16 @@ class Exporter:
         ignored   = isinstance(mds.get('ignoreType'), dict) and mds['ignoreType'].get('value') is True
         geo       = legacyGeo or (v2Type in GEO_TYPES and not ignored)
 
-        if name in self.relationships:
+        # a Relationship: an attribute --relationships names (it must name entities), or of NGSIv2 type Relationship
+        # when its value names entities - else that one is a Property, its valueType Relationship
+        ld = None
+        if name in self.relationships or v2Type == 'Relationship':
             ld = self.relationship(value, servicePath, name, refs)
-            if ld is None:
+            if ld is None and name in self.relationships:
                 raise ValueError("%s: attribute '%s': %r names no entity of the migration and is no URI" % (entityRef, name, value))
-            if v2Type == 'Text':      # NGSIv2's string: the user made it a Relationship
+            if ld is not None and v2Type == 'Text':      # NGSIv2's string: the user made it a Relationship
                 v2Type = None
-        else:
+        if ld is None:
             ld = self.valueOf(v2Type, value, geo)
         ld = self.withValueType(ld, v2Type, 'attribute type')
 
@@ -856,7 +867,7 @@ def scanTenant(db, ex):
 
     types, attrs, mds, attrTypes, mdTypes, paths = {}, {}, {}, {}, {}, {}
     refAttrs   = {}
-    jsonValues = {'null': 0, 'emptyArray': 0}
+    jsonValues = {'null': 0, 'emptyArray': 0, 'arrayOfOne': 0}
     v2Ids      = 0
     errors     = []
     ex.problems = Problems()
@@ -880,7 +891,8 @@ def scanTenant(db, ex):
             v = a.get('value')
             if v is None:          jsonValues['null'] += 1
             elif hasEmptyArray(v): jsonValues['emptyArray'] += 1
-            if name.startswith('ref') or name in ex.relationships:
+            elif arrayOfOne(v):    jsonValues['arrayOfOne'] += 1
+            if name.startswith('ref') or name in ex.relationships or a.get('type') == 'Relationship':
                 r = refAttrs.setdefault(name, {'count': 0, 'namesAnEntity': 0, 'uri': 0})
                 r['count'] += 1
                 vs = v if isinstance(v, list) else [v]

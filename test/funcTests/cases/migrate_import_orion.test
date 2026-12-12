@@ -11,9 +11,10 @@
 #
 # What has to come back: the ids as the id rule made them, the service path as the scope, every name expanded,
 # the NGSIv2 attribute types that the NGSIv2 API would not give back as valueType (Float, Text for a null value,
-# geo:point, geo:box), DateTime and the metadata TimeInstant as TemporalProperty, null and a value with an empty
-# array as JsonProperty, refBuilding a Relationship to the renamed entity, expDate as expiresAt, unitCode, and
-# every createdAt/modifiedAt as the source had it.
+# geo:point, geo:box, Relationship), DateTime and the metadata TimeInstant as TemporalProperty, null, a value with an
+# empty array and an array of one as JsonProperty, refBuilding a Relationship to the renamed entity, an attribute of
+# NGSIv2 type Relationship that names entities a ListRelationship (nextTo) - one that names none a Property (owner),
+# expDate as expiresAt, unitCode, and every createdAt/modifiedAt as the source had it.
 #
 # The stream's subscriptions notify in NGSIv2's formats, which need the NGSIv2 API plugin: this suite has none, so
 # the import refuses them, says why for each, and exits 1 - the entities are imported all the same. orionE2E.sh
@@ -122,6 +123,34 @@ Content-Length: REGEX(\d+)
       "modifiedAt": "2024-01-02T03:04:05.123Z",
       "type": "Property",
       "value": 3
+    },
+    "https://example.org/nextTo": {
+      "createdAt": "2024-01-02T03:04:05.123Z",
+      "modifiedAt": "2024-01-02T03:04:05.123Z",
+      "objectList": [
+        {
+          "object": "urn:ngsi-ld:Building:HQ"
+        },
+        {
+          "object": "urn:ngsi-ld:Building:B1"
+        }
+      ],
+      "type": "ListRelationship"
+    },
+    "https://example.org/owner": {
+      "createdAt": "2024-01-02T03:04:05.123Z",
+      "modifiedAt": "2024-01-02T03:04:05.123Z",
+      "type": "Property",
+      "value": "Acme Inc.",
+      "valueType": "Relationship"
+    },
+    "https://example.org/wings": {
+      "createdAt": "2024-01-02T03:04:05.123Z",
+      "json": [
+        "east"
+      ],
+      "modifiedAt": "2024-01-02T03:04:05.123Z",
+      "type": "JsonProperty"
     },
     "id": "urn:ngsi-ld:Building:B1",
     "modifiedAt": "2024-01-02T05:04:05.5Z",

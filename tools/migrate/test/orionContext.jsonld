@@ -19,6 +19,9 @@
     "TimeInstant": "ex:TimeInstant",
     "accuracy": "ex:accuracy",
     "humidity": "ex:humidity",
-    "Float": "ex:Float"
+    "Float": "ex:Float",
+    "wings": "ex:wings",
+    "nextTo": "ex:nextTo",
+    "owner": "ex:owner"
   }
 }

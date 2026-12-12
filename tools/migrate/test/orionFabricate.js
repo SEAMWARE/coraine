@@ -52,7 +52,10 @@ d.entities.insertMany([
     footprint:   attr('geo:json', { type: 'Polygon', coordinates: [ [ [ 0, 0 ], [ 1, 0 ], [ 1, 1 ], [ 0, 0 ] ] ] })
   }),
   entity('B1', 'Building', '/', {
-    floors:      attr('Number', 3)
+    floors:      attr('Number', 3),
+    wings:       attr('StructuredValue', [ 'east' ]),
+    nextTo:      attr('Relationship', [ 'urn:ngsi-ld:Building:HQ', 'B1' ]),
+    owner:       attr('Relationship', 'Acme Inc.')
   }, { expDate: new Date('2030-01-01T00:00:00Z') }),
   entity('Room1', 'Room', '/north/floor2', {
     temperature: attr('Number', 19),
