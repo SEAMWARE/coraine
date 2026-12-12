@@ -393,8 +393,8 @@ queries a second, delivering 143 000 entities each second.
 
 ### Where a request runs
 
-A request that **cannot wait** - the `/ngsi-ld/v1/entities` family on `corDB` (TRoE `none` or
-`corDB`), with every `@context` it needs cached, no registration that could make it distributed, no
+A request that **cannot wait** - the `/ngsi-ld/v1/entities` family, and an API plugin's routes declared
+`onIoThread` (corRest's route bit: NGSIv2's `/v2/entities` routes), on `corDB` (TRoE `none` or `corDB`), with every `@context` it needs cached, no registration that could make it distributed, no
 `?ddsSync` - runs **inline**, on the I/O thread that read it. A request that **can wait** runs as a
 **coroutine** of that thread's event loop on the built-in server and the cor:// server
 (`doc/coroutines.md`), and on a **worker thread** with libmicrohttpd. With `mongoc` every request
@@ -1148,6 +1148,102 @@ one physical core via `taskset` / `--cpuset-cpus`, load generator on the others.
 > different cgroup - loses that contest: large query responses looked 40% slower in
 > a container than natively. With both pinned the difference is gone. `perfRun.sh`
 > pins a containerized broker with `--cpuset-cpus {CPUS}` in `PERF_BROKER_CMD`.
+
+## NGSIv2: coraine against Orion
+
+GET `/v2` - the NGSIv2 API plugin ([corNgsiV2](https://github.com/SEAMWARE-cor/corNgsiV2), `--apiPlugins ngsiv2`) on
+coraine, on MongoDB and on corDB, against Orion. Measured 2026-12-11 with `test/perf/v2Compare.sh`:
+
+- **The cores**: every stack - a broker and its database - has the same five cores to share (CPUs 0-4); the clients
+  are on the other 11; CPU idle states `deep`.
+- **The brokers**, each in a container of its own, `--network host`, pinned to those five cores:
+  - `orion`: Orion 4.3.0 (`telefonicaiot/fiware-orion:4.3.0`), its defaults - `-reqMutexPolicy all`, one request
+    at a time;
+  - `orion-nomutex`: the same, `-reqMutexPolicy none`;
+  - `coraine-mongo`, `coraine-corDB`: the release image (`make docker`: `-O2`, PGO), coraine `661146f1`, with the
+    plugin compiled in its builder stage (`test/perf/v2Compare.Dockerfile`, corNgsiV2 `0344ede`).
+- **MongoDB** 9.0.8, a container of its own pinned to the same five cores, started for the run: one server for the
+  Orions and coraine-mongo, each in a database of its own. corDB is inside its broker.
+- **The same indexes**, created before the data: coraine-mongo creates its own - the entity id (`_id`),
+  `{type, createdAt, _id}` and `{createdAt, _id}` for a page in creation order, a 2dsphere on location - and the
+  script gives the Orions their counterparts: `{_id.id}`, `{_id.type, creDate, _id.id}`, `{creDate, _id.id}`
+  (Orion's `_id` is `{id, type, servicePath}`, which a query on `_id.id` cannot use; Orion creates its 2dsphere on
+  `location.coords` and an `expDate` index itself). Without them every Orion query was a collection scan. The script
+  prints every index, and the plan MongoDB chose for each request on both (the profiler, one request a case).
+- **Empty stores**: a new MongoDB container and new broker containers for each run, each broker's entity count
+  checked to be 0 before the data is created.
+- **The data**: 1 000 Rooms, each with temperature, humidity, name and location - created through NGSIv2 in Orion,
+  through NGSI-LD in coraine. Every request answers the same body on all four (its size, checked first; the members
+  in another order).
+- **The requests**: `byId` `/v2/entities/urn:ngsi-ld:Room:R500`, `byIdKv` the same `?options=keyValues`, `attr`
+  `.../attrs/temperature`, `type` `/v2/entities?type=Room` (a page of 20), `q` `/v2/entities?type=Room&q=temperature>98`
+  (10 entities).
+- **The clients**: wrk over HTTP, `corRequest` (its load mode, a release build) over cor://. 10 s a point, the median
+  of three, the brokers interleaved.
+
+Requests per second (p50 latency in µs), over HTTP:
+
+| | orion | orion-nomutex | coraine-mongo | coraine-corDB |
+|---|---:|---:|---:|---:|
+| `byId`, 1 connection | 2 580 (379) | 2 567 (382) | 13 242 (73) | 33 428 (27) |
+| `byIdKv`, 1 | 2 573 (382) | 2 569 (382) | 12 849 (75) | 34 574 (26) |
+| `attr`, 1 | 2 636 (373) | 2 657 (371) | 13 358 (72) | 30 425 (31) |
+| `type`, 1 | 1 370 (722) | 1 362 (726) | 4 661 (206) | 12 428 (77) |
+| `q`, 1 | 721 (1 375) | 706 (1 405) | 1 485 (660) | 4 953 (199) |
+| `byId`, 16 connections | 2 757 (5 756) | 8 543 (1 806) | 44 083 (344) | 221 211 (63) |
+| `byIdKv`, 16 | 2 723 (5 817) | 8 516 (1 801) | 43 916 (347) | 221 524 (64) |
+| `attr`, 16 | 2 753 (5 746) | 8 717 (1 762) | 45 925 (330) | 236 515 (58) |
+| `type`, 16 | 1 632 (9 652) | 5 165 (3 014) | 18 630 (810) | 66 413 (229) |
+| `q`, 16 | 767 (20 691) | 2 787 (5 391) | 5 173 (3 048) | 24 410 (645) |
+
+coraine over cor://, the same requests:
+
+| | coraine-mongo | coraine-corDB |
+|---|---:|---:|
+| `byId`, 1 connection | 17 988 (54) | 42 013 (23) |
+| `byIdKv`, 1 | 18 268 (53) | 54 977 (17) |
+| `attr`, 1 | 20 725 (46) | 58 177 (16) |
+| `type`, 1 | 5 558 (177) | 13 192 (76) |
+| `q`, 1 | 1 610 (616) | 5 280 (186) |
+| `byId`, 16 connections | 60 759 (256) | 312 370 (40) |
+| `byIdKv`, 16 | 60 371 (258) | 328 511 (38) |
+| `attr`, 16 | 62 318 (250) | 357 535 (36) |
+| `type`, 16 | 20 712 (748) | 62 388 (192) |
+| `q`, 16 | 5 278 (2 923) | 20 161 (608) |
+
+- **By id**, 16 connections: coraine-mongo 5.2 times orion-nomutex, coraine-corDB 26 times; over cor:// 1.4 times
+  their HTTP rate. With its default mutex Orion answers one request at a time: 16 connections add latency, not rate.
+- **The plans** are the same on both: an index lookup by id; for `type` and `q` the type's index walked in creation
+  order, Orion `{creDate: 1}`, coraine `{createdAt: 1, _id: 1}` ([the default order](#the-default-order-and-its-index-on-mongoc)).
+  A `type` page reads its 20 documents; a `q` page reads all 1 000 of the type for the 10 that match, on both.
+  Orion sends a second query with each request, a count (`$match` + `$group`) - by id too. coraine's documents are
+  the smaller ones (508 bytes, Orion's 804).
+- **The two plans at 100 000 entities** - what a q's page of 20 costs MongoDB when the store is bigger than these
+  1 000 (a scratch collection in mongoc's storage shape, 451 bytes a document, types `Common` 99 % and `Rare` 1 %,
+  MongoDB 9.0, the query alone, 20 times):
+
+  | type | q matches | through `{type, createdAt, _id}`: ms (documents read) | collection scan + sort: ms (documents read) |
+  |---|---:|---:|---:|
+  | Common | 0.1 % | 57.9 (99 000) | 25.2 (100 000) |
+  | Common | 1 % | 1.65 (2 054) | 26.1 (100 000) |
+  | Common | 10 % | 0.55 (184) | 29.0 (100 000) |
+  | Common | 50 % | 0.45 (42) | 38.1 (100 000) |
+  | Common | 100 % | 0.40 (20) | 49.8 (100 000) |
+  | Rare | any | 0.40 - 0.55 (191 at most) | 19.5 - 19.9 (100 000) |
+
+  The index is walked in the page's order and left once the page is full: ~20 / (the q's share) documents. A
+  collection scan reads every document of every type, and sorts every match. It is the cheaper plan only for a q that
+  matches almost nothing of a type that is almost the whole store - what a [declared index](#the-q-pre-filter-and-declared-indexes-on-mongoc)
+  on the q's attribute is for. coraine leaves the plan to MongoDB.
+- **The memory** at the end of the run (`docker stats`): orion 12 MiB, orion-nomutex 13 MiB, coraine-mongo 25 MiB,
+  coraine-corDB 12 MiB (corDB included), and MongoDB 415 MiB (the Orions' databases and coraine-mongo's).
+
+To run it: `make docker DOCKER_TAG=coraine:perf`, the builder stage
+(`docker build -f docker/Dockerfile --target builder --build-arg BUILD=release -t coraine:perf-builder .`), the plugin
+(`docker build -f test/perf/v2Compare.Dockerfile -t coraine:perf-v2 ../corNgsiV2`), `make -C ../corTools BUILD=release`,
+then `test/perf/v2Compare.sh` (its header has the options; it starts its own MongoDB, port 27031 by default).
+
+
 
 ## What the database costs
 

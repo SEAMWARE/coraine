@@ -15,7 +15,7 @@
 #   Bus:B2    position Paris
 #   Thing:T1  no GeoProperty
 #
-# The ids are sorted: a near on corDB comes nearest first, on mongoc in the store's order.
+# The ids are sorted: the order of a near (nearest first, on every store) is geoproperty_any_near_order.test's.
 #
 # Also: a subscription's geoQ without geoproperty is on location - it used to be on the literal IRI
 # https://uri.etsi.org/ngsi-ld/location, which no stored entity has, and notified nothing.
