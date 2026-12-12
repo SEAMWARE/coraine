@@ -47,8 +47,9 @@ coraineStart
 # 16. GET entity E8 - verify array round-trip
 #
 # Dotted attribute name:
-# 17. Create entity with dotted attribute name (sensor.temp)
-# 18. GET entity E9 - verify dotted key round-trip
+# 17. Create entity with dotted attribute name (sensor.temp) - 400: not an NGSI-LD name (TS 104 175 5.2.2.3)
+# 18. The same with sensor.temp defined in the request's @context - 201: a term the @context maps is the user's
+# 19. GET entity E9 - the dotted IRI round-trips
 #
 
 echo "01. Create entity with float value (3.14)"
@@ -230,8 +231,8 @@ echo
 echo
 
 
-echo "17. Create entity with dotted attribute name (sensor.temp)"
-echo "==========================================================="
+echo "17. Create entity with dotted attribute name (sensor.temp) - 400: not an NGSI-LD name"
+echo "======================================================================================="
 payload='{
   "id": "urn:vt:E9",
   "type": "T",
@@ -245,8 +246,24 @@ echo
 echo
 
 
-echo "18. GET entity E9 - verify dotted key round-trip"
-echo "=================================================="
+echo "18. The same with sensor.temp defined in the request's @context - 201"
+echo "======================================================================"
+payload='{
+  "id": "urn:vt:E9",
+  "type": "T",
+  "sensor.temp": {
+    "type": "Property",
+    "value": 22.5
+  },
+  "@context": [ { "sensor.temp": "https://example.org/sensor.temp" }, "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld" ]
+}'
+corCurl --in jsonld --url /ngsi-ld/v1/entities --payload "$payload"
+echo
+echo
+
+
+echo "19. GET entity E9 - the dotted IRI round-trips"
+echo "=============================================="
 corCurl --url /ngsi-ld/v1/entities/urn:vt:E9
 echo
 echo
@@ -495,8 +512,24 @@ Content-Length: REGEX(\d+)
 
 
 
-17. Create entity with dotted attribute name (sensor.temp)
-===========================================================
+17. Create entity with dotted attribute name (sensor.temp) - 400: not an NGSI-LD name
+=======================================================================================
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 206
+
+{
+  "detail": "name 'sensor.temp' contains a forbidden character (0x2e) — § 4.6.2",
+  "status": 400,
+  "title": "Invalid Attribute Name",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+
+18. The same with sensor.temp defined in the request's @context - 201
+======================================================================
 HTTP/1.1 201 Created
 Date: REGEX(.*)
 Location: /ngsi-ld/v1/entities/urn:vt:E9
@@ -505,8 +538,8 @@ Content-Length: REGEX(\d+)
 
 
 
-18. GET entity E9 - verify dotted key round-trip
-==================================================
+19. GET entity E9 - the dotted IRI round-trips
+==============================================
 HTTP/1.1 200 OK
 Date: REGEX(.*)
 Content-Type: application/json
@@ -514,11 +547,11 @@ Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="h
 Content-Length: REGEX(\d+)
 
 {
-  "id": "urn:vt:E9",
-  "sensor.temp": {
+  "https://example.org/sensor.temp": {
     "type": "Property",
     "value": 22.5
   },
+  "id": "urn:vt:E9",
   "type": "T"
 }
 

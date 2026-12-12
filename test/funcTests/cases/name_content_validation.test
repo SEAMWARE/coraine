@@ -179,10 +179,10 @@ Content-Length: 0
 HTTP/1.1 400 Bad Request
 Date: REGEX(.*)
 Content-Type: application/json
-Content-Length: 198
+Content-Length: 188
 
 {
-  "detail": "attribute name '3Vehicle' must start with a letter (§ 4.6.2)",
+  "detail": "name '3Vehicle' must start with a letter (§ 4.6.2)",
   "status": 400,
   "title": "Invalid Attribute Name",
   "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
@@ -195,10 +195,10 @@ Content-Length: 198
 HTTP/1.1 400 Bad Request
 Date: REGEX(.*)
 Content-Type: application/json
-Content-Length: 211
+Content-Length: 201
 
 {
-  "detail": "attribute name 'spe!ed' contains a forbidden character (0x21) — § 4.6.2",
+  "detail": "name 'spe!ed' contains a forbidden character (0x21) — § 4.6.2",
   "status": 400,
   "title": "Invalid Attribute Name",
   "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
@@ -231,10 +231,10 @@ Content-Length: 0
 HTTP/1.1 400 Bad Request
 Date: REGEX(.*)
 Content-Type: application/json
-Content-Length: 213
+Content-Length: 203
 
 {
-  "detail": "attribute name 'bad name' contains a forbidden character (0x20) — § 4.6.2",
+  "detail": "name 'bad name' contains a forbidden character (0x20) — § 4.6.2",
   "status": 400,
   "title": "Invalid Attribute Name",
   "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"

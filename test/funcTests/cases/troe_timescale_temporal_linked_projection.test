@@ -150,10 +150,10 @@ Content-Length: 230
 HTTP/1.1 400 Bad Request
 Date: REGEX(.*)
 Content-Type: application/json
-Content-Length: 218
+Content-Length: 208
 
 {
-  "detail": "attribute name 'owner{object}' contains a forbidden character (0x7b) — § 4.6.2",
+  "detail": "name 'owner{object}' contains a forbidden character (0x7b) — § 4.6.2",
   "status": 400,
   "title": "Invalid Attribute Name",
   "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"

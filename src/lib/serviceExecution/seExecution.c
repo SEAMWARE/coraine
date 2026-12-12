@@ -24,7 +24,7 @@
 #include "corJson/corJsonRender.h"                    // corJsonFastRender
 #include "corJson/corJsonRenderSize.h"                // corJsonFastRenderSize
 #include "corJsonld/corLdCompact.h"                   // corLdCompact
-#include "corJsonld/corLdExpand.h"                    // corLdExpand
+#include "corJsonld/corLdExpand.h"                    // corLdExpand, corLdExpandValueKey
 #include "corTree/corTreeChildReplace.h"              // corTreeChildReplace
 #include "corJsonld/corLdCompactTree.h"               // corLdCompactTreeWith
 #include "corJsonld/corLdDownload.h"                  // corLdContextFromUrl
@@ -679,6 +679,24 @@ static CorNode* expandedLookup(CorNode* containerP, const char* name)
 
 // -----------------------------------------------------------------------------
 //
+// valueKeyLookup - a member of a value by its key expanded with the request's @context, else as written
+//
+// A value's keys are no attribute names: the name grammar (TS 104 175 5.2.2.3) does not apply - "a.b" is a key.
+//
+static CorNode* valueKeyLookup(CorNode* containerP, const char* key)
+{
+  if ((containerP == NULL) || (containerP->type != CorObject))
+    return NULL;
+
+  CorNode* nodeP = corTreeLookup(containerP, corLdExpandValueKey(corNgsild.contextP, key, &corRest.kalloc, NULL, NULL));
+
+  return (nodeP != NULL) ? nodeP : corTreeLookup(containerP, key);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // selectorValue - an AttributeSelector's value: an attribute of a stored entity, by a q-language path
 //
 //   attr            the attribute's value
@@ -740,7 +758,7 @@ static CorNode* selectorValue(CorNode* entityP, const char* path)
   for (char* key = strtok_r(keys + 1, ".", &save); (key != NULL) && (valueP != NULL); key = strtok_r(NULL, ".", &save))
   {
     corRestUrlValueDecode(key);
-    valueP = expandedLookup(valueP, key);
+    valueP = valueKeyLookup(valueP, key);
   }
 
   return valueP;
