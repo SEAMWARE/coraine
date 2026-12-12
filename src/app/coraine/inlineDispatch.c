@@ -30,7 +30,8 @@
 
 // -----------------------------------------------------------------------------
 //
-// ENTITIES - the path family that may run inline: /ngsi-ld/v1/entities and everything below it
+// ENTITIES - the route family that may run inline: /ngsi-ld/v1/entities and every route below it. An API plugin's
+// routes declare it themselves (CorRestServiceOptions onIoThread).
 //
 static const char ENTITIES[]  = "/ngsi-ld/v1/entities";
 static const int  ENTITIES_LEN = sizeof(ENTITIES) - 1;
@@ -326,26 +327,17 @@ static bool ddsSyncWaits(void)
 #if COR_FEATURE_SERVICE_EXECUTION
 // -----------------------------------------------------------------------------
 //
-// serviceInvocation - is this POST /ngsi-ld/v1/entities/{id}/services/{name}? (Service Execution)
+// serviceInvocation - is the route POST /ngsi-ld/v1/entities/{id}/services/{name}? (Service Execution)
 //
 // An invocation waits for the service's executor. With every executor a bridge (in the broker) that is
 // no wait at all, and the invocation runs inline. Once a service is executed over http(s):// or cor://
 // (seRemoteExecutors) it may wait for the network - and an executor that answers by calling this broker
 // back (an HTTP executor's PATCH report) could be read by this very I/O thread, which waits: both would
-// wait until the call timed out. The entity id may hold '/' (a URL):
-// the last "/services/" decides, and nothing after it but the name.
+// wait until the call timed out.
 //
-static bool serviceInvocation(const char* path)
+static bool serviceInvocation(const CorRestService* routeP)
 {
-  if (corRest.in.verb != CorVerbPost)
-    return false;
-
-  const char* servicesP = NULL;
-
-  for (const char* sP = strstr(path, "/services/"); sP != NULL; sP = strstr(sP + 1, "/services/"))
-    servicesP = sP;
-
-  return (servicesP != NULL) && (servicesP[10] != 0) && (strchr(&servicesP[10], '/') == NULL);
+  return (corRest.in.verb == CorVerbPost) && (strcmp(routeP->url, "/ngsi-ld/v1/entities/*/services/*") == 0);
 }
 #endif
 
@@ -357,13 +349,21 @@ static bool serviceInvocation(const char* path)
 //
 static bool inlineDispatchCheck(void)
 {
-  const char* path = corRest.in.urlPath;
+  const CorRestService* routeP = corRest.routeP;          // the route, found by corRest before it asks (NULL: none)
 
-  if ((path == NULL) || (strncmp(path, ENTITIES, ENTITIES_LEN) != 0))
+  if (routeP == NULL)
     return false;
 
-  if ((path[ENTITIES_LEN] != 0) && (path[ENTITIES_LEN] != '/'))
-    return false;                                        // /ngsi-ld/v1/entitiesX is not the family
+  if (routeP->options.features.onIoThread == 0)
+  {
+    const char* path = routeP->url;                       // the route's own pattern: /ngsi-ld/v1/entities/*/attrs ...
+
+    if (strncmp(path, ENTITIES, ENTITIES_LEN) != 0)
+      return false;
+
+    if ((path[ENTITIES_LEN] != 0) && (path[ENTITIES_LEN] != '/'))
+      return false;                                      // /ngsi-ld/v1/entitiesX is not the family
+  }
 
   if ((ldDistributed == true) && (ldRegCacheItemsTotal() != 0))
     return false;                                        // it could become a distributed operation
@@ -372,7 +372,7 @@ static bool inlineDispatchCheck(void)
     return false;                                        // it waits for a bridge service's reply
 
 #if COR_FEATURE_SERVICE_EXECUTION
-  if ((seRemoteExecutors == true) && (serviceInvocation(path) == true))
+  if ((seRemoteExecutors == true) && (serviceInvocation(routeP) == true))
     return false;                                        // it may wait for an executor over the network - which may call back
 #endif
 

@@ -12,7 +12,7 @@ How it came about - the design, the steps, what each one measured: [history](his
 
 | request | runs |
 |---|---|
-| cannot wait (the entities family, `corDB`, everything it needs cached) | **inline**, on the loop that read it - no coroutine |
+| cannot wait (the entities family or an `onIoThread` plugin route, `corDB`, everything it needs cached) | **inline**, on the loop that read it - no coroutine |
 | can wait, on the built-in HTTP server or the cor:// server | **a coroutine** of that loop |
 | can wait, on libmicrohttpd | a worker thread |
 | any request with `mongoc`, TRoE `timescale`, or a PATCH that waits for a bridge service (`?ddsSync`) | a worker thread (HTTP); a thread of its own for the connection (cor://) |

@@ -393,8 +393,8 @@ queries a second, delivering 143 000 entities each second.
 
 ### Where a request runs
 
-A request that **cannot wait** - the `/ngsi-ld/v1/entities` family on `corDB` (TRoE `none` or
-`corDB`), with every `@context` it needs cached, no registration that could make it distributed, no
+A request that **cannot wait** - the `/ngsi-ld/v1/entities` family, and an API plugin's routes declared
+`onIoThread` (corRest's route bit: NGSIv2's `/v2/entities` routes), on `corDB` (TRoE `none` or `corDB`), with every `@context` it needs cached, no registration that could make it distributed, no
 `?ddsSync` - runs **inline**, on the I/O thread that read it. A request that **can wait** runs as a
 **coroutine** of that thread's event loop on the built-in server and the cor:// server
 (`doc/coroutines.md`), and on a **worker thread** with libmicrohttpd. With `mongoc` every request

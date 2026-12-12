@@ -694,8 +694,8 @@ turns on them. The same in a `COR_OPTIMIZE=size` build ([COR_OPTIMIZE](building-
 · values: a switch · plugin: core
 
 Hands every request to a worker thread. By default, with a store that never waits (`corDB` or `ramDB`,
-with `--troe none` or `corDB`), a request of the `/ngsi-ld/v1/entities` family that waits on nothing -
-no forward, no wait for a bridge service, its `@context` already cached - runs on the I/O thread that
+with `--troe none` or `corDB`), a request of the `/ngsi-ld/v1/entities` family - or of an API plugin's route
+declared `onIoThread`, as NGSIv2's `/v2/entities` routes are - that waits on nothing - no forward, no wait for a bridge service, its `@context` already cached - runs on the I/O thread that
 read it, without the two thread switches of the hand-off: about twice the throughput for retrieves and
 small queries ([Where a request runs](performance.md#where-a-request-runs)). With any other store
 nothing runs inline, and the option changes nothing. It is there for measurements, and as a way out.
