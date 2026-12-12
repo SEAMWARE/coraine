@@ -489,6 +489,16 @@ bool postEntityAttrs(void)
     return true;
   }
 
+  //
+  // An API plugin's word on its own route's update (corNgsild.attrsAppendHook): on the entity just read - no read of
+  // its own - before anything is written
+  //
+  if ((corNgsild.attrsAppendHook != NULL) && localHasAttrs && (rr == DB_OK) && (existing != NULL))
+  {
+    if (corNgsild.attrsAppendHook(corNgsild.attrsAppendHookCtx, existing, fragment) == false)
+      return true;
+  }
+
   if (localHasAttrs && rr == DB_OK && existing != NULL)
   {
     ldApiEntityToDbModel(fragment, &corRest.kalloc, 0);
@@ -543,8 +553,13 @@ bool postEntityAttrs(void)
 
     if (nothingLeft == false)
     {
-      r       = db.entityAttrsSet(tenantP, entityId, fragment, overwriteScope, corRest.requestStartTime, &report);
-      written = true;
+      //
+      // The entity read above, for a driver whose own read would be a round trip to merge into (corNgsild.entityReadP)
+      //
+      corNgsild.entityReadP = existing;
+      r                     = db.entityAttrsSet(tenantP, entityId, fragment, overwriteScope, corRest.requestStartTime, &report);
+      corNgsild.entityReadP = NULL;
+      written               = true;
     }
 
     bridgeRequestsWritten(&syncDone);   // late replies and goals: released after the notifications
