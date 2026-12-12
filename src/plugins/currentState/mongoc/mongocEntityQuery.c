@@ -35,7 +35,7 @@
 #include "db/DbDriver.h"                             // DB_OK, DB_ERR
 #include "currentState/mongoc/mongocDotEscape.h"                  // mongocEscapeDotsInKey
 #include "currentState/mongoc/mongocBsonToTree.h"                 // mongocEntityBsonToTree
-#include "shared/geoMatch.h"                                       // geoDistanceOrder
+#include "shared/geoMatch.h"                                       // geoDistanceOrder, geoMatch
 #include "currentState/mongoc/mongocEntityQuery.h"                // Own interface
 
 
@@ -800,6 +800,72 @@ static void timeCompareAppend(bson_t* docP, const char* path, LdQOperator op, in
 
 // -----------------------------------------------------------------------------
 //
+// NearAnyItem / nearAnyCompare - an entity and its distance (its geoDistance; none: last), nearest first, the
+// order the entities came in (createdAt, _id) between equal distances
+//
+typedef struct NearAnyItem
+{
+  CorNode* entityP;
+  double   distance;
+  int      ix;
+} NearAnyItem;
+
+static int nearAnyCompare(const void* a, const void* b)
+{
+  const NearAnyItem* aP = (const NearAnyItem*) a;
+  const NearAnyItem* bP = (const NearAnyItem*) b;
+
+  if (aP->distance < bP->distance) return -1;
+  if (aP->distance > bP->distance) return 1;
+
+  return aP->ix - bP->ix;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// nearAnyOrder - arrayP's entities nearest first (nearAny in mongocEntityQuery), then the page: offset entities
+// skipped, up to limit kept (0: all)
+//
+static void nearAnyOrder(CorNode* arrayP, int offset, int limit)
+{
+  int n = 0;
+  for (CorNode* eP = arrayP->value.head; eP != NULL; eP = eP->next)
+    n++;
+
+  if (n == 0)
+    return;
+
+  NearAnyItem* itemV = (NearAnyItem*) corAlloc(corRest.kallocP, n * sizeof(NearAnyItem));
+  int          ix    = 0;
+
+  for (CorNode* eP = arrayP->value.head; eP != NULL; eP = eP->next, ix++)
+  {
+    CorNode* distP = corTreeLookup(eP, "geoDistance");
+
+    itemV[ix].entityP  = eP;
+    itemV[ix].distance = ((distP != NULL) && (distP->type == CorFloat)) ? distP->value.f : 1e300;
+    itemV[ix].ix       = ix;
+  }
+
+  qsort(itemV, n, sizeof(NearAnyItem), nearAnyCompare);
+
+  arrayP->value.head = NULL;
+  arrayP->value.tail = NULL;
+
+  int end = ((limit > 0) && (offset + limit < n)) ? offset + limit : n;
+  for (ix = offset; ix < end; ix++)
+  {
+    itemV[ix].entityP->next = NULL;
+    corTreeChildAdd(arrayP, itemV[ix].entityP);
+  }
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // bsonAppendQTermOne - build BSON filter for a single Q term
 //
 static void bsonAppendQTermOne(bson_t* docP, LdQTerm* term)
@@ -905,8 +971,10 @@ static void bsonAppendQTermOne(bson_t* docP, LdQTerm* term)
   }
 
   char path[1024];
-  int  pos = snprintf(path, sizeof(path), "%s", mongocEscapeDotsInKey(term->attr));
-  if (term->subPathN > 0)
+  int  pos      = snprintf(path, sizeof(path), "%s", mongocEscapeDotsInKey(term->attr));
+  bool atNone   = (term->subPathN > 0) || (term->defaultInstance == true);   // the path is in the default instance already
+                                                                           // (NGSIv2, defaultInstance: it is the attribute)
+  if (atNone)
   {
     pos += snprintf(path + pos, sizeof(path) - pos, ".@none");
     for (int i = 0; i < term->subPathN; i++)
@@ -937,15 +1005,15 @@ static void bsonAppendQTermOne(bson_t* docP, LdQTerm* term)
     char attrPath[1024];
     snprintf(attrPath, sizeof(attrPath), "%s", mongocEscapeDotsInKey(term->attr));
 
-    if (bsonAppendMultiInstanceTerm(docP, attrPath, term) == true)
+    if ((term->defaultInstance == false) && (bsonAppendMultiInstanceTerm(docP, attrPath, term) == true))
       return;
   }
 
   char instPath[1024 + 8];                           // path + ".@none": the instance object - its "type" says LanguageProperty or not
-  snprintf(instPath, sizeof(instPath), "%s%s", path, (term->subPathN > 0) ? "" : ".@none");
+  snprintf(instPath, sizeof(instPath), "%s%s", path, atNone ? "" : ".@none");
 
   if (term->memberLeaf == false)                     // valueType, objectType, unitCode: the member is the value
-    pos += snprintf(path + pos, sizeof(path) - pos, "%s.value", (term->subPathN > 0) ? "" : ".@none");
+    pos += snprintf(path + pos, sizeof(path) - pos, "%s.value", atNone ? "" : ".@none");
 
   //
   // § 7.2.3.4 item 5 — "[*]" (no natural language specified): match ANY key of
@@ -2243,10 +2311,19 @@ int mongocEntityQuery(Tenant* tenantP, DbQueryFilter* filterP, CorNode** arrayPP
   bool unpaged   = (filterP != NULL && filterP->unpaged);
   bool countOnly = (filterP != NULL && filterP->limit == 0 && filterP->count && !unpaged);
 
-  if (filterP != NULL && filterP->limit > 0 && !unpaged)
+  //
+  // georel=near over every GeoProperty (geoproperty=*): no $geoNear (it takes one field), an $or - so no order by
+  // distance from MongoDB. As the other stores (dbEntityQuery.c), the entities come nearest first: every match is
+  // read, each one's distance taken here (its nearest GeoProperty's - geoMatch), sorted, and paged here. Not under a
+  // distance order (§ 7.6.2: distGeoproperty), which orders by its own reference.
+  //
+  bool nearAny   = (filterP != NULL) && (filterP->geoRel != NULL) && (filterP->geoRel->rel == LdGeoNear) &&
+                   (ldGeopropertyAny(filterP->geoproperty) == true) && (filterP->distGeoproperty == NULL) && (countOnly == false);
+
+  if (filterP != NULL && filterP->limit > 0 && !unpaged && !nearAny)
     BSON_APPEND_INT64(&opts, "limit", filterP->limit);
 
-  if (filterP != NULL && filterP->offset > 0 && !unpaged)
+  if (filterP != NULL && filterP->offset > 0 && !unpaged && !nearAny)
     BSON_APPEND_INT64(&opts, "skip", filterP->offset);
 
   //
@@ -2700,6 +2777,14 @@ int mongocEntityQuery(Tenant* tenantP, DbQueryFilter* filterP, CorNode** arrayPP
 
     CorNode* entityP = mongocEntityBsonToTree(&corRest.kalloc, doc);
 
+    if (nearAny)
+    {
+      double distance;
+
+      if (geoMatch(entityP, filterP, &distance) == true)
+        corTreeChildAdd(entityP, corTreeFloat(corRest.kallocP, "geoDistance", distance));
+    }
+
     if (distInPlugin)
     {
       //
@@ -2751,6 +2836,9 @@ int mongocEntityQuery(Tenant* tenantP, DbQueryFilter* filterP, CorNode** arrayPP
   }
   else
   {
+    if (nearAny && !idsOnly)
+      nearAnyOrder(arrayP, unpaged ? 0 : filterP->offset, unpaged ? 0 : filterP->limit);
+
     *arrayPP = arrayP;
   }
 
