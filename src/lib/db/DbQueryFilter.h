@@ -163,6 +163,15 @@ typedef struct DbQueryFilter
   //
   LdEntitySelector* selectorV;
   int               selectorCount;
+
+  //
+  // noAttrTimes - the reader shows no createdAt / modifiedAt below the entity: a store that keeps them in a form of
+  // its own (corDB: an attribute's times inherited from its entity, left out) need not put them back. A plugin that
+  // does not know the field returns them, which is still correct - the render strips them.
+  //
+  // LAST in the struct, as the fields before it.
+  //
+  bool              noAttrTimes;
 } DbQueryFilter;
 
 
@@ -183,6 +192,10 @@ typedef struct DbQueryFilter
 // -----------------------------------------------------------------------------
 // DB_QUERY_FILTER_SEEK - this header has DbQueryFilter.seekCreatedAt, seekId and seekBefore
 #define DB_QUERY_FILTER_SEEK
+
+// -----------------------------------------------------------------------------
+// DB_QUERY_FILTER_NO_ATTR_TIMES - this header has DbQueryFilter.noAttrTimes
+#define DB_QUERY_FILTER_NO_ATTR_TIMES
 
 // -----------------------------------------------------------------------------
 // DB_QUERY_FILTER_DIST_GEOMETRY - this header has DbQueryFilter.distGeometry
