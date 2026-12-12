@@ -905,8 +905,10 @@ static void bsonAppendQTermOne(bson_t* docP, LdQTerm* term)
   }
 
   char path[1024];
-  int  pos = snprintf(path, sizeof(path), "%s", mongocEscapeDotsInKey(term->attr));
-  if (term->subPathN > 0)
+  int  pos      = snprintf(path, sizeof(path), "%s", mongocEscapeDotsInKey(term->attr));
+  bool atNone   = (term->subPathN > 0) || (term->defaultInstance == true);   // the path is in the default instance already
+                                                                           // (NGSIv2, defaultInstance: it is the attribute)
+  if (atNone)
   {
     pos += snprintf(path + pos, sizeof(path) - pos, ".@none");
     for (int i = 0; i < term->subPathN; i++)
@@ -937,15 +939,15 @@ static void bsonAppendQTermOne(bson_t* docP, LdQTerm* term)
     char attrPath[1024];
     snprintf(attrPath, sizeof(attrPath), "%s", mongocEscapeDotsInKey(term->attr));
 
-    if (bsonAppendMultiInstanceTerm(docP, attrPath, term) == true)
+    if ((term->defaultInstance == false) && (bsonAppendMultiInstanceTerm(docP, attrPath, term) == true))
       return;
   }
 
   char instPath[1024 + 8];                           // path + ".@none": the instance object - its "type" says LanguageProperty or not
-  snprintf(instPath, sizeof(instPath), "%s%s", path, (term->subPathN > 0) ? "" : ".@none");
+  snprintf(instPath, sizeof(instPath), "%s%s", path, atNone ? "" : ".@none");
 
   if (term->memberLeaf == false)                     // valueType, objectType, unitCode: the member is the value
-    pos += snprintf(path + pos, sizeof(path) - pos, "%s.value", (term->subPathN > 0) ? "" : ".@none");
+    pos += snprintf(path + pos, sizeof(path) - pos, "%s.value", atNone ? "" : ".@none");
 
   //
   // § 7.2.3.4 item 5 — "[*]" (no natural language specified): match ANY key of
