@@ -73,7 +73,7 @@ other section keeps the date it was measured on and says it. Nothing here is a v
 figure carried over from an earlier version. The summary table is in the
 [README](https://github.com/SEAMWARE/coraine#footprint-and-speed); this is the working underneath it.
 What was tried and dropped, the regressions and how they were found, and the numbers these replaced:
-[history](history/performance.md).
+[history](performance.md).
 
 ### Start-up before (2026-12-04/05)
 
@@ -176,7 +176,7 @@ worker; on the built-in server it is a coroutine - above.)
 
 Every `perfRun.sh` scenario on all four builds, one core, medians of three runs, requests/s. The last
 two columns compare with the tables these replaced (2026-11-19, `main` `ae9645b4`, MongoDB 8.2 - in the
-[history](history/performance.md)):
+[history](performance.md)):
 
 | One core | libmicrohttpd, `corDB` | `corHttp`, `corDB` | libmicrohttpd, `mongoc` | `corHttp`, `mongoc` | libmicrohttpd, `corDB`: vs 11-19 | libmicrohttpd, `mongoc`: vs 11-19 (MongoDB 8.2) |
 |---|---:|---:|---:|---:|---:|---:|
