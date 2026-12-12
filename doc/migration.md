@@ -416,7 +416,8 @@ names no migrated entity is kept when it is a URI and refused otherwise.
 | an attribute of type `Relationship` whose value names entities of the migration or URIs | Relationship (an array of them: ListRelationship); naming none, a Property with `valueType` `Relationship` |
 | a value null, holding an empty array anywhere, or an array of one | JsonProperty, `json` the value as it is (an NGSI-LD Property's array of one is its element) |
 | metadata | Sub-Attributes, converted the same way; `TimeInstant` stays a Sub-Attribute of that name |
-| metadata `unitCode` (a string) | `unitCode` |
+| metadata `unitCode`: a string, on an attribute that becomes a Property | `unitCode` |
+| metadata `unitCode`: on any other attribute (NGSI-LD gives only a Property and a ListProperty a `unitCode`), or a value no string | the Sub-Attribute `https://uri.fiware.org/ns/v2#unitCode` (the NGSIv2 API plugin shows it as the metadata `unitCode`) |
 | `creDate`, `modDate` (entity, attribute) | `createdAt`, `modifiedAt` (a Sub-Attribute gets its attribute's) |
 | `expDate` (transient entities) | `expiresAt` |
 | one database per service: `<db>`, `<db>-<service>` | tenants |

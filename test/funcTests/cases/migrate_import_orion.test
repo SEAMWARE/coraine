@@ -246,6 +246,12 @@ Content-Length: REGEX(\d+)
     },
     "https://example.org/comment": {
       "createdAt": "2024-01-02T03:04:05.123Z",
+      "https://uri.fiware.org/ns/v2#unitCode": {
+        "createdAt": "2024-01-02T03:04:05.123Z",
+        "modifiedAt": "2024-01-02T03:04:05.123Z",
+        "type": "Property",
+        "value": "MTR"
+      },
       "json": null,
       "modifiedAt": "2024-01-02T03:04:05.123Z",
       "type": "JsonProperty",

@@ -376,11 +376,15 @@ class Exporter:
         target = one(value)
         return None if target is None else {'type': 'Relationship', 'object': target}
 
-    def metadata(self, mdName, md):
+    # NGSIv2's unitCode where NGSI-LD gives the attribute none (only a Property or a ListProperty has the unitCode
+    # member, a string): the sub-attribute V2_UNIT_CODE, which the NGSIv2 API plugin shows as the metadata unitCode
+    def metadata(self, mdName, md, ldType):
         v2Type = md.get('type')
         value  = md.get('value')
-        if mdName == 'unitCode' and isinstance(value, str):
-            return ('unitCode', value)
+        if mdName == 'unitCode':
+            if isinstance(value, str) and ldType in ('Property', 'ListProperty'):
+                return ('unitCode', value)
+            return (V2_UNIT_CODE, self.withValueType(self.valueOf(v2Type, value, False), v2Type, 'metadata type'))
         long = self.name('metadata name', mdName)
         ld   = self.withValueType(self.valueOf(v2Type, value, v2Type in GEO_TYPES), v2Type, 'metadata type')
         return (long, ld)
@@ -416,7 +420,7 @@ class Exporter:
                 continue
             if not isinstance(md, dict):
                 continue
-            k, v = self.metadata(mdName, md)
+            k, v = self.metadata(mdName, md, ld.get('type'))
             if k is not None:
                 ld[k] = v
 
@@ -538,6 +542,9 @@ def flag(doc, key):
     # Orion stores its booleans as booleans, older versions as strings
     return str(doc.get(key, False)).lower() == 'true'
 
+
+# NGSIv2's metadata unitCode on an attribute NGSI-LD gives no unitCode member (corNgsiV2's v2UnitCodeToLd)
+V2_UNIT_CODE = 'https://uri.fiware.org/ns/v2#unitCode'
 
 # the names of an NGSIv2 notification.metadata kept as they are: every metadata, the builtin ones, unitCode (NGSI-LD's)
 MD_AS_IS = ('*', 'dateCreated', 'dateModified', 'previousValue', 'actionType', 'unitCode')

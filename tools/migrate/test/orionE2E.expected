@@ -166,6 +166,12 @@
       "type": "JsonProperty",
       "json": null,
       "valueType": "Text",
+      "https://uri.fiware.org/ns/v2#unitCode": {
+        "type": "Property",
+        "value": "MTR",
+        "createdAt": "2024-01-02T03:04:05.123Z",
+        "modifiedAt": "2024-01-02T03:04:05.123Z"
+      },
       "createdAt": "2024-01-02T03:04:05.123Z",
       "modifiedAt": "2024-01-02T03:04:05.123Z"
     },
@@ -377,7 +383,12 @@
     "comment": {
       "type": "Text",
       "value": null,
-      "metadata": {}
+      "metadata": {
+        "unitCode": {
+          "type": "Text",
+          "value": "MTR"
+        }
+      }
     },
     "location": {
       "type": "geo:point",
