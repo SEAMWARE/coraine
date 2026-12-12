@@ -43,7 +43,7 @@ d.entities.insertMany([
     tags:        attr('StructuredValue', [ 'a', [] ]),
     lastClean:   attr('DateTime', 1704067200),
     pressure:    attr('Float', 1013),
-    comment:     attr('Text', null),
+    comment:     attr('Text', null, { unitCode: { type: 'Text', value: 'MTR' } }),
     location:    attr('geo:point', '40.418889, -3.691944'),
     area:        attr('geo:box', [ '40.0, -4.0', '41.0, -3.0' ]),
     refBuilding: attr('Relationship', 'B1')
