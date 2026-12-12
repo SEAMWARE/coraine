@@ -65,6 +65,7 @@
 #include "corNgsild/ldRegCache.h"                  // ldRegCacheProbePending
 #include "corNgsild/ldNotifyStatsHook.h"           // ldNotifyStatsHookSet
 #include "corNgsild/ldLinkedEntitiesHook.h"        // ldLinkedEntitiesHookSet
+#include "corNgsild/ldNotifyEntityRead.h"          // ldNotifyEntityReadSet
 #include "linkedEntities/ldLinkedEntities.h"      // ldLinkedEntitiesNotifApiArray
 #include "corNgsild/LdPernotCache.h"               // LdPernotCache, LdPernotItem
 #include "corNgsild/LdTypeExpr.h"                   // ldTypeExprParse
@@ -1347,9 +1348,10 @@ static void brokerPernotCaches(LdPernotCacheVisitFn visit, void* arg)
 
 // -----------------------------------------------------------------------------
 //
-// throttleRetrieveCallback - § 5.2.x throttling flush: re-query one entity's
-// latest LOCAL state by id. Injected into ldThrottleFlushStart so the lib's
-// coalesce-to-latest flush can materialize the current state at flush time.
+// entityReadLocal - one entity's latest LOCAL state by id, from a tenant (storage shape; NULL if there is none), for
+// the notifier: the § 5.2.x throttling flush (ldThrottleFlushStart: the coalesce-to-latest flush materializes the
+// current state at flush time) and an entity read while a notification is built (ldNotifyEntityReadSet: NGSIv2's
+// contextReferences).
 //
 // LOCAL view only: whether a notification must ASSEMBLE a distributed/split
 // entity is the open spec-doubt #105 — until that resolves, the flush sends the
@@ -1358,7 +1360,7 @@ static void brokerPernotCaches(LdPernotCacheVisitFn visit, void* arg)
 // requirement itself is unsettled). From the SUBSCRIPTION's tenant - it was tenant0's,
 // whatever the subscription's.
 //
-static CorNode* throttleRetrieveCallback(void* tenantP, const char* entityId, void* allocP)
+static CorNode* entityReadLocal(void* tenantP, const char* entityId, void* allocP)
 {
   (void) allocP;
   if (db.entityRetrieve == NULL)
@@ -2342,6 +2344,7 @@ int main(int argC, char* argV[])
   ldNotifyStatsHookSet(brokerNotifyStatsHook);
 #endif
   ldLinkedEntitiesHookSet(brokerLinkedEntitiesHook);
+  ldNotifyEntityReadSet(entityReadLocal);
   ldSubStatusHook = subStatusStore;
   corRestSetServiceInitHook(ldUrlWildcardOptionsInit);
   corRestSetPreServiceHook(brokerPreServiceHook);
@@ -2506,7 +2509,7 @@ int main(int argC, char* argV[])
 
   // § 5.2.x throttling — register the coalesce-to-latest flush (sole sender for
   // throttled subs; the synchronous path only buffers into the dirty set).
-  ldThrottleFlushStart(brokerTenantCaches, throttleRetrieveCallback);   // every tenant, not only tenant0
+  ldThrottleFlushStart(brokerTenantCaches, entityReadLocal);   // every tenant, not only tenant0
 
   // § 5.11.7 — register the CSR-Sub periodic ticker. Skips items with
   // timeInterval == 0 (change-driven) by design.
