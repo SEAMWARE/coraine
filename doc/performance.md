@@ -1320,6 +1320,23 @@ subscription on any broker recorded a failed notification.
   A write that notifies nobody costs the same with and without the sender. One sender thread sends ~80 000
   notifications a second - fewer than the five threads that serve the writes send without it; five send 206 000-262 000.
   coraine-mongo at 10 subscriptions is held by its MongoDB writes (7 100 a second with 1 or 5 threads).
+
+  A slow receiver: each of the four answers after 10 ms (`PERF_RECEIVER_DELAY=10`, `PERF_RECEIVER_THREADS=256`), the
+  same image and cases, `--notifyThreads` 0 against 5, ABBA, the median of six 10 s points (2026-12-13):
+
+  | | target | 0: req/s | p50 | notif/s | 5: req/s | p50 | notif/s |
+  |---|---|---:|---:|---:|---:|---:|---:|
+  | PATCH, 10 subscriptions | coraine-mongo | 98 | 106 ms | 978 | 390 | 51 ms | 981 |
+  | PATCH, 10 subscriptions | coraine-corDB | 49 | 309 ms | 487 | 322 | 57 ms | 977 |
+  | PATCH, 100 subscriptions | coraine-mongo | 12.5 | 1.02 s | 1 226 | 136 | 115 ms | 9 900 |
+  | PATCH, 100 subscriptions | coraine-corDB | 5.0 | 1.03 s | 486 | 140 | 122 ms | 9 905 |
+
+  Without the sender a notification holds the thread that served the write for the receiver's 10 ms: corDB's five
+  threads send 487 a second, coraine-mongo's 32 (`--connectionPoolSize`) ~1 000-1 200. With it a subscription sends one
+  notification per round trip of its receiver - its order kept - so 100 a second each: 980 for 10 subscriptions, 9 900
+  for 100. The writes in a 10 s point are more than those notifications carry: the sender holds the rest
+  (`--notifyQueue`, 10 000 a thread); once it is full a write waits for room, and the writes go at the pace of the
+  notifications - here 100 a second, each notifying every subscription.
 - **The memory** at the end of the run (`docker stats`): Orion 23 MiB, coraine-mongo 48 MiB, coraine-corDB 3.0 GiB
   (corDB: the 1 000 Rooms and the ~5.4 million `create` made), MongoDB 1.9 GiB.
 
