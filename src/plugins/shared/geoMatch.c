@@ -36,14 +36,14 @@
 //
 // Built without geo-queries (COR_FEATURE_GEOQ=OFF): no GEOS. The broker refuses every request that asks
 // for a geo-query (geoNotInThisBuild.h), so nothing here is asked to match; a subscription made with a geoQ
-// by a full build, then read by this one, matches nothing. geoEntityValidate accepts every geometry: the
+// by a full build, then read by this one, matches nothing. geoEntityValidateAttrs accepts every geometry: the
 // check that a degenerate or self-intersecting polygon is refused - as a 2dsphere index refuses it - needs
 // GEOS. CMake and corDB's makefile link without libgeos_c.
 //
 void geoMatchInit(void)  {}
 void geoMatchClose(void) {}
 
-bool geoEntityValidate(CorNode* entityP)                                                         { (void) entityP; return true; }
+bool geoEntityValidateAttrs(CorNode* entityP, const char** nameV, int nameN)                    { (void) entityP; (void) nameV; (void) nameN; return true; }
 bool geoMatch(CorNode* entityP, DbQueryFilter* filterP, double* distanceP)                       { (void) entityP; (void) filterP; (void) distanceP; return false; }
 bool geoDistanceOrder(CorNode* entityP, DbQueryFilter* filterP, double* distanceP)               { (void) entityP; (void) filterP; *distanceP = -1; return false; }
 bool csrGeoMatchOverlap(CorNode* csrGeoP, LdGeoRel* geoRel, const char* geometry, const char* coordinates) { (void) csrGeoP; (void) geoRel; (void) geometry; (void) coordinates; return false; }
@@ -477,7 +477,7 @@ static GEOSGeometry* entityGeoToGeos(GEOSContextHandle_t geosCtx, CorNode* geojs
 // accept geometry that cannot be indexed. entityP is in DB-model form
 // (attr -> dataset instance -> { type: GeoProperty, value: GeoJSON }).
 //
-static bool geoEntityValidateWith(GeosCtx* ctxP, CorNode* entityP)
+static bool geoEntityValidateWith(GeosCtx* ctxP, CorNode* entityP, const char** nameV, int nameN)
 {
   GEOSContextHandle_t geosCtx = ctxP->handle;
 
@@ -488,6 +488,17 @@ static bool geoEntityValidateWith(GeosCtx* ctxP, CorNode* entityP)
   {
     if (attrP->type != CorObject)
       continue;
+
+    if (nameN >= 0)                                    // only the attributes named
+    {
+      int ix = 0;
+
+      while ((ix < nameN) && ((attrP->name == NULL) || (strcmp(nameV[ix], attrP->name) != 0)))
+        ++ix;
+
+      if (ix == nameN)
+        continue;
+    }
 
     for (CorNode* instP = attrP->value.head; instP != NULL; instP = instP->next)
     {
@@ -953,16 +964,16 @@ static bool csrGeoMatchExactWith(GeosCtx* ctxP, CorNode* csrGeoP, LdGeoRel* geoR
 
 // -----------------------------------------------------------------------------
 //
-// geoEntityValidate - on a context of its own for the length of the call
+// geoEntityValidateAttrs - on a context of its own for the length of the call
 //
-bool geoEntityValidate(CorNode* entityP)
+bool geoEntityValidateAttrs(CorNode* entityP, const char** nameV, int nameN)
 {
   GeosCtx* ctxP = geosCtxTake();
 
   if (ctxP == NULL)
     return true;
 
-  bool r = geoEntityValidateWith(ctxP, entityP);
+  bool r = geoEntityValidateWith(ctxP, entityP, nameV, nameN);
 
   geosCtxGive(ctxP);
   return r;

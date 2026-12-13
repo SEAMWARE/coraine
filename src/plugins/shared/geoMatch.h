@@ -35,11 +35,15 @@ extern bool geoDistanceOrder(CorNode* entityP, DbQueryFilter* filterP, double* d
 
 // -----------------------------------------------------------------------------
 //
-// geoEntityValidate - true if every GeoProperty value in the (DB-model) entity
-// is a valid GEOS geometry; false for a degenerate / self-intersecting polygon.
-// Lets an in-memory store reject geometry a 2dsphere index would refuse.
+// geoEntityValidateAttrs - true if every GeoProperty value of the attributes named in nameV (nameN of them;
+// nameN -1: every attribute) of the (DB-model) entity is a valid GEOS geometry; false for a degenerate /
+// self-intersecting polygon. Lets an in-memory store reject geometry a 2dsphere index would refuse. A write
+// validates the attributes it changed: the others are as valid as they were when they were written.
 //
-extern bool geoEntityValidate(CorNode* entityP);
+extern bool geoEntityValidateAttrs(CorNode* entityP, const char** nameV, int nameN);
+
+// geoEntityValidate - every GeoProperty of the entity (a new entity)
+#define geoEntityValidate(entityP) geoEntityValidateAttrs(entityP, NULL, -1)
 
 // -----------------------------------------------------------------------------
 //
