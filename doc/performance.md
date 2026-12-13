@@ -1285,10 +1285,11 @@ subscription on any broker recorded a failed notification.
 - **100 subscriptions**: 100 notifications an update. coraine-mongo sends 133 000 a second (1 323 updates), corDB
   106 000 (1 060); Orion 17 400 (173) by default, 41 200 (411) with the pool. Orion's default received 100.9-101.0 %
   here, and 91.6-92.6 % in two of three repeats in each of the two runs before this one, with no failure recorded.
-- **coraine-corDB is below coraine-mongo at 100 subscriptions: its worker pool.** A notification is sent after the
-  response, on one of the broker's workers, which waits for the receiver's answer. With MongoDB the pool has 32
-  workers; with corDB one per CPU the broker may run on (`--connectionPoolSize` 0 - a store that never waits needs no
-  more for its requests), 5 here: at most 5 notifications on their way, against coraine-mongo's 16. The broker then
+- **coraine-corDB is below coraine-mongo at 100 subscriptions: its thread pool.** A notification is sent after the
+  response by the thread that served the request - with libmicrohttpd one of its I/O threads - which waits for the
+  receiver's answer, one notification after the other. With MongoDB there are 32 such threads; with corDB one per
+  CPU the broker may run on (`--connectionPoolSize` 0 - a store that never waits needs no more for its requests), 5
+  here: at most 5 notifications on their way, against coraine-mongo's 16. The broker then
   uses 1.4-1.7 of its five cores. More workers send more notifications, and cost a write that notifies nobody:
   coraine-corDB, `--connectionPoolSize` 5 (the default on these five cores) against 32, ABBA, 16 connections, the
   median of four 10 s points (2026-12-13):

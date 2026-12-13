@@ -686,10 +686,12 @@ run on (its CPU affinity and cgroup quota, not the host's count): more workers t
 turns on them. The same in a `COR_OPTIMIZE=size` build ([COR_OPTIMIZE](building-details.md#cor_optimize)).
 `/admin/config` shows the number in force.
 
-A notification is sent after the response, on a worker, which waits for the receiver's answer: with a store
-that never waits, the CPU count is also the number of notifications on their way at once, and while the
-workers wait for receivers the requests behind them wait too - the writes that notify, and every other
-request. A slow receiver holds a worker for as long as it takes to answer. Measured with corDB on five cores,
+A notification is sent after the response, by the thread that served the request - with libmicrohttpd one
+of its I/O threads, with the built-in server a worker or a coroutine - and the thread waits for the receiver's
+answer, one notification after the other: with a store that never waits, the CPU count is also the number of
+notifications on their way at once, and while a thread waits for a receiver the requests behind it wait too -
+with libmicrohttpd every connection that I/O thread serves. A slow receiver holds the thread for as long as
+it takes to answer. Measured with corDB on five cores,
 16 connections, receivers that answer at once (2026-12-13, [the numbers](performance.md#subscriptions)): 32
 workers against the default 5 run 40-42 % more writes a second that notify 10 and 100 subscriptions (13 132
 against 9 250, 1 514 against 1 083), and 31 % fewer writes a second that notify nobody (114 334 against
