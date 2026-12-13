@@ -92,9 +92,12 @@ echo
 /tmp/corTest-migrate-orion/orion-stream.ndjson:8: subscription: 'urn:ngsi-ld:Subscription:65a1b2c3d4e5f6a7b8c9d0e4': 'notification.format' x-ngsiv2-simplifiedKeyValues needs the NGSIv2 API plugin (--apiPlugins ngsiv2)
 /tmp/corTest-migrate-orion/orion-stream.ndjson:9: subscription: 'urn:ngsi-ld:Subscription:65a1b2c3d4e5f6a7b8c9d0e5': 'notification.format' x-ngsiv2-keyValues needs the NGSIv2 API plugin (--apiPlugins ngsiv2)
 /tmp/corTest-migrate-orion/orion-stream.ndjson:10: subscription: 'urn:ngsi-ld:Subscription:65a1b2c3d4e5f6a7b8c9d0e6': 'notification.format' x-ngsiv2-normalized needs the NGSIv2 API plugin (--apiPlugins ngsiv2)
+/tmp/corTest-migrate-orion/orion-stream.ndjson:11: subscription: 'urn:ngsi-ld:Subscription:65a1b2c3d4e5f6a7b8c9d0e7': 'x-ngsiv2-jexlExpression' needs the NGSIv2 API plugin (--apiPlugins ngsiv2)
+/tmp/corTest-migrate-orion/orion-stream.ndjson:12: subscription: 'urn:ngsi-ld:Subscription:65a1b2c3d4e5f6a7b8c9d0e8': 'notification.format' x-ngsiv2-normalized needs the NGSIv2 API plugin (--apiPlugins ngsiv2)
+/tmp/corTest-migrate-orion/orion-stream.ndjson:13: subscription: 'urn:ngsi-ld:Subscription:65a1b2c3d4e5f6a7b8c9d0e9': 'notification.format' x-ngsiv2-normalized needs the NGSIv2 API plugin (--apiPlugins ngsiv2)
 import of /tmp/corTest-migrate-orion/orion-stream.ndjson:
   entities                        5 imported,      0 refused
-  subscriptions                   0 imported,      6 refused
+  subscriptions                   0 imported,      9 refused
   registrations                   0 imported,      0 refused
   temporal entity events          0 imported,      0 refused
   temporal instances              0 imported,      0 refused

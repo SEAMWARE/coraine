@@ -678,10 +678,124 @@
       "temperature"
     ],
     "x-ngsiv2-notifyOn": "change"
+  },
+  {
+    "entities": [
+      {
+        "id": "urn:ngsi-ld:Room:Room1",
+        "type": "Room"
+      }
+    ],
+    "id": "urn:ngsi-ld:Subscription:65a1b2c3d4e5f6a7b8c9d0e7",
+    "jsonldContext": "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld",
+    "notification": {
+      "attributes": [
+        "temperature"
+      ],
+      "endpoint": {
+        "uri": "http://localhost:19833/jexl"
+      },
+      "format": "x-ngsiv2-normalized"
+    },
+    "notificationTrigger": [
+      "entityCreated",
+      "entityUpdated"
+    ],
+    "q": "!scope",
+    "status": "active",
+    "type": "Subscription",
+    "watchedAttributes": [
+      "temperature"
+    ],
+    "x-ngsiv2-jexlExpression": "temperature > 45",
+    "x-ngsiv2-notifyOn": "change"
+  },
+  {
+    "entities": [
+      {
+        "id": "urn:ngsi-ld:Room:Room1",
+        "type": "Room"
+      }
+    ],
+    "id": "urn:ngsi-ld:Subscription:65a1b2c3d4e5f6a7b8c9d0e8",
+    "jsonldContext": "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld",
+    "notification": {
+      "endpoint": {
+        "uri": "http://localhost:19833/double",
+        "x-ngsiv2-httpCustom": {
+          "payload": "T=${temperature * 2}"
+        }
+      },
+      "format": "x-ngsiv2-normalized"
+    },
+    "notificationTrigger": [
+      "entityCreated",
+      "entityUpdated"
+    ],
+    "q": "!scope",
+    "status": "active",
+    "type": "Subscription",
+    "watchedAttributes": [
+      "temperature"
+    ],
+    "x-ngsiv2-notifyOn": "change"
+  },
+  {
+    "entities": [
+      {
+        "id": "urn:ngsi-ld:Room:Room1",
+        "type": "Room"
+      }
+    ],
+    "id": "urn:ngsi-ld:Subscription:65a1b2c3d4e5f6a7b8c9d0e9",
+    "jsonldContext": "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld",
+    "notification": {
+      "endpoint": {
+        "notifierInfo": [
+          {
+            "key": "MQTT-QoS",
+            "value": "0"
+          },
+          {
+            "key": "MQTT-Version",
+            "value": "mqtt3.1.1"
+          },
+          {
+            "key": "MQTT-Retain",
+            "value": "true"
+          }
+        ],
+        "uri": "mqtt://localhost:11892//rooms/",
+        "x-ngsiv2-mqttCustom": {
+          "contextReferences": [
+            {
+              "id": "urn:ngsi-ld:Building:B1",
+              "type": "Building"
+            }
+          ],
+          "payload": "${temperature} in a building of ${contextReferences[0].floors} floors",
+          "topic": "/rooms/${id}/building"
+        }
+      },
+      "format": "x-ngsiv2-normalized"
+    },
+    "notificationTrigger": [
+      "entityCreated",
+      "entityUpdated"
+    ],
+    "q": "!scope",
+    "status": "active",
+    "type": "Subscription",
+    "watchedAttributes": [
+      "temperature"
+    ],
+    "x-ngsiv2-notifyOn": "change"
   }
 ]
 == PATCH Room1's temperature to 45 - the notifications, sorted
+{"body": "45 in a building of 3 floors", "headers": {}, "method": "MQTT", "path": "/rooms/urn:ngsi-ld:Room:Room1/building"}
 {"body": "T=45", "headers": {"Content-Type": "text/plain", "Fiware-ServicePath": "/", "Ngsiv2-AttrsFormat": "custom", "X-Auth": "k"}, "method": "PUT", "path": "/x/urn:ngsi-ld:Room:Room1?a=urn%3Angsi-ld%3ARoom%3ARoom1"}
+{"body": "T=90", "headers": {"Content-Type": "text/plain", "Fiware-ServicePath": "/", "Ngsiv2-AttrsFormat": "custom"}, "method": "POST", "path": "/double"}
 {"body": {"data": [{"area": {"metadata": {}, "type": "geo:box", "value": ["40, -4", "41, -3"]}, "comment": {"metadata": {}, "type": "Text", "value": null}, "id": "urn:ngsi-ld:Room:Room1", "lastClean": {"metadata": {}, "type": "DateTime", "value": "2024-01-01T00:00:00Z"}, "layout": {"metadata": {}, "type": "StructuredValue", "value": {"walls": 4, "windows": ["N", "S"]}}, "location": {"metadata": {}, "type": "geo:point", "value": "40.418889, -3.691944"}, "name": {"metadata": {}, "type": "Text", "value": "Kitchen"}, "occupied": {"metadata": {}, "type": "Boolean", "value": false}, "pressure": {"metadata": {}, "type": "Float", "value": 1013}, "refBuilding": {"metadata": {}, "type": "Relationship", "value": "urn:ngsi-ld:Building:B1"}, "tags": {"metadata": {}, "type": "StructuredValue", "value": ["a", []]}, "temperature": {"metadata": {"actionType": {"type": "Text", "value": "update"}, "previousValue": {"type": "Number", "value": 23.5}}, "type": "Number", "value": 45}, "type": "Room"}], "subscriptionId": "65a1b2c3d4e5f6a7b8c9d0e1"}, "headers": {"Content-Type": "application/json", "Fiware-ServicePath": "/", "Ngsiv2-AttrsFormat": "normalized"}, "method": "POST", "path": "/notify"}
 {"body": {"data": [{"comment": null, "id": "urn:ngsi-ld:Room:Room1", "lastClean": "2024-01-01T00:00:00Z", "name": "Kitchen", "occupied": false, "pressure": 1013, "temperature": 45, "type": "Room"}], "subscriptionId": "65a1b2c3d4e5f6a7b8c9d0e5"}, "headers": {"Content-Type": "application/json", "Fiware-ServicePath": "/", "Ngsiv2-AttrsFormat": "keyValues"}, "method": "POST", "path": "/except"}
 {"body": {"data": [{"id": "urn:ngsi-ld:Room:Room1", "temperature": {"metadata": {}, "type": "Number", "value": 45}, "type": "Room"}], "subscriptionId": "65a1b2c3d4e5f6a7b8c9d0e6"}, "headers": {}, "method": "MQTT", "path": "/rooms/temp"}
@@ -689,7 +803,10 @@
 == GET the oneshot subscription - paused (isActive, status, oneshot)
 {"isActive": false, "oneshot": true, "status": "paused"}
 == PATCH Room1's temperature to 46 - the notifications, sorted: not the oneshot one
+{"body": "46 in a building of 3 floors", "headers": {}, "method": "MQTT", "path": "/rooms/urn:ngsi-ld:Room:Room1/building"}
 {"body": "T=46", "headers": {"Content-Type": "text/plain", "Fiware-ServicePath": "/", "Ngsiv2-AttrsFormat": "custom", "X-Auth": "k"}, "method": "PUT", "path": "/x/urn:ngsi-ld:Room:Room1?a=urn%3Angsi-ld%3ARoom%3ARoom1"}
+{"body": "T=92", "headers": {"Content-Type": "text/plain", "Fiware-ServicePath": "/", "Ngsiv2-AttrsFormat": "custom"}, "method": "POST", "path": "/double"}
 {"body": {"data": [{"area": {"metadata": {}, "type": "geo:box", "value": ["40, -4", "41, -3"]}, "comment": {"metadata": {}, "type": "Text", "value": null}, "id": "urn:ngsi-ld:Room:Room1", "lastClean": {"metadata": {}, "type": "DateTime", "value": "2024-01-01T00:00:00Z"}, "layout": {"metadata": {}, "type": "StructuredValue", "value": {"walls": 4, "windows": ["N", "S"]}}, "location": {"metadata": {}, "type": "geo:point", "value": "40.418889, -3.691944"}, "name": {"metadata": {}, "type": "Text", "value": "Kitchen"}, "occupied": {"metadata": {}, "type": "Boolean", "value": false}, "pressure": {"metadata": {}, "type": "Float", "value": 1013}, "refBuilding": {"metadata": {}, "type": "Relationship", "value": "urn:ngsi-ld:Building:B1"}, "tags": {"metadata": {}, "type": "StructuredValue", "value": ["a", []]}, "temperature": {"metadata": {"actionType": {"type": "Text", "value": "update"}, "previousValue": {"type": "Number", "value": 45}}, "type": "Number", "value": 46}, "type": "Room"}], "subscriptionId": "65a1b2c3d4e5f6a7b8c9d0e1"}, "headers": {"Content-Type": "application/json", "Fiware-ServicePath": "/", "Ngsiv2-AttrsFormat": "normalized"}, "method": "POST", "path": "/notify"}
 {"body": {"data": [{"id": "urn:ngsi-ld:Room:Room1", "temperature": {"metadata": {}, "type": "Number", "value": 46}, "type": "Room"}], "subscriptionId": "65a1b2c3d4e5f6a7b8c9d0e6"}, "headers": {}, "method": "MQTT", "path": "/rooms/temp"}
+{"body": {"data": [{"id": "urn:ngsi-ld:Room:Room1", "temperature": {"metadata": {}, "type": "Number", "value": 46}, "type": "Room"}], "subscriptionId": "65a1b2c3d4e5f6a7b8c9d0e7"}, "headers": {"Content-Type": "application/json", "Fiware-ServicePath": "/", "Ngsiv2-AttrsFormat": "normalized"}, "method": "POST", "path": "/jexl"}
 {"body": {"humidity": null, "id": "urn:ngsi-ld:Room:Room1", "temperature": 46, "type": "Room"}, "headers": {"Content-Type": "application/json", "Fiware-ServicePath": "/", "Ngsiv2-AttrsFormat": "simplifiedKeyValues"}, "method": "POST", "path": "/geo"}

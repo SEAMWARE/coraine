@@ -453,6 +453,7 @@ the MQTT ones need the MQTT bridge too (`--bridges mqtt`), on the importer and o
 | `expression.georel`, `geometry`, `coords` | `geoQ`, on any GeoProperty (`geoproperty` `*`), as the NGSIv2 API translates them (`box` a Polygon, `coveredBy` `within`) |
 | `altTypes` | `notificationTrigger` and `x-ngsiv2-notifyOn`: `entityCreate` `entityCreated`, `entityDelete` `entityDeleted`, `entityUpdate` `entityUpdated`, `entityChange` `entityUpdated` + `x-ngsiv2-notifyOn`; none: `entityCreated`, `entityUpdated` + `x-ngsiv2-notifyOn` |
 | `notifyOnMetadataChange` | `x-ngsiv2-notifyOn`: `false` `valueChange`, else `change` |
+| `jexlExpression` | `x-ngsiv2-jexlExpression`, as it is: an entity is notified only if it is `true` for it (the NGSIv2 API plugin evaluates it) |
 | `throttling` (> 0) | `throttling` |
 | `expiration` (not the "never" value) | `expiresAt` |
 | `status` `inactive` | `isActive` false |
@@ -466,8 +467,11 @@ the MQTT ones need the MQTT bridge too (`--bridges mqtt`), on the importer and o
 | `reference` | `notification.endpoint.uri` |
 | MQTT: `reference` (`mqtt[s]://host:port`), `topic`, `user`, `passwd` | `notification.endpoint.uri` `mqtt[s]://[user[:passwd]@]host:port/<topic>` - the topic as it is, a leading `/` kept (`/rooms/temp`: `mqtt://host:1883//rooms/temp`). Published as NGSIv2 publishes: the notification alone, no TS 104 243 envelope |
 | MQTT: `qos` | `notification.endpoint.notifierInfo` `MQTT-QoS`; and `MQTT-Version` `mqtt3.1.1`, the version Orion publishes with |
+| MQTT: `retain` | `notification.endpoint.notifierInfo` `MQTT-Retain` `true` |
+| MQTT, `custom` (`mqttCustom`): `topic`, `payload`, `json`, `ngsi` | `notification.endpoint.x-ngsiv2-mqttCustom`: the topic and the template, as they are; the endpoint's uri has the topic up to its first macro (`/rooms/${id}`: `mqtt://host:1883//rooms/`) |
 | `timeout` | `notification.endpoint.timeout`; custom: `x-ngsiv2-httpCustom.timeout` |
-| `custom`: `headers`, `qs`, `method`, `payload`, `json`, `ngsi` | `notification.endpoint.x-ngsiv2-httpCustom`, as they are (`ngsi`'s `md`: `metadata`); a `reference` with macros is its `url`, the endpoint's `uri` its scheme and host |
+| `custom`: `headers`, `qs`, `method`, `payload`, `json`, `ngsi` | `notification.endpoint.x-ngsiv2-httpCustom`, as they are (`ngsi`'s `md`: `metadata`), JEXL in the macros included; a `reference` with macros is its `url`, the endpoint's `uri` its scheme and host |
+| `contextReferences` (custom) | in the template (`x-ngsiv2-httpCustom`, `x-ngsiv2-mqttCustom`): an `id` with no macro the NGSI-LD id of the entity it names, by `--idRule` (one), a `type` with no macro renamed (`--rename`); one with macros as it is |
 | `count` | `notification.timesSent` |
 | `lastNotification`, `lastSuccess`, `lastFailure` | the same, as DateTimes |
 
@@ -477,10 +481,11 @@ counts from 0 after a restart too), `statusLastChange`.
 **Not migrated**, each said on stderr with its reason, and in the scan (`notMigrated`): a subscription that
 
 - notifies NGSIv1 (`format` `JSON`, `legacy` or none)
-- has a JEXL expression (`jexlExpression`), or JEXL in a custom template's macros (`${temperature * 2}`)
-- notifies over Kafka, or has `contextReferences`
-- notifies over MQTT with `retain` (the MQTT notifier has none), with a custom notification (`mqttCustom`), or with a
-  `user` or `passwd` that holds `:`, `@` or `/` (the endpoint URI carries them as they are)
+- has a `jexlExpression`, or a custom template's macro, naming an attribute or a metadata that `--rename` renames:
+  the JEXL is not rewritten (`${co2-level}`, `hum > 50` with `hum` renamed)
+- has a `contextReferences` id that names several migrated entities
+- notifies over Kafka
+- notifies over MQTT with a `user` or `passwd` that holds `:`, `@` or `/` (the endpoint URI carries them as they are)
 - names an entity type, attribute or metadata that has no NGSI-LD name and is not renamed, or no long name
 - has a `q` or `mq` NGSI-LD's q cannot say (a value with a double quote; a quoted, dotted attribute name), or a
   geo-query NGSI-LD's cannot
