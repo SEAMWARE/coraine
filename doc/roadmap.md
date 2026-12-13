@@ -262,6 +262,7 @@ typically within the subsequent release(s) generated in the next **9 months**:
     (mobile, the field); on a LAN or in a datacenter TCP with keep-alive serves as well. Today: a proxy in front.
     ([more](http-versions.md#http3))
 -   **Removing what nobody reads** - garbage collection of expired transient Entities, and of the entities a bridge's source no longer has; to be discussed in ETSI first. ([more](#19-removing-what-nobody-reads))
+-   **NGSI-LD `q` on MongoDB without the `$expr` for the common case** - the filter's `$expr` over every instance of the attribute (a value on a datasetId instance matches, clause 7) runs only on the entities marked `@datasetIds`, with the default instance's type checks as plain match conditions; NGSI-LD's `q` is 11 % slower than NGSIv2's today ([performance](performance.md#ngsi-ld-against-ngsiv2-what-the-ngsiv2-layer-costs)). The same matches for every term shape.
 
 ## Long term
 

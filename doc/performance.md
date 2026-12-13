@@ -1341,6 +1341,36 @@ entity):
   notification. Orion's thread pool (`-notificationMode threadpool`, the `orion-pool` rows above) takes the threads
   away; the semaphore stays.
 
+### NGSI-LD against NGSIv2: what the NGSIv2 layer costs
+
+The same requests through coraine's NGSI-LD API, in the same run as the NGSIv2 ones on the same brokers and data
+(`test/perf/v2Compare.sh`, the `ld*` cases; 2026-12-13, image of coraine `abf601f2`, HTTP, 16 connections, the median of
+three 10 s points). An NGSIv2 request is parsed as NGSIv2, turned into the NGSI-LD tree, run by the same NGSI-LD
+service routine, and rendered back as NGSIv2. Neither API sends a `Link` header: both expand and compact with the
+same @context. NGSI-LD's requests a second ÷ NGSIv2's:
+
+| | coraine-mongo | coraine-corDB |
+|---|---:|---:|
+| read by id, `keyValues`, one attribute | 0.99 - 1.01 | 0.95 - 1.10 |
+| `type`, `q` | 1.03, 0.89 | 1.06, 1.01 |
+| PATCH `/attrs` | 0.95 | 1.37 (230 141 / 168 554) |
+| POST `/attrs` (two attributes) | 1.02 | 1.52 (194 639 / 128 462) |
+| create | 0.95 | 1.50 (273 913 / 182 874) |
+| batch update, batch upsert (10 entities) | 1.04, 0.96 | 1.10, 1.09 |
+| NGSIv2 PUT `/attrs/temperature/value` - NGSI-LD PATCH `/attrs/temperature` | 0.98 | 0.85 (136 812 / 160 360) |
+| 10, 100 subscriptions (updates a second) | 0.93, 0.96 | 1.19, 1.01 |
+
+- **Reads cost the same** on both APIs, on both stores.
+- **On corDB a single-entity write costs 37 - 52 % more through NGSIv2**, a batch ~10 %, and NGSI-LD's p99 is up to
+  2.3 times lower: the store's work is a few µs, and the NGSIv2 conversion of the request is a large part of it. On
+  MongoDB the journal wait hides it: within 5 %.
+- **NGSI-LD's `q` on MongoDB is 11 % slower** (4 580 against 5 167 a second, repeats within 0.2 %). The NGSI-LD filter
+  matches a value on any instance of the attribute - a datasetId instance too (clause 7) - with a `$expr` over the
+  attribute's instances, which MongoDB evaluates on every document the type index gives; NGSIv2 has no datasetId and
+  compares the default instance's value only.
+- **NGSI-LD's PATCH of one attribute (Partial Attribute Update) is the slowest write on corDB**: corDB validates the
+  geometry of every GeoProperty of the entity - here its `location` - on every such write of it, under the write lock.
+
 ## What the database costs
 
 Every figure above pins the *broker* to one core and lets the database have the
