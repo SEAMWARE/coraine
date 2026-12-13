@@ -1081,6 +1081,13 @@ bool postEntityBatchUpdate(void)
         continue;
       }
 
+      //
+      // An API plugin's word on the fragment (corNgsild.attrsAppendHook), on the entity read above; false: the
+      // fragment is not written, and the plugin reports it
+      //
+      if ((corNgsild.attrsAppendHook != NULL) && (corNgsild.attrsAppendHook(corNgsild.attrsAppendHookCtx, existingDb, fragP) == false))
+        continue;
+
       ldApiEntityToDbModel(fragP, &corRest.kalloc, 0);
 
       //

@@ -1187,11 +1187,6 @@ Requests per second (p50 latency in µs), over HTTP:
 
 | | orion | orion-nomutex | coraine-mongo | coraine-corDB |
 |---|---:|---:|---:|---:|
-| `byId`, 1 connection | 2 626 (375) | 2 643 (373) | 13 121 (73) | 41 448 (23) |
-| `byIdKv`, 1 | 2 619 (377) | 2 626 (375) | 13 103 (73) | 46 771 (22) |
-| `attr`, 1 | 2 661 (370) | 2 671 (369) | 14 402 (67) | 45 038 (22) |
-| `type`, 1 | 1 374 (720) | 1 366 (724) | 5 296 (182) | 18 210 (53) |
-| `q`, 1 | 719 (1 376) | 716 (1 384) | 1 511 (647) | 5 411 (181) |
 | `byId`, 16 connections | 2 707 (5 868) | 8 475 (1 817) | 43 554 (347) | 376 829 (37) |
 | `byIdKv`, 16 | 2 662 (5 955) | 8 544 (1 798) | 43 117 (350) | 368 212 (31) |
 | `attr`, 16 | 2 719 (5 823) | 8 695 (1 767) | 45 591 (333) | 376 208 (41) |
@@ -1205,9 +1200,6 @@ the table above (one 4.9 %). Requests per second (p50 in µs), and cor:// as a m
 
 | | coraine-mongo HTTP | coraine-mongo cor:// | × | coraine-corDB HTTP | coraine-corDB cor:// | × |
 |---|---:|---:|---:|---:|---:|---:|
-| `byId`, 1 connection | 12 891 (75) | 17 916 (54) | 1.39 | 41 113 (23) | 43 573 (22) | 1.06 |
-| `type`, 1 | 5 279 (182) | 6 266 (156) | 1.19 | 18 573 (51) | 18 025 (54) | 0.97 |
-| `q`, 1 | 1 529 (641) | 1 624 (608) | 1.06 | 5 554 (177) | 5 695 (174) | 1.03 |
 | `byId`, 16 connections | 44 831 (337) | 61 180 (255) | 1.36 | 372 817 (32) | 390 886 (38) | 1.05 |
 | `type`, 16 | 20 329 (751) | 22 686 (689) | 1.12 | 114 342 (126) | 119 396 (126) | 1.04 |
 | `q`, 16 | 5 088 (3 082) | 5 297 (2 902) | 1.04 | 26 320 (569) | 27 038 (565) | 1.03 |
@@ -1248,6 +1240,88 @@ To run it: `make docker DOCKER_TAG=coraine:perf`, the builder stage
 then `test/perf/v2Compare.sh` (its header has the options; it starts its own MongoDB, port 27031 by default).
 
 
+
+## NGSIv2 writes: coraine against Orion
+
+The NGSIv2 updates and creates of the plugin against Orion, measured 2026-12-13 with `test/perf/v2Compare.sh`
+(`PERF_CASES="patch postAttrs putValue opUpdate opAppend create"`). The cores, containers, MongoDB, indexes, data
+and clients are those of [the reads](#ngsiv2-coraine-against-orion), with these differences:
+
+- **Orion** only with `-reqMutexPolicy all`, its default: with `none` two concurrent writes of one entity can each
+  read the entity before the other writes it, and one update is lost. coraine's updates of one entity are serialized
+  by its store.
+- **coraine** `48325fa8` with corNgsild `b437a20` (branch `perf/v2-attrs-append-hook`) and the plugin corNgsiV2
+  `e61fdaf` (branch `perf/v2-update-one-read`); corDB `821cd55`.
+- **Writing to MongoDB**: Orion runs with its default `-writeConcern 1` (acknowledged by the primary, not journaled); coraine
+  uses the server's default, on a replica set `w: majority`, journaled - each write waits for the journal, and
+  MongoDB journals the waiting writes together.
+- **The requests** - each changes a value of the 1 000 Rooms, the entity a different one every request (each wrk
+  thread from its own offset):
+
+  | case | request | body |
+  |---|---|---|
+  | `patch` | PATCH `/v2/entities/{id}/attrs` | temperature |
+  | `postAttrs` | POST `/v2/entities/{id}/attrs` | temperature |
+  | `putValue` | PUT `/v2/entities/{id}/attrs/temperature/value` | a number, `text/plain` |
+  | `opUpdate` | POST `/v2/op/update`, `actionType` `update` | 10 entities, temperature each |
+  | `opAppend` | POST `/v2/op/update`, `actionType` `append` | 10 entities, temperature each |
+  | `create` | POST `/v2/entities` | a new Room, a new id every request |
+
+  Every request answers 204 (`create` 201) on all three, checked first.
+
+Requests per second over 16 connections (p50 latency in µs), the median of three, and coraine as a multiple of Orion:
+
+| | orion | coraine-mongo | coraine-corDB | mongo / orion | corDB / orion |
+|---|---:|---:|---:|---:|---:|
+| `patch` | 3 352 (4 726) | 10 411 (1 493) | 149 166 (93) | 3.1 | 45 |
+| `postAttrs` | 2 037 (7 728) | 9 892 (1 578) | 119 711 (121) | 4.9 | 59 |
+| `putValue` | 3 310 (4 793) | 10 142 (1 531) | 153 839 (90) | 3.1 | 46 |
+| `opUpdate` | 351 (45 191) | 4 910 (2 974) | 48 826 (271) | 14.0 | 139 |
+| `opAppend` | 350 (45 253) | 5 070 (2 886) | 48 411 (273) | 14.5 | 138 |
+| `create` | 2 415 (6 577) | 13 134 (1 229) | 154 500 (87) | 5.4 | 64 |
+
+An `opUpdate` or `opAppend` request writes 10 entities: entities a second are ten times the request rate.
+
+- **One read and one write a request on coraine-mongo** (the profiler, one request a case): the entity by `_id`, then
+  its update. An NGSIv2 update needs the entity as stored - which attributes exist, the metadata an update keeps -
+  and takes it from the read Append Entity Attributes does anyway (the routine hands it to the plugin,
+  `corNgsild.attrsAppendHook`), and the MongoDB driver's write merges into that same document
+  (`corNgsild.entityReadP`). `/v2/op/update` of updates only, or of appends only, each entity once, is one NGSI-LD
+  Batch Entity Update (or Upsert): one read and one write of its 10 entities. With a registration in the broker an
+  update reads the entity through Retrieve Entity first (which asks the registrations), then writes.
+- **coraine-mongo** is 3-5 times Orion, and 14 times for `/v2/op/update`, which Orion runs entity by entity, under its
+  mutex. coraine-mongo levels off at ~10 000 single-entity writes a second.
+- **The memory** at the end of the run (`docker stats`): orion 10 MiB, coraine-mongo 23 MiB, coraine-corDB 1.16 GiB
+  (corDB, with the Rooms `create` made, included), MongoDB 2 GiB.
+
+### The steps, 2026-12-13
+
+The same run before each change (16 connections):
+
+| | coraine-mongo before | after | × | coraine-corDB before | after | × |
+|---|---:|---:|---:|---:|---:|---:|
+| `patch` | 9 263 | 10 411 | 1.12 | 128 472 | 149 166 | 1.16 |
+| `postAttrs` | 5 960 | 9 892 | 1.66 | 108 183 | 119 711 | 1.11 |
+| `putValue` | 9 260 | 10 142 | 1.10 | 126 759 | 153 839 | 1.21 |
+| `opUpdate` | 954 | 4 910 | 5.15 | 20 093 | 48 826 | 2.43 |
+| `opAppend` | 669 | 5 070 | 7.58 | 13 589 | 48 411 | 3.56 |
+| `create` | 12 712 | 13 134 | 1.03 | 160 420 | 154 500 | 0.96 |
+
+("before" of `opAppend`: the second step's run, the first having no `opAppend`.)
+
+1. **Before**: an NGSIv2 update on MongoDB was three reads and one write - the plugin's Retrieve Entity, the read of
+   Append Entity Attributes, and the driver's own fetch before its update.
+2. **Dropped**: the driver's update made from the routine's read through a corDB/mongoc "changes apply" function
+   shared with Batch Entity Update. On MongoDB as fast as step 3, but on corDB it re-checked every GeoProperty with
+   GEOS under the write lock: corDB 11-24 % slower (`patch` 16: 112 057, `putValue` 16: 96 416).
+3. **The plugin's word through the routine's read** (`attrsAppendHook`) and the driver's merge into that read
+   (`entityReadP`): single-entity updates one read and one write - coraine-mongo `postAttrs` 16 ×1.7, `patch` and
+   `putValue` ×1.1; corDB unchanged within its spread (its read is in memory).
+4. **`/v2/op/update` as one batch** (Batch Entity Update for `update`, then Batch Entity Upsert for `append`):
+   coraine-mongo 5-7.6 times, corDB 2.4-3.6 times.
+
+`create` did not change (no step touched it); in step 3's run it dropped on all three brokers at 16 connections
+(Orion 1 733, coraine-mongo 6 711), the last case of a long run, and is back in the final run.
 
 ## What the database costs
 
@@ -1303,7 +1377,6 @@ the container's cpuset (`docker update --cpuset-cpus`), requests/s and the cores
 | batch create (20) | 12 742 | 2 476 | 24 400 | 8 369 | 53 819 | 3 603 | 1 689 |
 | merge | 31 410 | 22 084 | 107 512 | 77 809 | 128 721 | 6 214 | 5 149 |
 | `PATCH` | 25 676 | 16 133 | 159 755 | 126 354 | 204 416 | 6 171 | 5 159 |
-| `PATCH`, 1 connection | 5 789 | 4 393 | 37 282 | 35 189 | 38 890 | 3 989 | 1 021 |
 | batch update (20) | 6 878 | 5 471 | 40 390 | 22 001 | 48 990 | 2 450 | 2 162 |
 | `DELETE` | 34 689 | 27 440 | 217 492 | 198 640 | 233 468 | 19 748 | 9 721 |
 | batch delete (20) | 7 937 | 6 759 | 88 806 | 58 765 | 115 915 | 3 149 | 2 647 |
@@ -1319,7 +1392,6 @@ the container's cpuset (`docker update --cpuset-cpus`), requests/s and the cores
 | batch create (20) | 3.48 / 7.92 / 17.7 | 17.0 / 66.0 / 97.3 | 1.91 / 4.26 / 5.91 | 4.07 / 12.1 / 70.6 | 0.80 / 1.62 / 2.68 | 12.9 / 24.3 / 32.0 | 28.2 / 51.1 / 69.4 |
 | merge | 1.52 / 1.95 / 2.28 | 2.13 / 3.48 / 4.13 | 0.40 / 0.77 / 0.90 | 0.61 / 1.17 / 1.39 | 0.35 / 0.68 / 0.80 | 7.55 / 12.0 / 14.7 | 9.27 / 17.2 / 23.4 |
 | `PATCH` | 1.86 / 2.29 / 2.60 | 2.89 / 4.85 / 5.67 | 0.28 / 0.53 / 0.67 | 0.36 / 0.76 / 0.97 | 0.21 / 0.46 / 0.62 | 7.58 / 12.5 / 15.9 | 9.16 / 17.7 / 24.6 |
-| `PATCH`, 1 connection | 0.16 / 0.20 / 0.24 | 0.22 / 0.27 / 0.32 | 0.02 / 0.03 / 0.03 | 0.03 / 0.03 / 0.04 | 0.02 / 0.03 / 0.03 | 0.24 / 0.27 / 0.33 | 0.99 / 1.05 / 1.15 |
 | batch update (20) | 6.79 / 9.81 / 11.9 | 8.46 / 13.4 / 16.6 | 1.12 / 1.71 / 2.18 | 2.06 / 3.15 / 3.94 | 0.96 / 1.12 / 1.25 | 19.0 / 32.2 / 39.5 | 21.0 / 38.6 / 47.6 |
 | `DELETE` | 1.36 / 1.73 / 2.25 | 1.72 / 2.92 / 3.62 | 0.17 / 0.43 / 0.54 | 0.23 / 0.34 / 0.41 | 0.17 / 0.33 / 0.40 | 2.34 / 3.80 / 5.16 | 4.88 / 8.14 / 9.39 |
 | batch delete (20) | 5.71 / 9.07 / 11.2 | 6.68 / 12.3 / 15.7 | 0.51 / 0.62 / 0.69 | 0.78 / 0.97 / 1.06 | 0.35 / 0.52 / 0.66 | 14.3 / 26.4 / 32.5 | 16.2 / 36.4 / 48.5 |
@@ -1424,7 +1496,6 @@ ABBA - A the default, B handed over before the response:
 | batch create (20) | 2 406 | 2 393 | 2 383 | 2 363 | 0.5 % | -1.1 % |
 | merge | 19 163 | 19 364 | 18 944 | 18 901 | 1.0 % | -1.8 % |
 | `PATCH` | 13 273 | 12 969 | 12 843 | 12 832 | 2.3 % | -2.2 % |
-| `PATCH`, 1 connection | 3 446 | 3 444 | 3 353 | 3 360 | 0.1 % | -2.6 % |
 | batch update (20) | 2 217 | 2 077 | 2 058 | 2 052 | 6.5 % | -4.3 % |
 | `DELETE` | 23 725 | 24 362 | 23 710 | 22 905 | 2.6 % | -3.1 % |
 | batch delete (20) | 6 224 | 6 241 | 6 178 | 6 132 | 0.3 % | -1.2 % |

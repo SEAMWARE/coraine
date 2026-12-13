@@ -30,13 +30,34 @@
 #include "currentState/mongoc/mongocBsonToTree.h"      // mongocEntityBsonToTree
 #include "currentState/mongoc/mongocTreeToBson.h"      // mongocNodeAppend, mongocAttrAppend, mongocEntityCreatedAt
 #include "currentState/mongoc/mongocDotEscape.h"       // mongocEscapeDotsInKey
-#include "corNgsild/CorNgsild.h"                       // corNgsild (geoConflictAttr)
+#include "corNgsild/CorNgsild.h"                       // corNgsild (geoConflictAttr, entityReadP)
 #include "currentState/mongoc/mongocGeoIndex.h"        // mongocGeoIndexEnsure
 #include "currentState/mongoc/mongocEntityAttrsSet.h"  // Own interface
 
 
 
 extern mongoc_client_pool_t* poolP;
+
+
+
+// -----------------------------------------------------------------------------
+//
+// entityReadOf - the entity the routine has just read (corNgsild.entityReadP), if it is entityId's; else NULL
+//
+static CorNode* entityReadOf(const char* entityId)
+{
+  CorNode* entityP = corNgsild.entityReadP;
+
+  if (entityP == NULL)
+    return NULL;
+
+  CorNode* idP = corTreeLookup(entityP, "id");
+
+  if ((idP == NULL) || (idP->type != CorString) || (strcmp(idP->value.s, entityId) != 0))
+    return NULL;
+
+  return entityP;
+}
 
 
 
@@ -55,38 +76,40 @@ int mongocEntityAttrsSet(Tenant*        tenantP,
   mongoc_collection_t* collP   = mongoc_client_get_collection(clientP, tenantP->dbName, "entities");
 
   //
-  // 1. Fetch current document by _id
+  // 1. The current document: the one the routine has just read (corNgsild.entityReadP) - else fetched by _id
   //
   bson_t filter;
   bson_init(&filter);
   BSON_APPEND_UTF8(&filter, "_id", entityId);
 
-  mongoc_cursor_t* cursorP = mongoc_collection_find_with_opts(collP, &filter, NULL, NULL);
+  CorNode* target = entityReadOf(entityId);
 
-  const bson_t* doc    = NULL;
-  CorNode*      target = NULL;
+  if (target == NULL)
+  {
+    mongoc_cursor_t* cursorP = mongoc_collection_find_with_opts(collP, &filter, NULL, NULL);
+    const bson_t*    doc     = NULL;
 
-  if (mongoc_cursor_next(cursorP, &doc))
-  {
-    target = mongocEntityBsonToTree(&corRest.kalloc, doc);
-  }
-  else
-  {
-    bson_error_t cursorError;
-    int rc = DB_NOT_FOUND;
-    if (mongoc_cursor_error(cursorP, &cursorError))
+    if (mongoc_cursor_next(cursorP, &doc) == false)
     {
-      COR_E("mongoc: entityAttrsSet fetch failed: %s", cursorError.message);
-      rc = DB_ERR;
-    }
-    mongoc_cursor_destroy(cursorP);
-    bson_destroy(&filter);
-    mongoc_collection_destroy(collP);
-    mongoc_client_pool_push(poolP, clientP);
-    return rc;
-  }
+      bson_error_t cursorError;
+      int          rc = DB_NOT_FOUND;
 
-  mongoc_cursor_destroy(cursorP);
+      if (mongoc_cursor_error(cursorP, &cursorError))
+      {
+        COR_E("mongoc: entityAttrsSet fetch failed: %s", cursorError.message);
+        rc = DB_ERR;
+      }
+
+      mongoc_cursor_destroy(cursorP);
+      bson_destroy(&filter);
+      mongoc_collection_destroy(collP);
+      mongoc_client_pool_push(poolP, clientP);
+      return rc;
+    }
+
+    target = mongocEntityBsonToTree(&corRest.kalloc, doc);
+    mongoc_cursor_destroy(cursorP);
+  }
 
   //
   // 2. Apply append semantics in memory. Target + grafted fragment nodes
