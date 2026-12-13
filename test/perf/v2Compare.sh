@@ -12,7 +12,10 @@
 # of its own (MONGO_IMAGE, on MONGO_PORT), are pinned to them; corDB is in its broker. The clients on the other cores.
 #
 #   orion          Orion (ORION_IMAGE), MongoDB - its defaults: -reqMutexPolicy all (one request at a time)
-#   orion-nomutex  the same, -reqMutexPolicy none
+#   orion-nomutex  the same, -reqMutexPolicy none - not a default target: it lets two concurrent updates of one entity
+#                  lose one of them, so Orion is compared with its default, all
+#   orion-pool     Orion, -reqMutexPolicy all and -notificationMode threadpool:ORION_POOL (its default, transient, sends
+#                  each notification from a thread of its own) - the subscription cases only
 #   coraine-mongo  coraine (CORAINE_IMAGE, v2Compare.Dockerfile), MongoDB
 #   coraine-corDB  coraine, corDB (in the container)
 #
@@ -38,15 +41,21 @@
 # Each request is checked once on every broker first - status and body size - and the bodies are kept in the work
 # directory. The brokers run all the time, idle but for the one measured; the targets are interleaved per repeat.
 #
-# Env: PERF_DURATION (10s) PERF_REPEATS (3) PERF_CONCURRENCY ("1 16") PERF_ENTITIES (1000) PERF_BROKER_CORES (5)
-#      PERF_PORT (4060: Orion; coraine-mongo +1, coraine-corDB +2, orion-nomutex +3; cor:// ports +11, +12)
+# Env: PERF_DURATION (10s) PERF_REPEATS (3) PERF_CONCURRENCY (16) PERF_ENTITIES (1000) PERF_BROKER_CORES (5)
+#      PERF_PORT (4060: Orion; coraine-mongo +1, coraine-corDB +2, orion-nomutex +3, orion-pool +4; cor:// ports +11,
+#      +12; the notification receivers +21 ..., PERF_RECEIVERS a target) ORION_POOL (10000:16, the queue and the threads)
+#      RECEIVER (corLibs/bin/corTestClient) PERF_DRAIN (60, the seconds a receiver's count may take to stop growing)
 #      MONGO_PORT (27031) MONGO_IMAGE (quay.io/seamware/mongo-rs:2026-12-04-393fb58, MongoDB 9.0 as a one-member
 #      replica set) ORION_IMAGE (telefonicaiot/fiware-orion:4.3.0)
 #      CORAINE_IMAGE (coraine:perf-v2) CORREQUEST (corTools/obj/release/corRequest)
-#      PERF_CASES ("byId byIdKv attr type q") PERF_PROTOCOLS ("http cor") PERF_TARGETS (all four)
+#      PERF_CASES ("byId byIdKv attr type q") PERF_PROTOCOLS ("http cor") PERF_TARGETS ("orion orion-pool coraine-mongo coraine-corDB")
 #
 # The writes, PERF_CASES naming them (over HTTP only: cor://'s load mode sends one body to one path), each request to the
-# next entity (each wrk thread from its own place in the PERF_ENTITIES Rooms), a new value each time:
+# next entity (each wrk thread from its own place in the PERF_ENTITIES Rooms), a value no other write of the run writes -
+# (thread + 1) x 10^12 + (the run's nonce mod 1000) x 10^8 + the request counter - so every write changes the entity. A
+# value taken modulo the entities wrote entity k the value k again and again, and Orion writes an unchanged value ~6
+# times as fast as a changed one; a value shared by the threads let two of them write the same value to one entity
+# (wrk's threads do not keep pace), and the second write, a no-change, notified nobody:
 #
 #   patch      PATCH /v2/entities/<id>/attrs                  temperature                           204
 #   postAttrs  POST /v2/entities/<id>/attrs                   temperature and humidity              204
@@ -55,14 +64,40 @@
 #   opAppend   POST /v2/op/update, actionType append          10 entities, temperature each         204
 #   create     POST /v2/entities                              a new Room (an id unique to the run)  201
 #
-# For writes the Orion is the one with -reqMutexPolicy all (PERF_TARGETS="orion coraine-mongo coraine-corDB"): "none"
-# lets two concurrent updates of one entity lose one of them.
+#
+# The NGSI-LD counterparts, PERF_CASES naming them, on the coraine targets only (HTTP): the same requests through
+# coraine's NGSI-LD API - what the NGSIv2 layer costs. No Link header on either API: both expand with the same @context.
+#
+#   ldById ldByIdKv  GET /ngsi-ld/v1/entities/<id> (?options=keyValues)   ldAttr  the same, ?attrs=temperature
+#   ldType ldQ       GET /ngsi-ld/v1/entities?type=Room (&q=temperature>98)
+#   ldPatch          PATCH /ngsi-ld/v1/entities/<id>/attrs                 temperature                  204
+#   ldPostAttrs      POST /ngsi-ld/v1/entities/<id>/attrs                  temperature and humidity     204
+#   ldPutValue       PATCH /ngsi-ld/v1/entities/<id>/attrs/temperature     {"value": ...}               204
+#   ldOpUpdate       POST /ngsi-ld/v1/entityOperations/update              10 entities                  204
+#   ldOpAppend       POST /ngsi-ld/v1/entityOperations/upsert?options=update  10 entities               204
+#   ldCreate         POST /ngsi-ld/v1/entities                             a new Room                   201
+#   ldSubs10 ldSubs100  ldPatch with 10 / 100 NGSI-LD subscriptions (entities type Room, watchedAttributes and
+#                    notification attributes temperature) - NGSI-LD notifications
+#
+# The subscription cases, PERF_CASES naming them: patch's request, a value as above (each update a
+# change, so each one notifies), while N NGSIv2 subscriptions (POST /v2/subscriptions) match every update - each
+# for the Rooms (idPattern .*), condition attrs temperature, notification attrs temperature, to the receivers of the
+# target's own (PERF_RECEIVERS (4) corTestClient --discard, on the clients' CPUs, counting; subscription i to receiver
+# i % PERF_RECEIVERS - one takes ~130 000 notifications a second, and a receiver too slow makes notifications fail, and
+# a failed notification's subscription cool down: --cooldownMillis). Created on every target before the case,
+# deleted after it:
+#
+#   subs10     10 subscriptions
+#   subs100    100 subscriptions
+#
+# For them: the requests a second, the notifications received a second during the load, and the notifications
+# received in all - once the count stops growing (a queue drained) - against the updates times N.
 #
 set -u
 PORT=${PERF_PORT:-4060}
 DURATION=${PERF_DURATION:-10s}
 REPEATS=${PERF_REPEATS:-3}
-CONCURRENCY=${PERF_CONCURRENCY:-1 16}
+CONCURRENCY=${PERF_CONCURRENCY:-16}
 ENTITIES=${PERF_ENTITIES:-1000}
 CORES=${PERF_BROKER_CORES:-5}
 CASES=${PERF_CASES:-byId byIdKv attr type q}
@@ -76,11 +111,21 @@ SCRIPTDIR=$(cd "$(dirname "$0")" && pwd)
 CORREQUEST=${CORREQUEST:-$SCRIPTDIR/../../../corTools/obj/release/corRequest}   # a release build: make -C corTools BUILD=release
 WORK=${PERF_WORK:-/tmp/v2Compare.$$}
 
-declare -A HTTP_PORT=([orion]=$PORT [coraine-mongo]=$((PORT + 1)) [coraine-corDB]=$((PORT + 2)) [orion-nomutex]=$((PORT + 3)))
+declare -A HTTP_PORT=([orion]=$PORT [coraine-mongo]=$((PORT + 1)) [coraine-corDB]=$((PORT + 2)) [orion-nomutex]=$((PORT + 3)) [orion-pool]=$((PORT + 4)))
+declare -A RCV_PORT=([orion]=$((PORT + 21)) [coraine-mongo]=$((PORT + 25)) [coraine-corDB]=$((PORT + 29)) [orion-nomutex]=$((PORT + 33)) [orion-pool]=$((PORT + 37)))
+RECEIVERS=${PERF_RECEIVERS:-4}
+ORION_POOL=${ORION_POOL:-10000:16}
+DRAIN=${PERF_DRAIN:-60}
+RECEIVER=${RECEIVER:-$SCRIPTDIR/../../../corLibs/bin/corTestClient}
 declare -A COR_PORT=([coraine-mongo]=$((PORT + 11)) [coraine-corDB]=$((PORT + 12)))
-TARGETS=${PERF_TARGETS:-orion orion-nomutex coraine-mongo coraine-corDB}
+TARGETS=${PERF_TARGETS:-orion orion-pool coraine-mongo coraine-corDB}
 
-WRITES=" patch postAttrs putValue opUpdate opAppend create "
+WRITES=" patch postAttrs putValue opUpdate opAppend create subs10 subs100 ldPatch ldPostAttrs ldPutValue ldOpUpdate ldOpAppend ldCreate ldSubs10 ldSubs100 "
+SUBS=" subs10 subs100 ldSubs10 ldSubs100 "
+LD=" ldById ldByIdKv ldAttr ldType ldQ ldPatch ldPostAttrs ldPutValue ldOpUpdate ldOpAppend ldCreate ldSubs10 ldSubs100 "
+declare -A SUBS_N=([subs10]=10 [subs100]=100 [ldSubs10]=10 [ldSubs100]=100)
+isLd() { [[ $LD == *" $1 "* ]]; }
+isCreate() { [ "$1" = create ] || [ "$1" = ldCreate ]; }
 declare -A PATHS=(
   [byId]="/v2/entities/urn:ngsi-ld:Room:R500"
   [byIdKv]="/v2/entities/urn:ngsi-ld:Room:R500?options=keyValues"
@@ -93,6 +138,21 @@ declare -A PATHS=(
   [opUpdate]="/v2/op/update"
   [opAppend]="/v2/op/update"
   [create]="/v2/entities"
+  [subs10]="/v2/entities/urn:ngsi-ld:Room:R500/attrs"
+  [subs100]="/v2/entities/urn:ngsi-ld:Room:R500/attrs"
+  [ldById]="/ngsi-ld/v1/entities/urn:ngsi-ld:Room:R500"
+  [ldByIdKv]="/ngsi-ld/v1/entities/urn:ngsi-ld:Room:R500?options=keyValues"
+  [ldAttr]="/ngsi-ld/v1/entities/urn:ngsi-ld:Room:R500?attrs=temperature"
+  [ldType]="/ngsi-ld/v1/entities?type=Room"
+  [ldQ]="/ngsi-ld/v1/entities?type=Room&q=temperature>98"
+  [ldPatch]="/ngsi-ld/v1/entities/urn:ngsi-ld:Room:R500/attrs"
+  [ldPostAttrs]="/ngsi-ld/v1/entities/urn:ngsi-ld:Room:R500/attrs"
+  [ldPutValue]="/ngsi-ld/v1/entities/urn:ngsi-ld:Room:R500/attrs/temperature"
+  [ldOpUpdate]="/ngsi-ld/v1/entityOperations/update"
+  [ldOpAppend]="/ngsi-ld/v1/entityOperations/upsert?options=update"
+  [ldCreate]="/ngsi-ld/v1/entities"
+  [ldSubs10]="/ngsi-ld/v1/entities/urn:ngsi-ld:Room:R500/attrs"
+  [ldSubs100]="/ngsi-ld/v1/entities/urn:ngsi-ld:Room:R500/attrs"
 )
 
 #
@@ -103,7 +163,16 @@ declare -A CHECK_ARGS=(
   [postAttrs]="-X POST -H Content-Type:application/json -d {\"temperature\":{\"value\":1,\"type\":\"Number\"},\"humidity\":{\"value\":1,\"type\":\"Number\"}}"
   [putValue]="-X PUT -H Content-Type:text/plain -d 1"
   [opUpdate]="-X POST -H Content-Type:application/json -d {\"actionType\":\"update\",\"entities\":[{\"id\":\"urn:ngsi-ld:Room:R500\",\"type\":\"Room\",\"temperature\":{\"value\":1,\"type\":\"Number\"}}]}"
+  [subs10]="-X PATCH -H Content-Type:application/json -d {\"temperature\":{\"value\":2,\"type\":\"Number\"}}"
+  [subs100]="-X PATCH -H Content-Type:application/json -d {\"temperature\":{\"value\":3,\"type\":\"Number\"}}"
   [opAppend]="-X POST -H Content-Type:application/json -d {\"actionType\":\"append\",\"entities\":[{\"id\":\"urn:ngsi-ld:Room:R500\",\"type\":\"Room\",\"temperature\":{\"value\":1,\"type\":\"Number\"}}]}"
+  [ldPatch]="-X PATCH -H Content-Type:application/json -d {\"temperature\":{\"type\":\"Property\",\"value\":1}}"
+  [ldPostAttrs]="-X POST -H Content-Type:application/json -d {\"temperature\":{\"type\":\"Property\",\"value\":1},\"humidity\":{\"type\":\"Property\",\"value\":1}}"
+  [ldPutValue]="-X PATCH -H Content-Type:application/json -d {\"value\":1}"
+  [ldOpUpdate]="-X POST -H Content-Type:application/json -d [{\"id\":\"urn:ngsi-ld:Room:R500\",\"type\":\"Room\",\"temperature\":{\"type\":\"Property\",\"value\":1}}]"
+  [ldOpAppend]="-X POST -H Content-Type:application/json -d [{\"id\":\"urn:ngsi-ld:Room:R500\",\"type\":\"Room\",\"temperature\":{\"type\":\"Property\",\"value\":1}}]"
+  [ldSubs10]="-X PATCH -H Content-Type:application/json -d {\"temperature\":{\"type\":\"Property\",\"value\":2}}"
+  [ldSubs100]="-X PATCH -H Content-Type:application/json -d {\"temperature\":{\"type\":\"Property\",\"value\":3}}"
 )
 
 if pgrep -x chrome >/dev/null || pgrep -x chromium >/dev/null; then echo "Chrome is running - no perf"; exit 1; fi
@@ -114,7 +183,11 @@ brokerCpus=$(IFS=,; echo "${phys[*]:0:CORES}")
 otherCpus=$(IFS=,; echo "${phys[*]:CORES}")
 
 containers=()
-stopAll() { for c in "${containers[@]}"; do docker rm -f "$c" > /dev/null 2>&1; done; containers=(); }
+receivers=()
+stopAll() {
+  for c in "${containers[@]}"; do docker rm -f "$c" > /dev/null 2>&1; done; containers=()
+  for pid in "${receivers[@]}"; do kill "$pid" 2> /dev/null; done; receivers=()
+}
 trap stopAll EXIT
 
 mkdir -p "$WORK"
@@ -142,6 +215,8 @@ run() {   # run <name> <image> <docker args...> -- <broker args...>
 }
 
 run orion "$ORION_IMAGE" -- -port "${HTTP_PORT[orion]}" -dbURI "mongodb://$MONGO_HOST:$MONGO_PORT/?directConnection=true" -db v2cmp-o -logLevel ERROR
+[[ " $TARGETS " == *" orion-pool "* ]] && run orion-pool "$ORION_IMAGE" -- -port "${HTTP_PORT[orion-pool]}" -dbURI "mongodb://$MONGO_HOST:$MONGO_PORT/?directConnection=true" -db v2cmp-o3 \
+    -logLevel ERROR -notificationMode "threadpool:$ORION_POOL"
 [[ " $TARGETS " == *" orion-nomutex "* ]] && run orion-nomutex "$ORION_IMAGE" -- -port "${HTTP_PORT[orion-nomutex]}" -dbURI "mongodb://$MONGO_HOST:$MONGO_PORT/?directConnection=true" -db v2cmp-o2 \
     -logLevel ERROR -reqMutexPolicy none
 run coraine-mongo "$CORAINE_IMAGE" -- --port "${HTTP_PORT[coraine-mongo]}" --corPort "${COR_PORT[coraine-mongo]}" --database mongoc \
@@ -170,9 +245,10 @@ done
 # 2dsphere on location.coords (and expDate); its _id is {id, type, servicePath}, which a query on _id.id cannot use.
 # The Orions get the counterparts of coraine's: without them every one of their queries is a collection scan.
 #
-for db in v2cmp-o v2cmp-o2
+for db in v2cmp-o v2cmp-o2 v2cmp-o3
 do
   [ "$db" = v2cmp-o2 ] && [[ " $TARGETS " != *" orion-nomutex "* ]] && continue
+  [ "$db" = v2cmp-o3 ] && [[ " $TARGETS " != *" orion-pool "* ]] && continue
   mongosh --port "$MONGO_PORT" --quiet --eval '
     const e = db.getSiblingDB("'"$db"'").entities;
     e.createIndex({ "_id.id": 1 });
@@ -215,7 +291,7 @@ for t in $TARGETS; do seed "$t"; done
 # The indexes of each database, as MongoDB has them (the collections with entities)
 #
 echo
-for db in v2cmp-o v2cmp-o2 v2cmp-c
+for db in v2cmp-o v2cmp-o2 v2cmp-o3 v2cmp-c
 do
   mongosh --port "$MONGO_PORT" --quiet --eval '
     const d = db.getSiblingDB("'"$db"'");
@@ -234,7 +310,7 @@ do
   printf "%-8s" "$c"
   for t in $TARGETS
   do
-    [ "$c" = create ] && { printf " %16s" "-"; continue; }
+    if isCreate "$c" || { isLd "$c" && [[ $t == orion* ]]; }; then printf " %16s" "-"; continue; fi
     # shellcheck disable=SC2086
     r=$(curl -s -o "$WORK/$t.$c.json" -w '%{http_code} %{size_download}B' ${CHECK_ARGS[$c]:-} "localhost:${HTTP_PORT[$t]}${PATHS[$c]}")
     printf " %16s" "$r"
@@ -246,13 +322,14 @@ done
 # Each request once more on the MongoDB brokers, with MongoDB's profiler on: the plan of each query it sent
 #
 echo
-declare -A DBOF=([orion]=v2cmp-o [orion-nomutex]=v2cmp-o2 [coraine-mongo]=v2cmp-c)
+declare -A DBOF=([orion]=v2cmp-o [orion-nomutex]=v2cmp-o2 [orion-pool]=v2cmp-o3 [coraine-mongo]=v2cmp-c)
 for t in orion coraine-mongo
 do
   [[ " $TARGETS " == *" $t "* ]] || continue
   for c in $CASES
   do
-    [ "$c" = create ] && continue
+    isCreate "$c" && continue
+    isLd "$c" && [ "$t" = orion ] && continue
     mongosh --port "$MONGO_PORT" --quiet --eval 'const d = db.getSiblingDB("'"${DBOF[$t]}"'"); d.setProfilingLevel(0); d.system.profile.drop(); d.setProfilingLevel(2);' > /dev/null
     # shellcheck disable=SC2086
     curl -s -o /dev/null ${CHECK_ARGS[$c]:-} "localhost:${HTTP_PORT[$t]}${PATHS[$c]}"
@@ -283,34 +360,72 @@ EOF
 writeLua() {   # writeLua <case>
   cat "$WORK"/get.lua
   cat <<EOF
-local threads, n, tid, nonce = 0, 0, 0, "x"
+local threads, n, nonce = 0, 0, "x"
+tid = 0                                        -- a global: thread:set("tid", ...) sets the thread's
 function setup(thread) thread:set("tid", threads); threads = threads + 1 end
 function init(args) nonce = args[1] or "x"; n = tid * 7919 end
 local function room(k) return "urn:ngsi-ld:Room:R" .. (k % $ENTITIES) end
+-- a value no other thread and no other repeat writes: two threads writing the same value to one entity make the second
+-- write a no-change, which notifies nobody - and the subscription cases count every update as notifying
+local function val(k) return string.format("%.0f", (tid + 1) * 1000000000000 + ((tonumber(nonce) or 0) % 1000) * 100000000 + k) end
 local json = { ["Content-Type"] = "application/json" }
 EOF
   case $1 in
     patch) cat <<'EOF'
 request = function() n = n + 1
-  return wrk.format("PATCH", "/v2/entities/" .. room(n) .. "/attrs", json, '{"temperature":{"value":' .. (n % 1000) .. ',"type":"Number"}}') end
+  return wrk.format("PATCH", "/v2/entities/" .. room(n) .. "/attrs", json, '{"temperature":{"value":' .. val(n) .. ',"type":"Number"}}') end
 EOF
     ;;
     postAttrs) cat <<'EOF'
 request = function() n = n + 1
   return wrk.format("POST", "/v2/entities/" .. room(n) .. "/attrs", json,
-    '{"temperature":{"value":' .. (n % 1000) .. ',"type":"Number"},"humidity":{"value":' .. (n % 70) .. ',"type":"Number"}}') end
+    '{"temperature":{"value":' .. val(n) .. ',"type":"Number"},"humidity":{"value":' .. val(n) .. ',"type":"Number"}}') end
 EOF
     ;;
     putValue) cat <<'EOF'
 request = function() n = n + 1
-  return wrk.format("PUT", "/v2/entities/" .. room(n) .. "/attrs/temperature/value", { ["Content-Type"] = "text/plain" }, tostring(n % 1000)) end
+  return wrk.format("PUT", "/v2/entities/" .. room(n) .. "/attrs/temperature/value", { ["Content-Type"] = "text/plain" }, val(n)) end
 EOF
     ;;
     opUpdate|opAppend) cat <<EOF
 request = function()
   local e = {}
-  for i = 1, 10 do n = n + 1; e[i] = '{"id":"' .. room(n) .. '","type":"Room","temperature":{"value":' .. (n % 1000) .. ',"type":"Number"}}' end
+  for i = 1, 10 do n = n + 1; e[i] = '{"id":"' .. room(n) .. '","type":"Room","temperature":{"value":' .. val(n) .. ',"type":"Number"}}' end
   return wrk.format("POST", "/v2/op/update", json, '{"actionType":"$([ "$1" = opUpdate ] && echo update || echo append)","entities":[' .. table.concat(e, ",") .. ']}') end
+EOF
+    ;;
+    subs10|subs100) cat <<'EOF'
+request = function() n = n + 1
+  return wrk.format("PATCH", "/v2/entities/" .. room(n) .. "/attrs", json, '{"temperature":{"value":' .. val(n) .. ',"type":"Number"}}') end
+EOF
+    ;;
+    ldPatch|ldSubs10|ldSubs100) cat <<'EOF'
+request = function() n = n + 1
+  return wrk.format("PATCH", "/ngsi-ld/v1/entities/" .. room(n) .. "/attrs", json, '{"temperature":{"type":"Property","value":' .. val(n) .. '}}') end
+EOF
+    ;;
+    ldPostAttrs) cat <<'EOF'
+request = function() n = n + 1
+  return wrk.format("POST", "/ngsi-ld/v1/entities/" .. room(n) .. "/attrs", json,
+    '{"temperature":{"type":"Property","value":' .. val(n) .. '},"humidity":{"type":"Property","value":' .. val(n) .. '}}') end
+EOF
+    ;;
+    ldPutValue) cat <<'EOF'
+request = function() n = n + 1
+  return wrk.format("PATCH", "/ngsi-ld/v1/entities/" .. room(n) .. "/attrs/temperature", json, '{"value":' .. val(n) .. '}') end
+EOF
+    ;;
+    ldOpUpdate|ldOpAppend) cat <<EOF
+request = function()
+  local e = {}
+  for i = 1, 10 do n = n + 1; e[i] = '{"id":"' .. room(n) .. '","type":"Room","temperature":{"type":"Property","value":' .. val(n) .. '}}' end
+  return wrk.format("POST", "$([ "$1" = ldOpUpdate ] && echo /ngsi-ld/v1/entityOperations/update || echo '/ngsi-ld/v1/entityOperations/upsert?options=update')", json, '[' .. table.concat(e, ",") .. ']') end
+EOF
+    ;;
+    ldCreate) cat <<'EOF'
+request = function() n = n + 1
+  return wrk.format("POST", "/ngsi-ld/v1/entities", json,
+    '{"id":"urn:ngsi-ld:Room:L' .. nonce .. 't' .. tid .. 'n' .. n .. '","type":"Room","temperature":{"type":"Property","value":' .. (n % 1000) .. '}}') end
 EOF
     ;;
     create) cat <<'EOF'
@@ -323,7 +438,7 @@ EOF
 }
 for c in $WRITES; do [[ " $CASES " == *" $c "* ]] && writeLua "$c" > "$WORK/$c.lua"; done
 
-measure() {   # measure <protocol> <target> <case> <conns> - "req/s p50 p99 errors"
+measure() {   # measure <protocol> <target> <case> <conns> - "req/s p50 p99 errors requests"
   local p=$1 t=$2 c=$3 conns=$4 out
   if [ "$p" = http ]
   then
@@ -333,36 +448,163 @@ measure() {   # measure <protocol> <target> <case> <conns> - "req/s p50 p99 erro
     rps=$(echo "$out" | awk '/Requests\/sec/ {print $2}')
     read -r p50 _ p99 < <(echo "$out" | awk '/^PCTL/ {print $2, $3, $4}')
     err=$(echo "$out" | awk '/Non-2xx/ {print $NF}')
+    total=$(echo "$out" | awk '/requests in/ {print $1}')
   else
     out=$(taskset -c "$otherCpus" "$CORREQUEST" --url "cor://localhost:${COR_PORT[$t]}" --path "${PATHS[$c]}" -c "$conns" --duration "${DURATION%s}" < /dev/null)
     field() { echo "$out" | awk -v k="$1" -v o="$2" '{ for (i = 1; i <= NF; i++) if ($i == k) print $(i + o) }'; }
     rps=$(field req/s -1); p50=$(field p50 1); p99=$(field p99 1); err=$(field errors -1)
   fi
-  echo "${rps:-?} ${p50:-?} ${p99:-?} ${err:-0}"
+  echo "${rps:-?} ${p50:-?} ${p99:-?} ${err:-0} ${total:-0}"
 }
+
+#
+# The subscription cases: the receivers (one a target), the subscriptions made and removed per case
+#
+rcvCount() {   # rcvCount <target> - the notifications its receivers have counted
+  local k sum=0 c
+  for ((k = 0; k < RECEIVERS; k++)); do c=$(curl -s "localhost:$((RCV_PORT[$1] + k))/count"); sum=$((sum + ${c:-0})); done
+  echo "$sum"
+}
+
+declare -A SUB_IDS=()
+SUB_PATH=/v2/subscriptions
+subsCreate() {   # subsCreate <target> <n> [ld] - n subscriptions (NGSIv2, or NGSI-LD) to the target's receivers; ids in SUB_IDS
+  local t=$1 n=$2 ld=${3:-} i loc ids="" rcv
+  for ((i = 0; i < n; i++))
+  do
+    rcv="http://localhost:$((RCV_PORT[$t] + i % RECEIVERS))/notify"
+    if [ -n "$ld" ]
+    then
+      loc=$(curl -s -D - -o /dev/null "localhost:${HTTP_PORT[$t]}/ngsi-ld/v1/subscriptions" -H 'Content-Type: application/json' -d '{
+              "type": "Subscription", "description": "perf '"$i"'",
+              "entities": [ { "type": "Room" } ], "watchedAttributes": [ "temperature" ],
+              "notification": { "attributes": [ "temperature" ], "endpoint": { "uri": "'"$rcv"'", "accept": "application/json" } } }' |
+            tr -d '\r' | awk 'tolower($1) == "location:" {print $2}')
+    else
+      loc=$(curl -s -D - -o /dev/null "localhost:${HTTP_PORT[$t]}/v2/subscriptions" -H 'Content-Type: application/json' -d '{
+              "description": "perf '"$i"'",
+              "subject": { "entities": [ { "idPattern": ".*", "type": "Room" } ], "condition": { "attrs": [ "temperature" ] } },
+              "notification": { "http": { "url": "'"$rcv"'" }, "attrs": [ "temperature" ] } }' |
+            tr -d '\r' | awk 'tolower($1) == "location:" {print $2}')
+    fi
+    [ -n "$loc" ] || { echo "$t: subscription $i not created"; exit 1; }
+    ids="$ids ${loc##*/}"
+  done
+  SUB_IDS[$t]=$ids
+  SUB_PATH=/v2/subscriptions; [ -n "$ld" ] && SUB_PATH=/ngsi-ld/v1/subscriptions
+}
+subsDelete() {   # subsDelete <target> - first: how many of them had a notification fail (lastFailure)
+  local t=$1 id code failed=0 all=0
+  for id in ${SUB_IDS[$t]:-}
+  do
+    all=$((all + 1))
+    curl -s "localhost:${HTTP_PORT[$t]}$SUB_PATH/$id" | grep -q '"lastFailure"' && failed=$((failed + 1))
+  done
+  echo "subscriptions $t: $failed of $all had a notification fail"
+  for id in ${SUB_IDS[$t]:-}
+  do
+    code=$(curl -s -o /dev/null -w '%{http_code}' -X DELETE "localhost:${HTTP_PORT[$t]}$SUB_PATH/$id")
+    [ "$code" = 204 ] || echo "$t: DELETE subscription $id: $code"
+  done
+  SUB_IDS[$t]=""
+}
+drained() {   # drained <target> - the receiver's count once it has not grown for 2 s (at most DRAIN s)
+  local t=$1 last now i
+  last=$(rcvCount "$t")
+  for ((i = 0; i < DRAIN * 2; i++))
+  do
+    sleep 0.5
+    now=$(rcvCount "$t")
+    if [ "$now" = "$last" ]
+    then
+      sleep 1.5
+      now=$(rcvCount "$t")
+      [ "$now" = "$last" ] && break
+    fi
+    last=$now
+  done
+  echo "$last"
+}
+
+anySubs=""
+for c in $CASES; do [[ $SUBS == *" $c "* ]] && anySubs=1; done
+if [ -n "$anySubs" ]
+then
+  [ -x "$RECEIVER" ] || { echo "no notification receiver at '$RECEIVER' - set RECEIVER"; exit 1; }
+  for t in $TARGETS
+  do
+    for ((k = 0; k < RECEIVERS; k++))
+    do
+      rp=$((RCV_PORT[$t] + k))
+      taskset -c "$otherCpus" "$RECEIVER" --port "$rp" --discard --traceLevels "" --foreground > /dev/null 2>&1 &
+      receivers+=($!)
+      for _ in $(seq 50); do curl -s -o /dev/null "localhost:$rp/count" && break; sleep 0.1; done
+      curl -s -o /dev/null "localhost:$rp/count" || { echo "receiver $k of $t did not start"; exit 1; }
+    done
+  done
+fi
 
 echo
 printf "%-5s %-14s %-7s %5s %12s %10s %10s\n" proto target case conns "req/s" "p50 us" "p99 us"
+#
+# The reads first, over every protocol, then the writes: a write changes the data the reads would see (q, a page)
+#
+readCases=""; writeCases=""
+for c in $CASES; do if [[ $WRITES == *" $c "* ]]; then writeCases="$writeCases $c"; else readCases="$readCases $c"; fi; done
+for pass in reads writes
+do
 for p in $PROTOCOLS
 do
   targets=$TARGETS
   [ "$p" = cor ] && targets="coraine-mongo coraine-corDB"
   for conns in $CONCURRENCY
   do
-    for c in $CASES
+    passCases=$readCases
+    [ "$pass" = writes ] && passCases=$writeCases
+    for c in $passCases
     do
       [ "$p" = cor ] && [[ $WRITES == *" $c "* ]] && continue
+      ctargets=""
+      [ "$p" = cor ] && isLd "$c" && continue
+      for t in $targets
+      do
+        [ "$t" = orion-pool ] && [[ $SUBS != *" $c "* ]] && continue
+        isLd "$c" && [[ $t == orion* ]] && continue
+        ctargets="$ctargets $t"
+      done
+      if [[ $SUBS == *" $c "* ]]
+      then
+        for t in $ctargets; do subsCreate "$t" "${SUBS_N[$c]}" "$(isLd "$c" && echo ld)"; done
+        sleep 2                                    # the subscription caches
+      fi
       for r in $(seq "$REPEATS")
       do
-        for t in $targets
+        for t in $ctargets
         do
-          read -r rps p50 p99 err < <(measure "$p" "$t" "$c" "$conns")
-          printf "%-5s %-14s %-7s %5s %12s %10s %10s %s\n" "$p" "$t" "$c" "$conns" "$rps" "${p50%us}" "${p99%us}" "$([ "$err" != 0 ] && echo "errors $err")"
+          if [[ $SUBS == *" $c "* ]]
+          then
+            n0=$(rcvCount "$t")
+            read -r rps p50 p99 err total < <(measure "$p" "$t" "$c" "$conns")
+            n1=$(rcvCount "$t")
+            n2=$(drained "$t")
+            expected=$((total * SUBS_N[$c]))
+            printf "%-5s %-14s %-7s %5s %12s %10s %10s notif/s %s received %s of %s (%s %%)%s\n" "$p" "$t" "$c" "$conns" "$rps" "${p50%us}" "${p99%us}" \
+                   "$(( (n1 - n0) / ${DURATION%s} ))" "$((n2 - n0))" "$expected" "$(( expected > 0 ? (n2 - n0) * 100 / expected : 0 ))" \
+                   "$([ "$err" != 0 ] && echo " errors $err")"
+          else
+            read -r rps p50 p99 err total < <(measure "$p" "$t" "$c" "$conns")
+            printf "%-5s %-14s %-7s %5s %12s %10s %10s %s\n" "$p" "$t" "$c" "$conns" "$rps" "${p50%us}" "${p99%us}" "$([ "$err" != 0 ] && echo "errors $err")"
+          fi
         done
       done
+      if [[ $SUBS == *" $c "* ]]
+      then
+        for t in $ctargets; do subsDelete "$t"; done
+      fi
     done
   done
 done
 
+done
 for t in $TARGETS mongo; do echo "$t memory: $(docker stats --no-stream --format '{{.MemUsage}}' "v2cmp-$t")"; done
 echo "bodies: $WORK"
