@@ -65,6 +65,20 @@
 #   create     POST /v2/entities                              a new Room (an id unique to the run)  201
 #
 #
+# The NGSI-LD counterparts, PERF_CASES naming them, on the coraine targets only (HTTP): the same requests through
+# coraine's NGSI-LD API - what the NGSIv2 layer costs. No Link header on either API: both expand with the same @context.
+#
+#   ldById ldByIdKv  GET /ngsi-ld/v1/entities/<id> (?options=keyValues)   ldAttr  the same, ?attrs=temperature
+#   ldType ldQ       GET /ngsi-ld/v1/entities?type=Room (&q=temperature>98)
+#   ldPatch          PATCH /ngsi-ld/v1/entities/<id>/attrs                 temperature                  204
+#   ldPostAttrs      POST /ngsi-ld/v1/entities/<id>/attrs                  temperature and humidity     204
+#   ldPutValue       PATCH /ngsi-ld/v1/entities/<id>/attrs/temperature     {"value": ...}               204
+#   ldOpUpdate       POST /ngsi-ld/v1/entityOperations/update              10 entities                  204
+#   ldOpAppend       POST /ngsi-ld/v1/entityOperations/upsert?options=update  10 entities               204
+#   ldCreate         POST /ngsi-ld/v1/entities                             a new Room                   201
+#   ldSubs10 ldSubs100  ldPatch with 10 / 100 NGSI-LD subscriptions (entities type Room, watchedAttributes and
+#                    notification attributes temperature) - NGSI-LD notifications
+#
 # The subscription cases, PERF_CASES naming them: patch's request, a value as above (each update a
 # change, so each one notifies), while N NGSIv2 subscriptions (POST /v2/subscriptions) match every update - each
 # for the Rooms (idPattern .*), condition attrs temperature, notification attrs temperature, to the receivers of the
@@ -106,9 +120,12 @@ RECEIVER=${RECEIVER:-$SCRIPTDIR/../../../corLibs/bin/corTestClient}
 declare -A COR_PORT=([coraine-mongo]=$((PORT + 11)) [coraine-corDB]=$((PORT + 12)))
 TARGETS=${PERF_TARGETS:-orion orion-pool coraine-mongo coraine-corDB}
 
-WRITES=" patch postAttrs putValue opUpdate opAppend create subs10 subs100 "
-SUBS=" subs10 subs100 "
-declare -A SUBS_N=([subs10]=10 [subs100]=100)
+WRITES=" patch postAttrs putValue opUpdate opAppend create subs10 subs100 ldPatch ldPostAttrs ldPutValue ldOpUpdate ldOpAppend ldCreate ldSubs10 ldSubs100 "
+SUBS=" subs10 subs100 ldSubs10 ldSubs100 "
+LD=" ldById ldByIdKv ldAttr ldType ldQ ldPatch ldPostAttrs ldPutValue ldOpUpdate ldOpAppend ldCreate ldSubs10 ldSubs100 "
+declare -A SUBS_N=([subs10]=10 [subs100]=100 [ldSubs10]=10 [ldSubs100]=100)
+isLd() { [[ $LD == *" $1 "* ]]; }
+isCreate() { [ "$1" = create ] || [ "$1" = ldCreate ]; }
 declare -A PATHS=(
   [byId]="/v2/entities/urn:ngsi-ld:Room:R500"
   [byIdKv]="/v2/entities/urn:ngsi-ld:Room:R500?options=keyValues"
@@ -123,6 +140,19 @@ declare -A PATHS=(
   [create]="/v2/entities"
   [subs10]="/v2/entities/urn:ngsi-ld:Room:R500/attrs"
   [subs100]="/v2/entities/urn:ngsi-ld:Room:R500/attrs"
+  [ldById]="/ngsi-ld/v1/entities/urn:ngsi-ld:Room:R500"
+  [ldByIdKv]="/ngsi-ld/v1/entities/urn:ngsi-ld:Room:R500?options=keyValues"
+  [ldAttr]="/ngsi-ld/v1/entities/urn:ngsi-ld:Room:R500?attrs=temperature"
+  [ldType]="/ngsi-ld/v1/entities?type=Room"
+  [ldQ]="/ngsi-ld/v1/entities?type=Room&q=temperature>98"
+  [ldPatch]="/ngsi-ld/v1/entities/urn:ngsi-ld:Room:R500/attrs"
+  [ldPostAttrs]="/ngsi-ld/v1/entities/urn:ngsi-ld:Room:R500/attrs"
+  [ldPutValue]="/ngsi-ld/v1/entities/urn:ngsi-ld:Room:R500/attrs/temperature"
+  [ldOpUpdate]="/ngsi-ld/v1/entityOperations/update"
+  [ldOpAppend]="/ngsi-ld/v1/entityOperations/upsert?options=update"
+  [ldCreate]="/ngsi-ld/v1/entities"
+  [ldSubs10]="/ngsi-ld/v1/entities/urn:ngsi-ld:Room:R500/attrs"
+  [ldSubs100]="/ngsi-ld/v1/entities/urn:ngsi-ld:Room:R500/attrs"
 )
 
 #
@@ -136,6 +166,13 @@ declare -A CHECK_ARGS=(
   [subs10]="-X PATCH -H Content-Type:application/json -d {\"temperature\":{\"value\":2,\"type\":\"Number\"}}"
   [subs100]="-X PATCH -H Content-Type:application/json -d {\"temperature\":{\"value\":3,\"type\":\"Number\"}}"
   [opAppend]="-X POST -H Content-Type:application/json -d {\"actionType\":\"append\",\"entities\":[{\"id\":\"urn:ngsi-ld:Room:R500\",\"type\":\"Room\",\"temperature\":{\"value\":1,\"type\":\"Number\"}}]}"
+  [ldPatch]="-X PATCH -H Content-Type:application/json -d {\"temperature\":{\"type\":\"Property\",\"value\":1}}"
+  [ldPostAttrs]="-X POST -H Content-Type:application/json -d {\"temperature\":{\"type\":\"Property\",\"value\":1},\"humidity\":{\"type\":\"Property\",\"value\":1}}"
+  [ldPutValue]="-X PATCH -H Content-Type:application/json -d {\"value\":1}"
+  [ldOpUpdate]="-X POST -H Content-Type:application/json -d [{\"id\":\"urn:ngsi-ld:Room:R500\",\"type\":\"Room\",\"temperature\":{\"type\":\"Property\",\"value\":1}}]"
+  [ldOpAppend]="-X POST -H Content-Type:application/json -d [{\"id\":\"urn:ngsi-ld:Room:R500\",\"type\":\"Room\",\"temperature\":{\"type\":\"Property\",\"value\":1}}]"
+  [ldSubs10]="-X PATCH -H Content-Type:application/json -d {\"temperature\":{\"type\":\"Property\",\"value\":2}}"
+  [ldSubs100]="-X PATCH -H Content-Type:application/json -d {\"temperature\":{\"type\":\"Property\",\"value\":3}}"
 )
 
 if pgrep -x chrome >/dev/null || pgrep -x chromium >/dev/null; then echo "Chrome is running - no perf"; exit 1; fi
@@ -273,7 +310,7 @@ do
   printf "%-8s" "$c"
   for t in $TARGETS
   do
-    [ "$c" = create ] && { printf " %16s" "-"; continue; }
+    if isCreate "$c" || { isLd "$c" && [[ $t == orion* ]]; }; then printf " %16s" "-"; continue; fi
     # shellcheck disable=SC2086
     r=$(curl -s -o "$WORK/$t.$c.json" -w '%{http_code} %{size_download}B' ${CHECK_ARGS[$c]:-} "localhost:${HTTP_PORT[$t]}${PATHS[$c]}")
     printf " %16s" "$r"
@@ -291,7 +328,8 @@ do
   [[ " $TARGETS " == *" $t "* ]] || continue
   for c in $CASES
   do
-    [ "$c" = create ] && continue
+    isCreate "$c" && continue
+    isLd "$c" && [ "$t" = orion ] && continue
     mongosh --port "$MONGO_PORT" --quiet --eval 'const d = db.getSiblingDB("'"${DBOF[$t]}"'"); d.setProfilingLevel(0); d.system.profile.drop(); d.setProfilingLevel(2);' > /dev/null
     # shellcheck disable=SC2086
     curl -s -o /dev/null ${CHECK_ARGS[$c]:-} "localhost:${HTTP_PORT[$t]}${PATHS[$c]}"
@@ -361,6 +399,35 @@ request = function() n = n + 1
   return wrk.format("PATCH", "/v2/entities/" .. room(n) .. "/attrs", json, '{"temperature":{"value":' .. val(n) .. ',"type":"Number"}}') end
 EOF
     ;;
+    ldPatch|ldSubs10|ldSubs100) cat <<'EOF'
+request = function() n = n + 1
+  return wrk.format("PATCH", "/ngsi-ld/v1/entities/" .. room(n) .. "/attrs", json, '{"temperature":{"type":"Property","value":' .. val(n) .. '}}') end
+EOF
+    ;;
+    ldPostAttrs) cat <<'EOF'
+request = function() n = n + 1
+  return wrk.format("POST", "/ngsi-ld/v1/entities/" .. room(n) .. "/attrs", json,
+    '{"temperature":{"type":"Property","value":' .. val(n) .. '},"humidity":{"type":"Property","value":' .. val(n) .. '}}') end
+EOF
+    ;;
+    ldPutValue) cat <<'EOF'
+request = function() n = n + 1
+  return wrk.format("PATCH", "/ngsi-ld/v1/entities/" .. room(n) .. "/attrs/temperature", json, '{"value":' .. val(n) .. '}') end
+EOF
+    ;;
+    ldOpUpdate|ldOpAppend) cat <<EOF
+request = function()
+  local e = {}
+  for i = 1, 10 do n = n + 1; e[i] = '{"id":"' .. room(n) .. '","type":"Room","temperature":{"type":"Property","value":' .. val(n) .. '}}' end
+  return wrk.format("POST", "$([ "$1" = ldOpUpdate ] && echo /ngsi-ld/v1/entityOperations/update || echo '/ngsi-ld/v1/entityOperations/upsert?options=update')", json, '[' .. table.concat(e, ",") .. ']') end
+EOF
+    ;;
+    ldCreate) cat <<'EOF'
+request = function() n = n + 1
+  return wrk.format("POST", "/ngsi-ld/v1/entities", json,
+    '{"id":"urn:ngsi-ld:Room:L' .. nonce .. 't' .. tid .. 'n' .. n .. '","type":"Room","temperature":{"type":"Property","value":' .. (n % 1000) .. '}}') end
+EOF
+    ;;
     create) cat <<'EOF'
 request = function() n = n + 1
   return wrk.format("POST", "/v2/entities", json,
@@ -400,31 +467,43 @@ rcvCount() {   # rcvCount <target> - the notifications its receivers have counte
 }
 
 declare -A SUB_IDS=()
-subsCreate() {   # subsCreate <target> <n> - n NGSIv2 subscriptions to the target's receiver; their ids in SUB_IDS
-  local t=$1 n=$2 i loc ids=""
+SUB_PATH=/v2/subscriptions
+subsCreate() {   # subsCreate <target> <n> [ld] - n subscriptions (NGSIv2, or NGSI-LD) to the target's receivers; ids in SUB_IDS
+  local t=$1 n=$2 ld=${3:-} i loc ids="" rcv
   for ((i = 0; i < n; i++))
   do
-    loc=$(curl -s -D - -o /dev/null "localhost:${HTTP_PORT[$t]}/v2/subscriptions" -H 'Content-Type: application/json' -d '{
-            "description": "perf '"$i"'",
-            "subject": { "entities": [ { "idPattern": ".*", "type": "Room" } ], "condition": { "attrs": [ "temperature" ] } },
-            "notification": { "http": { "url": "http://localhost:'"$((RCV_PORT[$t] + i % RECEIVERS))"'/notify" }, "attrs": [ "temperature" ] } }' |
-          tr -d '\r' | awk 'tolower($1) == "location:" {print $2}')
+    rcv="http://localhost:$((RCV_PORT[$t] + i % RECEIVERS))/notify"
+    if [ -n "$ld" ]
+    then
+      loc=$(curl -s -D - -o /dev/null "localhost:${HTTP_PORT[$t]}/ngsi-ld/v1/subscriptions" -H 'Content-Type: application/json' -d '{
+              "type": "Subscription", "description": "perf '"$i"'",
+              "entities": [ { "type": "Room" } ], "watchedAttributes": [ "temperature" ],
+              "notification": { "attributes": [ "temperature" ], "endpoint": { "uri": "'"$rcv"'", "accept": "application/json" } } }' |
+            tr -d '\r' | awk 'tolower($1) == "location:" {print $2}')
+    else
+      loc=$(curl -s -D - -o /dev/null "localhost:${HTTP_PORT[$t]}/v2/subscriptions" -H 'Content-Type: application/json' -d '{
+              "description": "perf '"$i"'",
+              "subject": { "entities": [ { "idPattern": ".*", "type": "Room" } ], "condition": { "attrs": [ "temperature" ] } },
+              "notification": { "http": { "url": "'"$rcv"'" }, "attrs": [ "temperature" ] } }' |
+            tr -d '\r' | awk 'tolower($1) == "location:" {print $2}')
+    fi
     [ -n "$loc" ] || { echo "$t: subscription $i not created"; exit 1; }
     ids="$ids ${loc##*/}"
   done
   SUB_IDS[$t]=$ids
+  SUB_PATH=/v2/subscriptions; [ -n "$ld" ] && SUB_PATH=/ngsi-ld/v1/subscriptions
 }
 subsDelete() {   # subsDelete <target> - first: how many of them had a notification fail (lastFailure)
   local t=$1 id code failed=0 all=0
   for id in ${SUB_IDS[$t]:-}
   do
     all=$((all + 1))
-    curl -s "localhost:${HTTP_PORT[$t]}/v2/subscriptions/$id" | grep -q '"lastFailure"' && failed=$((failed + 1))
+    curl -s "localhost:${HTTP_PORT[$t]}$SUB_PATH/$id" | grep -q '"lastFailure"' && failed=$((failed + 1))
   done
   echo "subscriptions $t: $failed of $all had a notification fail"
   for id in ${SUB_IDS[$t]:-}
   do
-    code=$(curl -s -o /dev/null -w '%{http_code}' -X DELETE "localhost:${HTTP_PORT[$t]}/v2/subscriptions/$id")
+    code=$(curl -s -o /dev/null -w '%{http_code}' -X DELETE "localhost:${HTTP_PORT[$t]}$SUB_PATH/$id")
     [ "$code" = 204 ] || echo "$t: DELETE subscription $id: $code"
   done
   SUB_IDS[$t]=""
@@ -447,7 +526,9 @@ drained() {   # drained <target> - the receiver's count once it has not grown fo
   echo "$last"
 }
 
-if [[ " $CASES " == *" subs"* ]]
+anySubs=""
+for c in $CASES; do [[ $SUBS == *" $c "* ]] && anySubs=1; done
+if [ -n "$anySubs" ]
 then
   [ -x "$RECEIVER" ] || { echo "no notification receiver at '$RECEIVER' - set RECEIVER"; exit 1; }
   for t in $TARGETS
@@ -484,10 +565,16 @@ do
     do
       [ "$p" = cor ] && [[ $WRITES == *" $c "* ]] && continue
       ctargets=""
-      for t in $targets; do [ "$t" = orion-pool ] && [[ $SUBS != *" $c "* ]] && continue; ctargets="$ctargets $t"; done
+      [ "$p" = cor ] && isLd "$c" && continue
+      for t in $targets
+      do
+        [ "$t" = orion-pool ] && [[ $SUBS != *" $c "* ]] && continue
+        isLd "$c" && [[ $t == orion* ]] && continue
+        ctargets="$ctargets $t"
+      done
       if [[ $SUBS == *" $c "* ]]
       then
-        for t in $ctargets; do subsCreate "$t" "${SUBS_N[$c]}"; done
+        for t in $ctargets; do subsCreate "$t" "${SUBS_N[$c]}" "$(isLd "$c" && echo ld)"; done
         sleep 2                                    # the subscription caches
       fi
       for r in $(seq "$REPEATS")
