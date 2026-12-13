@@ -51,7 +51,11 @@
 #      PERF_CASES ("byId byIdKv attr type q") PERF_PROTOCOLS ("http cor") PERF_TARGETS ("orion orion-pool coraine-mongo coraine-corDB")
 #
 # The writes, PERF_CASES naming them (over HTTP only: cor://'s load mode sends one body to one path), each request to the
-# next entity (each wrk thread from its own place in the PERF_ENTITIES Rooms), a new value each time:
+# next entity (each wrk thread from its own place in the PERF_ENTITIES Rooms), a value no other write of the run writes -
+# (thread + 1) x 10^12 + (the run's nonce mod 1000) x 10^8 + the request counter - so every write changes the entity. A
+# value taken modulo the entities wrote entity k the value k again and again, and Orion writes an unchanged value ~6
+# times as fast as a changed one; a value shared by the threads let two of them write the same value to one entity
+# (wrk's threads do not keep pace), and the second write, a no-change, notified nobody:
 #
 #   patch      PATCH /v2/entities/<id>/attrs                  temperature                           204
 #   postAttrs  POST /v2/entities/<id>/attrs                   temperature and humidity              204
@@ -61,7 +65,7 @@
 #   create     POST /v2/entities                              a new Room (an id unique to the run)  201
 #
 #
-# The subscription cases, PERF_CASES naming them: patch's request, the value 1 000 000 + the request counter (each update a
+# The subscription cases, PERF_CASES naming them: patch's request, a value as above (each update a
 # change, so each one notifies), while N NGSIv2 subscriptions (POST /v2/subscriptions) match every update - each
 # for the Rooms (idPattern .*), condition attrs temperature, notification attrs temperature, to the receivers of the
 # target's own (PERF_RECEIVERS (4) corTestClient --discard, on the clients' CPUs, counting; subscription i to receiver
@@ -323,35 +327,38 @@ tid = 0                                        -- a global: thread:set("tid", ..
 function setup(thread) thread:set("tid", threads); threads = threads + 1 end
 function init(args) nonce = args[1] or "x"; n = tid * 7919 end
 local function room(k) return "urn:ngsi-ld:Room:R" .. (k % $ENTITIES) end
+-- a value no other thread and no other repeat writes: two threads writing the same value to one entity make the second
+-- write a no-change, which notifies nobody - and the subscription cases count every update as notifying
+local function val(k) return string.format("%.0f", (tid + 1) * 1000000000000 + ((tonumber(nonce) or 0) % 1000) * 100000000 + k) end
 local json = { ["Content-Type"] = "application/json" }
 EOF
   case $1 in
     patch) cat <<'EOF'
 request = function() n = n + 1
-  return wrk.format("PATCH", "/v2/entities/" .. room(n) .. "/attrs", json, '{"temperature":{"value":' .. (n % 1000) .. ',"type":"Number"}}') end
+  return wrk.format("PATCH", "/v2/entities/" .. room(n) .. "/attrs", json, '{"temperature":{"value":' .. val(n) .. ',"type":"Number"}}') end
 EOF
     ;;
     postAttrs) cat <<'EOF'
 request = function() n = n + 1
   return wrk.format("POST", "/v2/entities/" .. room(n) .. "/attrs", json,
-    '{"temperature":{"value":' .. (n % 1000) .. ',"type":"Number"},"humidity":{"value":' .. (n % 70) .. ',"type":"Number"}}') end
+    '{"temperature":{"value":' .. val(n) .. ',"type":"Number"},"humidity":{"value":' .. val(n) .. ',"type":"Number"}}') end
 EOF
     ;;
     putValue) cat <<'EOF'
 request = function() n = n + 1
-  return wrk.format("PUT", "/v2/entities/" .. room(n) .. "/attrs/temperature/value", { ["Content-Type"] = "text/plain" }, tostring(n % 1000)) end
+  return wrk.format("PUT", "/v2/entities/" .. room(n) .. "/attrs/temperature/value", { ["Content-Type"] = "text/plain" }, val(n)) end
 EOF
     ;;
     opUpdate|opAppend) cat <<EOF
 request = function()
   local e = {}
-  for i = 1, 10 do n = n + 1; e[i] = '{"id":"' .. room(n) .. '","type":"Room","temperature":{"value":' .. (n % 1000) .. ',"type":"Number"}}' end
+  for i = 1, 10 do n = n + 1; e[i] = '{"id":"' .. room(n) .. '","type":"Room","temperature":{"value":' .. val(n) .. ',"type":"Number"}}' end
   return wrk.format("POST", "/v2/op/update", json, '{"actionType":"$([ "$1" = opUpdate ] && echo update || echo append)","entities":[' .. table.concat(e, ",") .. ']}') end
 EOF
     ;;
     subs10|subs100) cat <<'EOF'
 request = function() n = n + 1
-  return wrk.format("PATCH", "/v2/entities/" .. room(n) .. "/attrs", json, '{"temperature":{"value":' .. (1000000 + n) .. ',"type":"Number"}}') end
+  return wrk.format("PATCH", "/v2/entities/" .. room(n) .. "/attrs", json, '{"temperature":{"value":' .. val(n) .. ',"type":"Number"}}') end
 EOF
     ;;
     create) cat <<'EOF'

@@ -4,11 +4,12 @@ What was tried for speed and dropped, regressions and how they were found, and t
 of the changes behind today's numbers. The numbers as they are now are in
 [Performance and footprint](../performance.md). Newest first.
 
-## 2026-12-13 - NGSIv2 against Orion measured again: three faults in the script
+## 2026-12-13 - NGSIv2 against Orion measured again: five faults in the script, one in the doc
 
 The NGSIv2 comparison (`test/perf/v2Compare.sh`) was measured again on 2026-12-13 for one report of reads, writes and
-subscriptions ([NGSIv2: coraine against Orion](../performance.md#ngsiv2-coraine-against-orion)). Three faults in the
-script were found on the way. The write numbers below, as published before, carry the first (the reads below were
+subscriptions ([NGSIv2: coraine against Orion](../performance.md#ngsiv2-coraine-against-orion)). Five faults in the
+script were found on the way, the last two after a first version of the report was published that afternoon (PR #755
+and its page; its section of doc/performance.md, every number with them, is in commit `6c74cd4c`). The write numbers below, as published before, carry the first and the fourth (the reads below were
 measured before the script had writes):
 
 - **wrk's threads shared one place in the entities.** The write scripts declared `tid` a local, which hid the global
@@ -23,6 +24,24 @@ measured before the script had writes):
 - **One notification receiver a target** was near its capacity (~130 000 a second) at 10 subscriptions on corDB; a
   notification it could not take failed, and its subscription cooled down (`--cooldownMillis`, 30 s): 82 % received
   in one repeat. Four receivers a target now.
+- **Most writes did not change the entity.** The write cases wrote entity k the value `n % 1000` - after the first
+  pass over the 1 000 entities every `patch`, `postAttrs`, `putValue`, `opUpdate` and `opAppend` wrote the value the
+  entity already had. Orion skips the database write when no value changed (`MongoCommonUpdate.cpp`: "The entity
+  wasn't actually modified, so we don't need to update it"), and was measured on that path: the first version of the
+  report gave Orion 3 354 PATCHes a second, 662 with every write a change (`opUpdate` 360 against 64.9). coraine wrote
+  them at the same rate either way (coraine-mongo 10 445 against 10 449). Every write's value is now new.
+- **Two threads could write the same value to one entity.** With the values fixed as 1 000 000 + the request counter,
+  every wrk thread drew from the same sequence, offset by its start; a thread that ran ~7 900 requests ahead of
+  another wrote, at about the same time, the same value to the same entity. The second write is a no-change, and an
+  NGSIv2 subscription is not notified of a no-change - correctly. The subscription cases counted every update as
+  notifying: coraine received "99.6 %" in three repeats of the first version of the report, and up to 20 % less in a
+  repeat of its own. Shown both ways (corDB, 10 subscriptions, 10 s): four threads writing identical sequences, 68 %
+  of the updates notified; the threads' values disjoint, 100 % in four repeats out of four. coraine's `timesSent`
+  equalled what the receivers counted every time. Every value is now unique to its thread and to the run.
+
+The first version of the report also said Orion's writes were not journaled (its `-writeConcern 1`). That is wrong:
+Orion 4.3.0 sets `-writeConcern 1` as `MONGOC_WRITE_CONCERN_W_DEFAULT` (`mongoConnectionPool.cpp`), the server's
+default - `w: majority`, journaled, on a replica set - as coraine does.
 
 The orion-nomutex column is not measured any more: Orion is compared with its default, `-reqMutexPolicy all`.
 
