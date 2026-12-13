@@ -686,6 +686,12 @@ run on (its CPU affinity and cgroup quota, not the host's count): more workers t
 turns on them. The same in a `COR_OPTIMIZE=size` build ([COR_OPTIMIZE](building-details.md#cor_optimize)).
 `/admin/config` shows the number in force.
 
+A notification is sent after the response, on a worker, which waits for the receiver's answer: with a store
+that never waits, the CPU count is also the number of notifications on their way at once. Measured with corDB
+on five cores, 16 connections (2026-12-13, [the numbers](performance.md#subscriptions)): 32 workers against
+the default 5 send 40-42 % more updates' notifications a second with 10 and 100 subscriptions, and run 31 %
+fewer writes a second that notify nobody (114 334 against 166 875); reads by id within 3 %.
+
     coraine -db corDB -cps 4
 
 ### `--noInline`

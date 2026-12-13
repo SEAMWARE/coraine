@@ -8,6 +8,8 @@
   faults the script had.
 - doc/performance.md: NGSI-LD against NGSIv2 on coraine - what the NGSIv2 layer costs, per request (`v2Compare.sh`'s
   new `ld*` cases).
+- doc/options.md `--connectionPoolSize`, doc/performance.md: with corDB the worker count is also the number of
+  notifications on their way at once - 32 workers against the default 5, measured: notifications and writes.
 
 ### Fixed
 

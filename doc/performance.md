@@ -1289,8 +1289,16 @@ subscription on any broker recorded a failed notification.
   response, on one of the broker's workers, which waits for the receiver's answer. With MongoDB the pool has 32
   workers; with corDB one per CPU the broker may run on (`--connectionPoolSize` 0 - a store that never waits needs no
   more for its requests), 5 here: at most 5 notifications on their way, against coraine-mongo's 16. The broker then
-  uses 1.4-1.7 of its five cores. With `--connectionPoolSize 16` corDB sent 1 302 and 1 429 updates' notifications a
-  second, with 32 1 346 and 1 416 - as coraine-mongo (2 repeats each, 10 s, 2026-12-13).
+  uses 1.4-1.7 of its five cores. More workers send more notifications, and cost a write that notifies nobody:
+  coraine-corDB, `--connectionPoolSize` 5 (the default on these five cores) against 32, ABBA, 16 connections, the
+  median of four 10 s points (2026-12-13):
+
+  | | 5: req/s | p50 | p99 | 32: req/s | p50 | p99 | 32 ÷ 5 |
+  |---|---:|---:|---:|---:|---:|---:|---:|
+  | read by id | 368 611 | 37 µs | 1 381 µs | 380 887 | 32 µs | 2 554 µs | 1.03 |
+  | PATCH, no subscription | 166 875 | 86 µs | 339 µs | 114 334 | 126 µs | 431 µs | 0.69 |
+  | PATCH, 10 subscriptions | 9 250 | 1 848 µs | 3 535 µs | 13 132 | 980 µs | 2 774 µs | 1.42 |
+  | PATCH, 100 subscriptions | 1 083 | 14.3 ms | 32.1 ms | 1 514 | 8.5 ms | 27.4 ms | 1.40 |
 - **The memory** at the end of the run (`docker stats`): Orion 23 MiB, coraine-mongo 48 MiB, coraine-corDB 3.0 GiB
   (corDB: the 1 000 Rooms and the ~5.4 million `create` made), MongoDB 1.9 GiB.
 
