@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# v2Compare.sh - NGSIv2 reads: coraine (NGSIv2 API plugin) on MongoDB and on corDB, against Orion (doc/performance.md)
+# v2Compare.sh - NGSIv2 reads and writes: coraine (NGSIv2 API plugin) on MongoDB and on corDB, against Orion (doc/performance.md)
 #
 # Copyright 2026 Seamware
 # SPDX-License-Identifier: Apache-2.0
@@ -22,9 +22,9 @@
 # The Orions and coraine-mongo on that one MongoDB server, each in a database of its own; the server is started for
 # the run and removed after it. The same entities in all three: PERF_ENTITIES Rooms (urn:ngsi-ld:Room:R<n>), each with temperature
 # (n % 100, a Number), humidity (a Number), name (a Text) and location (a GeoJSON Point) - created through NGSIv2 in
-# Orion and through NGSI-LD in coraine (the plugin has no writes yet).
+# Orion and through NGSI-LD's Batch Entity Create in coraine.
 #
-# The requests, all GET /v2:
+# The reads - all GET /v2:
 #
 #   byId     entities/urn:ngsi-ld:Room:R500
 #   byIdKv   entities/urn:ngsi-ld:Room:R500?options=keyValues

@@ -1249,6 +1249,102 @@ then `test/perf/v2Compare.sh` (its header has the options; it starts its own Mon
 
 
 
+## NGSIv2 writes: coraine against Orion
+
+The NGSIv2 updates and creates of the plugin against Orion, measured 2026-12-13 with `test/perf/v2Compare.sh`
+(`PERF_CASES="patch postAttrs putValue opUpdate opAppend create"`). The cores, containers, MongoDB, indexes, data
+and clients are those of [the reads](#ngsiv2-coraine-against-orion), with these differences:
+
+- **Orion** only with `-reqMutexPolicy all`, its default: with `none` two concurrent writes of one entity can each
+  read the entity before the other writes it, and one update is lost. coraine's updates of one entity are serialized
+  by its store.
+- **coraine** `48325fa8` with corNgsild `b437a20` (branch `perf/v2-attrs-append-hook`) and the plugin corNgsiV2
+  `e61fdaf` (branch `perf/v2-update-one-read`); corDB `821cd55`.
+- **Writing to MongoDB**: Orion runs with its default `-writeConcern 1` (acknowledged by the primary, not journaled); coraine
+  uses the server's default, on a replica set `w: majority`, journaled - each write waits for the journal. That wait
+  is the larger share of a coraine-mongo write over one connection (p50 ~750 µs); over 16 connections MongoDB
+  journals the waiting writes together.
+- **The requests** - each changes a value of the 1 000 Rooms, the entity a different one every request (each wrk
+  thread from its own offset):
+
+  | case | request | body |
+  |---|---|---|
+  | `patch` | PATCH `/v2/entities/{id}/attrs` | temperature |
+  | `postAttrs` | POST `/v2/entities/{id}/attrs` | temperature |
+  | `putValue` | PUT `/v2/entities/{id}/attrs/temperature/value` | a number, `text/plain` |
+  | `opUpdate` | POST `/v2/op/update`, `actionType` `update` | 10 entities, temperature each |
+  | `opAppend` | POST `/v2/op/update`, `actionType` `append` | 10 entities, temperature each |
+  | `create` | POST `/v2/entities` | a new Room, a new id every request |
+
+  Every request answers 204 (`create` 201) on all three, checked first.
+
+Requests per second (p50 latency in µs), the median of three, and coraine as a multiple of Orion:
+
+| | orion | coraine-mongo | coraine-corDB | mongo / orion | corDB / orion |
+|---|---:|---:|---:|---:|---:|
+| `patch`, 1 connection | 3 087 (316) | 1 243 (756) | 28 454 (33) | 0.4 | 9 |
+| `postAttrs`, 1 | 636 (1 640) | 1 162 (784) | 27 450 (34) | 1.8 | 43 |
+| `putValue`, 1 | 3 156 (310) | 1 216 (770) | 32 294 (27) | 0.4 | 10 |
+| `opUpdate`, 1 | 357 (2 756) | 492 (1 986) | 11 177 (79) | 1.4 | 31 |
+| `opAppend`, 1 | 358 (2 756) | 378 (2 951) | 12 613 (68) | 1.1 | 35 |
+| `create`, 1 | 792 (1 250) | 1 308 (698) | 34 283 (25) | 1.7 | 43 |
+| `patch`, 16 connections | 3 352 (4 726) | 10 411 (1 493) | 149 166 (93) | 3.1 | 45 |
+| `postAttrs`, 16 | 2 037 (7 728) | 9 892 (1 578) | 119 711 (121) | 4.9 | 59 |
+| `putValue`, 16 | 3 310 (4 793) | 10 142 (1 531) | 153 839 (90) | 3.1 | 46 |
+| `opUpdate`, 16 | 351 (45 191) | 4 910 (2 974) | 48 826 (271) | 14.0 | 139 |
+| `opAppend`, 16 | 350 (45 253) | 5 070 (2 886) | 48 411 (273) | 14.5 | 138 |
+| `create`, 16 | 2 415 (6 577) | 13 134 (1 229) | 154 500 (87) | 5.4 | 64 |
+
+An `opUpdate` or `opAppend` request writes 10 entities: entities a second are ten times the request rate.
+
+- **One read and one write a request on coraine-mongo** (the profiler, one request a case): the entity by `_id`, then
+  its update. An NGSIv2 update needs the entity as stored - which attributes exist, the metadata an update keeps -
+  and takes it from the read Append Entity Attributes does anyway (the routine hands it to the plugin,
+  `corNgsild.attrsAppendHook`), and the MongoDB driver's write merges into that same document
+  (`corNgsild.entityReadP`). `/v2/op/update` of updates only, or of appends only, each entity once, is one NGSI-LD
+  Batch Entity Update (or Upsert): one read and one write of its 10 entities. With a registration in the broker an
+  update reads the entity through Retrieve Entity first (which asks the registrations), then writes.
+- **Over one connection** coraine-mongo is the slower one for PATCH and PUT: its write waits for the journal, Orion's
+  does not (above). Over 16 connections it is 3-5 times Orion, and 14 times for `/v2/op/update`, which Orion runs
+  entity by entity, under its mutex. coraine-mongo levels off at ~10 000 single-entity writes a second.
+- **Orion's POST `/attrs`** is the slow one of its updates over one connection (636, 493-699 in four runs), slower
+  than its PATCH of the same attribute.
+- **coraine-mongo over one connection is bimodal**: a 10 s point is either at the rate above or ~40 % below it
+  (journal timing) - one of the three repeats of `postAttrs`, `opAppend` and `create` was the slower one (694, 350,
+  762); the median is the faster mode.
+- **The memory** at the end of the run (`docker stats`): orion 10 MiB, coraine-mongo 23 MiB, coraine-corDB 1.16 GiB
+  (corDB, with the Rooms `create` made, included), MongoDB 2 GiB.
+
+### The steps, 2026-12-13
+
+The same run before each change (16 connections; the 1-connection points in the run logs):
+
+| | coraine-mongo before | after | × | coraine-corDB before | after | × |
+|---|---:|---:|---:|---:|---:|---:|
+| `patch` | 9 263 | 10 411 | 1.12 | 128 472 | 149 166 | 1.16 |
+| `postAttrs` | 5 960 | 9 892 | 1.66 | 108 183 | 119 711 | 1.11 |
+| `putValue` | 9 260 | 10 142 | 1.10 | 126 759 | 153 839 | 1.21 |
+| `opUpdate` | 954 | 4 910 | 5.15 | 20 093 | 48 826 | 2.43 |
+| `opAppend` | 669 | 5 070 | 7.58 | 13 589 | 48 411 | 3.56 |
+| `create` | 12 712 | 13 134 | 1.03 | 160 420 | 154 500 | 0.96 |
+
+("before" of `opAppend`: the second step's run, the first having no `opAppend`.)
+
+1. **Before**: an NGSIv2 update on MongoDB was three reads and one write - the plugin's Retrieve Entity, the read of
+   Append Entity Attributes, and the driver's own fetch before its update.
+2. **Dropped**: the driver's update made from the routine's read through a corDB/mongoc "changes apply" function
+   shared with Batch Entity Update. On MongoDB as fast as step 3, but on corDB it re-checked every GeoProperty with
+   GEOS under the write lock: corDB 11-24 % slower (`patch` 16: 112 057, `putValue` 16: 96 416).
+3. **The plugin's word through the routine's read** (`attrsAppendHook`) and the driver's merge into that read
+   (`entityReadP`): single-entity updates one read and one write - coraine-mongo `postAttrs` 16 ×1.7, `patch` and
+   `putValue` ×1.1; corDB unchanged within its spread (its read is in memory).
+4. **`/v2/op/update` as one batch** (Batch Entity Update for `update`, then Batch Entity Upsert for `append`):
+   coraine-mongo 5-7.6 times, corDB 2.4-3.6 times.
+
+`create` did not change (no step touched it); in step 3's run it dropped on all three brokers at 16 connections
+(Orion 1 733, coraine-mongo 6 711), the last case of a long run, and is back in the final run. During step 3's run the
+plugin was compiled once on the machine (the `postAttrs` 1-connection point); that point is within its spread.
+
 ## What the database costs
 
 Every figure above pins the *broker* to one core and lets the database have the
