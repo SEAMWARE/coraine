@@ -1368,8 +1368,27 @@ same @context. NGSI-LD's requests a second ÷ NGSIv2's:
   matches a value on any instance of the attribute - a datasetId instance too (clause 7) - with a `$expr` over the
   attribute's instances, which MongoDB evaluates on every document the type index gives; NGSIv2 has no datasetId and
   compares the default instance's value only.
-- **NGSI-LD's PATCH of one attribute (Partial Attribute Update) is the slowest write on corDB**: corDB validates the
-  geometry of every GeoProperty of the entity - here its `location` - on every such write of it, under the write lock.
+- **NGSI-LD's PATCH of one attribute (Partial Attribute Update)** was measured in this run on an image where corDB
+  validated the geometry of every GeoProperty of the entity - here its `location` - on every such write of it: 0.85
+  of NGSIv2's PUT. corDB validates the GeoProperties a write changed only, now
+  ([below](#a-write-validates-the-geoproperties-it-changed)): 245 186 a second against 140 904.
+
+### A write validates the GeoProperties it changed
+
+corDB checks a GeoProperty's geometry with GEOS (a degenerate or self-intersecting polygon is refused with 400, as a
+MongoDB 2dsphere index refuses it). A write that corDB applies to the entity as a whole - NGSI-LD's PATCH of one
+attribute (Partial Attribute Update) - validates the GeoProperties it changed, before the write lock; the entity's
+other GeoProperties are as valid as when they were written. Measured 2026-12-13, corDB, 1 000 Rooms with a `location`
+(a Point) and three Properties, 16 connections, ABBA of 10 s points, the median of four; A: every GeoProperty of the
+entity validated on every such write, under the write lock (coraine `abf601f2`, corDB `821cd55`); B: coraine
+`c64a2cd6`, corDB `bea8d42`:
+
+| | A req/s | p50 | p99 | B req/s | p50 | p99 | B ÷ A |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| PATCH `/attrs/temperature` | 140 904 | 111 µs | 238 µs | 245 186 | 56 µs | 216 µs | 1.74 |
+| PATCH `/attrs` (unchanged path) | 223 219 | 60 µs | 224 µs | 222 320 | 63 µs | 176 µs | 1.00 |
+| read by id | 336 362 | 36 µs | 1 114 µs | 333 542 | 36 µs | 1 017 µs | 0.99 |
+| create, with a location | 189 755 | 74 µs | 654 µs | 191 797 | 70 µs | 724 µs | 1.01 |
 
 ## What the database costs
 
