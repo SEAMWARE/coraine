@@ -39,6 +39,7 @@
 #include "corRest/corRestBackend.h"                  // corRestHttpLoopsSet, corRestConnectionMemorySet
 #include "corRest/corRestStop.h"                     // corRestStop
 #include "corRest/corRestClient.h"                  // corRestClientInit, corRestClientTlsInsecureSet
+#include "corRest/corRestClientAsync.h"             // corRestClientAsyncInit, corRestClientAsyncStop, corRestClientAsyncOn
 #include "corJsonld/corJsonld.h"                    // corLdConcurrencySet, CORJSONLD_VERSION
 #include "corJsonld/CorLdContext.h"                 // CorLdContext, CorLdContextKind
 #include "corJsonld/CorLdContextCache.h"            // CorLdContextCache
@@ -53,6 +54,7 @@
 #include "corTree/corTreeClone.h"                 // corTreeClone
 #include "corAlloc/corAlloc.h"                    // corAlloc
 #include "corAlloc/corAllocStrdup.h"              // corAllocStrdup
+#include "corAlloc/corAllocBufferReset.h"         // corAllocBufferReset
 #include "corNgsild/LdSnapshotCache.h"                // ldSnapshotCacheDestroyHookSet, ldSnapshotRequestRelease
 #include "corNgsild/ldQueryBody.h"                    // ldEntitySelectorsRequestRelease
 #include "corNgsild/ldEntityMap.h"                    // ldEntityMapRequestRelease, ldEntityMapMaxBytes
@@ -229,6 +231,11 @@ char*          transportNames = NULL;
 #if COR_FEATURE_SSE
 int            sseStreams     = 1000;
 #endif
+#if COR_FEATURE_NOTIFY_ASYNC
+int            notifyThreads  = 1;      // --notifyThreads: the notification sender's threads (0: none - sent by the request's thread)
+int            notifyInFlight = 64;     // --notifyInFlight: a sender thread's notifications on their way at once
+int            notifyQueue    = 10000;  // --notifyQueue: a sender thread's notifications held, waiting and on their way
+#endif
 #if COR_FEATURE_AUTH
 char*          authName     = NULL;
 #endif
@@ -307,6 +314,11 @@ static CorArg kargV[] =
   { "--bridges",            "-br",          CorArgString, _vp &bridgeNames,  CorArgOpt, _vp NULL,  NULL,  NULL,      "bridge plugins - transports to non-NGSI-LD peers (comma-separated, at most 8)" },
 #if COR_FEATURE_AUTH
   { "--auth",               "-auth",        CorArgString, _vp &authName,     CorArgOpt, _vp NULL,  NULL,  NULL,      "auth plugin - who sent a request and whether it may: oidc (an OpenID provider's tokens), fdsc (the FIWARE Data Space Connector's tokens and policies); left out, every request is let in" },
+#endif
+#if COR_FEATURE_NOTIFY_ASYNC
+  { "--notifyThreads",      "-notifyThreads", CorArgInt,  _vp &notifyThreads,  CorArgOpt, _vp 1,     _vp 0, _vp 64,      "the notification sender's threads - HTTP notifications sent by them, many on their way at once, the thread that served the write not waiting for receivers (0: no sender - each notification sent, and waited for, by the thread that served the write)" },
+  { "--notifyInFlight",     "-notifyInFlight", CorArgInt, _vp &notifyInFlight, CorArgOpt, _vp 64,    _vp 1, _vp 10000,   "notifications on their way at once, per sender thread - connections to receivers" },
+  { "--notifyQueue",        "-notifyQueue", CorArgInt,    _vp &notifyQueue,    CorArgOpt, _vp 10000, _vp 1, _vp 10000000, "notifications a sender thread holds, waiting and on their way; a write whose notification finds it full waits for room (none is dropped)" },
 #endif
 #if COR_FEATURE_SSE
   { "--sseStreams",         "-sseStreams",  CorArgInt,    _vp &sseStreams,   CorArgOpt, _vp 1000, _vp 0, _vp 1000000, "event streams open at a time, at most - a subscription made on its stream (Server-Sent Events) over it is 503" },
@@ -462,6 +474,15 @@ static void shutdownInOrder(void)
 #endif
 
   corRestStop();
+
+#if COR_FEATURE_NOTIFY_ASYNC
+  //
+  // The notifications on their way finished (each has its timeout) - their answers counted, a subscription a
+  // limit of failures stopped stored - while the DB is still there
+  //
+  if (corRestClientAsyncOn() == true)
+    corRestClientAsyncStop();
+#endif
 
   //
   // Stop the periodic loop before the DB. Its dispatch thread calls into the DB
@@ -1652,13 +1673,23 @@ static void subStatusStore(LdSubCacheItem* itemP, void* tenantP)
   if ((tenantP == NULL) || (itemP->subId == NULL) || (db.subscriptionUpdate == NULL))
     return;
 
-  CorNode* fragP = corTreeObject(corRest.kallocP, NULL);
+  //
+  // An allocator of its own: on the notification sender's thread (an answer counted there) no request is bound
+  //
+  char      kaBuffer[1024];
+  CorAlloc  kalloc;
 
-  corTreeChildAdd(fragP, corTreeBoolean(corRest.kallocP, LD_VOCAB_IS_ACTIVE, false));
-  corTreeChildAdd(fragP, corTreeString(corRest.kallocP, LD_VOCAB_STATUS, ldSubStatusToString(itemP->status)));
+  corAllocBufferInit(&kalloc, kaBuffer, sizeof(kaBuffer), 1024, NULL, "sub-status");
+
+  CorNode* fragP = corTreeObject(&kalloc, NULL);
+
+  corTreeChildAdd(fragP, corTreeBoolean(&kalloc, LD_VOCAB_IS_ACTIVE, false));
+  corTreeChildAdd(fragP, corTreeString(&kalloc, LD_VOCAB_STATUS, ldSubStatusToString(itemP->status)));
 
   if (db.subscriptionUpdate((Tenant*) tenantP, itemP->subId, fragP) != DB_OK)
     COR_E("subscription %s: %s, and not stored - notified again after a restart", itemP->subId, ldSubStatusToString(itemP->status));
+
+  corAllocBufferReset(&kalloc, false);
 }
 
 
@@ -2226,8 +2257,27 @@ int main(int argC, char* argV[])
   // User-Agent uses the <product>/<version> form — a bare
   // product name (e.g. "coraine") is blocked by some @context CDNs
   // (uri.etsi.org via Cloudflare) but slash-versioned tokens pass.
-  if (corRestClientInit(4, 60, "Coraine/" CORAINE_VERSION) != 0)
+  //
+  // The idle connections kept a host: 4, and as many as one sender thread has notifications on their way at once -
+  // a connection each, back to the pool when answered, the next notification to the receiver on it
+  //
+  int idlePerHost = 4;
+
+#if COR_FEATURE_NOTIFY_ASYNC
+  if (notifyQueue < notifyInFlight)
+    COR_X(1, "--notifyQueue (%d) is less than --notifyInFlight (%d)", notifyQueue, notifyInFlight);
+
+  if ((notifyThreads > 0) && (notifyInFlight > idlePerHost))
+    idlePerHost = notifyInFlight;
+#endif
+
+  if (corRestClientInit(idlePerHost, 60, "Coraine/" CORAINE_VERSION) != 0)
     COR_X(1, "corRestClientInit failed");
+
+#if COR_FEATURE_NOTIFY_ASYNC
+  if ((notifyThreads > 0) && (corRestClientAsyncInit(notifyThreads, notifyInFlight, notifyQueue) != 0))
+    COR_X(1, "the notification sender did not start (--notifyThreads %d)", notifyThreads);
+#endif
 
   // --insecureNotif → notifications/forwards to TLS endpoints accept self-signed
   // certificates (set before the first TLS handshake, i.e. before corRestClientTlsInit)

@@ -275,8 +275,8 @@ ftClientDump | python3 -c "
 import sys, json
 d = json.load(sys.stdin)
 print(len(d), 'notifications')
-for e in d:
-    print(' ', e['body']['subscriptionId'])
+for sub in sorted(e['body']['subscriptionId'] for e in d):   # one write, two subscriptions: in either order
+    print(' ', sub)
 "
 echo
 echo

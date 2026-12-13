@@ -15,8 +15,10 @@
 #
 # The window is the request's notification dispatch, so this test widens it:
 # 100 subscriptions on the attribute, notified one after the other, and a reply
-# timed to arrive while they are going out. Every notification WITHOUT the
-# reply (the request's write) must reach the endpoint before any WITH it.
+# timed to arrive while they are going out. For each subscription, its
+# notification WITHOUT the reply (the request's write) must reach the endpoint
+# before its notification WITH it - the order the notification sender keeps per
+# subscription (those of different subscriptions go out at once, in any order).
 #
 # The same race for an action goal's events was fixed in #142
 # (bridge_action_goal_decides); a late reply now waits the same way.
@@ -62,24 +64,31 @@ echo
 echo
 
 
-echo "03. Every notification of the value came before any of the reply"
-echo "================================================================="
+echo "03. Every subscription heard the value before the reply"
+echo "========================================================="
 ftClientSettle 1500
 ftClientDump > /tmp/lateReplyOrder.dump
 python3 - /tmp/lateReplyOrder.dump <<'EOF'
 import json, sys
 text   = open(sys.argv[1]).read()
-kinds  = []
+kinds  = {}                                             # subscription -> its notifications' kinds, in arrival order
 for n in json.loads(text[text.index("["):]):            # arrival order
+    sub = n.get("body", {}).get("subscriptionId")
     for e in n.get("body", {}).get("data", []):
         if "job" in e:
-            kinds.append("reply" if "reply" in e["job"] else "value")
-values  = kinds.count("value")
-replies = kinds.count("reply")
-firstReply = kinds.index("reply") if "reply" in kinds else len(kinds)
-late = kinds[firstReply:].count("value")
-print("value notifications: %d, reply notifications: %d" % (values, replies))
-print("values notified after a reply: %d" % late)
+            kinds.setdefault(sub, []).append("reply" if "reply" in e["job"] else "value")
+#
+# The order is kept per subscription - those of different subscriptions go out at once, in any order - so a
+# subscriber's value before its reply is what is checked, for each of the 100
+#
+values  = sum(k.count("value") for k in kinds.values())
+replies = sum(k.count("reply") for k in kinds.values())
+late    = 0
+for k in kinds.values():
+    firstReply = k.index("reply") if "reply" in k else len(k)
+    late      += k[firstReply:].count("value")
+print("value notifications: %d, reply notifications: %d, subscriptions: %d" % (values, replies, len(kinds)))
+print("values notified after their subscription's reply: %d" % late)
 EOF
 echo
 echo
@@ -96,10 +105,10 @@ echo
 HTTP/1.1 202 Accepted
 
 
-03. Every notification of the value came before any of the reply
-=================================================================
-value notifications: 100, reply notifications: 100
-values notified after a reply: 0
+03. Every subscription heard the value before the reply
+=========================================================
+value notifications: 100, reply notifications: 100, subscriptions: 100
+values notified after their subscription's reply: 0
 
 
 --TEARDOWN--

@@ -33,7 +33,7 @@ options, and its options are also documented with the plugin.
 - [Built-in HTTP server (corHttp)](#built-in-http-server-corhttp) - 1
 - [libmicrohttpd HTTP server (the default build)](#libmicrohttpd-http-server-the-default-build) - 1
 - [@contexts](#contexts) - 2
-- [Subscriptions and notifications](#subscriptions-and-notifications) - 3
+- [Subscriptions and notifications](#subscriptions-and-notifications) - 6
 - [Service Execution](#service-execution) - 2
 - [Distributed operations](#distributed-operations) - 7
 - [High availability](#high-availability) - 1
@@ -686,7 +686,8 @@ run on (its CPU affinity and cgroup quota, not the host's count): more workers t
 turns on them. The same in a `COR_OPTIMIZE=size` build ([COR_OPTIMIZE](building-details.md#cor_optimize)).
 `/admin/config` shows the number in force.
 
-A notification is sent after the response, by the thread that served the request - with libmicrohttpd one
+Without the notification sender ([`--notifyThreads 0`](#--notifythreads)), and for the notifications it does not
+send, a notification is sent after the response by the thread that served the request - with libmicrohttpd one
 of its I/O threads, with the built-in server a worker or a coroutine - and the thread waits for the receiver's
 answer, one notification after the other: with a store that never waits, the CPU count is also the number of
 notifications on their way at once, and while a thread waits for a receiver the requests behind it wait too -
@@ -899,6 +900,62 @@ and deletions always notify. Off by default: NGSI-LD notifies every update that 
     # PATCH {"temperature":21} on a temperature of 21               -> no notification
     # PATCH {"temperature":{"value":21,"unitCode":"CEL"}}            -> no notification
     # PATCH {"temperature":22}                                       -> notification
+
+### `--notifyThreads`
+
+`-notifyThreads` · `CORAINE_NOTIFYTHREADS` · Int · default: `1`
+· values: 0-64 · plugin: core · build: `COR_FEATURE_NOTIFY_ASYNC` (on)
+
+The notification sender: threads of their own that send the HTTP notifications (`http://`, `https://`
+endpoints). The thread that served a write matches the subscriptions and renders each notification - as
+without the sender - and hands it over; it does not wait for the receiver. Each sender thread is an event
+loop with many notifications on their way at once (`--notifyInFlight`): a connect, a TLS handshake, a
+write, a wait for the answer all overlap, and a slow receiver holds up its own notifications, not the
+writes, nor the notifications to other receivers. When the answer is there the subscription's
+`timesSent`, `lastSuccess`, `lastFailure` and the rest are counted on the sender's thread - a GET of the
+subscription right after the write may not show it yet.
+
+- **Order per subscription**: the notifications of one subscription go out one at a time, each when the one
+  before it is answered (or failed), in the order of the writes - an action goal's events, a service's value
+  before its reply. Those of different subscriptions go out at once, in any order: one write notifying two
+  subscriptions can reach their receivers in either order. A subscription notified faster than its receiver
+  answers has its notifications wait for it, at most one round trip of that receiver each.
+- **Nothing is dropped**: a write whose notification finds the sender holding `--notifyQueue` waits for
+  room.
+- **What is not sent by it**: MQTT (`mqtt://`, `mqtts://`) and WebSocket notifications, event streams,
+  the notifications of a subscription on a Context Source registration, periodic notifications and
+  those of a subscription on a Snapshot - each as before, by the thread that has it.
+
+`0` - no sender: each notification is sent by the thread that served the write, one after the other, and
+the thread waits for each receiver's answer (with libmicrohttpd that thread is one of its I/O threads,
+and every connection it serves waits with it - [`--connectionPoolSize`](#--connectionpoolsize)).
+
+    coraine --database corDB                       # one sender thread
+    coraine --database corDB --notifyThreads 2     # two, each with its own notifications on their way
+    coraine --database corDB --notifyThreads 0     # no sender
+
+### `--notifyInFlight`
+
+`-notifyInFlight` · `CORAINE_NOTIFYINFLIGHT` · Int · default: `64`
+· values: 1-10000 · plugin: core · build: `COR_FEATURE_NOTIFY_ASYNC` (on)
+
+The notifications a sender thread has on their way at once - each on a connection of its own, so also the
+connections to the receivers a sender thread opens at most. The client keeps this many idle connections
+to a receiver for the next notifications (at least 4). Not used with `--notifyThreads 0`.
+
+    coraine --database corDB --notifyInFlight 256
+
+### `--notifyQueue`
+
+`-notifyQueue` · `CORAINE_NOTIFYQUEUE` · Int · default: `10000`
+· values: 1-10000000, at least `--notifyInFlight` · plugin: core · build: `COR_FEATURE_NOTIFY_ASYNC` (on)
+
+The notifications a sender thread holds - waiting for a connection, and on their way. A write whose
+notification finds its sender thread holding this many waits until one is answered: receivers slower than
+the writes slow the writes down, and no notification is dropped. Each held notification is a copy of the
+request - its URL, its headers, its body - in the heap. Not used with `--notifyThreads 0`.
+
+    coraine --database corDB --notifyQueue 100000
 
 ### `--insecureNotif`
 
