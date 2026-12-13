@@ -500,17 +500,18 @@ def idMap(db, ex):
 #
 # Subscriptions - an NGSIv2 subscription (csubs) as an NGSI-LD Subscription that notifies as NGSIv2 notifies
 #
-# The NGSI-LD side of each NGSIv2 feature is the broker's (corNgsiV2's README): the formats x-ngsiv2-*, httpCustom,
-# typePattern, alterationTypes (notificationTrigger + x-ngsiv2-notifyOn), onlyChangedAttrs, covered, maxFailsLimit,
-# notification.metadata (x-ngsiv2-metadata).
+# The NGSI-LD side of each NGSIv2 feature is the broker's (corNgsiV2's README): the formats x-ngsiv2-*, httpCustom
+# and mqttCustom (their templates, JEXL and contextReferences included), typePattern, alterationTypes
+# (notificationTrigger + x-ngsiv2-notifyOn), jexlExpression (x-ngsiv2-jexlExpression), onlyChangedAttrs, covered,
+# maxFailsLimit, notification.metadata (x-ngsiv2-metadata), MQTT retain (notifierInfo MQTT-Retain).
 # q and mq become one NGSI-LD q (v2Q.py, as the NGSIv2 API translates them), the geo-query a geoQ on any GeoProperty,
 # the service path a scopeQ - '/' the entities with no Scope (q '!scope'), '/#' all of them - as the NGSIv2 API's
 # Fiware-ServicePath. The names are the export's: renamed (--rename), expanded with the @context.
 #
 # A subscription that cannot notify as it did is not migrated, and each reason is said (stderr, and the scan):
-# NGSIv1 notifications, a JEXL expression, Kafka, MQTT retain or mqttCustom, contextReferences,
-# JEXL in a custom template's macros, a name with no NGSI-LD name, a q the translation refuses. An MQTT subscription
-# is migrated (mqttEndpoint): it publishes in NGSIv2's format, the body alone, as Orion does.
+# NGSIv1 notifications, Kafka, a name with no NGSI-LD name, a q the translation refuses, a JEXL (jexlExpression or a
+# template's macro) naming an attribute or a metadata that --rename renames - the expression is not rewritten. An MQTT
+# subscription is migrated (mqttEndpoint): it publishes in NGSIv2's format, the body alone, as Orion does.
 #
 # NGSIv2 registrations are never migrated: their providers speak NGSIv2/v1, NGSI-LD forwarding cannot reach them;
 # NGSI-LD registrations replace them.
@@ -518,13 +519,19 @@ def idMap(db, ex):
 CUSTOM_PARTS = ('headers', 'qs', 'method', 'payload', 'json', 'ngsi')
 V2_FORMATS   = ('normalized', 'keyValues', 'values', 'simplifiedNormalized', 'simplifiedKeyValues')
 SUB_PREFIX   = 'urn:ngsi-ld:Subscription:'
-PLAIN_MACRO  = re.compile(r'^[^\s|*+/()<>=!?:\'"\[\]{},;&%^~`]+$')     # ${name} - anything else is a JEXL expression
+JEXL_NAME    = re.compile(r'[A-Za-z_$][\w$]*')
+JEXL_STRING  = re.compile(r"'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\"")
 ERE_SPECIAL  = set('.[]()*+?{}|^$\\')
 
 
 def ereEscape(s):
     # a literal in a POSIX extended regular expression (an idPattern)
     return ''.join('\\' + c if c in ERE_SPECIAL else c for c in s)
+
+
+def jexlNames(expr):
+    # the identifiers of a JEXL expression, its string literals left out
+    return set(JEXL_NAME.findall(JEXL_STRING.sub(' ', expr)))
 
 
 def macros(v):
@@ -566,6 +573,17 @@ class SubExport:
         if long is None:
             why.append("%s '%s': the @context gives it no long name" % (what, short))
         return long
+
+    # a JEXL (jexlExpression, a template's macros) naming an attribute or a metadata --rename renames: its context has
+    # the new name, the expression the old one - not rewritten, the subscription not migrated
+    def jexlRenamed(self, what, exprs, why):
+        renamed = set()
+        for kind in ('attribute name', 'metadata name'):
+            for old, new in self.ex.rename.get(kind, {}).items():
+                if old != new and any((old == e.strip()) or (old in jexlNames(e)) for e in exprs):
+                    renamed.add(old)
+        if renamed:
+            why.append('%s names %s, renamed (--rename) - the JEXL is not rewritten' % (what, ', '.join(sorted(renamed))))
 
     # a name in q: by IRI, its dots written %2E (in q a dot separates an attribute from its sub-attribute)
     def qName(self, kind, v2Name, why):
@@ -657,18 +675,24 @@ class SubExport:
     # mqttEndpoint - an NGSIv2 MQTT notification (reference mqtt[s]://host:port, topic, qos, user, passwd) as the
     # NGSI-LD MQTT endpoint (TS 104 243): mqtt[s]://[user[:passwd]@]host:port/<topic> - the topic as it is, a leading
     # '/' kept - and notifierInfo MQTT-QoS, MQTT-Version mqtt3.1.1 (the version Orion publishes with). An x-ngsiv2-*
-    # format publishes the notification alone, as NGSIv2 does. Not migrated: retain (the MQTT notifier has none),
-    # mqttCustom, a user or password the URI cannot carry as it is (':', '@', '/').
+    # format publishes the notification alone, as NGSIv2 does. retain: notifierInfo MQTT-Retain true. mqttCustom: the
+    # endpoint's x-ngsiv2-mqttCustom (topic, payload, json, ngsi, contextReferences) - the uri's topic the topic up to
+    # its first macro, as the NGSIv2 API writes it. Not migrated: a user or password the URI cannot carry as it is
+    # (':', '@', '/').
     #
     def mqttEndpoint(self, doc, ref, why):
         u = urllib.parse.urlsplit(ref)
         if u.scheme not in ('mqtt', 'mqtts') or not u.netloc:
             why.append('MQTT url %s is no mqtt[s]://host[:port]' % ref)
             return None
-        if flag(doc, 'retain'):
-            why.append('MQTT retain - not done in the broker')
+        topic  = doc['topic']
+        custom = None
         if flag(doc, 'custom'):
-            why.append('mqttCustom - not done in the broker')
+            custom = self.template(doc, ('payload', 'json', 'ngsi'), why)
+            custom['topic'] = topic
+            if '${' in topic:
+                topic = topic[:topic.index('${')]
+            self.jexlRenamed('mqttCustom', macros([custom]), why)
         auth = ''
         user, passwd = doc.get('user'), doc.get('passwd')
         for what, v in (('user', user), ('password', passwd)):
@@ -676,10 +700,64 @@ class SubExport:
                 why.append("MQTT %s with ':', '@' or '/' - the endpoint URI cannot carry it" % what)
         if user:
             auth = user + ((':' + passwd) if passwd else '') + '@'
-        ep = {'uri': '%s://%s%s/%s' % (u.scheme, auth, u.netloc.rsplit('@', 1)[-1], doc['topic']),
+        ep = {'uri': '%s://%s%s/%s' % (u.scheme, auth, u.netloc.rsplit('@', 1)[-1], topic),
               'notifierInfo': [{'key': 'MQTT-QoS', 'value': str(int(doc.get('qos') or 0))},
                                {'key': 'MQTT-Version', 'value': 'mqtt3.1.1'}]}
+        if flag(doc, 'retain'):
+            ep['notifierInfo'].append({'key': 'MQTT-Retain', 'value': 'true'})
+        if custom is not None:
+            ep['x-ngsiv2-mqttCustom'] = custom
         return ep
+
+    # template - a custom notification's template (httpCustom, mqttCustom): the parts given of parts, ngsi's attributes
+    # with their metadata as 'metadata', contextReferences as it is
+    def template(self, doc, parts, why):
+        custom = {}
+        for k in parts:
+            if k in ('payload', 'ngsi'):
+                continue
+            if doc.get(k) not in (None, {}, ''):
+                custom[k] = doc[k]
+        if 'payload' in parts:
+            if 'payload' in doc and doc['payload'] is None:
+                custom['payload'] = None
+            elif doc.get('payload'):
+                custom['payload'] = doc['payload']
+        if 'ngsi' in parts and isinstance(doc.get('ngsi'), dict):
+            ngsi = {k: v for k, v in doc['ngsi'].items() if k in ('id', 'type')}
+            for eqName, a in (doc['ngsi'].get('attrs') or {}).items():
+                a = dict(a) if isinstance(a, dict) else {'value': a}
+                if 'md' in a:
+                    a['metadata'] = a.pop('md')
+                ngsi[dotted(eqName)] = a
+            custom['ngsi'] = ngsi
+        if doc.get('contextReferences'):
+            custom['contextReferences'] = self.contextReferences(doc, why)
+        return custom
+
+    # contextReferences - each one's id and type as the migration writes them: a literal id the NGSI-LD id of the
+    # entity it names (exactIds - one), a literal type renamed (--rename); one with macros as it is (evaluated on the
+    # migrated entity's values when notified)
+    def contextReferences(self, doc, why):
+        sp    = doc.get('servicePath') or '/#'
+        spOne = None if ('#' in sp or ',' in sp) else sp
+        out   = []
+        for ref in doc['contextReferences']:
+            if not isinstance(ref, dict):
+                out.append(ref)
+                continue
+            ref    = dict(ref)
+            v2Type = ref.get('type') if isinstance(ref.get('type'), str) and '${' not in ref['type'] else None
+            if v2Type is not None:
+                ref['type'] = self.ex.newName('entity type', v2Type)
+            if isinstance(ref.get('id'), str) and '${' not in ref['id']:
+                nids = self.exactIds(ref['id'], v2Type, spOne, why)
+                if len(nids) == 1:
+                    ref['id'] = nids[0]
+                elif len(nids) > 1:
+                    why.append("contextReferences id '%s' names %d entities (%s) - one is needed" % (ref['id'], len(nids), ', '.join(nids)))
+            out.append(ref)
+        return out
 
     def endpoint(self, doc, why):
         ref = doc.get('reference') or ''
@@ -696,29 +774,10 @@ class SubExport:
             return ep
 
         # httpCustom: Orion's reference is the custom url, macros and all
-        custom = {}
-        for k in ('headers', 'qs', 'method', 'json'):
-            if doc.get(k) not in (None, {}, ''):
-                custom[k] = doc[k]
-        if 'payload' in doc and doc['payload'] is None:
-            custom['payload'] = None
-        elif doc.get('payload'):
-            custom['payload'] = doc['payload']
-        if isinstance(doc.get('ngsi'), dict):
-            ngsi = {k: v for k, v in doc['ngsi'].items() if k in ('id', 'type')}
-            for eqName, a in (doc['ngsi'].get('attrs') or {}).items():
-                a = dict(a) if isinstance(a, dict) else {'value': a}
-                if 'md' in a:
-                    a['metadata'] = a.pop('md')
-                ngsi[dotted(eqName)] = a
-            custom['ngsi'] = ngsi
+        custom = self.template(doc, ('headers', 'qs', 'method', 'json', 'payload', 'ngsi'), why)
         if doc.get('timeout'):
             custom['timeout'] = int(doc['timeout'])
-        if doc.get('contextReferences'):
-            why.append('contextReferences - not done in the broker')
-        jexl = [m for m in macros([ref, custom]) if PLAIN_MACRO.match(m) is None]
-        if jexl:
-            why.append('JEXL in the custom template: %s - not done in the broker' % ', '.join('${%s}' % m for m in jexl))
+        self.jexlRenamed('httpCustom', macros([ref, custom]), why)
 
         if '${' in ref:
             custom['url'] = ref
@@ -741,7 +800,8 @@ class SubExport:
         if fmt not in V2_FORMATS:
             why.append('notification format %s - NGSIv1' % (fmt if fmt is not None else 'none (NGSIv1)'))
         if doc.get('jexlExpression'):
-            why.append('a JEXL expression (jexlExpression) - not done in the broker')
+            out['x-ngsiv2-jexlExpression'] = doc['jexlExpression']     # notified only if true (corNgsiV2's v2JexlMatch)
+            self.jexlRenamed('jexlExpression', [doc['jexlExpression']], why)
 
         if doc.get('description'):
             out['description'] = doc['description']

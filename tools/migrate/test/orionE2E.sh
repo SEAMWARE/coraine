@@ -9,14 +9,15 @@
 #
 # The NGSIv2 migration, end to end, on a made-up Orion deployment:
 #
-#   1. fabricate an Orion MongoDB: 'migtestv2' (default service) + 'migtestv2-t1' + 'migtestv2-t2' + 'migtestv2-t3'
+#   1. fabricate an Orion MongoDB: 'migtestv2' (default service) + 'migtestv2-t1' ... 'migtestv2-t4'
 #      - orionFabricate.js
 #   2. scan it with orionExport.py --scan, and check what the scan says the export would need: a long
 #      name for the NGSIv2 type Text (a Text whose value is null becomes a JsonProperty with valueType Text), and
 #      which subscriptions it would migrate, which not and why
 #   3. what the export refuses: an id rule that gives two entities one id, a @context without Text, names that
 #      are no NGSI-LD names (service t2) - and the same names renamed (--rename), and a rename to no NGSI-LD name;
-#      the subscriptions that cannot notify as they did (service t3), each with its reason
+#      the subscriptions that cannot notify as they did (service t3), each with its reason; JEXL naming renamed
+#      attributes (service t4)
 #   4. export it (the default service and t1), and compare the stream with the one the broker's functest imports
 #      (test/funcTests/fixtures/migrate/orion-stream.ndjson) - the reader's test
 #   5. import the stream with coraine-import into corDB and into mongoc
@@ -170,20 +171,20 @@ assert r['referenceAttributes']['nextTo'] == {'count': 1, 'namesAnEntity': 1, 'u
 assert r['referenceAttributes']['owner'] == {'count': 1, 'namesAnEntity': 0, 'uri': 0}, r['referenceAttributes']
 assert r['jsonPropertyValues'] == {'null': 1, 'emptyArray': 1, 'arrayOfOne': 1}, r['jsonPropertyValues']
 s = r['subscriptions']
-assert s['count'] == 6 and s['custom'] == 1 and s['customParts'] == {'headers': 1, 'qs': 1, 'method': 1, 'payload': 1}, s
-assert s['protocols'] == {'http': 5, 'mqtt': 1} and s['withExpression'] == 3 and s['withMq'] == 1 and s['withAltTypes'] == 2, s
-assert s['migrated'] == 6 and s['notMigrated'] == {}, s
+assert s['count'] == 9 and s['custom'] == 3 and s['customParts'] == {'headers': 1, 'qs': 1, 'method': 1, 'payload': 3}, s
+assert s['protocols'] == {'http': 7, 'mqtt': 2} and s['withExpression'] == 3 and s['withMq'] == 1 and s['withAltTypes'] == 2, s
+assert s['withJexlExpression'] == 1, s
+assert s['migrated'] == 9 and s['notMigrated'] == {}, s
 assert r['registrations']['count'] == 1
-print('   lacking a long name: Text; 3 ids are no URIs; refBuilding names an entity 2 of 2, nextTo 1 of 1, owner none; 6 subscriptions, all migrated')
+print('   lacking a long name: Text; 3 ids are no URIs; refBuilding names an entity 2 of 2, nextTo 1 of 1, owner none; 9 subscriptions, all migrated')
 t3 = json.load(open(sys.argv[1]))['tenants']['t3']['subscriptions']
 why = {k[-2:]: ' '.join(v) for k, v in t3['notMigrated'].items()}
-for oid, reason in (('f0', 'jexlExpression'),
-                    ('f4', 'format JSON - NGSIv1'), ('f5', 'Kafka'), ('f6', 'JEXL in the custom template: ${temperature * 2}'),
-                    ('f7', 'MQTT retain'), ('f8', "attribute name 'temp-in' is no NGSI-LD name"), ('f9', 'double quote'),
+for oid, reason in (('f4', 'format JSON - NGSIv1'), ('f5', 'Kafka'),
+                    ('f8', "attribute name 'temp-in' is no NGSI-LD name"), ('f9', 'double quote'),
                     ('fa', "idPattern '^Room' is anchored and the id rule needs the service path")):
     assert reason in why.pop(oid, ''), (oid, reason, t3['notMigrated'])
 assert why == {} and t3['migrated'] == 0, why
-print('   service t3: 8 subscriptions not migrated, each with its reason')
+print('   service t3: 5 subscriptions not migrated, each with its reason')
 t2  = json.load(open(sys.argv[1]))['tenants']['t2']
 bad = sorted(k for part in ('entityTypes', 'attributeNames', 'metadataNames') for k, v in t2[part].items() if not v['validName'])
 assert bad == ['Air-Sensor', 'cal-date', 'co2-level', 'temp.in'], bad
@@ -201,9 +202,16 @@ grep '"kind":"entity"' "$W/noText.ndjson" | grep -q '"id":"urn:ngsi-ld:Room:Room
 echo "   an id rule that is not injective: the tenant refused; a name without a long one: its entity left out"
 
 "${EXPORT[@]}" --tenants t3 --context "$CONTEXT" --idRule "$RULE" > "$W/t3.ndjson" 2> "$W/refuse7.err" && fail "subscriptions that cannot be migrated were taken"
-[ "$(grep -c 'not migrated - ' "$W/refuse7.err")" == 8 ] || { cat "$W/refuse7.err"; fail "not every subscription left out was said"; }
+[ "$(grep -c 'not migrated - ' "$W/refuse7.err")" == 5 ] || { cat "$W/refuse7.err"; fail "not every subscription left out was said"; }
 grep -q '"kind":"subscription"' "$W/t3.ndjson" && fail "a subscription that cannot be migrated was exported"
-echo "   service t3: 8 subscriptions that cannot notify as they did - each said, none exported"
+echo "   service t3: 5 subscriptions that cannot notify as they did - each said, none exported"
+
+echo '{ "attributeNames": { "co2-level": "co2Level", "hum": "humidity2" } }' > "$W/renameT4.json"
+"${EXPORT[@]}" --tenants t4 --context "$CONTEXT" --idRule "$RULE" --rename "$W/renameT4.json" > "$W/t4.ndjson" 2> "$W/refuse8.err" && fail "JEXL naming renamed attributes was taken"
+grep -q 'httpCustom names co2-level, renamed (--rename)' "$W/refuse8.err" || { cat "$W/refuse8.err"; fail "the renamed macro not said"; }
+grep -q 'jexlExpression names hum, renamed (--rename)' "$W/refuse8.err" || { cat "$W/refuse8.err"; fail "the renamed jexlExpression name not said"; }
+grep -q '"kind":"subscription"' "$W/t4.ndjson" && fail "a subscription whose JEXL names a renamed attribute was exported"
+echo "   service t4: JEXL naming renamed attributes (\${co2-level}, hum in a jexlExpression) - said, not exported"
 
 T2=("${EXPORT[@]}" --tenants t2 --context "$CONTEXT" --vocab)
 "${T2[@]}" > "$W/t2.ndjson" 2> "$W/refuse3.err" && fail "names that are no NGSI-LD names were taken"
@@ -296,16 +304,18 @@ for store in corDB mongoc; do
          "http://localhost:$PORT/ngsi-ld/v1/subscriptions" | byId
 
     # Room1 (service path /) to 45: the Cygnus-like subscription (q temperature>40), the custom PUT (Room1 of /),
-    # the geo-query (Room1 is in the box), the exceptAttrs one (all but five attributes) and the MQTT one (published to
-    # /rooms/temp, the body alone) notify; the inactive one does not
+    # the geo-query (Room1 is in the box), the exceptAttrs one (all but five attributes), the MQTT one (published to
+    # /rooms/temp, the body alone), the JEXL macro (T=90) and the mqttCustom one (its topic and payload rendered, B1
+    # read through contextReferences) notify; the inactive one and the jexlExpression one (above 45 only) do not
     echo "== PATCH Room1's temperature to 45 - the notifications, sorted"
     curl -s -X PATCH "http://localhost:$PORT/ngsi-ld/v1/entities/urn:ngsi-ld:Room:Room1/attrs" -H 'Content-Type: application/json' \
          -d '{ "https://example.org/temperature": { "type": "Property", "value": 45 } }'
-    for i in $(seq 1 50); do [ "$(wc -l < "$W/notified.log")" -ge 5 ] && break; sleep 0.1; done
+    for i in $(seq 1 50); do [ "$(wc -l < "$W/notified.log")" -ge 7 ] && break; sleep 0.1; done
     sleep 0.5    # nothing more is to come
     sort "$W/notified.log"
 
-    # The exceptAttrs one is Orion's status "oneshot": notified once, it is paused - Room1 to 46 notifies the other four
+    # The exceptAttrs one is Orion's status "oneshot": notified once, it is paused - Room1 to 46 notifies the other six,
+    # and the jexlExpression one (46 > 45)
     echo "== GET the oneshot subscription - paused (isActive, status, oneshot)"
     curl -s "http://localhost:$PORT/ngsi-ld/v1/subscriptions/urn:ngsi-ld:Subscription:65a1b2c3d4e5f6a7b8c9d0e5" |
       "$PYTHON" -c 'import json, sys; s = json.load(sys.stdin); print(json.dumps({k: s.get(k) for k in ("isActive", "status", "oneshot")}, sort_keys=True))'
@@ -313,7 +323,7 @@ for store in corDB mongoc; do
     : > "$W/notified.log"
     curl -s -X PATCH "http://localhost:$PORT/ngsi-ld/v1/entities/urn:ngsi-ld:Room:Room1/attrs" -H 'Content-Type: application/json' \
          -d '{ "https://example.org/temperature": { "type": "Property", "value": 46 } }'
-    for i in $(seq 1 50); do [ "$(wc -l < "$W/notified.log")" -ge 4 ] && break; sleep 0.1; done
+    for i in $(seq 1 50); do [ "$(wc -l < "$W/notified.log")" -ge 7 ] && break; sleep 0.1; done
     sleep 0.5    # nothing more is to come
     sort "$W/notified.log"
   } > "$W/get-$store.out"

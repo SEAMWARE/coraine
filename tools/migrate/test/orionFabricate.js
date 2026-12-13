@@ -98,7 +98,20 @@ d.csubs.insertMany([
   // MQTT: the topic (a leading '/'), QoS 1, a user and password - published as NGSIv2 publishes, the body alone
   { _id: ObjectId('65a1b2c3d4e5f6a7b8c9d0e6'), servicePath: '/#', expiration: NEVER, reference: 'mqtt://localhost:11892',
     topic: '/rooms/temp', qos: 1, retain: false, user: 'iot', passwd: 'pw1', entities: [ { id: 'Room1', type: 'Room', isPattern: false } ],
-    attrs: [ 'temperature' ], conditions: [ 'temperature' ], format: 'normalized', status: 'active' }
+    attrs: [ 'temperature' ], conditions: [ 'temperature' ], format: 'normalized', status: 'active' },
+  // a JEXL filter (jexlExpression): Room1 notifies only above 45
+  { _id: ObjectId('65a1b2c3d4e5f6a7b8c9d0e7'), servicePath: '/', expiration: NEVER, reference: 'http://localhost:19833/jexl',
+    entities: [ { id: 'Room1', type: 'Room', isPattern: false } ], attrs: [ 'temperature' ], conditions: [ 'temperature' ],
+    format: 'normalized', status: 'active', jexlExpression: 'temperature > 45' },
+  // JEXL in a custom template's macro
+  { _id: ObjectId('65a1b2c3d4e5f6a7b8c9d0e8'), servicePath: '/', expiration: NEVER, reference: 'http://localhost:19833/double',
+    entities: [ { id: 'Room1', type: 'Room', isPattern: false } ], conditions: [ 'temperature' ], format: 'normalized',
+    status: 'active', custom: true, payload: 'T=${temperature * 2}' },
+  // mqttCustom, retained: the topic with a macro, a payload reading another entity (contextReferences, B1 by its NGSIv2 id)
+  { _id: ObjectId('65a1b2c3d4e5f6a7b8c9d0e9'), servicePath: '/', expiration: NEVER, reference: 'mqtt://localhost:11892',
+    topic: '/rooms/${id}/building', qos: 0, retain: true, custom: true, payload: '${temperature} in a building of ${contextReferences[0].floors} floors',
+    contextReferences: [ { id: 'B1', type: 'Building' } ], entities: [ { id: 'Room1', type: 'Room', isPattern: false } ],
+    conditions: [ 'temperature' ], format: 'normalized', status: 'active' }
 ]);
 
 d.registrations.insertOne(
@@ -114,25 +127,28 @@ d.entities.insertOne(entity('urn:ngsi-ld:Room:R9', 'Room', '/', { temperature: a
 d = db.getSiblingDB('migtestv2-t3');
 d.dropDatabase();
 d.csubs.insertMany([
-  // a JEXL filter, NGSIv1, Kafka, JEXL in a macro, MQTT retain, a name with no
-  // NGSI-LD name, a q that has no NGSI-LD form, an anchored id pattern the id rule cannot follow (the rule names the
-  // scope, the subscription is on every service path)
-  { _id: ObjectId('65a1b2c3d4e5f6a7b8c9d0f0'), servicePath: '/#', reference: 'http://r/1', format: 'normalized', status: 'active',
-    entities: [ { id: '.*', type: 'Room', isPattern: true } ], jexlExpression: 'temperature > 40' },
+  // NGSIv1, Kafka, a name with no NGSI-LD name, a q that has no NGSI-LD form, an anchored id pattern the id rule
+  // cannot follow (the rule names the scope, the subscription is on every service path)
   { _id: ObjectId('65a1b2c3d4e5f6a7b8c9d0f4'), servicePath: '/#', reference: 'http://r/5', format: 'JSON', status: 'active',
     entities: [ { id: '.*', type: 'Room', isPattern: true } ] },
   { _id: ObjectId('65a1b2c3d4e5f6a7b8c9d0f5'), servicePath: '/#', reference: 'kafka://k:9092', kafkaTopic: 't', format: 'normalized',
     status: 'active', entities: [ { id: '.*', type: 'Room', isPattern: true } ] },
-  { _id: ObjectId('65a1b2c3d4e5f6a7b8c9d0f6'), servicePath: '/#', reference: 'http://r/7', format: 'normalized', status: 'active',
-    entities: [ { id: '.*', type: 'Room', isPattern: true } ], custom: true, payload: 'T=${temperature * 2}' },
-  { _id: ObjectId('65a1b2c3d4e5f6a7b8c9d0f7'), servicePath: '/#', reference: 'mqtt://mosquitto:1883', topic: '/rooms/temp',
-    qos: 1, retain: true, format: 'normalized', status: 'active', entities: [ { id: '.*', type: 'Room', isPattern: true } ] },
   { _id: ObjectId('65a1b2c3d4e5f6a7b8c9d0f8'), servicePath: '/#', reference: 'http://r/9', format: 'normalized', status: 'active',
     entities: [ { id: '.*', type: 'Room', isPattern: true } ], conditions: [ 'temp-in' ] },
   { _id: ObjectId('65a1b2c3d4e5f6a7b8c9d0f9'), servicePath: '/#', reference: 'http://r/10', format: 'normalized', status: 'active',
     entities: [ { id: '.*', type: 'Room', isPattern: true } ], expression: { q: 'name==\'say "hi"\'' } },
   { _id: ObjectId('65a1b2c3d4e5f6a7b8c9d0fa'), servicePath: '/#', reference: 'http://r/11', format: 'normalized', status: 'active',
     entities: [ { id: '^Room', type: 'Room', isPattern: true } ] }
+]);
+
+// service t4: JEXL naming attributes --rename renames (co2-level, hum) - the expressions are not rewritten
+d = db.getSiblingDB('migtestv2-t4');
+d.dropDatabase();
+d.csubs.insertMany([
+  { _id: ObjectId('65a1b2c3d4e5f6a7b8c9d0b1'), servicePath: '/#', reference: 'http://r/b1', format: 'normalized', status: 'active',
+    entities: [ { id: '.*', type: 'Air', isPattern: true } ], custom: true, payload: 'CO2 ${co2-level}' },
+  { _id: ObjectId('65a1b2c3d4e5f6a7b8c9d0b2'), servicePath: '/#', reference: 'http://r/b2', format: 'normalized', status: 'active',
+    entities: [ { id: '.*', type: 'Air', isPattern: true } ], jexlExpression: 'hum > 50 && humidity < 90' }
 ]);
 
 d = db.getSiblingDB('migtestv2-t2');
