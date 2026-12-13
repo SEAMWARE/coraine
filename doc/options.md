@@ -903,8 +903,8 @@ and deletions always notify. Off by default: NGSI-LD notifies every update that 
 
 ### `--notifyThreads`
 
-`-notifyThreads` · `CORAINE_NOTIFYTHREADS` · Int · default: `1`
-· values: 0-64 · plugin: core · build: `COR_FEATURE_NOTIFY_ASYNC` (on)
+`-notifyThreads` · `CORAINE_NOTIFYTHREADS` · Int · default: `-1`
+· values: -1 (one per CPU the process may run on, at most 64), 0-64 · plugin: core · build: `COR_FEATURE_NOTIFY_ASYNC` (on)
 
 The notification sender: threads of their own that send the HTTP notifications (`http://`, `https://`
 endpoints). The thread that served a write matches the subscriptions and renders each notification - as
@@ -930,7 +930,7 @@ subscription right after the write may not show it yet.
 the thread waits for each receiver's answer (with libmicrohttpd that thread is one of its I/O threads,
 and every connection it serves waits with it - [`--connectionPoolSize`](#--connectionpoolsize)).
 
-    coraine --database corDB                       # one sender thread
+    coraine --database corDB                       # one sender thread per CPU
     coraine --database corDB --notifyThreads 2     # two, each with its own notifications on their way
     coraine --database corDB --notifyThreads 0     # no sender
 
@@ -940,8 +940,8 @@ and every connection it serves waits with it - [`--connectionPoolSize`](#--conne
 · values: 1-10000 · plugin: core · build: `COR_FEATURE_NOTIFY_ASYNC` (on)
 
 The notifications a sender thread has on their way at once - each on a connection of its own, so also the
-connections to the receivers a sender thread opens at most. The client keeps this many idle connections
-to a receiver for the next notifications (at least 4). Not used with `--notifyThreads 0`.
+connections to the receivers a sender thread opens at most. The client keeps `--notifyThreads` times this many
+idle connections to a receiver for the next notifications (at least 4). Not used with `--notifyThreads 0`.
 
     coraine --database corDB --notifyInFlight 256
 

@@ -1300,6 +1300,26 @@ subscription on any broker recorded a failed notification.
   | PATCH, no subscription | 166 875 | 86 µs | 339 µs | 114 334 | 126 µs | 431 µs | 0.69 |
   | PATCH, 10 subscriptions | 9 250 | 1 848 µs | 3 535 µs | 13 132 | 980 µs | 2 774 µs | 1.42 |
   | PATCH, 100 subscriptions | 1 083 | 14.3 ms | 32.1 ms | 1 514 | 8.5 ms | 27.4 ms | 1.40 |
+- **The notification sender** ([`--notifyThreads`](options.md#--notifythreads)) takes the notifications off the
+  thread that served the write: it sends them from threads of its own, each with many on their way at once, a
+  subscription's in order. The default is one thread per CPU the broker may run on - 5 here. NGSI-LD PATCH of one
+  attribute (`test/perf/v2Compare.sh`, cases `ldPatch`, `ldSubs10`, `ldSubs100`), the receivers as above, one image
+  (`coraine:perf-async-v2`, 2026-12-13) with `--notifyThreads` 0 (no sender: the thread that served the write sends
+  them), 1 and 5; 16 connections, the median of nine 10 s points (six for 5), updates a second and notifications a
+  second:
+
+  | | target | 0: req/s | p99 | notif/s | 1: req/s | p99 | notif/s | 5: req/s | p99 | notif/s | 5 ÷ 0 |
+  |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+  | PATCH, no subscription | coraine-mongo | 10 022 | 5.4 ms | - | 10 028 | 5.0 ms | - | | | | |
+  | PATCH, no subscription | coraine-corDB | 229 513 | 219 µs | - | 229 426 | 202 µs | - | | | | |
+  | PATCH, 10 subscriptions | coraine-mongo | 5 991 | 5.7 ms | 60 521 | 7 129 | 6.0 ms | 71 330 | 7 091 | 5.4 ms | 70 943 | 1.18 |
+  | PATCH, 10 subscriptions | coraine-corDB | 10 355 | 3.0 ms | 104 597 | 8 239 | 3.8 ms | 82 392 | 17 160 | 2.2 ms | 171 526 | 1.66 |
+  | PATCH, 100 subscriptions | coraine-mongo | 1 360 | 28.0 ms | 136 319 | 784 | 47.3 ms | 77 663 | 2 076 | 19.8 ms | 206 933 | 1.53 |
+  | PATCH, 100 subscriptions | coraine-corDB | 1 078 | 26.7 ms | 108 070 | 817 | 36.0 ms | 80 936 | 2 611 | 17.4 ms | 261 708 | 2.42 |
+
+  A write that notifies nobody costs the same with and without the sender. One sender thread sends ~80 000
+  notifications a second - fewer than the five threads that serve the writes send without it; five send 206 000-262 000.
+  coraine-mongo at 10 subscriptions is held by its MongoDB writes (7 100 a second with 1 or 5 threads).
 - **The memory** at the end of the run (`docker stats`): Orion 23 MiB, coraine-mongo 48 MiB, coraine-corDB 3.0 GiB
   (corDB: the 1 000 Rooms and the ~5.4 million `create` made), MongoDB 1.9 GiB.
 

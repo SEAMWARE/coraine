@@ -1,6 +1,6 @@
 ### New
 
-- The notification sender (`--notifyThreads`, default 1; `--notifyInFlight`, `--notifyQueue`; build switch
+- The notification sender (`--notifyThreads`, default one per CPU; `--notifyInFlight`, `--notifyQueue`; build switch
   `COR_FEATURE_NOTIFY_ASYNC`): HTTP notifications are sent by threads of their own, each an event loop with many on
   their way at once - the thread that served the write (with libmicrohttpd one of its I/O threads) no longer waits
   for receivers, one after the other. A subscription's notifications go out in order, one at a time; those of

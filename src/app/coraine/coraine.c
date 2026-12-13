@@ -232,7 +232,7 @@ char*          transportNames = NULL;
 int            sseStreams     = 1000;
 #endif
 #if COR_FEATURE_NOTIFY_ASYNC
-int            notifyThreads  = 1;      // --notifyThreads: the notification sender's threads (0: none - sent by the request's thread)
+int            notifyThreads  = -1;     // --notifyThreads: the notification sender's threads (-1: one per CPU; 0: none - sent by the request's thread)
 int            notifyInFlight = 64;     // --notifyInFlight: a sender thread's notifications on their way at once
 int            notifyQueue    = 10000;  // --notifyQueue: a sender thread's notifications held, waiting and on their way
 #endif
@@ -316,7 +316,7 @@ static CorArg kargV[] =
   { "--auth",               "-auth",        CorArgString, _vp &authName,     CorArgOpt, _vp NULL,  NULL,  NULL,      "auth plugin - who sent a request and whether it may: oidc (an OpenID provider's tokens), fdsc (the FIWARE Data Space Connector's tokens and policies); left out, every request is let in" },
 #endif
 #if COR_FEATURE_NOTIFY_ASYNC
-  { "--notifyThreads",      "-notifyThreads", CorArgInt,  _vp &notifyThreads,  CorArgOpt, _vp 1,     _vp 0, _vp 64,      "the notification sender's threads - HTTP notifications sent by them, many on their way at once, the thread that served the write not waiting for receivers (0: no sender - each notification sent, and waited for, by the thread that served the write)" },
+  { "--notifyThreads",      "-notifyThreads", CorArgInt,  _vp &notifyThreads,  CorArgOpt, _vp -1,    _vp -1, _vp 64,     "the notification sender's threads - HTTP notifications sent by them, many on their way at once, the thread that served the write not waiting for receivers (-1: one per CPU the process may run on, at most 64; 0: no sender - each notification sent, and waited for, by the thread that served the write)" },
   { "--notifyInFlight",     "-notifyInFlight", CorArgInt, _vp &notifyInFlight, CorArgOpt, _vp 64,    _vp 1, _vp 10000,   "notifications on their way at once, per sender thread - connections to receivers" },
   { "--notifyQueue",        "-notifyQueue", CorArgInt,    _vp &notifyQueue,    CorArgOpt, _vp 10000, _vp 1, _vp 10000000, "notifications a sender thread holds, waiting and on their way; a write whose notification finds it full waits for room (none is dropped)" },
 #endif
@@ -2267,8 +2267,11 @@ int main(int argC, char* argV[])
   if (notifyQueue < notifyInFlight)
     COR_X(1, "--notifyQueue (%d) is less than --notifyInFlight (%d)", notifyQueue, notifyInFlight);
 
-  if ((notifyThreads > 0) && (notifyInFlight > idlePerHost))
-    idlePerHost = notifyInFlight;
+  if (notifyThreads == -1)                       // one per CPU the process may run on (its affinity, its cgroup)
+    notifyThreads = (corCpuCount() < 64) ? corCpuCount() : 64;
+
+  if ((notifyThreads > 0) && (notifyThreads * notifyInFlight > idlePerHost))   // the pool is the threads' together
+    idlePerHost = notifyThreads * notifyInFlight;
 #endif
 
   if (corRestClientInit(idlePerHost, 60, "Coraine/" CORAINE_VERSION) != 0)
