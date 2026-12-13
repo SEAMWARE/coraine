@@ -854,6 +854,13 @@ bool postEntityBatchUpsert(void)
       if (!hasAnyNonKeywordAttr(fragP) && !firstFragmentEmpty)
         continue;
 
+      //
+      // An API plugin's word on the fragment (corNgsild.attrsAppendHook), on the entity read above - NULL: there is
+      // none, the fragment creates it. false: the fragment is not written, and the plugin reports it
+      //
+      if ((corNgsild.attrsAppendHook != NULL) && (corNgsild.attrsAppendHook(corNgsild.attrsAppendHookCtx, exists ? existingDb : NULL, fragP) == false))
+        continue;
+
       ldApiEntityToDbModel(fragP, &corRest.kalloc, 0);
 
       readyV[fragBaseV[gi] + fi] = true;
