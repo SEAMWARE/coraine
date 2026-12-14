@@ -47,7 +47,7 @@ coraineStart
 # 18. georel+geometry without coordinates
 # 19. georel+coordinates without geometry
 # 20. geometry+coordinates without georel
-# 21. geoproperty alone
+# 21. geoproperty alone - not an error: ignored without a geo-query (TS 104 176 7.2.3.1)
 #
 
 echo "01. georel= (empty) - 400 Bad Request"
@@ -190,8 +190,8 @@ echo
 echo
 
 
-echo "21. geoproperty alone - 400 Bad Request"
-echo "======================================="
+echo "21. geoproperty alone - ignored without a geo-query: 200"
+echo "========================================================"
 corCurl --url '/ngsi-ld/v1/entities?type=T&geoproperty=location'
 echo
 echo
@@ -518,19 +518,15 @@ Content-Length: REGEX(\d+)
 
 
 
-21. geoproperty alone - 400 Bad Request
-=======================================
-HTTP/1.1 400 Bad Request
+21. geoproperty alone - ignored without a geo-query: 200
+========================================================
+HTTP/1.1 200 OK
 Date: REGEX(.*)
 Content-Type: application/json
-Content-Length: REGEX(\d+)
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 3
 
-{
-  "detail": "geoproperty without georel, geometry, and coordinates",
-  "status": 400,
-  "title": "Invalid geo-query",
-  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
-}
+[]
 
 
 

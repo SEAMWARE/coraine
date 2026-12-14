@@ -15,7 +15,7 @@
 #   - ?pick=name                         -> same semantics as attrs
 #   - ?attrs=...&pick=...                -> 400 conflicting query
 #   - ?q=...                             -> 501 alone, ignored alongside attrs
-#   - ?geoproperty=...                   -> 501 (unsupported filter)
+#   - ?geoproperty=... alone             -> ignored without a geo-query (TS 104 176 10.2.3.1): 400 Too Wide Query
 #
 # REQUIRE_FEATURE: REGISTRATIONS GEOQ
 #
@@ -138,8 +138,8 @@ echo
 echo
 
 
-echo "16. ?geoproperty=location alone -> 400 Invalid geo-query"
-echo "====================================================="
+echo "16. ?geoproperty=location alone -> ignored, no filter left: 400 Too Wide Query"
+echo "============================================================================="
 corCurl --url '/ngsi-ld/v1/csourceRegistrations?geoproperty=location'
 echo
 echo
@@ -558,17 +558,17 @@ Content-Length: 3
 
 
 
-16. ?geoproperty=location alone -> 400 Invalid geo-query
-=====================================================
+16. ?geoproperty=location alone -> ignored, no filter left: 400 Too Wide Query
+=============================================================================
 HTTP/1.1 400 Bad Request
 Date: REGEX(.*)
 Content-Type: application/json
-Content-Length: 185
+Content-Length: 238
 
 {
-  "detail": "geoproperty without georel, geometry, and coordinates",
+  "detail": "at least one of 'type', 'attrs', 'pick', 'q', 'csf', 'id', 'idPattern' or the geo-query quadruple is required",
   "status": 400,
-  "title": "Invalid geo-query",
+  "title": "Too Wide Query",
   "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
 }
 

@@ -1,0 +1,157 @@
+#
+# FILE            geoproperty_without_geoquery_ignored.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# REQUIRE_FEATURE: GEOQ REGISTRATIONS
+#
+# TS 104 176, the geoproperty row of the URL parameters of Query Entities (7.2.3.1), Purge Entities (7.2.3.3) and
+# Query Context Source Registrations (10.2.3.1): "It shall be ignored unless a geoquery is present". geoproperty
+# without georel, geometry and coordinates is no filter: an entity without that GeoProperty is found and purged
+# (ETSI 060_08_01).
+#
+--NAME--
+geoproperty without a geo-query is ignored - query, purge, registrations
+
+--TAGS--
+geo query purge registration
+
+--INIT--
+corDbDrop
+coraineStart
+
+--RUN--
+echo "01. Create B1 (Building, with observationSpace) and B2 (Building, without)"
+echo "==========================================================================="
+corCurl --url /ngsi-ld/v1/entities --payload '{
+  "id": "urn:B1",
+  "type": "Building",
+  "observationSpace": { "type": "GeoProperty", "value": { "type": "Point", "coordinates": [ 1, 2 ] } }
+}' | head -1
+corCurl --url /ngsi-ld/v1/entities --payload '{
+  "id": "urn:B2",
+  "type": "Building",
+  "name": { "type": "Property", "value": "B2" }
+}' | head -1
+echo
+echo
+
+
+echo "02. GET /entities?type=Building&geoproperty=observationSpace - 200, both (geoproperty ignored)"
+echo "==============================================================================================="
+corCurl --url '/ngsi-ld/v1/entities?type=Building&geoproperty=observationSpace&pick=id'
+echo
+echo
+
+
+echo "03. GET /entities?type=Building&geoproperty=* - 200, both (geoproperty ignored)"
+echo "================================================================================"
+corCurl --url '/ngsi-ld/v1/entities?type=Building&geoproperty=*&pick=id'
+echo
+echo
+
+
+echo "04. GET /csourceRegistrations?type=Building&geoproperty=location - 200, none registered"
+echo "========================================================================================"
+corCurl --url '/ngsi-ld/v1/csourceRegistrations?type=Building&geoproperty=location'
+echo
+echo
+
+
+echo "05. DELETE /entities?type=Building&id=urn:B1,urn:B2&geoproperty=observationSpace - 204"
+echo "======================================================================================="
+corCurl -X DELETE --url '/ngsi-ld/v1/entities?type=Building&id=urn:B1,urn:B2&geoproperty=observationSpace'
+echo
+echo
+
+
+echo "06. GET /entities?type=Building - both purged"
+echo "=============================================="
+corCurl --url '/ngsi-ld/v1/entities?type=Building&pick=id'
+echo
+echo
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop
+
+--EXPECT--
+01. Create B1 (Building, with observationSpace) and B2 (Building, without)
+===========================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+02. GET /entities?type=Building&geoproperty=observationSpace - 200, both (geoproperty ignored)
+===============================================================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 59
+
+[
+  {
+    "id": "urn:B1"
+  },
+  {
+    "id": "urn:B2"
+  }
+]
+
+
+
+03. GET /entities?type=Building&geoproperty=* - 200, both (geoproperty ignored)
+================================================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 59
+
+[
+  {
+    "id": "urn:B1"
+  },
+  {
+    "id": "urn:B2"
+  }
+]
+
+
+
+04. GET /csourceRegistrations?type=Building&geoproperty=location - 200, none registered
+========================================================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 3
+
+[]
+
+
+
+05. DELETE /entities?type=Building&id=urn:B1,urn:B2&geoproperty=observationSpace - 204
+=======================================================================================
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+
+
+06. GET /entities?type=Building - both purged
+==============================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 3
+
+[]
+
+
+
