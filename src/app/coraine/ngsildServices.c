@@ -50,6 +50,11 @@
 #include "serviceRoutines/getAssetChannel.h"     // getAssetChannel
 #endif
 #include "serviceRoutines/postChannelGoals.h"    // postChannelGoals
+#if COR_FEATURE_CHANNEL_CRUD
+#include "serviceRoutines/postChannels.h"        // postChannels
+#include "serviceRoutines/patchChannel.h"        // patchChannel
+#include "serviceRoutines/deleteChannel.h"       // deleteChannel
+#endif
 #include "serviceRoutines/getChannelGoals.h"     // getChannelGoals
 #include "serviceRoutines/getChannelGoal.h"      // getChannelGoal
 #include "serviceRoutines/deleteChannelGoal.h"   // deleteChannelGoal
@@ -194,6 +199,12 @@
 #  define DCHN(handler)   corNotInThisBuild
 #endif
 
+#if COR_FEATURE_CHANNEL_CRUD
+#  define CHCR(handler)   handler
+#else
+#  define CHCR(handler)   corNotInThisBuild
+#endif
+
 #if COR_FEATURE_ASSET_CHANNELS
 #  define ACHN(handler)   handler
 #else
@@ -276,6 +287,9 @@ CorRestServiceSimplified ngsildCoreServices[] =
   { CorVerbGet,    "/ngsi-ld/ex/v1/channels/*/goals/*", getChannelGoal,    0, LdOpNone },
   { CorVerbDelete, "/ngsi-ld/ex/v1/channels/*/goals/*", deleteChannelGoal, 0, LdOpNone },
   { CorVerbGet,    "/ngsi-ld/ex/v1/channels/*",       getChannel,  0, LdOpNone },     // after its goals: a channel id may be a URL
+  { CorVerbPost,   "/ngsi-ld/ex/v1/channels",         CHCR(postChannels),  0, LdOpNone },
+  { CorVerbPatch,  "/ngsi-ld/ex/v1/channels/*",       CHCR(patchChannel),  0, LdOpNone },     // after its goals, as GET
+  { CorVerbDelete, "/ngsi-ld/ex/v1/channels/*",       CHCR(deleteChannel), 0, LdOpNone },     // after its goals, as GET
   { CorVerbGet,    "/ngsi-ld/ex/v1/dataChannels",     DCHN(getDataChannels), 0, LdOpNone },
   { CorVerbGet,    "/ngsi-ld/ex/v1/dataChannels/*",   DCHN(getDataChannel),  0, LdOpNone },
   { CorVerbGet,    "/ngsi-ld/ex/v1/assetChannels",    ACHN(getAssetChannels), 0, LdOpNone },

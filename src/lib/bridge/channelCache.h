@@ -119,6 +119,63 @@ extern int channelDelete(const char* bridgeName, const char* endpoint);
 
 
 
+#if COR_FEATURE_CHANNEL_CRUD
+// -----------------------------------------------------------------------------
+//
+// channelRetire - take a Channel out of the cache while the bridges run (DELETE over the API)
+//
+// Unlinked, not freed: a plugin thread may hold it, a request thread may be walking through it. Its
+// bridge is told first (channelDel) by the caller.
+//
+extern void channelRetire(Channel* channelP);
+
+
+
+// -----------------------------------------------------------------------------
+//
+// channelReplace - oldP's place taken by a Channel made of these (PATCH over the API), in one step
+//
+// The same checks as channelCreate, oldP's own endpoint and attribute no clash; its counters go on in the
+// new Channel. CHANNEL_OK with *newPP set and oldP retired; otherwise oldP stays where it was, untouched.
+//
+extern int channelReplace(Channel*           oldP,
+                          const char*        id,
+                          const char*        bridgeName,
+                          const char*        endpoint,
+                          BridgeChannelKind  kind,
+                          BridgeDirection    direction,
+                          ChannelRetention   retention,
+                          Tenant*            tenantP,
+                          const char*        entityId,
+                          const char*        entityType,
+                          const char*        attrName,
+                          Channel**          clashPP,
+                          Channel**          newPP);
+
+
+
+// -----------------------------------------------------------------------------
+//
+// channelRestore - channelReplace undone: newP retired, oldP back (its bridge refused the new one)
+//
+extern void channelRestore(Channel* oldP, Channel* newP);
+#endif
+
+
+
+// -----------------------------------------------------------------------------
+//
+// channelHandOver - one Channel to its bridge
+//
+// channelTypedAdd (ABI 15) when the plugin has it - the type and the channelInfo come with it - else
+// channelAddInfo (ABI 9), else channelAdd, and a channelInfo the plugin cannot be given is said, not
+// silently dropped. what: "", "DataChannel ", "AssetChannel " for that line. BRIDGE_UNSUPPORTED when the
+// plugin can be handed none.
+//
+extern int channelHandOver(BridgeDriver* driverP, const char* endpoint, BridgeChannelType type, BridgeChannelKind kind, BridgeDirection direction, const char* info, const char* what);
+
+
+
 // -----------------------------------------------------------------------------
 //
 // channelCacheFirst / channelCount - iterate, and how many there are

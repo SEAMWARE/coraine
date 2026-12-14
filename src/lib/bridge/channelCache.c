@@ -496,6 +496,208 @@ int channelStatusSet(const char* bridgeName, const char* endpoint, ChannelStatus
 
 
 
+#if COR_FEATURE_CHANNEL_CRUD
+// -----------------------------------------------------------------------------
+//
+// Retired Channels - unlinked while the bridges run, never freed while they do
+//
+// A plugin thread may hold a Channel it looked up a moment ago, and a request thread may be walking the
+// list through it: a Channel taken out at run time (DELETE, the old side of a PATCH) is unlinked from
+// the hash and the list and kept here, its own next untouched, so a walk that is on it goes on into
+// the list. One Channel per change made over the API - what they hold is as long as the process.
+//
+static Channel* retiredList = NULL;                   // under cacheLock (write)
+
+
+
+// -----------------------------------------------------------------------------
+//
+// unlinkLocked - out of the hash and the list, the counters with it; under cacheLock (write)
+//
+static void unlinkLocked(Channel* channelP)
+{
+  char key[512];
+  channelKey(channelP->bridgeName, channelP->endpoint, key, sizeof(key));
+
+  if (corHashItemLookup(endpointHash, key) == channelP)
+    corHashItemRemove(endpointHash, key);
+
+  for (Channel** prevPP = &channelList; *prevPP != NULL; prevPP = &(*prevPP)->next)
+  {
+    if (*prevPP == channelP)
+    {
+      __atomic_store_n(prevPP, channelP->next, __ATOMIC_RELEASE);
+      break;
+    }
+  }
+
+  if (channelP->direction != BridgeDirectionIn)
+    outCounter--;
+
+  channelCounter--;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// relinkLocked - unlinkLocked undone: a PATCH whose new Channel could not be made keeps the old one
+//
+static void relinkLocked(Channel* channelP)
+{
+  char key[512];
+  channelKey(channelP->bridgeName, channelP->endpoint, key, sizeof(key));
+
+  corHashItemAdd(endpointHash, key, channelP);
+
+  channelP->next = channelList;
+  __atomic_store_n(&channelList, channelP, __ATOMIC_RELEASE);
+
+  if (channelP->direction != BridgeDirectionIn)
+    outCounter++;
+
+  channelCounter++;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// channelRetire - see channelCache.h
+//
+void channelRetire(Channel* channelP)
+{
+  pthread_rwlock_wrlock(&cacheLock);
+
+  unlinkLocked(channelP);
+
+  channelP->retiredNext = retiredList;
+  retiredList           = channelP;
+
+  pthread_rwlock_unlock(&cacheLock);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// channelReplace - see channelCache.h
+//
+int channelReplace
+(
+  Channel*           oldP,
+  const char*        id,
+  const char*        bridgeName,
+  const char*        endpoint,
+  BridgeChannelKind  kind,
+  BridgeDirection    direction,
+  ChannelRetention   retention,
+  Tenant*            tenantP,
+  const char*        entityId,
+  const char*        entityType,
+  const char*        attrName,
+  Channel**          clashPP,
+  Channel**          newPP
+)
+{
+  *newPP = NULL;
+
+  pthread_rwlock_wrlock(&cacheLock);
+
+  unlinkLocked(oldP);                                 // out first: its endpoint and its attribute are no clash for its successor
+
+  int r = createLocked(id, bridgeName, endpoint, kind, direction, retention, tenantP, entityId, entityType, attrName, clashPP);
+
+  if (r != CHANNEL_OK)
+  {
+    relinkLocked(oldP);
+    pthread_rwlock_unlock(&cacheLock);
+    return r;
+  }
+
+  Channel* newP = lookupLocked(bridgeName, endpoint);
+
+  //
+  // What crossed is the Channel's, not its configuration's: the counters go on
+  //
+  newP->endpointDiscovered = (strcmp(oldP->bridgeName, bridgeName) == 0) && (strcmp(oldP->endpoint, endpoint) == 0) && oldP->endpointDiscovered;
+  newP->samplesIn          = __atomic_load_n(&oldP->samplesIn,       __ATOMIC_RELAXED);
+  newP->samplesOut         = __atomic_load_n(&oldP->samplesOut,      __ATOMIC_RELAXED);
+  newP->goalsSent          = __atomic_load_n(&oldP->goalsSent,       __ATOMIC_RELAXED);
+  newP->goalCancelsSent    = __atomic_load_n(&oldP->goalCancelsSent, __ATOMIC_RELAXED);
+  newP->requestsNotWaited  = __atomic_load_n(&oldP->requestsNotWaited, __ATOMIC_RELAXED);
+#if COR_FEATURE_CHANNEL_CHECKS
+  newP->payloadsRefused    = __atomic_load_n(&oldP->payloadsRefused, __ATOMIC_RELAXED);
+#endif
+
+  oldP->retiredNext = retiredList;
+  retiredList       = oldP;
+
+  pthread_rwlock_unlock(&cacheLock);
+
+  *newPP = newP;
+  return CHANNEL_OK;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// channelRestore - see channelCache.h
+//
+void channelRestore(Channel* oldP, Channel* newP)
+{
+  pthread_rwlock_wrlock(&cacheLock);
+
+  unlinkLocked(newP);
+  newP->retiredNext = retiredList;
+  retiredList       = newP;
+
+  for (Channel** prevPP = &retiredList; *prevPP != NULL; prevPP = &(*prevPP)->retiredNext)
+  {
+    if (*prevPP == oldP)
+    {
+      *prevPP = oldP->retiredNext;
+      break;
+    }
+  }
+
+  oldP->retiredNext = NULL;
+  relinkLocked(oldP);
+
+  pthread_rwlock_unlock(&cacheLock);
+}
+#endif
+
+
+
+// -----------------------------------------------------------------------------
+//
+// channelHandOver - see channelCache.h
+//
+int channelHandOver(BridgeDriver* driverP, const char* endpoint, BridgeChannelType type, BridgeChannelKind kind, BridgeDirection direction, const char* info, const char* what)
+{
+#if BRIDGE_ABI_VERSION >= 15
+  if ((driverP->abiVersion >= 15) && (driverP->channelTypedAdd != NULL))
+    return driverP->channelTypedAdd(endpoint, type, kind, direction, info);
+#else
+  (void) type;
+#endif
+
+  if ((driverP->abiVersion >= 9) && (driverP->channelAddInfo != NULL))
+    return driverP->channelAddInfo(endpoint, kind, direction, info);
+
+  if (driverP->channelAdd == NULL)
+    return BRIDGE_UNSUPPORTED;
+
+  if (info != NULL)
+    COR_W("bridge '%s' takes no channelInfo (ABI %d) - ignored for %s'%s'", driverP->alias, driverP->abiVersion, what, endpoint);
+
+  return driverP->channelAdd(endpoint, kind, direction);
+}
+
+
+
 // -----------------------------------------------------------------------------
 //
 // deleteLocked - channelDelete's body, under cacheLock (write)
