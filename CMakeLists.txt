@@ -72,6 +72,7 @@ option(COR_FEATURE_COR_PROTOCOL    "Enable cor:// - the binary NGSI-LD protocol:
 option(COR_FEATURE_TRANSPORTS      "Enable transport plugins - the API over another protocol (--transports; ws.so)" ON)
 option(COR_FEATURE_HA_RUNS         "Enable the runs' heartbeat under --high-availability - each instance's run in the store's \"runs\" documents, and the WebSocket subscriptions of an instance gone deleted by the others (doc/high-availability.md)" ON)
 option(COR_FEATURE_SSE             "Enable Server-Sent Events - a subscription made on its own event stream (doc/sse.md)" ON)
+option(COR_FEATURE_NOTIFY_ASYNC    "Enable the notification sender - HTTP notifications sent by threads of their own, many on their way at once, the thread that served the write not waiting for receivers (--notifyThreads, doc/options.md)" ON)
 
 # Group: Operations - running the broker: its admin API, metrics and health probes
 option(COR_FEATURE_ADMIN_API       "Build the admin API plugin"                                 ON)
@@ -101,7 +102,7 @@ option(COR_FEATURE_MIGRATE           "Build coraine-import - a migration stream 
 # coraineFeatures.c reports the build's feature set on --version and /version
 # without fifteen #ifdefs.
 #
-set(COR_FEATURES SUBSCRIPTIONS REGISTRATIONS GEOQ GEOPROPERTY_ANY TEMPORAL_PROPERTY CONTEXT_HOSTING MONGOC CORDB TROE_CORDB TROE_TIMESCALE TROE_MONGOC ADMIN_API METRICS AUTH POLICY_API COR_PROTOCOL TRANSPORTS HA_RUNS SERVICE_EXECUTION SNAPSHOT_WRITE SNAPSHOT_SUBSCRIPTIONS MIGRATE HEALTH RESPONSE_BUDGET AUTO_ENTITY_MAP CHANNEL_STATUS_IN CHANNEL_CHECKS CHANNEL_WRITE_BACK BRIDGE_INVENTORY BRIDGE_HTTP_LISTEN ADMIN_CONFIG DATA_CHANNELS ASSET_CHANNELS ASSET_CHANNEL_SERVICES ICU_COLLATION TIMEPOINT TEMPORAL_ENTITY_MAP AUTH_OIDC AUTH_METADATA SSE Q_PREFILTER DB_INDEXES PROBES LOG_LINES LOG_TRIM)
+set(COR_FEATURES SUBSCRIPTIONS REGISTRATIONS GEOQ GEOPROPERTY_ANY TEMPORAL_PROPERTY CONTEXT_HOSTING MONGOC CORDB TROE_CORDB TROE_TIMESCALE TROE_MONGOC ADMIN_API METRICS AUTH POLICY_API COR_PROTOCOL TRANSPORTS HA_RUNS SERVICE_EXECUTION SNAPSHOT_WRITE SNAPSHOT_SUBSCRIPTIONS MIGRATE HEALTH RESPONSE_BUDGET AUTO_ENTITY_MAP CHANNEL_STATUS_IN CHANNEL_CHECKS CHANNEL_WRITE_BACK BRIDGE_INVENTORY BRIDGE_HTTP_LISTEN ADMIN_CONFIG DATA_CHANNELS ASSET_CHANNELS ASSET_CHANNEL_SERVICES ICU_COLLATION TIMEPOINT TEMPORAL_ENTITY_MAP AUTH_OIDC AUTH_METADATA SSE NOTIFY_ASYNC Q_PREFILTER DB_INDEXES PROBES LOG_LINES LOG_TRIM)
 #
 # A subscription on a Snapshot is a subscription (SUBSCRIPTIONS), notified by the writes on the
 # snapshot (SNAPSHOT_WRITE) - without either it is off, and reported off.
@@ -136,6 +137,13 @@ endif()
 #
 if (NOT COR_FEATURE_SUBSCRIPTIONS)
   set(COR_FEATURE_SSE OFF)
+endif()
+
+#
+# The notification sender sends notifications: without SUBSCRIPTIONS, no sender.
+#
+if (NOT COR_FEATURE_SUBSCRIPTIONS)
+  set(COR_FEATURE_NOTIFY_ASYNC OFF)
 endif()
 
 #

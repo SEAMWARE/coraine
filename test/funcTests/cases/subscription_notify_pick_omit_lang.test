@@ -88,7 +88,12 @@ echo
 
 echo "05. Dump ftClient - 3 notifications, each shaped per its sub"
 echo "============================================================"
-ftClientDump
+# The notifications of one update to several subscriptions arrive in any order (the sender has many on their way
+# at once): sorted by subscription, then by content
+ftClientDump | python3 -c 'import sys, json
+d = json.load(sys.stdin)
+d.sort(key=lambda r: (r["body"]["subscriptionId"], json.dumps(r["body"].get("data"), sort_keys=True)))
+sys.stdout.write(json.dumps(d, indent=2, sort_keys=True, ensure_ascii=False) + "\n")'
 echo
 echo
 
@@ -150,15 +155,26 @@ Content-Length: 0
     "body": {
       "data": [
         {
+          "color": {
+            "type": "Property",
+            "value": "red"
+          },
+          "id": "urn:V1",
+          "name": {
+            "lang": "es",
+            "type": "Property",
+            "value": "Hola"
+          },
           "speed": {
             "type": "Property",
             "value": 80
-          }
+          },
+          "type": "Vehicle"
         }
       ],
       "id": "REGEX(urn:ngsi-ld:Notification:.*)",
       "notifiedAt": "REGEX(20[23][0-9]-[01][0-9]-[0-3][0-9]T[0-2][0-9]:[0-5][0-9]:[0-5][0-9](\.[0-9]{1,9})?Z)",
-      "subscriptionId": "urn:ngsi-ld:Subscription:Pick",
+      "subscriptionId": "urn:ngsi-ld:Subscription:Lang",
       "type": "Notification"
     },
     "headers": {
@@ -209,26 +225,15 @@ Content-Length: 0
     "body": {
       "data": [
         {
-          "color": {
-            "type": "Property",
-            "value": "red"
-          },
-          "id": "urn:V1",
-          "name": {
-            "lang": "es",
-            "type": "Property",
-            "value": "Hola"
-          },
           "speed": {
             "type": "Property",
             "value": 80
-          },
-          "type": "Vehicle"
+          }
         }
       ],
       "id": "REGEX(urn:ngsi-ld:Notification:.*)",
       "notifiedAt": "REGEX(20[23][0-9]-[01][0-9]-[0-3][0-9]T[0-2][0-9]:[0-5][0-9]:[0-5][0-9](\.[0-9]{1,9})?Z)",
-      "subscriptionId": "urn:ngsi-ld:Subscription:Lang",
+      "subscriptionId": "urn:ngsi-ld:Subscription:Pick",
       "type": "Notification"
     },
     "headers": {

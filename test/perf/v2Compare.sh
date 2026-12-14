@@ -45,6 +45,9 @@
 #      PERF_PORT (4060: Orion; coraine-mongo +1, coraine-corDB +2, orion-nomutex +3, orion-pool +4; cor:// ports +11,
 #      +12; the notification receivers +21 ..., PERF_RECEIVERS a target) ORION_POOL (10000:16, the queue and the threads)
 #      RECEIVER (corLibs/bin/corTestClient) PERF_DRAIN (60, the seconds a receiver's count may take to stop growing)
+#      PERF_RECEIVER_DELAY (none; ms each receiver waits before it answers - each answer holds one of its PERF_RECEIVER_THREADS
+#      HTTP threads, so give it as many as the notifications it should hold at once) CORAINE_ARGS (none; more options for both
+#      coraine brokers, e.g. "--notifyThreads 0")
 #      MONGO_PORT (27031) MONGO_IMAGE (quay.io/seamware/mongo-rs:2026-12-04-393fb58, MongoDB 9.0 as a one-member
 #      replica set) ORION_IMAGE (telefonicaiot/fiware-orion:4.3.0)
 #      CORAINE_IMAGE (coraine:perf-v2) CORREQUEST (corTools/obj/release/corRequest)
@@ -117,6 +120,9 @@ RECEIVERS=${PERF_RECEIVERS:-4}
 ORION_POOL=${ORION_POOL:-10000:16}
 DRAIN=${PERF_DRAIN:-60}
 RECEIVER=${RECEIVER:-$SCRIPTDIR/../../../corLibs/bin/corTestClient}
+RECEIVER_DELAY=${PERF_RECEIVER_DELAY:-}         # ms each receiver waits before it answers - a slow receiver; empty: none
+RECEIVER_THREADS=${PERF_RECEIVER_THREADS:-}     # each receiver's HTTP threads (a delay holds one); empty: its default
+CORAINE_ARGS=${CORAINE_ARGS:-}                  # more options for both coraine brokers (word-split)
 declare -A COR_PORT=([coraine-mongo]=$((PORT + 11)) [coraine-corDB]=$((PORT + 12)))
 TARGETS=${PERF_TARGETS:-orion orion-pool coraine-mongo coraine-corDB}
 
@@ -220,9 +226,9 @@ run orion "$ORION_IMAGE" -- -port "${HTTP_PORT[orion]}" -dbURI "mongodb://$MONGO
 [[ " $TARGETS " == *" orion-nomutex "* ]] && run orion-nomutex "$ORION_IMAGE" -- -port "${HTTP_PORT[orion-nomutex]}" -dbURI "mongodb://$MONGO_HOST:$MONGO_PORT/?directConnection=true" -db v2cmp-o2 \
     -logLevel ERROR -reqMutexPolicy none
 run coraine-mongo "$CORAINE_IMAGE" -- --port "${HTTP_PORT[coraine-mongo]}" --corPort "${COR_PORT[coraine-mongo]}" --database mongoc \
-    --dbHost "$MONGO_HOST" --dbPort "$MONGO_PORT" --dbName v2cmp-c --troe none --apiPlugins ngsiv2 --httpLoops "$CORES"
+    --dbHost "$MONGO_HOST" --dbPort "$MONGO_PORT" --dbName v2cmp-c --troe none --apiPlugins ngsiv2 --httpLoops "$CORES" $CORAINE_ARGS
 run coraine-corDB "$CORAINE_IMAGE" -- --port "${HTTP_PORT[coraine-corDB]}" --corPort "${COR_PORT[coraine-corDB]}" \
-    --database corDB --troe none --apiPlugins ngsiv2 --httpLoops "$CORES"
+    --database corDB --troe none --apiPlugins ngsiv2 --httpLoops "$CORES" $CORAINE_ARGS
 
 for t in $TARGETS
 do
@@ -536,7 +542,7 @@ then
     for ((k = 0; k < RECEIVERS; k++))
     do
       rp=$((RCV_PORT[$t] + k))
-      taskset -c "$otherCpus" "$RECEIVER" --port "$rp" --discard --traceLevels "" --foreground > /dev/null 2>&1 &
+      taskset -c "$otherCpus" "$RECEIVER" --port "$rp" --discard --traceLevels "" --foreground ${RECEIVER_DELAY:+--delay "$RECEIVER_DELAY"} ${RECEIVER_THREADS:+--threads "$RECEIVER_THREADS"} > /dev/null 2>&1 &
       receivers+=($!)
       for _ in $(seq 50); do curl -s -o /dev/null "localhost:$rp/count" && break; sleep 0.1; done
       curl -s -o /dev/null "localhost:$rp/count" || { echo "receiver $k of $t did not start"; exit 1; }

@@ -110,7 +110,12 @@ echo
 
 echo "05. Dump ftClient — 3 notifications (normalized, simplified, concise)"
 echo "======================================================================"
-ftClientDump
+# The notifications of one update to several subscriptions arrive in any order (the sender has many on their way
+# at once): sorted by subscription, then by content
+ftClientDump | python3 -c 'import sys, json
+d = json.load(sys.stdin)
+d.sort(key=lambda r: (r["body"]["subscriptionId"], json.dumps(r["body"].get("data"), sort_keys=True)))
+sys.stdout.write(json.dumps(d, indent=2, sort_keys=True, ensure_ascii=False) + "\n")'
 echo
 echo
 
