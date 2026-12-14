@@ -1,0 +1,150 @@
+#
+# FILE            ex_prefix_paths.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# What the NGSI-LD API does not have is served under /ngsi-ld/ex/v1 (doc/ex-prefix.md): the ContextBridges, the
+# Channels and their goals, the DataChannels, the AssetChannels, the timepoint queries and the WebSocket upgrade.
+# The paths they had under /ngsi-ld/v1 are deprecated in 0.11.0 and still answered, the same as the new ones.
+#
+# Every route is asked on both paths: the status of each, and whether both bodies are the same.
+#
+#   A1 - an action Channel, its goals held in progress until cancelled; P1 - a topic Channel
+#
+# REQUIRE_FEATURE: TIMEPOINT DATA_CHANNELS ASSET_CHANNELS
+#
+--NAME--
+/ngsi-ld/ex/v1: the non-ETSI routes, and their deprecated /ngsi-ld/v1 paths answered the same
+
+--TAGS--
+bridge channel goal timepoint websocket
+
+--INIT--
+corDbDrop
+
+BRIDGE_CONFIG=$(bridgeConfig \
+  --topic  "P1,Machine,urn:M:1,temperature" \
+  --action "A1,Robot,urn:R:1,navigate" \
+  --goalMode "A1=progress")
+
+coraineStart --bridges loopback --bridgeConfig $BRIDGE_CONFIG --transports ws
+
+--RUN--
+both()
+{
+  local rest="$1"
+  local newCode oldCode
+
+  newCode=$(curl -s -o /tmp/ex_prefix_new -w '%{http_code}' "localhost:$CB_PORT/ngsi-ld/ex/v1/$rest")
+  oldCode=$(curl -s -o /tmp/ex_prefix_old -w '%{http_code}' "localhost:$CB_PORT/ngsi-ld/v1/$rest")
+
+  if cmp -s /tmp/ex_prefix_new /tmp/ex_prefix_old; then same="same body"; else same="DIFFERENT bodies"; fi
+  echo "$rest: ex/v1 $newCode, v1 $oldCode, $same"
+}
+
+upgrade()
+{
+  curl -s -o /dev/null -w "$1: %{http_code}\n" --max-time 1 -H 'Connection: Upgrade' -H 'Upgrade: websocket' \
+       -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' "localhost:$CB_PORT$1"
+}
+
+
+echo "01. GET the Bridges, the Channels, the DataChannels and the AssetChannels - on both paths"
+echo "=========================================================================================="
+both bridges
+both bridges/urn:ngsi-ld:ContextBridge:loopback
+both channels
+both channels/urn:ngsi-ld:Channel:loopback:P1
+both dataChannels
+both assetChannels
+echo
+echo
+
+
+echo "02. POST a goal to A1 on the deprecated path - 201, its Location under /ngsi-ld/ex/v1"
+echo "======================================================================================"
+corCurl --url /ngsi-ld/v1/channels/urn:ngsi-ld:Channel:loopback:A1/goals --payload '{ "goalRequest": { "x": 1 } }' | grep -E "^HTTP|^Location"
+attrMemberAwait urn:R:1 navigate feedback urn:goal:1
+echo
+echo
+
+
+echo "03. GET A1's goals and goal 1 - on both paths"
+echo "============================================="
+both channels/urn:ngsi-ld:Channel:loopback:A1/goals
+both channels/urn:ngsi-ld:Channel:loopback:A1/goals/1
+echo
+echo
+
+
+echo "04. DELETE goal 1 on the deprecated path - 202"
+echo "=============================================="
+corCurl --url /ngsi-ld/v1/channels/urn:ngsi-ld:Channel:loopback:A1/goals/1 -X DELETE | head -1
+bridgeGoalEndedAwait loopback A1 1
+echo
+echo
+
+
+echo "05. A timepoint query (no TRoE here) - on both paths"
+echo "===================================================="
+both "temporal/timepoint/entities?type=T&timeAt=2026-01-01T00:00:00Z"
+echo
+echo
+
+
+echo "06. The WebSocket upgrade - 101 on both paths, 404 elsewhere"
+echo "============================================================"
+upgrade /ngsi-ld/ex/v1/ws
+upgrade /ngsi-ld/v1/ws
+upgrade /ngsi-ld/ex/v1/nows
+echo
+echo
+
+
+--TEARDOWN--
+coraineStop
+rm -f /tmp/ex_prefix_new /tmp/ex_prefix_old
+corDbDrop
+
+--EXPECT--
+01. GET the Bridges, the Channels, the DataChannels and the AssetChannels - on both paths
+==========================================================================================
+bridges: ex/v1 200, v1 200, same body
+bridges/urn:ngsi-ld:ContextBridge:loopback: ex/v1 200, v1 200, same body
+channels: ex/v1 200, v1 200, same body
+channels/urn:ngsi-ld:Channel:loopback:P1: ex/v1 200, v1 200, same body
+dataChannels: ex/v1 200, v1 200, same body
+assetChannels: ex/v1 200, v1 200, same body
+
+
+02. POST a goal to A1 on the deprecated path - 201, its Location under /ngsi-ld/ex/v1
+======================================================================================
+HTTP/1.1 201 Created
+Location: /ngsi-ld/ex/v1/channels/urn:ngsi-ld:Channel:loopback:A1/goals/1
+
+
+03. GET A1's goals and goal 1 - on both paths
+=============================================
+channels/urn:ngsi-ld:Channel:loopback:A1/goals: ex/v1 200, v1 200, same body
+channels/urn:ngsi-ld:Channel:loopback:A1/goals/1: ex/v1 200, v1 200, same body
+
+
+04. DELETE goal 1 on the deprecated path - 202
+==============================================
+HTTP/1.1 202 Accepted
+
+
+05. A timepoint query (no TRoE here) - on both paths
+====================================================
+temporal/timepoint/entities?type=T&timeAt=2026-01-01T00:00:00Z: ex/v1 422, v1 422, same body
+
+
+06. The WebSocket upgrade - 101 on both paths, 404 elsewhere
+============================================================
+/ngsi-ld/ex/v1/ws: 101
+/ngsi-ld/v1/ws: 101
+/ngsi-ld/ex/v1/nows: 404
+
+

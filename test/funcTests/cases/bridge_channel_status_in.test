@@ -6,7 +6,7 @@
 # Copyright 2026 Seamware
 #
 # BridgeBroker.channelStatusIn (bridge ABI 12) - a bridge plugin says whether a Channel carries, and why
-# not, and GET /ngsi-ld/v1/channels shows it as the Channel's status and statusReason.
+# not, and GET /ngsi-ld/ex/v1/channels shows it as the Channel's status and statusReason.
 #
 # The loopback bridge's "statusIn" (bridgeConfig --statusIn) makes it say so:
 #   P1  added, then reported dormant (2 s after channelAdd) and available again (2 s later), each with a reason
@@ -37,11 +37,11 @@ coraineStart --bridges loopback --bridgeConfig $BRIDGE_CONFIG -v    # -v: the 'a
 
 echo "01. Right after the start: P1 and P4 available; P2 dormant with the plugin's reason"
 echo "===================================================================================="
-corCurl --url /ngsi-ld/v1/channels/urn:ngsi-ld:Channel:loopback:P1
+corCurl --url /ngsi-ld/ex/v1/channels/urn:ngsi-ld:Channel:loopback:P1
 echo
-corCurl --url /ngsi-ld/v1/channels/urn:ngsi-ld:Channel:loopback:P2
+corCurl --url /ngsi-ld/ex/v1/channels/urn:ngsi-ld:Channel:loopback:P2
 echo
-corCurl --url /ngsi-ld/v1/channels/urn:ngsi-ld:Channel:loopback:P4
+corCurl --url /ngsi-ld/ex/v1/channels/urn:ngsi-ld:Channel:loopback:P4
 echo
 echo
 
@@ -49,7 +49,7 @@ echo
 echo "02. 3 s later: P1 reported dormant, with the reason"
 echo "==================================================="
 sleep 3
-corCurl --url /ngsi-ld/v1/channels/urn:ngsi-ld:Channel:loopback:P1
+corCurl --url /ngsi-ld/ex/v1/channels/urn:ngsi-ld:Channel:loopback:P1
 echo
 echo
 
@@ -57,7 +57,7 @@ echo
 echo "03. 2 s later: P1 reported available again - the new reason replaces the old one"
 echo "================================================================================="
 sleep 2
-corCurl --url /ngsi-ld/v1/channels/urn:ngsi-ld:Channel:loopback:P1
+corCurl --url /ngsi-ld/ex/v1/channels/urn:ngsi-ld:Channel:loopback:P1
 echo
 echo
 

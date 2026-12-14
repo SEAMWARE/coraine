@@ -6,7 +6,7 @@
 # Copyright 2026 Seamware
 #
 # WebSocket as a transport (--transports ws, doc/websocket.md), version 1: a client connects to
-# GET /ngsi-ld/v1/ws, is told its connection's id, creates a subscription over the connection with that
+# GET /ngsi-ld/ex/v1/ws, is told its connection's id, creates a subscription over the connection with that
 # id as the endpoint, and an entity created over HTTP arrives on the connection as a notification - in
 # the envelope of the MQTT notification binding. When the connection closes, its subscription is gone.
 #

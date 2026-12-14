@@ -14,7 +14,7 @@
 // attribute's value; a record carries many values, about many entities, and names its entities INSIDE
 // it. So a DataChannel names no entity and no attribute, claims none (no one-writer rule: the last
 // writer wins, TRoE keeps what was there), has no kind, no direction but in or both (both: write-back, dataChannelWriteBack.h), no goals and no
-// pre-population. It has its own cache, its own listing (GET /ngsi-ld/v1/dataChannels) and its own
+// pre-population. It has its own cache, its own listing (GET /ngsi-ld/ex/v1/dataChannels) and its own
 // counters.
 //
 // What it shares with a Channel is the seam: the bridge carries (endpoint, json, time) and knows nothing

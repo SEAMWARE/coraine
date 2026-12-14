@@ -112,7 +112,7 @@ echo
 
 echo "13. GET /channels/{a URL}/goals - the goals of channel 'https://acme.example/ch/1', not channel '.../goals'"
 echo "=========================================================================================================="
-corCurl --url "/ngsi-ld/v1/channels/https%3A%2F%2Facme.example%2Fch%2F1/goals" | grep -E '^HTTP|detail'
+corCurl --url "/ngsi-ld/ex/v1/channels/https%3A%2F%2Facme.example%2Fch%2F1/goals" | grep -E '^HTTP|detail'
 echo
 echo
 

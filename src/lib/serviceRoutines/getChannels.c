@@ -6,7 +6,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// GET /ngsi-ld/v1/channels - the Channels of the request's tenant
+// GET /ngsi-ld/ex/v1/channels - the Channels of the request's tenant
 //
 // Proposed to ETSI with the ContextBridge and the Channel: the path the
 // proposal gives them. Today every Channel comes from the configuration file

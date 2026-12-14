@@ -48,14 +48,14 @@ coraineStart --bridges loopback --bridgeConfig /tmp/coraine_bridges.json
 
 echo "01. The Channel P1 - dormant, the bridge's reason"
 echo "================================================="
-corCurl --url /ngsi-ld/v1/channels/urn:ngsi-ld:Channel:loopback:P1 | grep -E '"status"|"statusReason"'
+corCurl --url /ngsi-ld/ex/v1/channels/urn:ngsi-ld:Channel:loopback:P1 | grep -E '"status"|"statusReason"'
 echo
 echo
 
 
 echo "02. The DataChannel D1 - available"
 echo "=================================="
-corCurl --url /ngsi-ld/v1/dataChannels/urn:ngsi-ld:DataChannel:loopback:D1 | grep -E '"status"|"statusReason"'
+corCurl --url /ngsi-ld/ex/v1/dataChannels/urn:ngsi-ld:DataChannel:loopback:D1 | grep -E '"status"|"statusReason"'
 echo
 echo
 

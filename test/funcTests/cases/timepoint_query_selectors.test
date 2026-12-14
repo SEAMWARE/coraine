@@ -53,35 +53,35 @@ echo
 
 echo "02. [{id A1, type T1}, {type T2}]: A1, B1"
 echo "========================================="
-q /ngsi-ld/v1/temporal/timepoint/entityOperations/query "{\"type\": \"Query\", \"entities\": [{\"id\": \"urn:A1\", \"type\": \"T1\"}, {\"type\": \"T2\"}], \"timeAt\": \"$NOW\"}"
+q /ngsi-ld/ex/v1/temporal/timepoint/entityOperations/query "{\"type\": \"Query\", \"entities\": [{\"id\": \"urn:A1\", \"type\": \"T1\"}, {\"type\": \"T2\"}], \"timeAt\": \"$NOW\"}"
 echo
 echo
 
 
 echo "03. [{idPattern ^urn:A, type T1}, {type T3}]: A1, A2, C1"
 echo "========================================================"
-q /ngsi-ld/v1/temporal/timepoint/entityOperations/query "{\"type\": \"Query\", \"entities\": [{\"idPattern\": \"^urn:A\", \"type\": \"T1\"}, {\"type\": \"T3\"}], \"timeAt\": \"$NOW\"}"
+q /ngsi-ld/ex/v1/temporal/timepoint/entityOperations/query "{\"type\": \"Query\", \"entities\": [{\"idPattern\": \"^urn:A\", \"type\": \"T1\"}, {\"type\": \"T3\"}], \"timeAt\": \"$NOW\"}"
 echo
 echo
 
 
 echo "04. [{type (T1;T4)}, {type T2}]: B1, D1"
 echo "======================================="
-q /ngsi-ld/v1/temporal/timepoint/entityOperations/query "{\"type\": \"Query\", \"entities\": [{\"type\": \"(T1;T4)\"}, {\"type\": \"T2\"}], \"timeAt\": \"$NOW\"}"
+q /ngsi-ld/ex/v1/temporal/timepoint/entityOperations/query "{\"type\": \"Query\", \"entities\": [{\"type\": \"(T1;T4)\"}, {\"type\": \"T2\"}], \"timeAt\": \"$NOW\"}"
 echo
 echo
 
 
 echo "05. [{id [A1, B1], type T1}, {id C1, type T3}]: A1, C1 - B1 is no T1"
 echo "===================================================================="
-q /ngsi-ld/v1/temporal/timepoint/entityOperations/query "{\"type\": \"Query\", \"entities\": [{\"id\": [\"urn:A1\", \"urn:B1\"], \"type\": \"T1\"}, {\"id\": \"urn:C1\", \"type\": \"T3\"}], \"timeAt\": \"$NOW\"}"
+q /ngsi-ld/ex/v1/temporal/timepoint/entityOperations/query "{\"type\": \"Query\", \"entities\": [{\"id\": [\"urn:A1\", \"urn:B1\"], \"type\": \"T1\"}, {\"id\": \"urn:C1\", \"type\": \"T3\"}], \"timeAt\": \"$NOW\"}"
 echo
 echo
 
 
 echo "06. [{id A1, type T1}] - one selector, the URL's id and type: A1"
 echo "================================================================"
-q /ngsi-ld/v1/temporal/timepoint/entityOperations/query "{\"type\": \"Query\", \"entities\": [{\"id\": \"urn:A1\", \"type\": \"T1\"}], \"timeAt\": \"$NOW\"}"
+q /ngsi-ld/ex/v1/temporal/timepoint/entityOperations/query "{\"type\": \"Query\", \"entities\": [{\"id\": \"urn:A1\", \"type\": \"T1\"}], \"timeAt\": \"$NOW\"}"
 echo
 echo
 

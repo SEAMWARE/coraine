@@ -7,7 +7,7 @@ came about, the drafts and the direction changes:
 The full design and reference: the reasoning, the object model, the plugin
 contract, the flows and the open questions. Parts of it are built - the
 loaded Capabilities, the Bridges and Channels read from `--bridgeConfig` and
-listed by `GET /ngsi-ld/v1/bridges` / `/channels`, the status and counters,
+listed by `GET /ngsi-ld/ex/v1/bridges` / `/channels`, the status and counters,
 the catch-all entity, DDS topics, services and actions; the short doc lists
 them. The rest - Bridge and Channel CRUD over the API, the transport-neutral
 `BridgeRequest` / `serveDistOp` of § 5-§ 7 - is design. Section numbers are
@@ -365,7 +365,7 @@ MQTT case and giving the connection the identity it currently lacks:
 ```
 
 **As built**, Bridges and Channels come from the configuration file and are read
-over `GET /ngsi-ld/v1/bridges` and `/channels` (no CRUD yet), and what is rendered
+over `GET /ngsi-ld/ex/v1/bridges` and `/channels` (no CRUD yet), and what is rendered
 differs from the two documents above, which are the design. A Bridge:
 `{"id": "urn:ngsi-ld:ContextBridge:<plugin>", "type": "ContextBridge", "plugin", "status",
 "samplesDropped"}`. A Channel: `{"id": "urn:ngsi-ld:Channel:<bridge>:<target>", "type":
@@ -1937,7 +1937,7 @@ topics:
   what every goal notification is - there is no goal-specific body.
   Where they go, the first that exists:
   1. the goal's own `endpoint` - the `endpoint` sub-attribute of a write of the
-     attribute (as Orion-LD), or in the `POST /ngsi-ld/v1/channels/{id}/goals`
+     attribute (as Orion-LD), or in the `POST /ngsi-ld/ex/v1/channels/{id}/goals`
      body. A cache-only subscription watching `attr@urn:goal:<id>`, projected to
      that instance, made on the goal's first event and gone with its end;
   2. the Channel's default;

@@ -23,7 +23,7 @@ extern const char* dataChannelIdOf(DataChannel* dcP);
 
 // -----------------------------------------------------------------------------
 //
-// dataChannelRender - a DataChannel as GET /ngsi-ld/v1/dataChannels shows it
+// dataChannelRender - a DataChannel as GET /ngsi-ld/ex/v1/dataChannels shows it
 //
 extern CorNode* dataChannelRender(DataChannel* dcP);
 

@@ -142,7 +142,7 @@ echo
 echo "11. The counters: payloadsRefused - P1 4, P2 1, P3 1, P4 0, D1 1"
 echo "================================================================"
 for ep in P1 P2 P3 P4; do echo "$ep: $(bridgeChannelGet loopback $ep payloadsRefused)"; done
-curl -s "localhost:$CB_PORT/ngsi-ld/v1/dataChannels/urn:ngsi-ld:DataChannel:loopback:D1" | python3 -c "import json, sys; print('D1:', json.load(sys.stdin)['payloadsRefused'])"
+curl -s "localhost:$CB_PORT/ngsi-ld/ex/v1/dataChannels/urn:ngsi-ld:DataChannel:loopback:D1" | python3 -c "import json, sys; print('D1:', json.load(sys.stdin)['payloadsRefused'])"
 echo
 echo
 

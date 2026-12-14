@@ -1795,7 +1795,7 @@ ftVerifierStop() {
 #
 # ftWs - a WebSocket client for the WebSocket transport tests (tools/ftWs.py)
 #
-# ONE WebSocket to a broker (GET /ngsi-ld/v1/ws), kept open; its control API on FT_WS_PORT:
+# ONE WebSocket to a broker (GET /ngsi-ld/ex/v1/ws), kept open; its control API on FT_WS_PORT:
 
 # -----------------------------------------------------------------------------
 #
@@ -2361,7 +2361,7 @@ ros2ServiceStart() {
 # out every bridge_dds_* test while the broker was working fine (2026-09-29).
 #
 bridgeChannelGet() {
-  curl -s "localhost:$CB_PORT/ngsi-ld/v1/channels" 2>/dev/null | python3 -c '
+  curl -s "localhost:$CB_PORT/ngsi-ld/ex/v1/channels" 2>/dev/null | python3 -c '
 import json, sys
 bridge, endpoint, member = sys.argv[1:4]
 try:
@@ -2380,7 +2380,7 @@ for c in channels:
 # bridgeGet <bridge> <member> - one member of a ContextBridge, from GET /bridges/{id}; nothing when absent
 #
 bridgeGet() {
-  curl -s "localhost:$CB_PORT/ngsi-ld/v1/bridges/urn:ngsi-ld:ContextBridge:$1" 2>/dev/null | python3 -c '
+  curl -s "localhost:$CB_PORT/ngsi-ld/ex/v1/bridges/urn:ngsi-ld:ContextBridge:$1" 2>/dev/null | python3 -c '
 import json, sys
 try:
   b = json.load(sys.stdin)
@@ -2418,7 +2418,7 @@ bridgeAtLeast() {
 # published twice, or an echo that came back out, shows as a 2.
 #
 bridgeChannelsCount() {
-  curl -s "localhost:$CB_PORT/ngsi-ld/v1/channels" 2>/dev/null | python3 -c '
+  curl -s "localhost:$CB_PORT/ngsi-ld/ex/v1/channels" 2>/dev/null | python3 -c '
 import json, re, sys
 bridge, member = sys.argv[1:3]
 try:
@@ -2475,7 +2475,7 @@ bridgeGoalInProgress() {
   local channelId
   channelId=$(bridgeChannelGet "$1" "$2" id)
   [ -z "$channelId" ] && { echo "no"; return; }
-  if [ "$(curl -s -o /dev/null -w '%{http_code}' "localhost:$CB_PORT/ngsi-ld/v1/channels/$channelId/goals/$3")" == "200" ]; then
+  if [ "$(curl -s -o /dev/null -w '%{http_code}' "localhost:$CB_PORT/ngsi-ld/ex/v1/channels/$channelId/goals/$3")" == "200" ]; then
     echo "yes"
   else
     echo "no"

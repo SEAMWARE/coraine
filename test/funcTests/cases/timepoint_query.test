@@ -49,43 +49,43 @@ T2=$(at)
 
 echo "03. At T1, speed>45, count - E1 alone, count 1"
 echo "=============================================="
-corCurl --url /ngsi-ld/v1/temporal/timepoint/entities --urlParams "type=T&timeAt=$T1&q=speed%3E45&count=true"
+corCurl --url /ngsi-ld/ex/v1/temporal/timepoint/entities --urlParams "type=T&timeAt=$T1&q=speed%3E45&count=true"
 echo
 echo
 
 echo "04. At T2, speed>45, count - E2 alone, count 1"
 echo "=============================================="
-corCurl --url /ngsi-ld/v1/temporal/timepoint/entities --urlParams "type=T&timeAt=$T2&q=speed%3E45&count=true"
+corCurl --url /ngsi-ld/ex/v1/temporal/timepoint/entities --urlParams "type=T&timeAt=$T2&q=speed%3E45&count=true"
 echo
 echo
 
 echo "05. At T1, scopeQ /Madrid, pick speed - E2's speed then: 40"
 echo "==========================================================="
-corCurl --url /ngsi-ld/v1/temporal/timepoint/entities --urlParams "timeAt=$T1&scopeQ=/Madrid&pick=id,speed"
+corCurl --url /ngsi-ld/ex/v1/temporal/timepoint/entities --urlParams "timeAt=$T1&scopeQ=/Madrid&pick=id,speed"
 echo
 echo
 
 echo "06. POST, timeAt a member of the Query - at T1, pick speed (a short name, expanded): 50 and 40"
 echo "=============================================================================================="
-corCurl --url /ngsi-ld/v1/temporal/timepoint/entityOperations/query --payload "{ \"type\": \"Query\", \"entities\": [ { \"type\": \"T\" } ], \"timeAt\": \"$T1\", \"pick\": [ \"id\", \"speed\" ] }"
+corCurl --url /ngsi-ld/ex/v1/temporal/timepoint/entityOperations/query --payload "{ \"type\": \"Query\", \"entities\": [ { \"type\": \"T\" } ], \"timeAt\": \"$T1\", \"pick\": [ \"id\", \"speed\" ] }"
 echo
 echo
 
 echo "07. POST at T2, q speed>45: E2"
 echo "=============================="
-corCurl --url /ngsi-ld/v1/temporal/timepoint/entityOperations/query --payload "{ \"type\": \"Query\", \"entities\": [ { \"type\": \"T\" } ], \"q\": \"speed>45\", \"timeAt\": \"$T2\", \"pick\": [ \"id\" ] }"
+corCurl --url /ngsi-ld/ex/v1/temporal/timepoint/entityOperations/query --payload "{ \"type\": \"Query\", \"entities\": [ { \"type\": \"T\" } ], \"q\": \"speed>45\", \"timeAt\": \"$T2\", \"pick\": [ \"id\" ] }"
 echo
 echo
 
 echo "07b. POST with a temporalQ - 400: the timepoint's timeAt is the Query's own (a temporalQ selects by history)"
 echo "============================================================================================================"
-corCurl --url /ngsi-ld/v1/temporal/timepoint/entityOperations/query --payload "{ \"type\": \"Query\", \"entities\": [ { \"type\": \"T\" } ], \"temporalQ\": { \"timerel\": \"before\", \"timeAt\": \"$T2\" }, \"timeAt\": \"$T2\" }"
+corCurl --url /ngsi-ld/ex/v1/temporal/timepoint/entityOperations/query --payload "{ \"type\": \"Query\", \"entities\": [ { \"type\": \"T\" } ], \"temporalQ\": { \"timerel\": \"before\", \"timeAt\": \"$T2\" }, \"timeAt\": \"$T2\" }"
 echo
 echo
 
 echo "08. POST without timeAt - 400"
 echo "============================="
-corCurl --url /ngsi-ld/v1/temporal/timepoint/entityOperations/query --payload '{ "type": "Query", "entities": [ { "type": "T" } ] }'
+corCurl --url /ngsi-ld/ex/v1/temporal/timepoint/entityOperations/query --payload '{ "type": "Query", "entities": [ { "type": "T" } ] }'
 echo
 echo
 
@@ -97,13 +97,13 @@ echo
 
 echo "10. GET without timeAt - 400"
 echo "============================"
-corCurl --url /ngsi-ld/v1/temporal/timepoint/entities --urlParams "type=T"
+corCurl --url /ngsi-ld/ex/v1/temporal/timepoint/entities --urlParams "type=T"
 echo
 echo
 
 echo "11. entityMap - not a timepoint parameter (its pages would be today's): 400"
 echo "==========================================================================="
-corCurl --url /ngsi-ld/v1/temporal/timepoint/entities --urlParams "type=T&timeAt=$T1&entityMap=true"
+corCurl --url /ngsi-ld/ex/v1/temporal/timepoint/entities --urlParams "type=T&timeAt=$T1&entityMap=true"
 echo
 echo
 

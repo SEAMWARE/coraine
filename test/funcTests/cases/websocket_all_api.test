@@ -199,7 +199,7 @@ echo "09. NGSI-LD headers in the upgrade request (NGSILD-Tenant, Link, NGSILD-Sn
 echo "======================================================================================================================"
 U='-H Upgrade:websocket -H Connection:Upgrade -H Sec-WebSocket-Version:13 -H Sec-WebSocket-Key:dGhlIHNhbXBsZSBub25jZQ=='
 for h in 'NGSILD-Tenant: t2' 'Link: <https://example.org/ctx.jsonld>; rel="http://www.w3.org/ns/json-ld#context"' 'NGSILD-Snapshot: urn:ngsi-ld:Snapshot:s1'; do
-  code=$(curl -s -m 5 $U -H "$h" -o /tmp/wsUpgrade.$$ -w '%{http_code}' localhost:1026/ngsi-ld/v1/ws)
+  code=$(curl -s -m 5 $U -H "$h" -o /tmp/wsUpgrade.$$ -w '%{http_code}' localhost:1026/ngsi-ld/ex/v1/ws)
   echo "$code $(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['detail'])" /tmp/wsUpgrade.$$)"
   rm -f /tmp/wsUpgrade.$$
 done

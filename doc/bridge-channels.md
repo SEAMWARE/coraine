@@ -16,8 +16,8 @@ the attribute's value; a write to the attribute goes out on the endpoint.
 | | What it is | Changes at | Over the API |
 |---|---|---|---|
 | **Capability** | a bridge plugin (`dds.so`, `mqtt.so`, `modbus.so`), named on `--bridges` | startup | not an object |
-| **Bridge** | one transport instance - a DDS domain, an MQTT server | configuration | `GET /ngsi-ld/v1/bridges` |
-| **Channel** | *this endpoint ↔ this attribute, this direction* | configuration | `GET /ngsi-ld/v1/channels` |
+| **Bridge** | one transport instance - a DDS domain, an MQTT server | configuration | `GET /ngsi-ld/ex/v1/bridges` |
+| **Channel** | *this endpoint ↔ this attribute, this direction* | configuration | `GET /ngsi-ld/ex/v1/channels` |
 
 `--bridges dds` makes the broker *able* to speak DDS; it creates no Bridge.
 Plugins are never loaded at runtime and never inferred from configuration.
@@ -120,7 +120,7 @@ broker restarts, when the file rebuilds them. The same holds for DataChannels an
   up to `--ddsSyncTimeout` (default 200 ms, or the file's `syncTimeoutMs`).
 - **Actions** (DDS, broker as client): each goal is an instance of the
   attribute (`datasetId urn:goal:<id>`) with its feedback, status and result.
-  Goals are also served at `/ngsi-ld/v1/channels/{id}/goals`
+  Goals are also served at `/ngsi-ld/ex/v1/channels/{id}/goals`
   (`POST`, `GET`, `GET …/{goalId}`, `DELETE …/{goalId}` to cancel). Progress is
   notified as an ordinary NGSI-LD `Notification` to the goal's own endpoint,
   else the Channel's default, else the Bridge's. This representation is
@@ -246,7 +246,7 @@ endpoint:
   DataChannel and a Channel, may write the same attribute, and the last write
   wins (TRoE keeps the earlier values). One endpoint is a Channel's or a
   DataChannel's, never both - naming it as both is fatal at start.
-- **`GET /ngsi-ld/v1/dataChannels`** (and `/{id}`, the id
+- **`GET /ngsi-ld/ex/v1/dataChannels`** (and `/{id}`, the id
   `urn:ngsi-ld:DataChannel:<bridge>:<endpoint>`): the bridge, the endpoint,
   `channelInfo`, `idEncoding`, the mapping as the file wrote it
   (`recordEntities`), `status` and `statusReason` (a bridge reports them with
@@ -294,7 +294,7 @@ The bridge hands the model over on the endpoint as a neutral node tree, `{ "mode
 `{ "values": [ ... ] }` as values change; which nodes become entities (`entities`: `"natural"` or rules - no
 default), what a container becomes (`attributeLayout`), where a node's meaning goes (a `semanticId`
 sub-Property), the ids, and the write (a DataChannel's batch upsert) are in
-[asset-channels.md](asset-channels.md). `GET /ngsi-ld/v1/assetChannels` (and `/{id}`, the id
+[asset-channels.md](asset-channels.md). `GET /ngsi-ld/ex/v1/assetChannels` (and `/{id}`, the id
 `urn:ngsi-ld:AssetChannel:<bridge>:<endpoint>`) lists them. `COR_FEATURE_ASSET_CHANNELS`; without it, an
 `assetChannels` section is warned about and ignored, and `GET /assetChannels` answers 501. One endpoint is
 a Channel's, a DataChannel's or an AssetChannel's, never two of them.

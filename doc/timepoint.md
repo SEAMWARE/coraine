@@ -6,9 +6,9 @@ Entity array - never the temporal representation of `/temporal/entities`.
 
 | Resource | Operation | Core API counterpart |
 |---|---|---|
-| `GET /ngsi-ld/v1/temporal/timepoint/entities/{entityId}` | retrieveEntityTimepoint | `GET /entities/{entityId}` |
-| `GET /ngsi-ld/v1/temporal/timepoint/entities` | queryEntityTimepoint | `GET /entities` |
-| `POST /ngsi-ld/v1/temporal/timepoint/entityOperations/query` | queryEntityTimepoint | `POST /entityOperations/query` |
+| `GET /ngsi-ld/ex/v1/temporal/timepoint/entities/{entityId}` | retrieveEntityTimepoint | `GET /entities/{entityId}` |
+| `GET /ngsi-ld/ex/v1/temporal/timepoint/entities` | queryEntityTimepoint | `GET /entities` |
+| `POST /ngsi-ld/ex/v1/temporal/timepoint/entityOperations/query` | queryEntityTimepoint | `POST /entityOperations/query` |
 
 ## timeAt
 

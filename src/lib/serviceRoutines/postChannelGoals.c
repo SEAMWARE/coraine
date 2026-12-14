@@ -6,7 +6,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// POST /ngsi-ld/v1/channels/{channelId}/goals - send a goal on an action Channel
+// POST /ngsi-ld/ex/v1/channels/{channelId}/goals - send a goal on an action Channel
 //
 //   { "goalRequest": <the goal, the transport's JSON>, "endpoint": "<where its events go>" }
 //
@@ -156,10 +156,10 @@ bool postChannelGoals(void)
   }
 
   const char* cId = channelIdOf(channelP);
-  int         len = 21 + strlen(cId) + 7 + strlen(goalId) + 1;   // "/ngsi-ld/v1/channels/" + "/goals/"
+  int         len = 24 + strlen(cId) + 7 + strlen(goalId) + 1;   // "/ngsi-ld/ex/v1/channels/" + "/goals/"
   char*       loc = (char*) corAlloc(&corRest.kalloc, len);
 
-  snprintf(loc, len, "/ngsi-ld/v1/channels/%s/goals/%s", cId, goalId);
+  snprintf(loc, len, "/ngsi-ld/ex/v1/channels/%s/goals/%s", cId, goalId);
 
   corRest.out.httpStatusCode = 201;
   corRest.out.responseTree   = NULL;

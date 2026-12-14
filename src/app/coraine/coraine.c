@@ -324,7 +324,7 @@ static CorArg kargV[] =
   { "--sseStreams",         "-sseStreams",  CorArgInt,    _vp &sseStreams,   CorArgOpt, _vp 1000, _vp 0, _vp 1000000, "event streams open at a time, at most - a subscription made on its stream (Server-Sent Events) over it is 503" },
 #endif
 #if COR_FEATURE_TRANSPORTS
-  { "--transports",         "-transports",  CorArgString, _vp &transportNames, CorArgOpt, _vp NULL, NULL, NULL,      "transport plugins - the API over another protocol: ws (WebSocket, on GET /ngsi-ld/v1/ws)" },
+  { "--transports",         "-transports",  CorArgString, _vp &transportNames, CorArgOpt, _vp NULL, NULL, NULL,      "transport plugins - the API over another protocol: ws (WebSocket, on GET /ngsi-ld/ex/v1/ws)" },
 #endif
   { "--bridgeConfig",       "-brc",         CorArgString, _vp &bridgeConfig, CorArgOpt, _vp NULL,  NULL,  NULL,      "bridge configuration file (Channels, and each bridge's own settings); default $SEAMWARE_ETC_DIR/bridges.json if it exists; not read without --bridges" },
   { "--ddsSync",            "-ddsSync",     CorArgBool,   _vp &bridgeSyncDefault,   CorArgOpt, _vp false, _vp false, _vp true, "a one-attribute PATCH of a service attribute (any bridge's) waits for the service's reply by default (?ddsSync=false opts out); default: it does not wait (?ddsSync=true opts in)" },
@@ -2594,7 +2594,7 @@ int main(int argC, char* argV[])
 
   //
   // Transport plugins (--transports): the API over another protocol - a WebSocket upgraded from
-  // GET /ngsi-ld/v1/ws (doc/websocket.md). Before the REST server starts: the upgrade hook is set here.
+  // GET /ngsi-ld/ex/v1/ws (doc/websocket.md). Before the REST server starts: the upgrade hook is set here.
   //
 #if COR_FEATURE_AUTH
   //

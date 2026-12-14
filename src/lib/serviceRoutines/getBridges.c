@@ -6,7 +6,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// GET /ngsi-ld/v1/bridges - the ContextBridges
+// GET /ngsi-ld/ex/v1/bridges - the ContextBridges
 //
 // Every loaded bridge plugin, available - and every Bridge a Channel names
 // whose plugin the broker was not started with, unavailable: a configuration

@@ -63,7 +63,7 @@ mqttPublish() {
 # channels - each Channel's topic, status, samplesIn and channelInfo (or the reason it is dormant)
 #
 channels() {
-  curl -s http://localhost:$CB_PORT/ngsi-ld/v1/channels | python3 -c 'import sys, json
+  curl -s http://localhost:$CB_PORT/ngsi-ld/ex/v1/channels | python3 -c 'import sys, json
 for c in sorted(json.load(sys.stdin), key=lambda c: c["channelTarget"]):
   print(c["channelTarget"], c["status"], "samplesIn=%s samplesOut=%s" % (c.get("samplesIn"), c.get("samplesOut")), json.dumps(c.get("channelInfo")) if c["status"] == "available" else "- %s" % c.get("statusReason"))'
 }

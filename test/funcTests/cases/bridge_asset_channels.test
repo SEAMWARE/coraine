@@ -6,7 +6,7 @@
 # Copyright 2026 Seamware
 #
 # AssetChannels - a bridge endpoint whose data is a model, made into a graph of entities by the
-# AssetChannel's mapping ("assetChannels" in --bridgeConfig, GET /ngsi-ld/v1/assetChannels,
+# AssetChannel's mapping ("assetChannels" in --bridgeConfig, GET /ngsi-ld/ex/v1/assetChannels,
 # doc/asset-channels.md). The bridge hands the model over as a neutral node tree on the endpoint:
 # { "model": <node> }, then { "values": [ ... ] } as values change.
 #
@@ -131,23 +131,23 @@ echo
 
 echo "05. GET /assetChannels - the mappings and the counters"
 echo "======================================================"
-corCurl --url /ngsi-ld/v1/assetChannels
+corCurl --url /ngsi-ld/ex/v1/assetChannels
 echo
 echo
 
 
 echo "06. GET /assetChannels/urn:ngsi-ld:AssetChannel:loopback:ns=2;s=Press18, and an unknown one - 404"
 echo "=================================================================================================="
-corCurl --url '/ngsi-ld/v1/assetChannels/urn:ngsi-ld:AssetChannel:loopback:ns=2;s=Press18'
+corCurl --url '/ngsi-ld/ex/v1/assetChannels/urn:ngsi-ld:AssetChannel:loopback:ns=2;s=Press18'
 echo
-corCurl --url '/ngsi-ld/v1/assetChannels/urn:ngsi-ld:AssetChannel:loopback:nope'
+corCurl --url '/ngsi-ld/ex/v1/assetChannels/urn:ngsi-ld:AssetChannel:loopback:nope'
 echo
 echo
 
 
 echo "07. GET /bridges/urn:ngsi-ld:ContextBridge:loopback - it lists its AssetChannels"
 echo "================================================================================"
-corCurl --url /ngsi-ld/v1/bridges/urn:ngsi-ld:ContextBridge:loopback
+corCurl --url /ngsi-ld/ex/v1/bridges/urn:ngsi-ld:ContextBridge:loopback
 echo
 echo
 

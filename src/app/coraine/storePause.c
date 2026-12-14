@@ -44,7 +44,8 @@ static bool writesNothing(const char* path)
   if ((verb == CorVerbPost) &&
       ((strcmp(path, "/ngsi-ld/v1/entityOperations/query") == 0) ||
        (strcmp(path, "/ngsi-ld/v1/temporal/entityOperations/query") == 0) ||
-       (strcmp(path, "/ngsi-ld/v1/temporal/timepoint/entityOperations/query") == 0)))
+       (strcmp(path, "/ngsi-ld/ex/v1/temporal/timepoint/entityOperations/query") == 0) ||
+       (strcmp(path, "/ngsi-ld/v1/temporal/timepoint/entityOperations/query") == 0)))   // deprecated in 0.11.0
     return true;
 
   return strcmp(path, "/admin/log") == 0;

@@ -105,9 +105,9 @@ echo
 echo
 
 
-echo "05. GET /ngsi-ld/v1/dataChannels - the endpoints: M1, M2, M3; no M4"
+echo "05. GET /ngsi-ld/ex/v1/dataChannels - the endpoints: M1, M2, M3; no M4"
 echo "====================================================================="
-corCurl --url '/ngsi-ld/v1/dataChannels' | grep -o '"channelTarget": *"[^"]*"'
+corCurl --url '/ngsi-ld/ex/v1/dataChannels' | grep -o '"channelTarget": *"[^"]*"'
 echo
 echo
 
@@ -258,7 +258,7 @@ Content-Length: 179
 
 
 
-05. GET /ngsi-ld/v1/dataChannels - the endpoints: M1, M2, M3; no M4
+05. GET /ngsi-ld/ex/v1/dataChannels - the endpoints: M1, M2, M3; no M4
 =====================================================================
 "channelTarget": "M1"
 "channelTarget": "M2"

@@ -221,7 +221,7 @@ Through the AAS HTTP API (IDTA Part 2), as any AAS client does:
   certificate is verified (the system's CAs, or a file of them), and the bridge can show a certificate of
   its own (mutual TLS). The details are in corAasBridge's README.
 - **When the server cannot be reached,** the bridge retries, and the broker says why nothing comes in -
-  in `GET /ngsi-ld/v1/assetChannels`, its `status` and `statusReason`.
+  in `GET /ngsi-ld/ex/v1/assetChannels`, its `status` and `statusReason`.
 
 ## 7. What an application sees
 

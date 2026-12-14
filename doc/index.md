@@ -45,6 +45,7 @@ cases, on MongoDB + TimescaleDB and on `corDB` (2026-10-07).
 | secure it - the Data Space Connector's tokens and policies, or your own security layer, inside the broker | [Authorization in the broker](authorization.md) |
 | see what an alternative provider side for the Data Space Connector, built on coraine, would be - a proposal | [A Cor Data Space Connector](cor-data-space-connector.md) |
 | see the binary format for snapshots, the log and cor:// (design draft) | [The cor format and cor://](cor-protocol.md) |
+| see what is served beyond the NGSI-LD API, under `/ngsi-ld/ex/v1` | [/ngsi-ld/ex/v1](ex-prefix.md) |
 | use the API over a WebSocket and get the notifications on it | [WebSocket](websocket.md) |
 | create a subscription whose notifications come back on the response, over plain HTTP | [Server-Sent Events](sse.md) |
 | see where HTTP/2 and HTTP/3 stand - what they bring, a proxy in front today, what building them takes | [HTTP/2 and HTTP/3](http-versions.md) |

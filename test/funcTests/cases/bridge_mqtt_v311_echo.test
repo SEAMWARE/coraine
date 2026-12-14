@@ -43,7 +43,7 @@ mqttPublish() {
 }
 
 setpoint() {
-  curl -s http://localhost:$CB_PORT/ngsi-ld/v1/channels | python3 -c 'import sys, json
+  curl -s http://localhost:$CB_PORT/ngsi-ld/ex/v1/channels | python3 -c 'import sys, json
 for c in json.load(sys.stdin):
   if c["channelTarget"] == "plant/tank1/setpoint": print(c["channelTarget"], "samplesIn=%s samplesOut=%s" % (c.get("samplesIn"), c.get("samplesOut")))'
 }

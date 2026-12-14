@@ -4,7 +4,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// An AssetChannel for GET /ngsi-ld/v1/assetChannels[/{id}]: its id, its Bridge, its endpoint (the model's
+// An AssetChannel for GET /ngsi-ld/ex/v1/assetChannels[/{id}]: its id, its Bridge, its endpoint (the model's
 // root), the mapping as the file wrote it, its status, and what it has written.
 //
 #include <stdio.h>                                    // snprintf

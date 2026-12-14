@@ -41,7 +41,7 @@ connection, to the server its configuration names; each Channel is one topic. In
   yet does not stop the broker - and libmosquitto reconnects by itself, subscribing every inbound
   topic again.
 - **A Channel's topic is exact.** No `+` or `#` wildcard: an arriving message finds its Channel by
-  its topic. A wildcard Channel is refused and shows as `dormant` in `GET /ngsi-ld/v1/channels`,
+  its topic. A wildcard Channel is refused and shows as `dormant` in `GET /ngsi-ld/ex/v1/channels`,
   with the reason.
 - **`channelInfo`** uses the keys a Subscription's `notifierInfo` does: `MQTT-QoS` (`0`, `1`, `2`).
   An unknown key refuses the Channel.

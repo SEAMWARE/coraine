@@ -4,7 +4,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// GET /ngsi-ld/v1/assetChannels - the AssetChannels of the request's tenant, as loaded from the configuration
+// GET /ngsi-ld/ex/v1/assetChannels - the AssetChannels of the request's tenant, as loaded from the configuration
 // file (read-only)
 //
 #include <stddef.h>                                   // NULL

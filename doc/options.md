@@ -445,11 +445,11 @@ In the build by default; `-DCOR_FEATURE_COR_PROTOCOL=OFF` leaves it out, and the
 
 ### `--transports`
 
-`-transports` · `CORAINE_TRANSPORTS` · String · default: none - no transport plugin, `GET /ngsi-ld/v1/ws` is not upgraded
+`-transports` · `CORAINE_TRANSPORTS` · String · default: none - no transport plugin, `GET /ngsi-ld/ex/v1/ws` is not upgraded
 · values: a comma-separated list of transport plugins, at most 4: `ws`; a short name or a path to the `.so` · plugin: core (loads `<plugin dir>/transport/<name>.so`) · build: `COR_FEATURE_TRANSPORTS`
 
 Transport plugins carry the broker's API over another protocol. `ws` is the WebSocket: the HTTP port
-upgrades `GET /ngsi-ld/v1/ws` to a WebSocket, which takes every request the HTTP API takes, and the
+upgrades `GET /ngsi-ld/ex/v1/ws` to a WebSocket, which takes every request the HTTP API takes, and the
 subscriptions made over it notify on it ([WebSocket](websocket.md)). Both HTTP servers serve it.
 A plugin that cannot be loaded or started stops the broker:
 `transport plugin 'nope' (/opt/seamware/plugins/transport/nope.so): not found`.
@@ -457,7 +457,7 @@ A plugin that cannot be loaded or started stops the broker:
 In the build by default; `-DCOR_FEATURE_TRANSPORTS=OFF` leaves it out, and the option with it.
 
     coraine -db corDB --transports ws
-    curl -i localhost:1026/ngsi-ld/v1/ws -H 'Connection: Upgrade' -H 'Upgrade: websocket' \
+    curl -i localhost:1026/ngsi-ld/ex/v1/ws -H 'Connection: Upgrade' -H 'Upgrade: websocket' \
          -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ=='
     # HTTP/1.1 101 Switching Protocols, then {"metadata":{"connection":"urn:ngsi-ld:WebSocket:446715eee556c76b-1"}}
 
@@ -2307,7 +2307,7 @@ other providers'. A token whose claim does not hold `--oidcReadRole` or `--oidcW
 
 The role that reads: `GET`, `HEAD`, `OPTIONS`, and the queries that are POSTs -
 `POST /ngsi-ld/v1/entityOperations/query`, `POST /ngsi-ld/v1/temporal/entityOperations/query` and
-`POST /ngsi-ld/v1/temporal/timepoint/entityOperations/query`. A token with only this role that writes gets a
+`POST /ngsi-ld/ex/v1/temporal/timepoint/entityOperations/query`. A token with only this role that writes gets a
 403 (`a write needs the role 'ngsild-write' (claim 'realm_access.roles')`). Not empty (see
 `--oidcRolesClaim`).
 

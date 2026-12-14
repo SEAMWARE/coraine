@@ -40,7 +40,7 @@ There are **six** kinds of plugin:
   **Transport plugins** carry the API over another protocol: loaded via `--transports`;
   resolves to `<base>/transport/<name>.so`; register symbol `transportRegister`; fills a
   `TransportDriver` (`src/lib/plugin/TransportDriver.h`). Up to `TRANSPORTS_MAX = 4`.
-  Bundled: `ws` - WebSocket, upgraded from `GET /ngsi-ld/v1/ws` on the HTTP port
+  Bundled: `ws` - WebSocket, upgraded from `GET /ngsi-ld/ex/v1/ws` on the HTTP port
   ([WebSocket](websocket.md)). cor:// is to become one.
 
 - **Bridges** — the transports over which the broker speaks to something that is
@@ -355,7 +355,7 @@ the headers — read these before writing a plugin:
 | **admin** | API | `/admin/health`, `/admin/version`, `/admin/log` (GET/PUT/POST/PATCH/DELETE for verbose/info/traceLevels), `/admin/log/lines` (the recent log, kept in memory), `/admin/tenants`, `/admin/plugins`, `/admin/bridges/{bridge}/inventory` (what a bridge's source can carry, bridge ABI 14), `/admin/config` (every option, a secret masked), `/admin/probes` (what the code decided, for the functional tests). |
 | **fdsc** | Auth | VCVerifier's access tokens (RS256/ES256 by `kid`, `iss`, `exp`) and the ODRL-PAP's policies, decided as the Data Space Connector 10.87.0 decides them. libcrypto. See [Authorization](authorization.md). |
 | **oidc** | Auth | An OpenID provider's access tokens (Keycloak, ...; RS256/ES256 against its JWK Set) and two roles in them, one reading, one writing - decided per request, no policies. libcrypto. See [Authorization](authorization.md). |
-| **ws** | Transport | WebSocket, upgraded from `GET /ngsi-ld/v1/ws` on the HTTP port (`--transports ws`). See [WebSocket](websocket.md). |
+| **ws** | Transport | WebSocket, upgraded from `GET /ngsi-ld/ex/v1/ws` on the HTTP port (`--transports ws`). See [WebSocket](websocket.md). |
 | **loopback** | Bridge | Not a transport: it hands back what it is given, **from a thread of its own**, which is the one property of a real bridge the broker has to survive. It makes an arriving value testable with no transport, publisher or network, and it is the reference a new bridge is written against — every entry point, one page, libc and pthreads. |
 | **modbus** | Bridge | Modbus TCP registers and coils ↔ entity attributes: polled in, attribute writes out. Lives in [`corModbusBridge`](https://github.com/SEAMWARE-cor/corModbusBridge), libc only, ships in the ordinary image, loaded only on `--bridges modbus`. See [The Modbus bridge](modbus-bridge.md). |
 | **mqtt** | Bridge | MQTT, through libmosquitto. Delivers Subscription notifications to `mqtt://` and `mqtts://` endpoints (TS 104 243), which therefore need `--bridges mqtt` - without it such a Subscription is refused. Its Channels map MQTT topics to attributes, both ways. See [The MQTT bridge](mqtt-bridge.md). Lives in [`corMqttBridge`](https://github.com/SEAMWARE-cor/corMqttBridge); the broker itself does not link libmosquitto. |

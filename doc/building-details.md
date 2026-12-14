@@ -383,7 +383,7 @@ Size: -12 KiB. [Response size](installation.md#response-size).
 
 #### `TIMEPOINT`
 
-The timepoint resources: an entity, and a query, as they were at `timeAt` (`/ngsi-ld/v1/temporal/timepoint/...`,
+The timepoint resources: an entity, and a query, as they were at `timeAt` (`/ngsi-ld/ex/v1/temporal/timepoint/...`,
 read from the TRoE's history - [Timepoint](timepoint.md)). Off: the three routes are not built, nor the
 MongoDB history's timepoint retrieve and query. Size: about 2.4 KB of the broker, and 10,996 bytes of
 `mongoc.so` (the TRoE plugin, release build, text and data).
@@ -470,13 +470,13 @@ Service registrations, executions and executors (ETSI GR CIM-055). Off: 17 route
 
 DataChannels: a bridge endpoint whose samples are records (a CKAN row), each made into entities by a mapping
 ([DataChannels](bridge-channels.md#datachannels)). Off: a `dataChannels` section is warned about and
-ignored, `GET /ngsi-ld/v1/dataChannels` answers 501, and the CKAN bridge is not offered. Size: -14,720 bytes.
+ignored, `GET /ngsi-ld/ex/v1/dataChannels` answers 501, and the CKAN bridge is not offered. Size: -14,720 bytes.
 
 #### `ASSET_CHANNELS`
 
 AssetChannels: a bridge endpoint whose data is a model (OPC UA objects, an AAS shell and its submodels), made
 into a graph of entities by its mapping ([AssetChannels](asset-channels.md)). Off: an `assetChannels` section
-is warned about and ignored, and `GET /ngsi-ld/v1/assetChannels` answers 501. Size: -22,063 bytes.
+is warned about and ignored, and `GET /ngsi-ld/ex/v1/assetChannels` answers 501. Size: -22,063 bytes.
 
 #### `ASSET_CHANNEL_SERVICES`
 
@@ -488,7 +488,7 @@ Off: an operation makes nothing - its Service Registration is made by hand, if a
 #### `CHANNEL_STATUS_IN`
 
 `BridgeBroker.channelStatusIn` (bridge ABI 12): a bridge plugin says, at any time, whether a Channel carries,
-and why not - `status` and `statusReason` on `GET /ngsi-ld/v1/channels`, a dormant one a warning in the log.
+and why not - `status` and `statusReason` on `GET /ngsi-ld/ex/v1/channels`, a dormant one a warning in the log.
 Off: the slot is NULL, and a Channel the plugin refuses shows the broker's own reason. Size: -576 bytes.
 
 #### `CHANNEL_CHECKS`
@@ -629,7 +629,7 @@ at a time and comparing the result against a full build.
 |---|---|---|
 | `COR_FEATURE_REGISTRATIONS=OFF` | 23,936 bytes | 15 routes answer 501 |
 | `COR_FEATURE_SUBSCRIPTIONS=OFF` | 18,880 bytes | 7 routes answer 501 |
-| `COR_FEATURE_TRANSPORTS=OFF` | 11,348 bytes, and `ws.so` is not built | no `--transports`; `GET /ngsi-ld/v1/ws` is no upgrade |
+| `COR_FEATURE_TRANSPORTS=OFF` | 11,348 bytes, and `ws.so` is not built | no `--transports`; `GET /ngsi-ld/ex/v1/ws` is no upgrade |
 | `COR_FEATURE_HA_RUNS=OFF` | 3,545 bytes (release build) | no beats under `--high-availability mongo`: the WebSocket subscriptions of an instance killed stay |
 | `COR_FEATURE_AUTH=OFF` | 6,313 bytes (release build), and `fdsc.so` is not built | no `--auth` - every request is let in ([Authorization](authorization.md)) |
 | `COR_FEATURE_POLICY_API=OFF` | 6,528 bytes (release build) | no `--policyApiPort` - the broker serves no `/policy` API ([Authorization § 7](authorization.md#7-the-policy-api---the-broker-as-its-own-pap)) |
@@ -643,8 +643,8 @@ at a time and comparing the result against a full build.
 | `COR_FEATURE_AUTO_ENTITY_MAP=OFF` | 3,680 bytes (release build) | no automatic EntityMaps and no `--autoEntityMaps` - a query paginated past its first page is paged by `offset` / `limit`, locally and forwarded; a map only when a client asks for one (`--entityMapMemory` still caps those) ([EntityMaps](installation.md#entitymaps)) |
 | `COR_FEATURE_TEMPORAL_ENTITY_MAP=OFF` | 11,392 bytes (release build) | no `/ngsi-ld/v1/temporal/entityMaps` - the routes are not built; Query Temporal refuses `entityMap` and `splitEntities` ([EntityMaps](installation.md#the-entitymap-of-a-temporal-query)) |
 | `COR_WITH_GEOQ=0` (`GEOQ`) | in `mongoc.so`, `corDB.so` and `ramDB.so` 33 KiB stripped, and GEOS: libgeos_c and libgeos are not loaded (3.17 MiB); the broker grows 8 KiB (its refusals) | no geo-queries - `georel`, a `geoQ` in a query body, a subscription or a Service Execution object, ordering by distance are answered 501; corDB accepts any polygon |
-| `COR_FEATURE_DATA_CHANNELS=OFF` | 14,720 bytes (release build) | no DataChannels - a bridge's `dataChannels` section in `--bridgeConfig` is warned about and ignored, `GET /ngsi-ld/v1/dataChannels` answers 501 ([DataChannels](bridge-channels.md#datachannels)) |
-| `COR_FEATURE_ASSET_CHANNELS=OFF` | 22,063 bytes (release build) | no AssetChannels - a bridge's `assetChannels` section in `--bridgeConfig` is warned about and ignored, `GET /ngsi-ld/v1/assetChannels` answers 501 ([AssetChannels](asset-channels.md)) |
+| `COR_FEATURE_DATA_CHANNELS=OFF` | 14,720 bytes (release build) | no DataChannels - a bridge's `dataChannels` section in `--bridgeConfig` is warned about and ignored, `GET /ngsi-ld/ex/v1/dataChannels` answers 501 ([DataChannels](bridge-channels.md#datachannels)) |
+| `COR_FEATURE_ASSET_CHANNELS=OFF` | 22,063 bytes (release build) | no AssetChannels - a bridge's `assetChannels` section in `--bridgeConfig` is warned about and ignored, `GET /ngsi-ld/ex/v1/assetChannels` answers 501 ([AssetChannels](asset-channels.md)) |
 | `COR_FEATURE_ASSET_CHANNEL_SERVICES=OFF` | 7,751 bytes (release build) | an AssetChannel's operations are not registered as services - a Service Registration of one is made by hand ([AssetChannels § 4](asset-channels.md#4-operations-and-methods-service-execution)) |
 | `COR_FEATURE_CHANNEL_STATUS_IN=OFF` | 576 bytes (release build) | `BridgeBroker.channelStatusIn` is NULL: a bridge plugin cannot set a Channel's status and statusReason after `channelAddInfo`; a refused Channel shows the broker's own reason |
 | `COR_FEATURE_CHANNEL_WRITE_BACK=OFF` | 25,048 bytes (release build) | no write-back - a DataChannel or an AssetChannel with `"channelDirection": "both"` is warned about and skipped |

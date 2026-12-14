@@ -47,7 +47,7 @@ echo
 
 echo "02. The Channel came from the default file, and carried that one sample in"
 echo "=========================================================================="
-corCurl --url /ngsi-ld/v1/channels
+corCurl --url /ngsi-ld/ex/v1/channels
 echo
 echo
 
