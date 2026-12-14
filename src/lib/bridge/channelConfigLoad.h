@@ -20,6 +20,9 @@
 #if COR_FEATURE_DATA_CHANNELS
 #include "bridge/RecordMap.h"                         // RecordMap, RecordOther
 #endif
+#if COR_FEATURE_ASSET_CHANNELS
+#include "bridge/AssetMap.h"                          // AssetMap
+#endif
 
 
 
@@ -123,6 +126,21 @@ extern bool dataChannelEntryParse
 // DataChannels; RecordOtherNone when it says none
 //
 extern RecordOther dataChannelOtherDefault(const char* alias);
+#endif
+
+
+
+#if COR_FEATURE_ASSET_CHANNELS
+// -----------------------------------------------------------------------------
+//
+// assetChannelEntryParse - an AssetChannel's entry, { "entities", "attributeLayout", "channelDirection",
+// "channelInfo" }: its mapping (*mapPP, assetMapFree), its direction and its channelInfo as the text a plugin is
+// given (*infoP, malloc'd, NULL for none)
+//
+// The configuration file's entries and the API's (POST/PATCH /ngsi-ld/ex/v1/assetChannels) are read here, the
+// same way. false with the reason in why; nothing to free then
+//
+extern bool assetChannelEntryParse(CorNode* entryP, AssetMap** mapPP, BridgeDirection* directionP, char** infoP, char* why, int whySize);
 #endif
 
 #endif  // BRIDGE_CHANNELCONFIGLOAD_H_

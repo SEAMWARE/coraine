@@ -443,3 +443,22 @@ void assetChannelServicesSync(AssetChannel* acP, AssetOperation* opV, int ops)
 
   stalesDelete(acP, channelHex, keptV, kept);
 }
+
+
+
+#if COR_FEATURE_CHANNEL_CRUD
+// -----------------------------------------------------------------------------
+//
+// assetChannelServicesDrop -
+//
+void assetChannelServicesDrop(AssetChannel* acP)
+{
+  if ((db.docQuery == NULL) || (db.docDelete == NULL))
+    return;
+
+  char channelHex[17];
+
+  hash16(acP->bridgeName, acP->endpoint, channelHex);
+  stalesDelete(acP, channelHex, NULL, 0);
+}
+#endif

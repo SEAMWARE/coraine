@@ -44,6 +44,8 @@ static const CorLdCoreTerm bridgeCoreTermV[] =
   { "recordEntities",    "@json"  },   // a DataChannel's mapping - its own vocabulary, the names in it expanded by the broker (POST/PATCH)
   { "idEncoding",        NULL     },
   { "otherColumns",      NULL     },
+  { "assetEntities",     "@json"  },   // an AssetChannel's mapping - its own vocabulary, the rules' entity types expanded by the broker (POST/PATCH)
+  { "attributeLayout",   NULL     },
   { "goals",             NULL     },
   { "goalId",            NULL     },
   { "goalRequest",       "@json"  },   // the transport's own JSON - verbatim

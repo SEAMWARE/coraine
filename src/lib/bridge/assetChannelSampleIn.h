@@ -12,6 +12,7 @@
 #include "corTree/CorNode.h"                          // CorNode
 
 #include "bridge/AssetChannel.h"                      // AssetChannel
+#include "bridge/AssetMap.h"                          // AssetMap
 
 
 
@@ -44,6 +45,17 @@ extern int assetChannelSampleIn(AssetChannel* acP, const char* json, int64_t pub
 // write would write it back over the client's
 //
 extern void assetChannelNodeValueSet(AssetChannel* acP, const char* nodeId, CorNode* valueP);
+#endif
+
+#if COR_FEATURE_CHANNEL_CRUD
+// -----------------------------------------------------------------------------
+//
+// assetChannelMappingSet - a new mapping for an AssetChannel (PATCH), taken over; its kept model mapped with it
+// before this returns - the entities written, its Service Registrations synced - and the AssetChannels whose
+// references that changes mapped again. Entities and attributes only the old mapping made are left alone.
+// No model yet: the next one is mapped with it. The old mapping is retired (a GET may be reading it).
+//
+extern void assetChannelMappingSet(AssetChannel* acP, AssetMap* mapP);
 #endif
 
 #endif  // BRIDGE_ASSETCHANNEL_SAMPLE_IN_H_

@@ -32,11 +32,12 @@ bool getAssetChannels(void)
   CorNode* arrayP  = corTreeArray(corRest.kallocP, NULL);
 
   corNgsild.rawResponse = true;                       // not an Entity
+  ldContextResolve();
 
   for (AssetChannel* acP = assetChannelFirst(); acP != NULL; acP = acP->next)
   {
     if (acP->tenantP == tenantP)
-      corTreeChildAdd(arrayP, assetChannelRender(acP));
+      corTreeChildAdd(arrayP, assetChannelRender(acP, corNgsild.contextP));
   }
 
   corRest.out.responseTree = arrayP;

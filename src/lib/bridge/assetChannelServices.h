@@ -50,4 +50,16 @@ typedef struct AssetOperation
 //
 extern void assetChannelServicesSync(AssetChannel* acP, AssetOperation* opV, int ops);
 
+
+
+
+#if COR_FEATURE_CHANNEL_CRUD
+// -----------------------------------------------------------------------------
+//
+// assetChannelServicesDrop - every Service Registration of an AssetChannel deleted (DELETE): a service whose
+// channel is gone cannot run. Those of other AssetChannels the broker no longer has go too. Its entities stay.
+//
+extern void assetChannelServicesDrop(AssetChannel* acP);
+#endif
+
 #endif  // BRIDGE_ASSETCHANNEL_SERVICES_H_

@@ -500,13 +500,14 @@ one of its Channels, DataChannels or AssetChannels maps, before anything is sent
 
 #### `CHANNEL_CRUD`
 
-`POST`, `PATCH` and `DELETE /ngsi-ld/ex/v1/channels` and `/ngsi-ld/ex/v1/dataChannels`: Channels and
-DataChannels created over the API, stored in the database (collections `channels` and `dataChannels`, per
-tenant) and loaded at every start
+`POST`, `PATCH` and `DELETE /ngsi-ld/ex/v1/channels`, `/ngsi-ld/ex/v1/dataChannels` and
+`/ngsi-ld/ex/v1/assetChannels`: Channels, DataChannels and AssetChannels created over the API, stored in the
+database (collections `channels`, `dataChannels` and `assetChannels`, per tenant) and loaded at every start
 ([creating, changing and deleting Channels](bridge-channels.md#creating-changing-and-deleting-channels),
-[DataChannels](bridge-channels.md#creating-changing-and-deleting-datachannels)). Off: the six routes answer
-501, only the configuration file makes Channels and DataChannels, and with no `--bridges` the Channel cache is
-not made. Size: -28,672 bytes (release, stripped, 14 Dec 2026).
+[DataChannels](bridge-channels.md#creating-changing-and-deleting-datachannels),
+[AssetChannels](bridge-channels.md#creating-changing-and-deleting-assetchannels)). Off: the nine routes answer
+501, only the configuration file makes them, and with no `--bridges` the Channel cache is not made. Size:
+-45,056 bytes (release, stripped, 14 Dec 2026).
 
 #### `CHANNEL_WRITE_BACK`
 
@@ -665,7 +666,7 @@ at a time and comparing the result against a full build.
 | `COR_FEATURE_BRIDGE_INVENTORY=OFF` | 1,361 bytes (release build) | `GET /admin/bridges/{bridge}/inventory` answers 501; a bridge's `inventory` is never called |
 | `COR_FEATURE_BRIDGE_HTTP_LISTEN=OFF` | 43,616 bytes (release build, libmicrohttpd: corHttp is not linked) | `BridgeBroker.httpListen` is NULL: the broker serves no port for a bridge plugin |
 | `COR_FEATURE_CHANNEL_CHECKS=OFF` | 5,821 bytes (release build, AssetChannels on) | no payload check - a bridge's `payloadCheck` is never called, every client write to a mapped attribute goes on to the transport and the store as before ([the payload check](bridge-channels.md#the-payload-check)) |
-| `COR_FEATURE_CHANNEL_CRUD=OFF` | 28,672 bytes (release build, stripped) | no Channel and DataChannel CRUD - `POST`, `PATCH` and `DELETE /ngsi-ld/ex/v1/channels` and `/dataChannels` answer 501, no stored Channel or DataChannel is loaded at start ([creating, changing and deleting Channels](bridge-channels.md#creating-changing-and-deleting-channels)) |
+| `COR_FEATURE_CHANNEL_CRUD=OFF` | 45,056 bytes (release build, stripped) | no Channel, DataChannel and AssetChannel CRUD - `POST`, `PATCH` and `DELETE /ngsi-ld/ex/v1/channels`, `/dataChannels` and `/assetChannels` answer 501, no stored Channel, DataChannel or AssetChannel is loaded at start ([creating, changing and deleting Channels](bridge-channels.md#creating-changing-and-deleting-channels)) |
 | `COR_FEATURE_TROE_CORDB=OFF` | 20,664 bytes - 16,568 from `corDB.so`, built without its TRoE part (`COR_WITH_TROE_CORDB=0`), 4,096 from the broker (release build) | no `--troe corDB` - corDB keeps no history ([Temporal: corDB](#temporal-cordb)) |
 | `COR_FEATURE_TROE_TIMESCALE=OFF` | 143,832 bytes, and the 2.18 MiB of libraries only `timescale.so` loads (libpq, Kerberos, LDAP) | `timescale.so` is not built: no `--troe timescale` ([Temporal: TimescaleDB](#temporal-timescaledb)) |
 | `COR_FEATURE_TROE_MONGOC=OFF` | 94,336 bytes (release build, stripped), no library | the TRoE `mongoc.so` is not built: no `--troe mongoc` ([Temporal: MongoDB](#temporal-mongodb)) |

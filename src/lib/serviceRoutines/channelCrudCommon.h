@@ -18,6 +18,9 @@
 #if COR_FEATURE_DATA_CHANNELS
 #include "bridge/DataChannel.h"                       // DataChannel
 #endif
+#if COR_FEATURE_ASSET_CHANNELS
+#include "bridge/AssetChannel.h"                      // AssetChannel
+#endif
 
 
 
@@ -49,7 +52,7 @@ extern Channel* channelStoredOf(Tenant* tenantP, const char* channelId);
 
 // -----------------------------------------------------------------------------
 //
-// channelUncarry - its bridge stops carrying an endpoint (channelDel) - a Channel's or a DataChannel's, dormant
+// channelUncarry - its bridge stops carrying an endpoint (channelDel) - a Channel's, DataChannel's or AssetChannel's, dormant
 // or not
 //
 extern void channelUncarry(const char* bridgeName, const char* endpoint);
@@ -58,7 +61,7 @@ extern void channelUncarry(const char* bridgeName, const char* endpoint);
 
 // -----------------------------------------------------------------------------
 //
-// channelCrudMutex - held by every POST, PATCH and DELETE of a Channel or a DataChannel, whole: two of them at
+// channelCrudMutex - held by every POST, PATCH and DELETE of a Channel, a DataChannel or an AssetChannel, whole: two of them at
 // once could each find an endpoint free in the other's cache, and both take it
 //
 extern pthread_mutex_t channelCrudMutex;
@@ -79,6 +82,24 @@ extern DataChannel* dataChannelStoredOf(Tenant* tenantP, const char* dataChannel
 // dormant), or the bridge's refusal - and its reason, *reasonPP, when it gave one inside the call
 //
 extern int dataChannelCarry(DataChannel* dcP, const char** reasonPP);
+#endif
+
+#if COR_FEATURE_ASSET_CHANNELS
+// -----------------------------------------------------------------------------
+//
+// assetChannelStoredOf - the request's AssetChannel ({assetChannelId}) when it is a stored one; NULL with the
+// error set otherwise (404 no such AssetChannel, 409 an AssetChannel of the configuration file)
+//
+extern AssetChannel* assetChannelStoredOf(Tenant* tenantP, const char* assetChannelId);
+
+
+
+// -----------------------------------------------------------------------------
+//
+// assetChannelCarry - hand an AssetChannel to its bridge; BRIDGE_OK (also when its bridge is not loaded: it is
+// dormant), or the bridge's refusal - and its reason, *reasonPP, when it gave one inside the call
+//
+extern int assetChannelCarry(AssetChannel* acP, const char** reasonPP);
 #endif
 
 #endif  // SERVICEROUTINES_CHANNELCRUDCOMMON_H_

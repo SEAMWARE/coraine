@@ -31,6 +31,13 @@
 static AssetChannel*    assetChannelList = NULL;
 static pthread_mutex_t  statusMutex     = PTHREAD_MUTEX_INITIALIZER;   // assetChannelStatusSet's retired reasons
 static pthread_mutex_t  nodeMutex       = PTHREAD_MUTEX_INITIALIZER;   // every AssetChannel's nodeV and refV - never held with another lock
+static pthread_mutex_t  listMutex       = PTHREAD_MUTEX_INITIALIZER;   // the writers of the list - a reader takes no lock
+#if COR_FEATURE_CHANNEL_CRUD
+static AssetChannel*    retiredList     = NULL;                        // under listMutex
+static AssetMap*        retiredMaps     = NULL;                        // under listMutex
+static char**           retiredInfoV    = NULL;                        // under listMutex
+static int              retiredInfos    = 0;
+#endif
 
 
 
@@ -93,7 +100,7 @@ AssetChannel* assetChannelFirst(void)
 
 
 #if COR_FEATURE_CHANNEL_WRITE_BACK
-static int outCounter = 0;                            // AssetChannels with channelDirection both - set at start only
+static int outCounter = 0;                            // AssetChannels with channelDirection both - atomic (an AssetChannel's POST, PATCH, DELETE)
 
 
 
@@ -104,11 +111,11 @@ static int outCounter = 0;                            // AssetChannels with chan
 void assetChannelDirectionSet(AssetChannel* acP, BridgeDirection direction)
 {
   if ((acP->direction != BridgeDirectionBoth) && (direction == BridgeDirectionBoth))
-    outCounter++;
+    __atomic_add_fetch(&outCounter, 1, __ATOMIC_RELAXED);
   else if ((acP->direction == BridgeDirectionBoth) && (direction != BridgeDirectionBoth))
-    outCounter--;
+    __atomic_sub_fetch(&outCounter, 1, __ATOMIC_RELAXED);
 
-  acP->direction = direction;
+  __atomic_store_n(&acP->direction, direction, __ATOMIC_RELEASE);   // a client's write reads it (write-back)
 }
 
 
@@ -119,7 +126,7 @@ void assetChannelDirectionSet(AssetChannel* acP, BridgeDirection direction)
 //
 int assetChannelOutCount(void)
 {
-  return outCounter;
+  return __atomic_load_n(&outCounter, __ATOMIC_RELAXED);
 }
 #endif
 
@@ -129,26 +136,39 @@ int assetChannelOutCount(void)
 //
 // assetChannelCreate -
 //
-int assetChannelCreate(const char* bridgeName, const char* endpoint, Tenant* tenantP, AssetMap* mapP, char* info)
+int assetChannelCreate(const char* bridgeName, const char* endpoint, Tenant* tenantP, AssetMap* mapP, char* info, AssetChannel** acPP)
 {
+  if (acPP != NULL)
+    *acPP = NULL;
+
   if ((bridgeName == NULL) || (endpoint == NULL) || (*endpoint == 0) || (mapP == NULL))
     return CHANNEL_BAD_INPUT;
 
   if ((strchr(endpoint, '\t') != NULL) || (strchr(bridgeName, '\t') != NULL))   // the Channel key's separator (channelCache.c)
     return CHANNEL_BAD_INPUT;
 
-  if ((assetChannelLookup(bridgeName, endpoint) != NULL) || (channelLookup(bridgeName, endpoint) != NULL))
-    return CHANNEL_DUP_ENDPOINT;
+  pthread_mutex_lock(&listMutex);
+
+  bool taken = (assetChannelLookup(bridgeName, endpoint) != NULL) || (channelLookup(bridgeName, endpoint) != NULL);
 
 #if COR_FEATURE_DATA_CHANNELS
   if (dataChannelLookup(bridgeName, endpoint) != NULL)
-    return CHANNEL_DUP_ENDPOINT;
+    taken = true;
 #endif
+
+  if (taken == true)
+  {
+    pthread_mutex_unlock(&listMutex);
+    return CHANNEL_DUP_ENDPOINT;
+  }
 
   AssetChannel* acP = (AssetChannel*) calloc(1, sizeof(AssetChannel));
 
   if (acP == NULL)
+  {
+    pthread_mutex_unlock(&listMutex);
     return CHANNEL_ERR;
+  }
 
   acP->bridgeName = strdup(bridgeName);
   acP->endpoint   = strdup(endpoint);
@@ -156,8 +176,10 @@ int assetChannelCreate(const char* bridgeName, const char* endpoint, Tenant* ten
 
   if ((acP->bridgeName == NULL) || (acP->endpoint == NULL))
   {
-    free(acP->bridgeName);
-    free(acP->endpoint);
+    pthread_mutex_unlock(&listMutex);
+
+    if (acP->bridgeName != NULL) free(acP->bridgeName);
+    if (acP->endpoint   != NULL) free(acP->endpoint);
     free(acP);
     return CHANNEL_ERR;
   }
@@ -191,6 +213,11 @@ int assetChannelCreate(const char* bridgeName, const char* endpoint, Tenant* ten
     lastPP = &(*lastPP)->next;
 
   __atomic_store_n(lastPP, acP, __ATOMIC_RELEASE);
+
+  pthread_mutex_unlock(&listMutex);
+
+  if (acPP != NULL)
+    *acPP = acP;
 
   COR_T(CtBridge, "AssetChannel '%s' on bridge '%s' (%s)", endpoint, bridgeName,
         (acP->status == ChannelStatusAvailable) ? "available" : "dormant");
@@ -478,6 +505,123 @@ int assetChannelsToRemap(AssetChannel* changedP, AssetChannel*** acVP)
 
 
 
+#if COR_FEATURE_CHANNEL_CRUD
+// -----------------------------------------------------------------------------
+//
+// assetChannelRetire -
+//
+// Unlinked with one store: a reader on acP goes on to its next, which is not touched. acP itself is kept - a
+// bridge thread may be inside a sample of it - and freed when the broker stops.
+//
+void assetChannelRetire(AssetChannel* acP)
+{
+  pthread_mutex_lock(&listMutex);
+
+  for (AssetChannel** prevPP = &assetChannelList; *prevPP != NULL; prevPP = &(*prevPP)->next)
+  {
+    if (*prevPP != acP)
+      continue;
+
+    __atomic_store_n(prevPP, acP->next, __ATOMIC_RELEASE);
+
+#if COR_FEATURE_CHANNEL_WRITE_BACK
+    if (acP->direction == BridgeDirectionBoth)        // a retired AssetChannel writes nothing back
+      __atomic_sub_fetch(&outCounter, 1, __ATOMIC_RELAXED);
+#endif
+
+    acP->retiredNext = retiredList;
+    retiredList      = acP;
+    break;
+  }
+
+  pthread_mutex_unlock(&listMutex);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// assetChannelInfoSwap -
+//
+char* assetChannelInfoSwap(AssetChannel* acP, char* info)
+{
+  return __atomic_exchange_n(&acP->info, info, __ATOMIC_ACQ_REL);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// assetChannelInfoRetire -
+//
+void assetChannelInfoRetire(char* info)
+{
+  if (info == NULL)
+    return;
+
+  pthread_mutex_lock(&listMutex);
+
+  char** infoV = (char**) realloc(retiredInfoV, (retiredInfos + 1) * sizeof(char*));
+
+  if (infoV != NULL)
+  {
+    infoV[retiredInfos++] = info;
+    retiredInfoV          = infoV;
+  }                                                   // out of memory: leaked rather than freed under a reader
+
+  pthread_mutex_unlock(&listMutex);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// assetChannelMapRetire -
+//
+void assetChannelMapRetire(AssetMap* mapP)
+{
+  if (mapP == NULL)
+    return;
+
+  pthread_mutex_lock(&listMutex);
+  mapP->retiredNext = retiredMaps;
+  retiredMaps       = mapP;
+  pthread_mutex_unlock(&listMutex);
+}
+#endif
+
+
+
+// -----------------------------------------------------------------------------
+//
+// assetChannelFree - one AssetChannel and what it owns
+//
+static void assetChannelFree(AssetChannel* acP)
+{
+  if (acP->bridgeName   != NULL) free(acP->bridgeName);
+  if (acP->endpoint     != NULL) free(acP->endpoint);
+  if (acP->info         != NULL) free(acP->info);
+  if (acP->statusReason != NULL) free(acP->statusReason);
+
+  for (int ix = 0; ix < acP->retiredReasons; ix++)
+    free(acP->retiredReasonV[ix]);
+
+  if (acP->retiredReasonV != NULL) free(acP->retiredReasonV);
+
+  assetMapFree(acP->mapP);
+  if (acP->model != NULL) free(acP->model);
+  nodesFree(acP->nodeV, acP->nodes);
+  refsFree(acP->refV, acP->refs);
+#if COR_FEATURE_CHANNEL_CHECKS || COR_FEATURE_CHANNEL_WRITE_BACK
+  assetChannelMappedFree(acP->mappedV, acP->mapped);
+#endif
+  pthread_mutex_destroy(&acP->modelMutex);
+  pthread_mutex_destroy(&acP->writeMutex);
+  free(acP);
+}
+
+
+
 // -----------------------------------------------------------------------------
 //
 // assetChannelsRelease -
@@ -489,26 +633,40 @@ void assetChannelsRelease(void)
   while (acP != NULL)
   {
     AssetChannel* nextP = acP->next;
-
-    free(acP->bridgeName);
-    free(acP->endpoint);
-    free(acP->info);
-    free(acP->statusReason);
-
-    for (int ix = 0; ix < acP->retiredReasons; ix++)
-      free(acP->retiredReasonV[ix]);
-    free(acP->retiredReasonV);
-
-    assetMapFree(acP->mapP);
-    free(acP->model);
-    nodesFree(acP->nodeV, acP->nodes);
-    refsFree(acP->refV, acP->refs);
-#if COR_FEATURE_CHANNEL_CHECKS || COR_FEATURE_CHANNEL_WRITE_BACK
-    assetChannelMappedFree(acP->mappedV, acP->mapped);
-#endif
-    pthread_mutex_destroy(&acP->modelMutex);
-    free(acP);
-
+    assetChannelFree(acP);
     acP = nextP;
   }
+
+#if COR_FEATURE_CHANNEL_CRUD
+  pthread_mutex_lock(&listMutex);
+
+  acP         = retiredList;
+  retiredList = NULL;
+
+  AssetMap* mapP = retiredMaps;
+  retiredMaps    = NULL;
+
+  for (int ix = 0; ix < retiredInfos; ix++)
+    free(retiredInfoV[ix]);
+
+  if (retiredInfoV != NULL) free(retiredInfoV);
+  retiredInfoV = NULL;
+  retiredInfos = 0;
+
+  pthread_mutex_unlock(&listMutex);
+
+  while (acP != NULL)
+  {
+    AssetChannel* nextP = acP->retiredNext;
+    assetChannelFree(acP);
+    acP = nextP;
+  }
+
+  while (mapP != NULL)
+  {
+    AssetMap* nextP = mapP->retiredNext;
+    assetMapFree(mapP);
+    mapP = nextP;
+  }
+#endif
 }

@@ -657,6 +657,7 @@ static bool creates(void)
     "/ngsi-ld/v1/entityMaps",
     "/ngsi-ld/ex/v1/channels",
     "/ngsi-ld/ex/v1/dataChannels",
+    "/ngsi-ld/ex/v1/assetChannels",
     NULL
   };
 

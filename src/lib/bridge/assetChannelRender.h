@@ -8,6 +8,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 #include "corTree/CorNode.h"                          // CorNode
+#include "corJsonld/CorLdContext.h"                   // CorLdContext
 
 #include "bridge/AssetChannel.h"                      // AssetChannel
 
@@ -23,8 +24,9 @@ extern const char* assetChannelIdOf(AssetChannel* acP);
 
 // -----------------------------------------------------------------------------
 //
-// assetChannelRender - a AssetChannel as GET /ngsi-ld/ex/v1/assetChannels shows it
+// assetChannelRender - an AssetChannel as GET /ngsi-ld/ex/v1/assetChannels shows it, the entity types of its
+// mapping compacted with contextP (a stored one's are expanded)
 //
-extern CorNode* assetChannelRender(AssetChannel* acP);
+extern CorNode* assetChannelRender(AssetChannel* acP, CorLdContext* contextP);
 
 #endif  // BRIDGE_ASSETCHANNELRENDER_H_

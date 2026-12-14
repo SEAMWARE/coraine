@@ -18,6 +18,7 @@
 #include "corRest/CorRestState.h"                     // corRest
 
 #include "bridge/AssetChannel.h"                      // AssetChannel
+#include "bridge/assetMap.h"                          // assetMapNames
 #include "bridge/bridgeRender.h"                      // bridgeIdOf
 #include "bridge/assetChannelRender.h"                // Own interface
 
@@ -44,16 +45,16 @@ const char* assetChannelIdOf(AssetChannel* acP)
 //
 // jsonMember - a JSON text, parsed back (a copy: the parser writes into its buffer), as member 'name'
 //
-static void jsonMember(CorNode* bodyP, const char* name, const char* text)
+static CorNode* jsonMember(CorNode* bodyP, const char* name, const char* text)
 {
   if ((text == NULL) || (corRest.corJsonP == NULL))
-    return;
+    return NULL;
 
   int   len  = strlen(text);
   char* copy = corAlloc(corRest.kallocP, len + 1);
 
   if (copy == NULL)
-    return;
+    return NULL;
 
   memcpy(copy, text, len + 1);
 
@@ -64,6 +65,8 @@ static void jsonMember(CorNode* bodyP, const char* name, const char* text)
     nodeP->name = (char*) name;
     corTreeChildAdd(bodyP, nodeP);
   }
+
+  return nodeP;
 }
 
 
@@ -90,7 +93,7 @@ static const char* layoutName(AssetLayout layout)
 //
 // assetChannelRender -
 //
-CorNode* assetChannelRender(AssetChannel* acP)
+CorNode* assetChannelRender(AssetChannel* acP, CorLdContext* contextP)
 {
   CorAlloc* allocP = corRest.kallocP;
   CorNode*  bodyP  = corTreeObject(allocP, NULL);
@@ -100,10 +103,13 @@ CorNode* assetChannelRender(AssetChannel* acP)
   corTreeChildAdd(bodyP, corTreeString(allocP, "bridgeId",      (char*) bridgeIdOf(acP->bridgeName)));
   corTreeChildAdd(bodyP, corTreeString(allocP, "channelTarget", acP->endpoint));
 
-  jsonMember(bodyP, "channelInfo", acP->info);
+  AssetMap* mapP = __atomic_load_n(&acP->mapP, __ATOMIC_ACQUIRE);                    // a PATCH replaces it; the old one is kept
+  char*     info = __atomic_load_n(&acP->info, __ATOMIC_ACQUIRE);
 
-  jsonMember(bodyP, "assetEntities", acP->mapP->text);
-  corTreeChildAdd(bodyP, corTreeString(allocP, "attributeLayout", (char*) layoutName(acP->mapP->layout)));
+  jsonMember(bodyP, "channelInfo", info);
+
+  assetMapNames(jsonMember(bodyP, "assetEntities", mapP->text), contextP, false, allocP);   // a stored one's types are expanded
+  corTreeChildAdd(bodyP, corTreeString(allocP, "attributeLayout", (char*) layoutName(mapP->layout)));
 
   ChannelStatus status = __atomic_load_n(&acP->status, __ATOMIC_ACQUIRE);           // assetChannelStatusSet, on a plugin thread
   char*         reason = __atomic_load_n(&acP->statusReason, __ATOMIC_ACQUIRE);
@@ -122,7 +128,7 @@ CorNode* assetChannelRender(AssetChannel* acP)
   corTreeChildAdd(bodyP, corTreeInteger(allocP, "payloadsRefused", (long long) __atomic_load_n(&acP->payloadsRefused, __ATOMIC_RELAXED)));
 #endif
 #if COR_FEATURE_CHANNEL_WRITE_BACK
-  if (acP->direction == BridgeDirectionBoth)          // only then: "in" is the default, and what every AssetChannel was
+  if (__atomic_load_n(&acP->direction, __ATOMIC_ACQUIRE) == BridgeDirectionBoth)   // only then: "in" is the default, and what every AssetChannel was
   {
     corTreeChildAdd(bodyP, corTreeString(allocP,  "channelDirection", "both"));
     corTreeChildAdd(bodyP, corTreeInteger(allocP, "valuesOut", (long long) __atomic_load_n(&acP->valuesOut, __ATOMIC_RELAXED)));
