@@ -1,0 +1,428 @@
+#
+# FILE            bridge_modbus_crud.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# The Modbus bridge's Bridges made over the API (bridge ABI 17): each one a device of its own - its own server
+# (bridgeOptions { "server": { "host", "port", "unit", "pollMs", "timeoutMs" } }, the file's modbus.server
+# vocabulary), its own connection and I/O thread, its samples the broker's under its own alias.
+#
+# Device A (FT_MODBUS_PORT 7720) is the plugin's own Bridge's, device B (7730) Bridge mb2's. Both Bridges carry the
+# same address, holding/0, each from its own device; a coil written through mb2 is written on B only, and B going
+# silent is said on mb2's values only. bridgeOptions that do not read are refused, each with the plugin's reason.
+# A PATCH moves mb2 to device A (its Channels handed over, now read from A); a PATCH the plugin refuses leaves mb2
+# as it was. After a DELETE nothing of mb2 arrives.
+#
+# REQUIRE_FEATURE: BRIDGE_CRUD
+#
+--NAME--
+Modbus bridge - Bridges made over the API: a device each, created, patched and deleted
+
+--TAGS--
+bridge modbus crud
+
+--INIT--
+corDbDrop
+ftModbusStart
+ftModbusSet holding 0 16812 0                      # device A: 21.5 as float32, ABCD
+FT_MODBUS_PORT=7730 ftModbusStart
+FT_MODBUS_PORT=7730 ftModbusSet holding 0 16902 0  # device B: 33.5
+
+cat > /tmp/coraine_bridges_modbus_crud.json <<J
+{ "modbus": { "server": { "host": "127.0.0.1", "port": $FT_MODBUS_PORT, "unit": 1, "pollMs": 100, "timeoutMs": 300 },
+              "ngsild": { "topics": {
+                "holding/0": { "entityId": "urn:MB:F1", "entityType": "Meter", "attribute": "temperature",
+                               "channelInfo": [ { "key": "type", "value": "float32" } ] } } } } }
+J
+coraineStart --bridges modbus --bridgeConfig /tmp/coraine_bridges_modbus_crud.json
+
+--RUN--
+channel() {  # the Channels: target, Bridge, status
+  curl -s http://localhost:$CB_PORT/ngsi-ld/ex/v1/channels | python3 -c 'import sys, json
+for c in sorted(json.load(sys.stdin), key=lambda c: (c["bridgeId"], c["channelTarget"])):
+  print(c["bridgeId"], c["channelTarget"], c["status"])'
+}
+
+echo "01. POST Bridge mb2, plugin modbus, device B (port 7730) - 201; GET mb2 - available, its bridgeOptions"
+echo "======================================================================================================"
+corCurl --url /ngsi-ld/ex/v1/bridges --payload '{
+  "id": "urn:ngsi-ld:ContextBridge:mb2", "type": "ContextBridge", "plugin": "modbus",
+  "bridgeOptions": { "server": { "host": "127.0.0.1", "port": 7730, "pollMs": 100, "timeoutMs": 300 } }
+}'
+echo
+corCurl --url /ngsi-ld/ex/v1/bridges/urn:ngsi-ld:ContextBridge:mb2
+echo
+echo
+
+
+echo "02. Channels on mb2: holding/0 (the address the plugin's own Bridge carries too) and coil/3 -> urn:MB:M2 - 201 twice;"
+echo "    each Bridge reads its own device: F1 21.5 (A), M2 33.5 (B)"
+echo "====================================================================================================================="
+corCurl --url /ngsi-ld/ex/v1/channels --payload '{
+  "id": "urn:ngsi-ld:Channel:MB2T", "type": "Channel",
+  "bridgeId": "urn:ngsi-ld:ContextBridge:mb2", "channelTarget": "holding/0", "channelKind": "topic",
+  "channelInfo": [ { "key": "type", "value": "float32" } ],
+  "entity": { "id": "urn:MB:M2", "type": "Meter" }, "entityAttribute": "temperature"
+}'
+echo
+corCurl --url /ngsi-ld/ex/v1/channels --payload '{
+  "id": "urn:ngsi-ld:Channel:MB2R", "type": "Channel", "channelDirection": "both",
+  "bridgeId": "urn:ngsi-ld:ContextBridge:mb2", "channelTarget": "coil/3", "channelKind": "topic",
+  "entity": { "id": "urn:MB:M2", "type": "Meter" }, "entityAttribute": "relay"
+}'
+echo
+corAwaitBody 10 '/ngsi-ld/v1/entities/urn:MB:M2?options=keyValues' '"temperature": 33.5'
+corAwaitBody 10 '/ngsi-ld/v1/entities/urn:MB:F1?options=keyValues' '"temperature": 21.5'
+corCurl --url /ngsi-ld/v1/entities/urn:MB:M2 --urlParams 'options=keyValues&attrs=temperature'
+echo
+corCurl --url /ngsi-ld/v1/entities/urn:MB:F1 --urlParams 'options=keyValues&attrs=temperature'
+echo
+channel
+echo
+echo
+
+
+echo "03. PATCH M2's relay true - coil 3 written on device B, once; device A untouched"
+echo "================================================================================"
+corCurl --url /ngsi-ld/v1/entities/urn:MB:M2/attrs/relay -X PATCH --payload '{"value": true}' | head -1
+for i in $(seq 1 50); do [ "$(FT_MODBUS_PORT=7730 ftModbusGet coil 3)" == "[1]" ] && break; sleep 0.1; done
+echo "device B: coil 3 $(FT_MODBUS_PORT=7730 ftModbusGet coil 3), writes $(FT_MODBUS_PORT=7730 ftModbusWrites)"
+echo "device A: coil 3 $(ftModbusGet coil 3), writes $(ftModbusWrites)"
+echo
+echo
+
+
+echo "04. Device B stops answering - M2's temperature gets modbusStatus 'timeout', F1's stays as it was"
+echo "================================================================================================="
+FT_MODBUS_PORT=7730 ftModbusMode silent
+corAwaitBody 10 '/ngsi-ld/v1/entities/urn:MB:M2?attrs=temperature' '"timeout"'
+corCurl --url /ngsi-ld/v1/entities/urn:MB:M2 --urlParams 'attrs=temperature' | grep -E '"value"|modbusStatus'
+corCurl --url /ngsi-ld/v1/entities/urn:MB:F1 --urlParams 'attrs=temperature' | grep -E '"value"|modbusStatus'
+FT_MODBUS_PORT=7730 ftModbusMode normal
+corAwaitBody 10 '/ngsi-ld/v1/entities/urn:MB:M2?attrs=temperature' '"ok"'
+echo
+echo
+
+
+echo "05. Five 400s, each with the plugin's reason: no server, no host, a port that is a string, a server member that"
+echo "    is not one, a bridgeOptions member that is not one"
+echo "==============================================================================================================="
+corCurl --url /ngsi-ld/ex/v1/bridges --payload '{ "id": "urn:ngsi-ld:ContextBridge:mb3", "plugin": "modbus", "bridgeOptions": { "host": "127.0.0.1" } }'
+echo
+corCurl --url /ngsi-ld/ex/v1/bridges --payload '{ "id": "urn:ngsi-ld:ContextBridge:mb3", "plugin": "modbus", "bridgeOptions": { "server": { "port": 7730 } } }'
+echo
+corCurl --url /ngsi-ld/ex/v1/bridges --payload '{ "id": "urn:ngsi-ld:ContextBridge:mb3", "plugin": "modbus",
+  "bridgeOptions": { "server": { "host": "127.0.0.1", "port": "7730" } } }'
+echo
+corCurl --url /ngsi-ld/ex/v1/bridges --payload '{ "id": "urn:ngsi-ld:ContextBridge:mb3", "plugin": "modbus",
+  "bridgeOptions": { "server": { "host": "127.0.0.1", "baud": 9600 } } }'
+echo
+corCurl --url /ngsi-ld/ex/v1/bridges --payload '{ "id": "urn:ngsi-ld:ContextBridge:mb3", "plugin": "modbus",
+  "bridgeOptions": { "server": { "host": "127.0.0.1" }, "unit": 3 } }'
+echo
+echo
+
+
+echo "06. PATCH mb2 to device A (port 7720) - 204; its Channels handed over, now read from A: M2 21.5"
+echo "==============================================================================================="
+corCurl --url /ngsi-ld/ex/v1/bridges/urn:ngsi-ld:ContextBridge:mb2 -X PATCH --payload '{
+  "bridgeOptions": { "server": { "host": "127.0.0.1", "port": 7720, "pollMs": 100, "timeoutMs": 300 } }
+}'
+echo
+corAwaitBody 10 '/ngsi-ld/v1/entities/urn:MB:M2?options=keyValues' '"temperature": 21.5'
+corCurl --url /ngsi-ld/v1/entities/urn:MB:M2 --urlParams 'options=keyValues&attrs=temperature'
+echo
+channel
+echo
+echo
+
+
+echo "07. PATCH mb2 with port 70000 - 400 with the plugin's reason; mb2 as it was: device A goes to 22 - M2 and F1 follow"
+echo "=================================================================================================================="
+corCurl --url /ngsi-ld/ex/v1/bridges/urn:ngsi-ld:ContextBridge:mb2 -X PATCH --payload '{ "bridgeOptions": { "server": { "host": "127.0.0.1", "port": 70000 } } }'
+echo
+ftModbusSet holding 0 16816 0
+corAwaitBody 10 '/ngsi-ld/v1/entities/urn:MB:M2?options=keyValues' '"temperature": 22'
+corAwaitBody 10 '/ngsi-ld/v1/entities/urn:MB:F1?options=keyValues' '"temperature": 22'
+corCurl --url /ngsi-ld/v1/entities/urn:MB:M2 --urlParams 'options=keyValues&attrs=temperature'
+echo
+echo
+
+
+echo "08. DELETE mb2 - 204, its Channels with it; device A goes to 23 - F1 follows, M2 stays 22"
+echo "=========================================================================================="
+corCurl --url /ngsi-ld/ex/v1/bridges/urn:ngsi-ld:ContextBridge:mb2 -X DELETE
+echo
+channel
+ftModbusSet holding 0 16824 0
+corAwaitBody 10 '/ngsi-ld/v1/entities/urn:MB:F1?options=keyValues' '"temperature": 23'
+sleep 0.5
+corCurl --url /ngsi-ld/v1/entities/urn:MB:F1 --urlParams 'options=keyValues&attrs=temperature'
+echo
+corCurl --url /ngsi-ld/v1/entities/urn:MB:M2 --urlParams 'options=keyValues&attrs=temperature'
+echo
+echo
+
+
+--TEARDOWN--
+coraineStop
+ftModbusStop
+FT_MODBUS_PORT=7730 ftModbusStop
+corDbDrop
+--EXPECT--
+01. POST Bridge mb2, plugin modbus, device B (port 7730) - 201; GET mb2 - available, its bridgeOptions
+======================================================================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/ex/v1/bridges/urn:ngsi-ld:ContextBridge:mb2
+Content-Length: 0
+
+
+
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 280
+
+{
+  "bridgeOptions": {
+    "server": {
+      "host": "127.0.0.1",
+      "pollMs": 100,
+      "port": 7730,
+      "timeoutMs": 300
+    }
+  },
+  "id": "urn:ngsi-ld:ContextBridge:mb2",
+  "plugin": "modbus",
+  "samplesDropped": 0,
+  "status": "available",
+  "type": "ContextBridge"
+}
+
+
+
+02. Channels on mb2: holding/0 (the address the plugin's own Bridge carries too) and coil/3 -> urn:MB:M2 - 201 twice;
+    each Bridge reads its own device: F1 21.5 (A), M2 33.5 (B)
+=====================================================================================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/ex/v1/channels/urn:ngsi-ld:Channel:MB2T
+Content-Length: 0
+
+
+
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/ex/v1/channels/urn:ngsi-ld:Channel:MB2R
+Content-Length: 0
+
+
+
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 66
+
+{
+  "id": "urn:MB:M2",
+  "temperature": 33.5,
+  "type": "Meter"
+}
+
+
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 66
+
+{
+  "id": "urn:MB:F1",
+  "temperature": 21.5,
+  "type": "Meter"
+}
+
+
+urn:ngsi-ld:ContextBridge:mb2 coil/3 available
+urn:ngsi-ld:ContextBridge:mb2 holding/0 available
+urn:ngsi-ld:ContextBridge:modbus holding/0 available
+
+
+03. PATCH M2's relay true - coil 3 written on device B, once; device A untouched
+================================================================================
+HTTP/1.1 204 No Content
+device B: coil 3 [1], writes 1
+device A: coil 3 [0], writes 0
+
+
+04. Device B stops answering - M2's temperature gets modbusStatus 'timeout', F1's stays as it was
+=================================================================================================
+    "modbusStatus": {
+      "value": "timeout"
+    "value": 33.5
+    "value": 21.5
+
+
+05. Five 400s, each with the plugin's reason: no server, no host, a port that is a string, a server member that
+    is not one, a bridgeOptions member that is not one
+===============================================================================================================
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 269
+
+{
+  "detail": "bridge plugin 'modbus' would not bring 'mb3' up: bridgeOptions.server is missing - { \"server\": { \"host\": \"10.0.0.5\", \"port\": 502 } }",
+  "status": 400,
+  "title": "Bridge refused",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 233
+
+{
+  "detail": "bridge plugin 'modbus' would not bring 'mb3' up: server.host is mandatory - the device's name or address",
+  "status": 400,
+  "title": "Bridge refused",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 209
+
+{
+  "detail": "bridge plugin 'modbus' would not bring 'mb3' up: server.port: an integer 1-65535",
+  "status": 400,
+  "title": "Bridge refused",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 241
+
+{
+  "detail": "bridge plugin 'modbus' would not bring 'mb3' up: server.baud: not a member (host, port, unit, pollMs, timeoutMs)",
+  "status": 400,
+  "title": "Bridge refused",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 244
+
+{
+  "detail": "bridge plugin 'modbus' would not bring 'mb3' up: 'unit' is not a member of a modbus Bridge's bridgeOptions (server)",
+  "status": 400,
+  "title": "Bridge refused",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+
+06. PATCH mb2 to device A (port 7720) - 204; its Channels handed over, now read from A: M2 21.5
+===============================================================================================
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 66
+
+{
+  "id": "urn:MB:M2",
+  "temperature": 21.5,
+  "type": "Meter"
+}
+
+
+urn:ngsi-ld:ContextBridge:mb2 coil/3 available
+urn:ngsi-ld:ContextBridge:mb2 holding/0 available
+urn:ngsi-ld:ContextBridge:modbus holding/0 available
+
+
+07. PATCH mb2 with port 70000 - 400 with the plugin's reason; mb2 as it was: device A goes to 22 - M2 and F1 follow
+==================================================================================================================
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 230
+
+{
+  "detail": "bridge plugin 'modbus' would not take the new bridgeOptions of 'mb2': server.port: an integer 1-65535",
+  "status": 400,
+  "title": "Bridge refused",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 64
+
+{
+  "id": "urn:MB:M2",
+  "temperature": 22,
+  "type": "Meter"
+}
+
+
+
+08. DELETE mb2 - 204, its Channels with it; device A goes to 23 - F1 follows, M2 stays 22
+==========================================================================================
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+
+urn:ngsi-ld:ContextBridge:modbus holding/0 available
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 64
+
+{
+  "id": "urn:MB:F1",
+  "temperature": 23,
+  "type": "Meter"
+}
+
+
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 64
+
+{
+  "id": "urn:MB:M2",
+  "temperature": 22,
+  "type": "Meter"
+}
+
+
+
