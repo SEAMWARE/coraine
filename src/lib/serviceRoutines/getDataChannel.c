@@ -36,6 +36,7 @@ bool getDataChannel(void)
     return true;
   }
 
-  corRest.out.responseTree = dataChannelRender(dcP);
+  ldContextResolve();
+  corRest.out.responseTree = dataChannelRender(dcP, corNgsild.contextP);
   return true;
 }

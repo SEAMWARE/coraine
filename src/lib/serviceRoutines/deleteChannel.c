@@ -12,6 +12,7 @@
 // The entity attribute it wrote stays: it is the entity's, as any other attribute.
 //
 #include <stddef.h>                                   // NULL
+#include <pthread.h>                                  // pthread_mutex_lock, pthread_mutex_unlock
 
 #include "corRest/CorRestState.h"                     // corRest
 #include "corNgsild/CorNgsild.h"                      // corNgsild
@@ -22,16 +23,16 @@
 #include "db/Tenant.h"                                // Tenant
 #include "bridge/Channel.h"                           // Channel
 #include "bridge/channelCache.h"                      // channelRetire
-#include "serviceRoutines/channelCrudCommon.h"        // channelStoredOf, channelUncarry
+#include "serviceRoutines/channelCrudCommon.h"        // channelStoredOf, channelUncarry, channelCrudMutex
 #include "serviceRoutines/deleteChannel.h"            // Own interface
 
 
 
 // -----------------------------------------------------------------------------
 //
-// deleteChannel -
+// deleteChannelLocked -
 //
-bool deleteChannel(void)
+static bool deleteChannelLocked(void)
 {
   Tenant*     tenantP   = (Tenant*) corNgsild.tenantP;
   const char* channelId = corRest.in.wildcard[0];
@@ -57,9 +58,24 @@ bool deleteChannel(void)
     return true;
   }
 
-  channelUncarry(channelP);
+  channelUncarry(channelP->bridgeName, channelP->endpoint);
   channelRetire(channelP);
 
   corRest.out.httpStatusCode = 204;
   return true;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// deleteChannel - under channelCrudMutex
+//
+bool deleteChannel(void)
+{
+  pthread_mutex_lock(&channelCrudMutex);
+  bool r = deleteChannelLocked();
+  pthread_mutex_unlock(&channelCrudMutex);
+
+  return r;
 }

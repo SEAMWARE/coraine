@@ -72,6 +72,9 @@ SET(SOURCES
 
 IF (COR_FEATURE_CHANNEL_CRUD)
   LIST(APPEND SOURCES channelCrudCommon.c postChannels.c patchChannel.c deleteChannel.c)
+  IF (COR_FEATURE_DATA_CHANNELS)
+    LIST(APPEND SOURCES postDataChannels.c patchDataChannel.c deleteDataChannel.c)
+  ENDIF()
 ENDIF()
 
 IF (COR_FEATURE_CONTEXT_HOSTING)

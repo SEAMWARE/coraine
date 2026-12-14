@@ -32,11 +32,12 @@ bool getDataChannels(void)
   CorNode* arrayP  = corTreeArray(corRest.kallocP, NULL);
 
   corNgsild.rawResponse = true;                       // not an Entity
+  ldContextResolve();
 
   for (DataChannel* dcP = dataChannelFirst(); dcP != NULL; dcP = dcP->next)
   {
     if (dcP->tenantP == tenantP)
-      corTreeChildAdd(arrayP, dataChannelRender(dcP));
+      corTreeChildAdd(arrayP, dataChannelRender(dcP, corNgsild.contextP));
   }
 
   corRest.out.responseTree = arrayP;

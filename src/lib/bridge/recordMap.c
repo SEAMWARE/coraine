@@ -19,7 +19,9 @@
 #include "corJson/corJsonRender.h"                    // corJsonFastRender
 #include "corJson/corJsonRenderSize.h"                // corJsonFastRenderSize
 
+#include "corJsonld/CorLdContext.h"                   // CorLdContext
 #include "corJsonld/corLdExpand.h"                    // corLdExpand
+#include "corJsonld/corLdCompact.h"                   // corLdCompact
 #include "corNgsild/CorNgsild.h"                      // ldDefaultContext
 
 #include "bridge/RecordMap.h"                         // RecordMap, RecordEntity, RecordAttr
@@ -846,4 +848,41 @@ char* recordTemplateExpand(const char* templ, CorNode* recordP, RecordIdEncoding
   }
 
   return out;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// recordMapNames - see recordMap.h
+//
+void recordMapNames(CorNode* entitiesP, CorLdContext* contextP, bool expand, CorAlloc* kaP)
+{
+  if ((entitiesP == NULL) || (entitiesP->type != CorArray) || (contextP == NULL))
+    return;
+
+  for (CorNode* itemP = entitiesP->value.head; itemP != NULL; itemP = itemP->next)
+  {
+    if (itemP->type != CorObject)
+      continue;
+
+    CorNode* typeP  = corTreeLookup(itemP, "type");
+    CorNode* attrsP = corTreeLookup(itemP, "attributes");
+
+    if ((typeP != NULL) && (typeP->type == CorString))
+    {
+      const char* name = expand ? corLdExpand(contextP, typeP->value.s, kaP, NULL, NULL) : corLdCompact(contextP, typeP->value.s, kaP);
+
+      if (name != NULL)
+        typeP->value.s = (char*) name;
+    }
+
+    for (CorNode* attrP = ((attrsP != NULL) && (attrsP->type == CorObject)) ? attrsP->value.head : NULL; attrP != NULL; attrP = attrP->next)
+    {
+      const char* name = expand ? corLdExpand(contextP, attrP->name, kaP, NULL, NULL) : corLdCompact(contextP, attrP->name, kaP);
+
+      if (name != NULL)
+        attrP->name = (char*) name;
+    }
+  }
 }

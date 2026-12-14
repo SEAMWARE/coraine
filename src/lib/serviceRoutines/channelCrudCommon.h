@@ -10,10 +10,14 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 #include <stdbool.h>                                  // bool
+#include <pthread.h>                                  // pthread_mutex_t
 
 #include "bridge/Channel.h"                           // Channel
 #include "bridge/channelApi.h"                        // ChannelSpec
 #include "db/Tenant.h"                                // Tenant
+#if COR_FEATURE_DATA_CHANNELS
+#include "bridge/DataChannel.h"                       // DataChannel
+#endif
 
 
 
@@ -45,8 +49,36 @@ extern Channel* channelStoredOf(Tenant* tenantP, const char* channelId);
 
 // -----------------------------------------------------------------------------
 //
-// channelUncarry - its bridge stops carrying a Channel (channelDel), dormant or not
+// channelUncarry - its bridge stops carrying an endpoint (channelDel) - a Channel's or a DataChannel's, dormant
+// or not
 //
-extern void channelUncarry(Channel* channelP);
+extern void channelUncarry(const char* bridgeName, const char* endpoint);
+
+
+
+// -----------------------------------------------------------------------------
+//
+// channelCrudMutex - held by every POST, PATCH and DELETE of a Channel or a DataChannel, whole: two of them at
+// once could each find an endpoint free in the other's cache, and both take it
+//
+extern pthread_mutex_t channelCrudMutex;
+
+#if COR_FEATURE_DATA_CHANNELS
+// -----------------------------------------------------------------------------
+//
+// dataChannelStoredOf - the request's DataChannel ({dataChannelId}) when it is a stored one; NULL with the error
+// set otherwise (404 no such DataChannel, 409 a DataChannel of the configuration file)
+//
+extern DataChannel* dataChannelStoredOf(Tenant* tenantP, const char* dataChannelId);
+
+
+
+// -----------------------------------------------------------------------------
+//
+// dataChannelCarry - hand a DataChannel to its bridge; BRIDGE_OK (also when its bridge is not loaded: it is
+// dormant), or the bridge's refusal - and its reason, *reasonPP, when it gave one inside the call
+//
+extern int dataChannelCarry(DataChannel* dcP, const char** reasonPP);
+#endif
 
 #endif  // SERVICEROUTINES_CHANNELCRUDCOMMON_H_

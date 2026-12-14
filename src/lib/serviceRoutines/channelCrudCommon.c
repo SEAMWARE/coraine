@@ -7,6 +7,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 #include <stddef.h>                                   // NULL
+#include <pthread.h>                                  // pthread_mutex_t, PTHREAD_MUTEX_INITIALIZER
 
 #include "corBridge/BridgeBroker.h"                   // BRIDGE_*
 #include "corNgsild/ldError.h"                        // ldError
@@ -14,8 +15,12 @@
 
 #include "bridge/Channel.h"                           // Channel
 #include "bridge/channelApi.h"                        // ChannelSpec
-#include "bridge/channelCache.h"                      // CHANNEL_*, bridgeLookup
+#include "bridge/channelCache.h"                      // CHANNEL_*, bridgeLookup, channelHandOver
 #include "bridge/bridgeRender.h"                      // channelOfTenant, channelIdOf
+#if COR_FEATURE_DATA_CHANNELS
+#include "bridge/DataChannel.h"                       // DataChannel
+#include "bridge/dataChannelCache.h"                  // dataChannelLookupById
+#endif
 #include "serviceRoutines/channelCrudCommon.h"        // Own interface
 
 
@@ -87,15 +92,78 @@ Channel* channelStoredOf(Tenant* tenantP, const char* channelId)
 //
 // channelUncarry - see channelCrudCommon.h
 //
-// Its bridge stops carrying a Channel (channelDel)
-//
 // Dormant or not: a plugin may report a Channel dormant (channelStatusIn) and still hold it. One it never took
 // answers BRIDGE_NOT_FOUND, and that is all.
 //
-void channelUncarry(Channel* channelP)
+void channelUncarry(const char* bridgeName, const char* endpoint)
 {
-  BridgeDriver* driverP = bridgeLookup(channelP->bridgeName);
+  BridgeDriver* driverP = bridgeLookup(bridgeName);
 
   if ((driverP != NULL) && (driverP->channelDel != NULL))
-    driverP->channelDel(channelP->endpoint);
+    driverP->channelDel(endpoint);
 }
+
+
+
+// -----------------------------------------------------------------------------
+//
+// channelCrudMutex - see channelCrudCommon.h
+//
+pthread_mutex_t channelCrudMutex = PTHREAD_MUTEX_INITIALIZER;
+
+
+
+#if COR_FEATURE_DATA_CHANNELS
+// -----------------------------------------------------------------------------
+//
+// dataChannelStoredOf - see channelCrudCommon.h
+//
+DataChannel* dataChannelStoredOf(Tenant* tenantP, const char* dataChannelId)
+{
+  DataChannel* dcP = dataChannelLookupById(dataChannelId, tenantP);
+
+  if (dcP == NULL)
+  {
+    ldError(404, LD_ERROR_RESOURCE_NOT_FOUND, "DataChannel not found", "DataChannel '%s' not found", dataChannelId);
+    return NULL;
+  }
+
+  if (dcP->stored == false)
+  {
+    ldError(409, LD_ERROR_CONFLICT, "A DataChannel of the configuration file",
+            "DataChannel '%s' is made from the configuration file at every start - change it there", dataChannelId);
+    return NULL;
+  }
+
+  return dcP;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// dataChannelCarry - see channelCrudCommon.h
+//
+int dataChannelCarry(DataChannel* dcP, const char** reasonPP)
+{
+  BridgeDriver* driverP = bridgeLookup(dcP->bridgeName);
+
+  *reasonPP = NULL;
+
+  if (driverP == NULL)
+    return BRIDGE_OK;
+
+#if COR_FEATURE_CHANNEL_WRITE_BACK
+  BridgeDirection direction = dcP->direction;         // Both: the bridge publishes record fragments too
+#else
+  BridgeDirection direction = BridgeDirectionIn;
+#endif
+  char* reasonBefore = dcP->statusReason;             // a reason the plugin gives inside the call (channelStatusIn) replaces it
+  int   r            = channelHandOver(driverP, dcP->endpoint, BridgeChannelTypeDataChannel, BridgeChannelTopic, direction, dcP->info, "DataChannel ");
+
+  if ((r != BRIDGE_OK) && (dcP->statusReason != reasonBefore))
+    *reasonPP = dcP->statusReason;
+
+  return r;
+}
+#endif

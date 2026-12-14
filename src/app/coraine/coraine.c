@@ -139,6 +139,9 @@
 #include "bridge/channelPrePopulate.h"            // channelPrePopulate
 #if COR_FEATURE_CHANNEL_CRUD
 #include "bridge/channelApi.h"                  // channelStoredLoad
+#if COR_FEATURE_DATA_CHANNELS
+#include "bridge/dataChannelApi.h"              // dataChannelStoredLoad
+#endif
 #endif
 #include "bridge/bridgeSampleIn.h"                // bridgeSampleIn, bridgeSampleQualifiedIn
 #include "bridge/bridgeGoal.h"                        // bridgeGoalEventIn
@@ -897,6 +900,13 @@ static void bridgeChannelsInit(void)
 
   if (stored > 0)
     COR_I("%d stored channel%s loaded", stored, (stored == 1) ? "" : "s");
+
+#if COR_FEATURE_DATA_CHANNELS
+  int storedData = dataChannelStoredLoad();           // after the file's, as Channels
+
+  if (storedData > 0)
+    COR_I("%d stored DataChannel%s loaded", storedData, (storedData == 1) ? "" : "s");
+#endif
 #endif
 }
 

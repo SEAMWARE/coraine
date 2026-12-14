@@ -18,6 +18,7 @@
 #include "corRest/CorRestState.h"                     // corRest
 
 #include "bridge/DataChannel.h"                       // DataChannel
+#include "bridge/recordMap.h"                         // recordMapNames
 #include "bridge/bridgeRender.h"                      // bridgeIdOf
 #include "bridge/dataChannelRender.h"                 // Own interface
 
@@ -44,16 +45,16 @@ const char* dataChannelIdOf(DataChannel* dcP)
 //
 // jsonMember - a JSON text, parsed back (a copy: the parser writes into its buffer), as member 'name'
 //
-static void jsonMember(CorNode* bodyP, const char* name, const char* text)
+static CorNode* jsonMember(CorNode* bodyP, const char* name, const char* text)
 {
   if ((text == NULL) || (corRest.corJsonP == NULL))
-    return;
+    return NULL;
 
   int   len  = strlen(text);
   char* copy = corAlloc(corRest.kallocP, len + 1);
 
   if (copy == NULL)
-    return;
+    return NULL;
 
   memcpy(copy, text, len + 1);
 
@@ -64,6 +65,8 @@ static void jsonMember(CorNode* bodyP, const char* name, const char* text)
     nodeP->name = (char*) name;
     corTreeChildAdd(bodyP, nodeP);
   }
+
+  return nodeP;
 }
 
 
@@ -72,7 +75,7 @@ static void jsonMember(CorNode* bodyP, const char* name, const char* text)
 //
 // dataChannelRender -
 //
-CorNode* dataChannelRender(DataChannel* dcP)
+CorNode* dataChannelRender(DataChannel* dcP, CorLdContext* contextP)
 {
   CorAlloc* allocP = corRest.kallocP;
   CorNode*  bodyP  = corTreeObject(allocP, NULL);
@@ -85,7 +88,10 @@ CorNode* dataChannelRender(DataChannel* dcP)
   jsonMember(bodyP, "channelInfo", dcP->info);
 
   corTreeChildAdd(bodyP, corTreeString(allocP, "idEncoding", (dcP->mapP->idEncoding == RecordIdPercent) ? "percent" : "merge"));
-  jsonMember(bodyP, "recordEntities", dcP->mapP->text);
+  recordMapNames(jsonMember(bodyP, "recordEntities", dcP->mapP->text), contextP, false, allocP);   // a stored one's names are expanded
+
+  if (dcP->mapP->otherColumns == RecordOtherProperty)  // only then: "none" is the default, and what every DataChannel was
+    corTreeChildAdd(bodyP, corTreeString(allocP, "otherColumns", "property"));
 
   ChannelStatus status = __atomic_load_n(&dcP->status, __ATOMIC_ACQUIRE);           // dataChannelStatusSet, on a plugin thread
   char*         reason = __atomic_load_n(&dcP->statusReason, __ATOMIC_ACQUIRE);

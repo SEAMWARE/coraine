@@ -17,7 +17,7 @@ ETSI specification.
 | ContextBridges | `GET /ngsi-ld/ex/v1/bridges`, `GET /ngsi-ld/ex/v1/bridges/{bridgeId}` | [Bridges and Channels](bridge-channels.md) |
 | Channels | `GET`, `POST /ngsi-ld/ex/v1/channels`, `GET`, `PATCH`, `DELETE /ngsi-ld/ex/v1/channels/{channelId}` | [Bridges and Channels](bridge-channels.md) |
 | An action Channel's goals | `POST`, `GET /ngsi-ld/ex/v1/channels/{channelId}/goals`, `GET`, `DELETE .../goals/{goalId}` | [Bridges and Channels, details](bridge-channels-details.md) |
-| DataChannels | `GET /ngsi-ld/ex/v1/dataChannels`, `GET /ngsi-ld/ex/v1/dataChannels/{dataChannelId}` | [Bridges and Channels](bridge-channels.md) |
+| DataChannels | `GET`, `POST /ngsi-ld/ex/v1/dataChannels`, `GET`, `PATCH`, `DELETE /ngsi-ld/ex/v1/dataChannels/{dataChannelId}` | [Bridges and Channels](bridge-channels.md) |
 | AssetChannels | `GET /ngsi-ld/ex/v1/assetChannels`, `GET /ngsi-ld/ex/v1/assetChannels/{assetChannelId}` | [AssetChannels](asset-channels.md) |
 | Timepoint | `GET /ngsi-ld/ex/v1/temporal/timepoint/entities[/{entityId}]`, `POST /ngsi-ld/ex/v1/temporal/timepoint/entityOperations/query` | [Timepoint](timepoint.md) |
 | WebSocket | `GET /ngsi-ld/ex/v1/ws`, `Upgrade: websocket` | [WebSocket](websocket.md) |
