@@ -14,6 +14,8 @@
 # notification receiver that takes 1.5 s to answer, three writes' phases on that worker go one after
 # the other: after a second, one notification has reached the receiver (it records a request when it
 # arrives, before its delay). As coroutines of the loop, all three wait at once - all three are there.
+# --notifyThreads 0: the post-response phase sends the notifications (with the notification sender, it sends
+# them, and the three of one subscription go out one at a time, each after the one before it is answered).
 #
 --NAME--
 Builtin server: three writes' notifications wait at once, as coroutines of the loop - not one after the other on a worker
@@ -25,7 +27,7 @@ notification
 --INIT--
 corDbDrop
 ftClientStart --port 7711
-coraineStart --httpLoops 1 --connectionPoolSize 1
+coraineStart --httpLoops 1 --connectionPoolSize 1 --notifyThreads 0
 
 --RUN--
 echo "01. The notification receiver answers after 1.5 seconds"
