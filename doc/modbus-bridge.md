@@ -3,7 +3,8 @@
 > **v1 built:** Modbus TCP, the address in the endpoint and how to read it in `channelInfo` (§ 2.1), change-only reporting
 > with a deadband (§ 2.3), queued writes (§ 2.4), `modbusStatus` on a device that stops answering
 > (§ 2.5) - the plugin is its own repo, [corModbusBridge](https://github.com/SEAMWARE-cor/corModbusBridge), tested against a Modbus device in the functests
-> (`test/funcTests/tools/ftModbus.py`, `bridge_modbus.test`). **Not yet:** contiguous registers read
+> (`test/funcTests/tools/ftModbus.py`, `bridge_modbus.test`); more devices are more Bridges, made over the API
+(§ 4.1, `bridge_modbus_crud.test`). **Not yet:** contiguous registers read
 > together (§ 2.2), RTU, read-on-demand through a registration (§ 3.5), a way back for a write's
 > outcome (§ 3.4 - logged only). The questions in § 5 are still open; v1 takes the proposed answer
 > to each, so changing one is a change to v1, not a design restart.
@@ -162,6 +163,32 @@ an attribute, exactly as for every other bridge:
 ```
 
 Run with `--bridges modbus --bridgeConfig <file>`.
+
+A `server` member of the wrong type or range, or one that is not a member, is said in the broker's log and left
+out - the rest of the server is taken.
+
+### 4.1 More devices - more Bridges
+
+The configuration file's Bridge (`urn:ngsi-ld:ContextBridge:modbus`) is one device. Another one is a Bridge
+created over the API ([Creating, changing and deleting Bridges](bridge-channels.md#creating-changing-and-deleting-bridges)):
+its own TCP connection and I/O thread and its own Channels, its `bridgeOptions` the file's `modbus.server`
+member as it is.
+
+```json
+{ "id": "urn:ngsi-ld:ContextBridge:meter2", "type": "ContextBridge", "plugin": "modbus",
+  "bridgeOptions": { "server": { "host": "10.0.0.6", "port": 502, "unit": 1, "pollMs": 1000, "timeoutMs": 500 } } }
+```
+
+- **`server.host` is mandatory**; `port` (502), `unit` (1), `pollMs` (1000) and `timeoutMs` (500) default as in
+  the file. Unlike the file, a member of the wrong type or range, or one that is not a member, is a 400 with
+  the reason.
+- **Channels on it** name it as their `bridgeId`. Its addresses are its own device's: two Bridges may carry the
+  same address, each from its own device. Writes go to its device only, and a device that stops answering is
+  said (§ 2.5) on its own values only.
+- **A `PATCH`** of `bridgeOptions` that does not read is a 400, the Bridge as it was. One that does stops the
+  Bridge's thread and starts it on the new server, its Channels handed over again. Connecting is lazy - the
+  first poll - so a device that is not there is no 400 but `modbusStatus` `"unreachable"` on the values.
+- **A `DELETE`** stops its thread and closes its connection; its Channels are deleted with it.
 
 
 - **Own Modbus TCP client**, not libmodbus: the protocol is a 7-byte header and
