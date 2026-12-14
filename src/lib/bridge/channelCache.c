@@ -424,6 +424,7 @@ int bridgeChannelStatusIn(const char* bridgeName, const char* endpoint, int stat
 
   return BRIDGE_OK;
 }
+#endif
 
 
 
@@ -476,7 +477,6 @@ int channelStatusSet(const char* bridgeName, const char* endpoint, ChannelStatus
 
   return CHANNEL_OK;
 }
-#endif
 
 
 
