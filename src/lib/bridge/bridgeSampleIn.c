@@ -865,12 +865,25 @@ static int sampleIn(const char* bridgeName,
   int           r      = db.entityAttrsSet(tenantP, entityId, fragmentP,
                                            false, corRest.requestStartTime, &report);
 
+  //
+  // A Channel made over the API is handed to its bridge BEFORE its entity is pre-populated (a Channel the bridge
+  // refuses leaves nothing behind) - and a bridge that samples at once (Modbus polls on the spot) can get here
+  // first. Not there yet, then: pre-populated now and written again. A change-only transport would otherwise
+  // never send that value again.
+  //
+  if ((r == DB_NOT_FOUND) && (channelP != NULL) && (__atomic_load_n(&channelP->populated, __ATOMIC_ACQUIRE) == false))
+  {
+    channelPrePopulate(tenantP);
+
+    report.changes = NULL;
+    r = db.entityAttrsSet(tenantP, entityId, fragmentP, false, corRest.requestStartTime, &report);
+  }
+
   if (r != DB_OK)
   {
     //
-    // The entity is pre-created at startup for every Channel, so this is a
-    // deployment whose entity was deleted while it was running, not an ordinary
-    // first sample.
+    // The entity is pre-populated for every Channel (at start, and when a Channel is made), so this is a
+    // deployment whose entity was deleted while it was running, not an ordinary first sample.
     //
     COR_W("bridge '%s': could not store the sample from '%s' into %s (%d)",
           bridgeName, endpoint, entityId, r);

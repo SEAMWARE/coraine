@@ -93,6 +93,21 @@ static bool entitySeenEarlier(Channel* upToP, Tenant* tenantP, const char* entit
   int attrsCreated = 0;
 // -----------------------------------------------------------------------------
 //
+// populatedMark - the Channels of entityId, from firstP on: their entity and attribute are there now
+//
+static void populatedMark(Channel* firstP, Tenant* tenantP, const char* entityId)
+{
+  for (Channel* channelP = firstP; channelP != NULL; channelP = channelP->next)
+  {
+    if ((channelP->tenantP == tenantP) && (strcmp(channelP->entityId, entityId) == 0))
+      __atomic_store_n(&channelP->populated, true, __ATOMIC_RELEASE);
+  }
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // channelPrePopulate -
 //
 int channelPrePopulate(Tenant* tenantP)
@@ -179,7 +194,10 @@ int channelPrePopulate(Tenant* tenantP)
     }
 
     if (missing == 0)
+    {
+      populatedMark(channelP, tenantP, entityId);
       continue;
+    }
 
     //
     // 0 means "this is a create, stamp now" - a non-zero value is for
@@ -275,6 +293,8 @@ int channelPrePopulate(Tenant* tenantP)
 
       COR_T(CtBridge, "entity '%s' gained %d missing attribute%s", entityId, missing, (missing == 1) ? "" : "s");
     }
+
+    populatedMark(channelP, tenantP, entityId);
 
     attrsCreated += missing;
   }
