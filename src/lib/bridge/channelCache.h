@@ -62,10 +62,10 @@ extern int channelCreate(const char*        id,
 
 
 
-#if COR_FEATURE_CHANNEL_STATUS_IN
 // -----------------------------------------------------------------------------
 //
-// channelStatusSet - a Channel's status and statusReason, as its bridge reports them (channelStatusIn)
+// channelStatusSet - a Channel's status and statusReason: as its bridge reports them (channelStatusIn), or as the
+// broker finds them (a hand-over its bridge refuses, its Bridge deleted)
 //
 // Any thread. reason is copied; NULL for none. CHANNEL_ERR: no such Channel.
 //
@@ -73,6 +73,7 @@ extern int channelStatusSet(const char* bridgeName, const char* endpoint, Channe
 
 
 
+#if COR_FEATURE_CHANNEL_STATUS_IN
 // -----------------------------------------------------------------------------
 //
 // bridgeChannelStatusIn - the broker's side of BridgeBroker.channelStatusIn (ABI 12): channelStatusSet
