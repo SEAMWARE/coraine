@@ -27,6 +27,10 @@
 
 static DataChannel*     dataChannelList = NULL;
 static pthread_mutex_t  statusMutex     = PTHREAD_MUTEX_INITIALIZER;   // dataChannelStatusSet's retired reasons
+static pthread_mutex_t  listMutex       = PTHREAD_MUTEX_INITIALIZER;   // the writers of the list - a reader takes no lock
+#if COR_FEATURE_CHANNEL_CRUD
+static DataChannel*     retiredList     = NULL;                        // under listMutex
+#endif
 
 
 
@@ -89,7 +93,7 @@ DataChannel* dataChannelFirst(void)
 
 
 #if COR_FEATURE_CHANNEL_WRITE_BACK
-static int outCounter = 0;                            // DataChannels with channelDirection both - set at start only
+static int outCounter = 0;                            // DataChannels with channelDirection both - atomic (a DataChannel's POST, PATCH, DELETE)
 
 
 
@@ -100,9 +104,9 @@ static int outCounter = 0;                            // DataChannels with chann
 void dataChannelDirectionSet(DataChannel* dcP, BridgeDirection direction)
 {
   if ((dcP->direction != BridgeDirectionBoth) && (direction == BridgeDirectionBoth))
-    outCounter++;
+    __atomic_add_fetch(&outCounter, 1, __ATOMIC_RELAXED);
   else if ((dcP->direction == BridgeDirectionBoth) && (direction != BridgeDirectionBoth))
-    outCounter--;
+    __atomic_sub_fetch(&outCounter, 1, __ATOMIC_RELAXED);
 
   dcP->direction = direction;
 }
@@ -115,7 +119,7 @@ void dataChannelDirectionSet(DataChannel* dcP, BridgeDirection direction)
 //
 int dataChannelOutCount(void)
 {
-  return outCounter;
+  return __atomic_load_n(&outCounter, __ATOMIC_RELAXED);
 }
 #endif
 
@@ -123,28 +127,63 @@ int dataChannelOutCount(void)
 
 // -----------------------------------------------------------------------------
 //
+// statusInit - a new DataChannel's status: available, or - a Bridge that is not loaded - dormant, which says
+// so. Such a DataChannel is still added: valid configuration for a transport this broker was not started with
+//
+static void statusInit(DataChannel* dcP)
+{
+  if (bridgeLookup(dcP->bridgeName) == NULL)
+  {
+    char reason[256];
+
+    snprintf(reason, sizeof(reason), "no bridge plugin named '%s' is loaded", dcP->bridgeName);
+    dcP->status       = ChannelStatusDormant;
+    dcP->statusReason = strdup(reason);
+  }
+  else
+    dcP->status = ChannelStatusAvailable;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // dataChannelCreate -
 //
-int dataChannelCreate(const char* bridgeName, const char* endpoint, Tenant* tenantP, RecordMap* mapP, char* info)
+int dataChannelCreate(const char* bridgeName, const char* endpoint, Tenant* tenantP, RecordMap* mapP, char* info, DataChannel** dcPP)
 {
+  if (dcPP != NULL)
+    *dcPP = NULL;
+
   if ((bridgeName == NULL) || (endpoint == NULL) || (*endpoint == 0) || (mapP == NULL))
     return CHANNEL_BAD_INPUT;
 
   if ((strchr(endpoint, '\t') != NULL) || (strchr(bridgeName, '\t') != NULL))   // the Channel key's separator (channelCache.c)
     return CHANNEL_BAD_INPUT;
 
+  pthread_mutex_lock(&listMutex);
+
   if ((dataChannelLookup(bridgeName, endpoint) != NULL) || (channelLookup(bridgeName, endpoint) != NULL))
+  {
+    pthread_mutex_unlock(&listMutex);
     return CHANNEL_DUP_ENDPOINT;
+  }
 
 #if COR_FEATURE_ASSET_CHANNELS
   if (assetChannelLookup(bridgeName, endpoint) != NULL)
+  {
+    pthread_mutex_unlock(&listMutex);
     return CHANNEL_DUP_ENDPOINT;
+  }
 #endif
 
   DataChannel* dcP = (DataChannel*) calloc(1, sizeof(DataChannel));
 
   if (dcP == NULL)
+  {
+    pthread_mutex_unlock(&listMutex);
     return CHANNEL_ERR;
+  }
 
   dcP->bridgeName = strdup(bridgeName);
   dcP->endpoint   = strdup(endpoint);
@@ -152,8 +191,10 @@ int dataChannelCreate(const char* bridgeName, const char* endpoint, Tenant* tena
 
   if ((dcP->bridgeName == NULL) || (dcP->endpoint == NULL))
   {
-    free(dcP->bridgeName);
-    free(dcP->endpoint);
+    pthread_mutex_unlock(&listMutex);
+
+    if (dcP->bridgeName != NULL) free(dcP->bridgeName);
+    if (dcP->endpoint   != NULL) free(dcP->endpoint);
     free(dcP);
     return CHANNEL_ERR;
   }
@@ -161,19 +202,7 @@ int dataChannelCreate(const char* bridgeName, const char* endpoint, Tenant* tena
   dcP->mapP = mapP;
   dcP->info = info;
 
-  //
-  // A Bridge that is not loaded: the DataChannel is still added - valid configuration for a transport this
-  // broker was not started with - and dormant, which says so
-  //
-  if (bridgeLookup(bridgeName) == NULL)
-  {
-    char reason[256];
-    snprintf(reason, sizeof(reason), "no bridge plugin named '%s' is loaded", bridgeName);
-    dcP->status       = ChannelStatusDormant;
-    dcP->statusReason = strdup(reason);
-  }
-  else
-    dcP->status = ChannelStatusAvailable;
+  statusInit(dcP);
 
   //
   // At the end of the list: GET /dataChannels in the order of the file
@@ -184,6 +213,11 @@ int dataChannelCreate(const char* bridgeName, const char* endpoint, Tenant* tena
     lastPP = &(*lastPP)->next;
 
   __atomic_store_n(lastPP, dcP, __ATOMIC_RELEASE);
+
+  pthread_mutex_unlock(&listMutex);
+
+  if (dcPP != NULL)
+    *dcPP = dcP;
 
   COR_T(CtBridge, "DataChannel '%s' on bridge '%s' (%s)", endpoint, bridgeName,
         (dcP->status == ChannelStatusAvailable) ? "available" : "dormant");
@@ -234,6 +268,210 @@ int dataChannelStatusSet(const char* bridgeName, const char* endpoint, ChannelSt
 
 
 
+#if COR_FEATURE_CHANNEL_CRUD
+// -----------------------------------------------------------------------------
+//
+// prevOf - the link that points at dcP: the list's head or its predecessor's next; NULL when not in the list
+//
+// Under listMutex.
+//
+static DataChannel** prevOf(DataChannel* dcP)
+{
+  for (DataChannel** prevPP = &dataChannelList; *prevPP != NULL; prevPP = &(*prevPP)->next)
+  {
+    if (*prevPP == dcP)
+      return prevPP;
+  }
+
+  return NULL;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// retire - dcP onto the retired list; under listMutex
+//
+static void retire(DataChannel* dcP)
+{
+#if COR_FEATURE_CHANNEL_WRITE_BACK
+  if (dcP->direction == BridgeDirectionBoth)          // a retired DataChannel writes nothing back; its direction is kept (dataChannelRestore)
+    __atomic_sub_fetch(&outCounter, 1, __ATOMIC_RELAXED);
+#endif
+
+  dcP->retiredNext = retiredList;
+  retiredList      = dcP;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// unretire - dcP off the retired list; under listMutex
+//
+static void unretire(DataChannel* dcP)
+{
+  for (DataChannel** prevPP = &retiredList; *prevPP != NULL; prevPP = &(*prevPP)->retiredNext)
+  {
+    if (*prevPP == dcP)
+    {
+      *prevPP = dcP->retiredNext;
+      break;
+    }
+  }
+
+  dcP->retiredNext = NULL;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// dataChannelRetire -
+//
+// Unlinked with one store: a reader on dcP goes on to its next, which is not touched. dcP itself is kept - a
+// bridge thread may be inside a record of it - and freed when the broker stops.
+//
+void dataChannelRetire(DataChannel* dcP)
+{
+  pthread_mutex_lock(&listMutex);
+
+  DataChannel** prevPP = prevOf(dcP);
+
+  if (prevPP != NULL)
+  {
+    __atomic_store_n(prevPP, dcP->next, __ATOMIC_RELEASE);
+    retire(dcP);
+  }
+
+  pthread_mutex_unlock(&listMutex);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// dataChannelReplace -
+//
+int dataChannelReplace(DataChannel* oldP, RecordMap* mapP, char* info, BridgeDirection direction, DataChannel** newPP)
+{
+  *newPP = NULL;
+
+  DataChannel* newP = (DataChannel*) calloc(1, sizeof(DataChannel));
+
+  if (newP == NULL)
+    return CHANNEL_ERR;
+
+  newP->bridgeName = strdup(oldP->bridgeName);
+  newP->endpoint   = strdup(oldP->endpoint);
+
+  if ((newP->bridgeName == NULL) || (newP->endpoint == NULL))
+  {
+    if (newP->bridgeName != NULL) free(newP->bridgeName);
+    if (newP->endpoint   != NULL) free(newP->endpoint);
+    free(newP);
+    return CHANNEL_ERR;
+  }
+
+  newP->tenantP = oldP->tenantP;
+  newP->mapP    = mapP;
+  newP->info    = info;
+  newP->stored  = oldP->stored;
+
+  pthread_mutex_lock(&listMutex);
+
+  DataChannel** prevPP = prevOf(oldP);
+
+  if (prevPP == NULL)                                 // DELETEd meanwhile
+  {
+    pthread_mutex_unlock(&listMutex);
+    free(newP->bridgeName);
+    free(newP->endpoint);
+    free(newP);
+    return CHANNEL_ERR;
+  }
+
+  //
+  // What crossed is the DataChannel's, not its mapping's: the counters go on. Its status is a new one's - what
+  // the bridge says of the new channelInfo is said when it is handed over
+  //
+  statusInit(newP);
+
+  newP->recordsIn       = __atomic_load_n(&oldP->recordsIn,       __ATOMIC_RELAXED);
+  newP->recordsRefused  = __atomic_load_n(&oldP->recordsRefused,  __ATOMIC_RELAXED);
+  newP->entitiesWritten = __atomic_load_n(&oldP->entitiesWritten, __ATOMIC_RELAXED);
+#if COR_FEATURE_CHANNEL_CHECKS
+  newP->payloadsRefused = __atomic_load_n(&oldP->payloadsRefused, __ATOMIC_RELAXED);
+#endif
+#if COR_FEATURE_CHANNEL_WRITE_BACK
+  newP->recordsOut      = __atomic_load_n(&oldP->recordsOut,      __ATOMIC_RELAXED);
+  dataChannelDirectionSet(newP, direction);
+#else
+  (void) direction;
+#endif
+
+  newP->next = oldP->next;
+  __atomic_store_n(prevPP, newP, __ATOMIC_RELEASE);
+  retire(oldP);
+
+  pthread_mutex_unlock(&listMutex);
+
+  *newPP = newP;
+  return CHANNEL_OK;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// dataChannelRestore -
+//
+void dataChannelRestore(DataChannel* oldP, DataChannel* newP)
+{
+  pthread_mutex_lock(&listMutex);
+
+  DataChannel** prevPP = prevOf(newP);
+
+  if (prevPP != NULL)
+  {
+    unretire(oldP);
+#if COR_FEATURE_CHANNEL_WRITE_BACK
+    if (oldP->direction == BridgeDirectionBoth)
+      __atomic_add_fetch(&outCounter, 1, __ATOMIC_RELAXED);
+#endif
+    oldP->next = newP->next;
+    __atomic_store_n(prevPP, oldP, __ATOMIC_RELEASE);
+    retire(newP);
+  }
+
+  pthread_mutex_unlock(&listMutex);
+}
+#endif
+
+
+
+// -----------------------------------------------------------------------------
+//
+// dataChannelFree - one DataChannel and what it owns
+//
+static void dataChannelFree(DataChannel* dcP)
+{
+  if (dcP->bridgeName   != NULL) free(dcP->bridgeName);
+  if (dcP->endpoint     != NULL) free(dcP->endpoint);
+  if (dcP->info         != NULL) free(dcP->info);
+  if (dcP->statusReason != NULL) free(dcP->statusReason);
+
+  for (int ix = 0; ix < dcP->retiredReasons; ix++)
+    free(dcP->retiredReasonV[ix]);
+
+  if (dcP->retiredReasonV != NULL) free(dcP->retiredReasonV);
+
+  recordMapFree(dcP->mapP);
+  free(dcP);
+}
+
+
+
 // -----------------------------------------------------------------------------
 //
 // dataChannelsRelease -
@@ -245,19 +483,21 @@ void dataChannelsRelease(void)
   while (dcP != NULL)
   {
     DataChannel* nextP = dcP->next;
-
-    free(dcP->bridgeName);
-    free(dcP->endpoint);
-    free(dcP->info);
-    free(dcP->statusReason);
-
-    for (int ix = 0; ix < dcP->retiredReasons; ix++)
-      free(dcP->retiredReasonV[ix]);
-    free(dcP->retiredReasonV);
-
-    recordMapFree(dcP->mapP);
-    free(dcP);
-
+    dataChannelFree(dcP);
     dcP = nextP;
   }
+
+#if COR_FEATURE_CHANNEL_CRUD
+  pthread_mutex_lock(&listMutex);
+  dcP         = retiredList;
+  retiredList = NULL;
+  pthread_mutex_unlock(&listMutex);
+
+  while (dcP != NULL)
+  {
+    DataChannel* nextP = dcP->retiredNext;
+    dataChannelFree(dcP);
+    dcP = nextP;
+  }
+#endif
 }

@@ -1,0 +1,839 @@
+#
+# FILE            bridge_data_channel_crud.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# DataChannel CRUD - POST, PATCH and DELETE /ngsi-ld/ex/v1/dataChannels: a DataChannel made over the API is
+# stored in the database and brought up again at every start, beside the DataChannels of the configuration
+# file (which the API does not change: 409).
+#
+# The loopback bridge has one file DataChannel (F1), says "otherColumns": "property" for its DataChannels (the
+# default an API one takes too), refuses P9 with its own reason (statusIn), and serves port 18997, where
+# POST /sample?endpoint=<e> is a record on <e> - how a record reaches a DataChannel made while the broker runs.
+#
+# The names of a mapping are expanded with the request's @context and shown compacted with the reader's: D2 is
+# POSTed with a Link header (Station, docks of example.org) and read with and without it.
+#
+# The restarts are the point: a stored DataChannel - and a PATCHed one, as PATCHed - is there again after one,
+# carried by its bridge, and a DELETEd one is not.
+#
+# REQUIRE_FEATURE: DATA_CHANNELS CHANNEL_CRUD CHANNEL_STATUS_IN BRIDGE_HTTP_LISTEN
+#
+--NAME--
+Bridges: DataChannel CRUD - stored DataChannels, created, patched and deleted over the API, back after a restart
+
+--TAGS--
+bridge channel plugins crud
+
+--INIT--
+corDbDrop
+contextServerStart
+contextServerPush /jsonldContexts/dc '{ "@context": { "Station": "https://example.org/Station", "docks": "https://example.org/docks" } }'
+
+cat > /tmp/coraine_bridges.json <<EOF
+{
+  "loopback": {
+    "httpListen": { "18997": true },
+    "statusIn": { "P9": "refuse:P9 is not on this bus" },
+    "ngsild": {
+      "defaultEntity": false,
+      "otherColumns": "property",
+      "dataChannels": {
+        "F1": { "entities": [ { "type": "Station", "id": "urn:S:F{N}", "attributes": { "name": { "column": "Name" } } } ] }
+      }
+    }
+  }
+}
+EOF
+
+coraineStart --bridges loopback --bridgeConfig /tmp/coraine_bridges.json
+
+--RUN--
+
+LINK='Link: <http://localhost:7080/jsonldContexts/dc>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"'
+
+echo "01. POST DataChannel D1 on P1 (a Station per record) - 201, Location under ex/"
+echo "=============================================================================="
+corCurl --url /ngsi-ld/ex/v1/dataChannels --payload '{
+  "type": "DataChannel",
+  "bridgeId": "urn:ngsi-ld:ContextBridge:loopback",
+  "channelTarget": "P1",
+  "recordEntities": [ { "type": "Station", "id": "urn:S:{N}",
+                        "attributes": { "name": { "column": "Name" }, "docks": { "column": "Docks", "as": "number" } } } ],
+  "channelInfo": [ { "key": "pageSize", "value": "10" } ]
+}'
+echo
+echo
+
+
+echo "02. GET D1 - available, idEncoding merge, otherColumns property (the bridge's), its channelInfo"
+echo "=============================================================================================="
+corCurl --url /ngsi-ld/ex/v1/dataChannels/urn:ngsi-ld:DataChannel:loopback:P1
+echo
+echo
+
+
+echo "03. A record on P1 - urn:S:1, its name, its docks a number, Extra a Property of its own (otherColumns)"
+echo "======================================================================================================"
+curl -s -w '%{http_code}\n' -X POST -d '{ "N": 1, "Name": "A", "Docks": "7", "Extra": "x" }' 'http://localhost:18997/sample?endpoint=P1'
+sleep 1
+corCurl --url '/ngsi-ld/v1/entities/urn:S:1?options=keyValues'
+echo
+echo
+
+
+echo "04. POST D1 again - 409 AlreadyExists"
+echo "====================================="
+corCurl --url /ngsi-ld/ex/v1/dataChannels --payload '{
+  "type": "DataChannel", "bridgeId": "urn:ngsi-ld:ContextBridge:loopback", "channelTarget": "P1",
+  "recordEntities": [ { "type": "Station", "id": "urn:S:{N}" } ]
+}'
+echo
+echo
+
+
+echo "05. POST a DataChannel on F1, the FILE DataChannel's endpoint - 409 AlreadyExists: its id is F1's"
+echo "=================================================================================================="
+corCurl --url /ngsi-ld/ex/v1/dataChannels --payload '{
+  "type": "DataChannel", "bridgeId": "urn:ngsi-ld:ContextBridge:loopback", "channelTarget": "F1",
+  "recordEntities": [ { "type": "Station", "id": "urn:S:{N}" } ]
+}'
+echo
+echo
+
+
+echo "06. Six 400s: a read-only member, an unknown member, no recordEntities, an id that is not bridge+target,"
+echo "    an entity without an id, channelDirection both without idEncoding percent"
+echo "======================================================================================================"
+corCurl --url /ngsi-ld/ex/v1/dataChannels --payload '{
+  "type": "DataChannel", "bridgeId": "urn:ngsi-ld:ContextBridge:loopback", "channelTarget": "P2",
+  "recordEntities": [ { "type": "Station", "id": "urn:S:{N}" } ], "recordsIn": 4
+}'
+echo
+corCurl --url /ngsi-ld/ex/v1/dataChannels --payload '{
+  "type": "DataChannel", "bridgeId": "urn:ngsi-ld:ContextBridge:loopback", "channelTarget": "P2",
+  "recordEntities": [ { "type": "Station", "id": "urn:S:{N}" } ], "colour": "red"
+}'
+echo
+corCurl --url /ngsi-ld/ex/v1/dataChannels --payload '{
+  "type": "DataChannel", "bridgeId": "urn:ngsi-ld:ContextBridge:loopback", "channelTarget": "P2"
+}'
+echo
+corCurl --url /ngsi-ld/ex/v1/dataChannels --payload '{
+  "id": "urn:ngsi-ld:DataChannel:loopback:P3", "type": "DataChannel", "bridgeId": "urn:ngsi-ld:ContextBridge:loopback",
+  "channelTarget": "P2", "recordEntities": [ { "type": "Station", "id": "urn:S:{N}" } ]
+}'
+echo
+corCurl --url /ngsi-ld/ex/v1/dataChannels --payload '{
+  "type": "DataChannel", "bridgeId": "urn:ngsi-ld:ContextBridge:loopback", "channelTarget": "P2",
+  "recordEntities": [ { "type": "Station" } ]
+}'
+echo
+corCurl --url /ngsi-ld/ex/v1/dataChannels --payload '{
+  "type": "DataChannel", "bridgeId": "urn:ngsi-ld:ContextBridge:loopback", "channelTarget": "P2",
+  "recordEntities": [ { "type": "Station", "id": "urn:S:{N}" } ], "channelDirection": "both"
+}'
+echo
+echo
+
+
+echo "07. POST on a bridge that is not loaded - 400"
+echo "============================================="
+corCurl --url /ngsi-ld/ex/v1/dataChannels --payload '{
+  "type": "DataChannel", "bridgeId": "urn:ngsi-ld:ContextBridge:opcua", "channelTarget": "P2",
+  "recordEntities": [ { "type": "Station", "id": "urn:S:{N}" } ]
+}'
+echo
+echo
+
+
+echo "08. POST on P9, which the bridge refuses - 400 with the bridge's reason, and no DataChannel after it"
+echo "==================================================================================================="
+corCurl --url /ngsi-ld/ex/v1/dataChannels --payload '{
+  "type": "DataChannel", "bridgeId": "urn:ngsi-ld:ContextBridge:loopback", "channelTarget": "P9",
+  "recordEntities": [ { "type": "Station", "id": "urn:S:{N}" } ]
+}'
+echo
+corCurl --url /ngsi-ld/ex/v1/dataChannels/urn:ngsi-ld:DataChannel:loopback:P9
+echo
+echo
+
+
+echo "09. PATCH and DELETE the FILE DataChannel F1 - 409 both"
+echo "======================================================="
+corCurl -X PATCH --url /ngsi-ld/ex/v1/dataChannels/urn:ngsi-ld:DataChannel:loopback:F1 --payload '{ "idEncoding": "percent" }'
+echo
+corCurl -X DELETE --url /ngsi-ld/ex/v1/dataChannels/urn:ngsi-ld:DataChannel:loopback:F1
+echo
+echo
+
+
+echo "10. PATCH D1: channelTarget - 400 (it is in the id); idEncoding percent, otherColumns none, a new mapping - 204"
+echo "=============================================================================================================="
+corCurl -X PATCH --url /ngsi-ld/ex/v1/dataChannels/urn:ngsi-ld:DataChannel:loopback:P1 --payload '{ "channelTarget": "P7" }'
+echo
+corCurl -X PATCH --url /ngsi-ld/ex/v1/dataChannels/urn:ngsi-ld:DataChannel:loopback:P1 --payload '{
+  "idEncoding": "percent",
+  "otherColumns": "none",
+  "recordEntities": [ { "type": "Station", "id": "urn:S:{N}",
+                        "attributes": { "name": { "column": "Name" }, "open": { "column": "Open", "as": "boolean" } } } ]
+}'
+echo
+echo
+
+
+echo "11. A record on P1 - urn:S:2%20b (percent), name and open, no Extra (none); D1's counters went on: recordsIn 2"
+echo "============================================================================================================="
+curl -s -w '%{http_code}\n' -X POST -d '{ "N": "2 b", "Name": "B", "Open": "yes", "Extra": "y" }' 'http://localhost:18997/sample?endpoint=P1'
+sleep 1
+corCurl --url '/ngsi-ld/v1/entities/urn:S:2%2520b?options=keyValues'
+echo
+corCurl --url /ngsi-ld/ex/v1/dataChannels/urn:ngsi-ld:DataChannel:loopback:P1
+echo
+echo
+
+
+echo "12. POST D2 on P2 in tenant t1, with a Link header: its names expanded with it - read with it and without"
+echo "======================================================================================================="
+corCurl --url /ngsi-ld/ex/v1/dataChannels -H "NGSILD-Tenant: t1" -H "$LINK" --payload '{
+  "type": "DataChannel", "bridgeId": "urn:ngsi-ld:ContextBridge:loopback", "channelTarget": "P2",
+  "recordEntities": [ { "type": "Station", "id": "urn:S:{N}", "attributes": { "docks": { "column": "Docks", "as": "integer" } } } ]
+}'
+echo
+corCurl --url /ngsi-ld/ex/v1/dataChannels/urn:ngsi-ld:DataChannel:loopback:P2 -H "NGSILD-Tenant: t1" -H "$LINK" | grep -E '"type": ".*Station"|docks'
+corCurl --url /ngsi-ld/ex/v1/dataChannels/urn:ngsi-ld:DataChannel:loopback:P2 -H "NGSILD-Tenant: t1" | grep -E '"type": ".*Station"|docks'
+echo
+echo
+
+
+echo "13. Restart the broker"
+echo "======================"
+coraineStop
+coraineStart --bridges loopback --bridgeConfig /tmp/coraine_bridges.json
+echo restarted
+echo
+echo
+
+
+echo "14. GET /dataChannels - F1 of the file, D1 back as PATCHed (percent, none, its mapping); D2 is t1's"
+echo "=================================================================================================="
+corCurl --url /ngsi-ld/ex/v1/dataChannels
+echo
+echo
+
+
+echo "15. D1 is carried again: a record on P1 - urn:S:3; and D2 in t1: a record on P2 - its Station, docks an integer"
+echo "==============================================================================================================="
+curl -s -w '%{http_code}\n' -X POST -d '{ "N": 3, "Name": "C" }' 'http://localhost:18997/sample?endpoint=P1'
+curl -s -w '%{http_code}\n' -X POST -d '{ "N": 4, "Docks": "12" }' 'http://localhost:18997/sample?endpoint=P2'
+sleep 1
+corCurl --url '/ngsi-ld/v1/entities/urn:S:3?options=keyValues'
+echo
+corCurl --url '/ngsi-ld/v1/entities/urn:S:4?options=keyValues' -H "NGSILD-Tenant: t1" -H "$LINK"
+echo
+echo
+
+
+echo "16. DELETE D1 - 204; GET D1 - 404; DELETE D1 again - 404; a record on P1 - 404, no one carries it"
+echo "================================================================================================="
+corCurl -X DELETE --url /ngsi-ld/ex/v1/dataChannels/urn:ngsi-ld:DataChannel:loopback:P1
+echo
+corCurl --url /ngsi-ld/ex/v1/dataChannels/urn:ngsi-ld:DataChannel:loopback:P1
+echo
+corCurl -X DELETE --url /ngsi-ld/ex/v1/dataChannels/urn:ngsi-ld:DataChannel:loopback:P1
+echo
+curl -s -w '%{http_code}\n' -X POST -d '{ "N": 5 }' 'http://localhost:18997/sample?endpoint=P1'
+echo
+echo
+
+
+echo "17. P1 is free: a Channel on it - 201; a DataChannel on it again - 409, the Channel has it"
+echo "========================================================================================="
+corCurl --url /ngsi-ld/ex/v1/channels --payload '{
+  "id": "urn:ngsi-ld:Channel:C1", "type": "Channel", "bridgeId": "urn:ngsi-ld:ContextBridge:loopback",
+  "channelTarget": "P1", "entity": { "id": "urn:M:1", "type": "Machine" }, "entityAttribute": "temperature"
+}' | head -1
+corCurl --url /ngsi-ld/ex/v1/dataChannels --payload '{
+  "type": "DataChannel", "bridgeId": "urn:ngsi-ld:ContextBridge:loopback", "channelTarget": "P1",
+  "recordEntities": [ { "type": "Station", "id": "urn:S:{N}" } ]
+}'
+echo
+echo
+
+
+echo "18. Restart with NO bridge loaded - D2 in t1, stored, is there, dormant"
+echo "======================================================================="
+coraineStop
+coraineStart
+corCurl --url /ngsi-ld/ex/v1/dataChannels -H "NGSILD-Tenant: t1"
+echo
+echo
+
+
+--TEARDOWN--
+coraineStop
+contextServerStop
+rm -f /tmp/coraine_bridges.json
+
+
+--EXPECT--
+01. POST DataChannel D1 on P1 (a Station per record) - 201, Location under ex/
+==============================================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/ex/v1/dataChannels/urn:ngsi-ld:DataChannel:loopback:P1
+Content-Length: 0
+
+
+
+
+02. GET D1 - available, idEncoding merge, otherColumns property (the bridge's), its channelInfo
+==============================================================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 660
+
+{
+  "bridgeId": "urn:ngsi-ld:ContextBridge:loopback",
+  "channelInfo": [
+    {
+      "key": "pageSize",
+      "value": "10"
+    }
+  ],
+  "channelTarget": "P1",
+  "entitiesWritten": 0,
+  "id": "urn:ngsi-ld:DataChannel:loopback:P1",
+  "idEncoding": "merge",
+  "otherColumns": "property",
+  "payloadsRefused": 0,
+  "recordEntities": [
+    {
+      "attributes": {
+        "docks": {
+          "as": "number",
+          "column": "Docks"
+        },
+        "name": {
+          "column": "Name"
+        }
+      },
+      "id": "urn:S:{N}",
+      "type": "Station"
+    }
+  ],
+  "recordsIn": 0,
+  "recordsRefused": 0,
+  "status": "available",
+  "type": "DataChannel"
+}
+
+
+
+03. A record on P1 - urn:S:1, its name, its docks a number, Extra a Property of its own (otherColumns)
+======================================================================================================
+204
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 88
+
+{
+  "Extra": "x",
+  "docks": 7,
+  "id": "urn:S:1",
+  "name": "A",
+  "type": "Station"
+}
+
+
+
+04. POST D1 again - 409 AlreadyExists
+=====================================
+HTTP/1.1 409 Conflict
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 192
+
+{
+  "detail": "DataChannel 'urn:ngsi-ld:DataChannel:loopback:P1' already exists",
+  "status": 409,
+  "title": "Already Exists",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/AlreadyExists"
+}
+
+
+
+05. POST a DataChannel on F1, the FILE DataChannel's endpoint - 409 AlreadyExists: its id is F1's
+==================================================================================================
+HTTP/1.1 409 Conflict
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 192
+
+{
+  "detail": "DataChannel 'urn:ngsi-ld:DataChannel:loopback:F1' already exists",
+  "status": 409,
+  "title": "Already Exists",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/AlreadyExists"
+}
+
+
+
+06. Six 400s: a read-only member, an unknown member, no recordEntities, an id that is not bridge+target,
+    an entity without an id, channelDirection both without idEncoding percent
+======================================================================================================
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 204
+
+{
+  "detail": "'recordsIn' is the broker's to report, not a DataChannel's to be given",
+  "status": 400,
+  "title": "Invalid DataChannel",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 175
+
+{
+  "detail": "'colour' is not a member of a DataChannel",
+  "status": 400,
+  "title": "Invalid DataChannel",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 163
+
+{
+  "detail": "'recordEntities' is mandatory",
+  "status": 400,
+  "title": "Invalid DataChannel",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 268
+
+{
+  "detail": "'id' must be the one bridgeId and channelTarget make: 'urn:ngsi-ld:DataChannel:loopback:P2', not 'urn:ngsi-ld:DataChannel:loopback:P3'",
+  "status": 400,
+  "title": "Invalid DataChannel",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 235
+
+{
+  "detail": "an item of 'recordEntities' needs a 'type' and an 'id' (a template: \"urn:ngsi-ld:Station:{Number}\")",
+  "status": 400,
+  "title": "Invalid DataChannel",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 228
+
+{
+  "detail": "'channelDirection' \"both\" needs \"idEncoding\": \"percent\" - a merged id does not read back",
+  "status": 400,
+  "title": "Invalid DataChannel",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+
+07. POST on a bridge that is not loaded - 400
+=============================================
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 181
+
+{
+  "detail": "no bridge plugin named 'opcua' is loaded (--bridges)",
+  "status": 400,
+  "title": "No such Bridge",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+
+08. POST on P9, which the bridge refuses - 400 with the bridge's reason, and no DataChannel after it
+===================================================================================================
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 187
+
+{
+  "detail": "bridge 'loopback' would not carry 'P9': P9 is not on this bus",
+  "status": 400,
+  "title": "Not carried",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+HTTP/1.1 404 Not Found
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 197
+
+{
+  "detail": "DataChannel 'urn:ngsi-ld:DataChannel:loopback:P9' not found",
+  "status": 404,
+  "title": "DataChannel not found",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/ResourceNotFound"
+}
+
+
+
+09. PATCH and DELETE the FILE DataChannel F1 - 409 both
+=======================================================
+HTTP/1.1 409 Conflict
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 266
+
+{
+  "detail": "DataChannel 'urn:ngsi-ld:DataChannel:loopback:F1' is made from the configuration file at every start - change it there",
+  "status": 409,
+  "title": "A DataChannel of the configuration file",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/Conflict"
+}
+
+
+HTTP/1.1 409 Conflict
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 266
+
+{
+  "detail": "DataChannel 'urn:ngsi-ld:DataChannel:loopback:F1' is made from the configuration file at every start - change it there",
+  "status": 409,
+  "title": "A DataChannel of the configuration file",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/Conflict"
+}
+
+
+
+10. PATCH D1: channelTarget - 400 (it is in the id); idEncoding percent, otherColumns none, a new mapping - 204
+==============================================================================================================
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 199
+
+{
+  "detail": "'channelTarget' cannot be changed - it is in the DataChannel's id",
+  "status": 400,
+  "title": "Invalid DataChannel",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+
+
+11. A record on P1 - urn:S:2%20b (percent), name and open, no Extra (none); D1's counters went on: recordsIn 2
+=============================================================================================================
+204
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 78
+
+{
+  "id": "urn:S:2%20b",
+  "name": "B",
+  "open": true,
+  "type": "Station"
+}
+
+
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 631
+
+{
+  "bridgeId": "urn:ngsi-ld:ContextBridge:loopback",
+  "channelInfo": [
+    {
+      "key": "pageSize",
+      "value": "10"
+    }
+  ],
+  "channelTarget": "P1",
+  "entitiesWritten": 2,
+  "id": "urn:ngsi-ld:DataChannel:loopback:P1",
+  "idEncoding": "percent",
+  "payloadsRefused": 0,
+  "recordEntities": [
+    {
+      "attributes": {
+        "name": {
+          "column": "Name"
+        },
+        "open": {
+          "as": "boolean",
+          "column": "Open"
+        }
+      },
+      "id": "urn:S:{N}",
+      "type": "Station"
+    }
+  ],
+  "recordsIn": 2,
+  "recordsRefused": 0,
+  "status": "available",
+  "type": "DataChannel"
+}
+
+
+
+12. POST D2 on P2 in tenant t1, with a Link header: its names expanded with it - read with it and without
+=======================================================================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+NGSILD-Tenant: t1
+Location: /ngsi-ld/ex/v1/dataChannels/urn:ngsi-ld:DataChannel:loopback:P2
+Content-Length: 0
+
+
+
+        "docks": {
+      "type": "Station"
+        "https://example.org/docks": {
+      "type": "https://example.org/Station"
+
+
+13. Restart the broker
+======================
+restarted
+
+
+14. GET /dataChannels - F1 of the file, D1 back as PATCHed (percent, none, its mapping); D2 is t1's
+==================================================================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 1246
+
+[
+  {
+    "bridgeId": "urn:ngsi-ld:ContextBridge:loopback",
+    "channelTarget": "F1",
+    "entitiesWritten": 0,
+    "id": "urn:ngsi-ld:DataChannel:loopback:F1",
+    "idEncoding": "merge",
+    "otherColumns": "property",
+    "payloadsRefused": 0,
+    "recordEntities": [
+      {
+        "attributes": {
+          "name": {
+            "column": "Name"
+          }
+        },
+        "id": "urn:S:F{N}",
+        "type": "Station"
+      }
+    ],
+    "recordsIn": 0,
+    "recordsRefused": 0,
+    "status": "available",
+    "type": "DataChannel"
+  },
+  {
+    "bridgeId": "urn:ngsi-ld:ContextBridge:loopback",
+    "channelInfo": [
+      {
+        "key": "pageSize",
+        "value": "10"
+      }
+    ],
+    "channelTarget": "P1",
+    "entitiesWritten": 0,
+    "id": "urn:ngsi-ld:DataChannel:loopback:P1",
+    "idEncoding": "percent",
+    "payloadsRefused": 0,
+    "recordEntities": [
+      {
+        "attributes": {
+          "name": {
+            "column": "Name"
+          },
+          "open": {
+            "as": "boolean",
+            "column": "Open"
+          }
+        },
+        "id": "urn:S:{N}",
+        "type": "Station"
+      }
+    ],
+    "recordsIn": 0,
+    "recordsRefused": 0,
+    "status": "available",
+    "type": "DataChannel"
+  }
+]
+
+
+
+15. D1 is carried again: a record on P1 - urn:S:3; and D2 in t1: a record on P2 - its Station, docks an integer
+===============================================================================================================
+204
+204
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 58
+
+{
+  "id": "urn:S:3",
+  "name": "C",
+  "type": "Station"
+}
+
+
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+NGSILD-Tenant: t1
+Link: <http://localhost:7080/jsonldContexts/dc>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 58
+
+{
+  "docks": 12,
+  "id": "urn:S:4",
+  "type": "Station"
+}
+
+
+
+16. DELETE D1 - 204; GET D1 - 404; DELETE D1 again - 404; a record on P1 - 404, no one carries it
+=================================================================================================
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+
+HTTP/1.1 404 Not Found
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 197
+
+{
+  "detail": "DataChannel 'urn:ngsi-ld:DataChannel:loopback:P1' not found",
+  "status": 404,
+  "title": "DataChannel not found",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/ResourceNotFound"
+}
+
+
+HTTP/1.1 404 Not Found
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 197
+
+{
+  "detail": "DataChannel 'urn:ngsi-ld:DataChannel:loopback:P1' not found",
+  "status": 404,
+  "title": "DataChannel not found",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/ResourceNotFound"
+}
+
+
+404
+
+
+17. P1 is free: a Channel on it - 201; a DataChannel on it again - 409, the Channel has it
+=========================================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 409 Conflict
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 252
+
+{
+  "detail": "'P1' on bridge 'loopback' is carried by a Channel, a DataChannel or an AssetChannel already - one endpoint, one of them",
+  "status": 409,
+  "title": "Endpoint already carried",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/Conflict"
+}
+
+
+
+18. Restart with NO bridge loaded - D2 in t1, stored, is there, dormant
+=======================================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+NGSILD-Tenant: t1
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 683
+
+[
+  {
+    "bridgeId": "urn:ngsi-ld:ContextBridge:loopback",
+    "channelTarget": "P2",
+    "entitiesWritten": 0,
+    "id": "urn:ngsi-ld:DataChannel:loopback:P2",
+    "idEncoding": "merge",
+    "otherColumns": "property",
+    "payloadsRefused": 0,
+    "recordEntities": [
+      {
+        "attributes": {
+          "https://example.org/docks": {
+            "as": "integer",
+            "column": "Docks"
+          }
+        },
+        "id": "urn:S:{N}",
+        "type": "https://example.org/Station"
+      }
+    ],
+    "recordsIn": 0,
+    "recordsRefused": 0,
+    "status": "dormant",
+    "statusReason": "no bridge plugin named 'loopback' is loaded",
+    "type": "DataChannel"
+  }
+]
+
+
+

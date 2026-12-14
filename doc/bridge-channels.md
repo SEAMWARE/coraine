@@ -146,6 +146,9 @@ file live beside them, made from the file at every start as before; the API does
 - **Tenants** - a Channel is its tenant's (`NGSILD-Tenant`); a `POST` creates the tenant, as an entity's does.
 - **Build** - `COR_FEATURE_CHANNEL_CRUD` ([building](building-details.md#channel_crud)); off, the three routes
   answer 501 and nothing is read from the database at start.
+- **DataChannels** are created, changed and deleted the same way
+  ([below](#creating-changing-and-deleting-datachannels)); every such request, of either, waits for the one
+  before it - two at once could each find one endpoint free, and both take it.
 
 ## Behaviour
 
@@ -288,11 +291,12 @@ endpoint:
   DataChannel's, never both - naming it as both is fatal at start.
 - **`GET /ngsi-ld/ex/v1/dataChannels`** (and `/{id}`, the id
   `urn:ngsi-ld:DataChannel:<bridge>:<endpoint>`): the bridge, the endpoint,
-  `channelInfo`, `idEncoding`, the mapping as the file wrote it
-  (`recordEntities`), `status` and `statusReason` (a bridge reports them with
-  `channelStatusIn`), and `recordsIn` (records that wrote an entity),
-  `recordsRefused` (not an object, no entity id, every entity refused) and
-  `entitiesWritten`.
+  `channelInfo`, `idEncoding`, `otherColumns` when it is `"property"`, the mapping
+  (`recordEntities`, its entity types and attribute names compacted with the
+  request's @context - the file's as the file wrote them), `status` and
+  `statusReason` (a bridge reports them with `channelStatusIn`), and `recordsIn`
+  (records that wrote an entity), `recordsRefused` (not an object, no entity id,
+  every entity refused) and `entitiesWritten`.
 - **`channelDirection`**: `"in"` (the default) or `"both"` - write-back. A
   client's write to an attribute the DataChannel maps (an entity whose id fits
   one of its `id` templates, an attribute of that entity's mapping) is published
@@ -318,6 +322,49 @@ endpoint:
 `COR_FEATURE_DATA_CHANNELS`; without it, a `dataChannels` section is warned
 about and ignored, and `GET /dataChannels` answers 501. The first bridge built
 on it is CKAN's (`ckan.so`, `corCkanBridge`).
+
+### Creating, changing and deleting DataChannels
+
+As a Channel: a DataChannel created over the API is **stored** - in the database of its tenant (the document
+collection `dataChannels`), brought up again at every start, until it is deleted - beside the file's, which the
+API does not change (409).
+
+| Request | Answer |
+|---|---|
+| `POST /ngsi-ld/ex/v1/dataChannels` | 201, `Location: /ngsi-ld/ex/v1/dataChannels/{id}` |
+| `PATCH /ngsi-ld/ex/v1/dataChannels/{dataChannelId}` | 204 - the members of the body replace the DataChannel's |
+| `DELETE /ngsi-ld/ex/v1/dataChannels/{dataChannelId}` | 204 |
+
+```json
+{ "type": "DataChannel",
+  "bridgeId": "urn:ngsi-ld:ContextBridge:ckan",
+  "channelTarget": "44c931aa-4577-4caa-a8f2-ed1e38263e70",
+  "idEncoding": "percent",
+  "recordEntities": [ { "type": "BikeStation", "id": "urn:ngsi-ld:BikeStation:{Number}",
+                        "attributes": { "name": { "column": "Name" } } } ],
+  "channelInfo": [ { "key": "pageSize", "value": "100" } ] }
+```
+
+- **The body** - the members `GET` shows that are not the broker's to report, in the file's vocabulary:
+  `recordEntities` is the file's `entities`. Mandatory: `type` (`"DataChannel"`), `bridgeId`, `channelTarget`,
+  `recordEntities`. Optional: `idEncoding`, `otherColumns` (the bridge's `otherColumns` when not said),
+  `channelDirection`, `channelInfo`, and `id` - which is made of the bridge and the endpoint
+  (`urn:ngsi-ld:DataChannel:<bridge>:<endpoint>`): another one is a 400. A counter, `status` or any other
+  member: 400; a mapping the file would refuse: 400, with the same reason.
+- **Names** - the entity types and attribute names of `recordEntities` are expanded with the request's
+  @context, and stored expanded; `GET` compacts them with its own.
+- **A `PATCH` cannot change `bridgeId` or `channelTarget`** (400): they are in the id - a DataChannel on
+  another endpoint is another DataChannel. It keeps the counters; the bridge is handed the endpoint again,
+  with the new `channelInfo` and direction, and one it refuses leaves the DataChannel as it was, carried.
+- **The checks** - one endpoint one Channel, DataChannel or AssetChannel (409 `Conflict`); a DataChannel of
+  that id already (the endpoint a DataChannel's, the file's included) is 409 `AlreadyExists`. The Bridge must
+  be loaded (`--bridges`), else 400; a bridge that will not carry it is a 400 with its own reason, and
+  nothing is stored.
+- **A `DELETE`** - out of the database, the bridge stops carrying the endpoint (`channelDel`), and the
+  endpoint is free for a Channel or another DataChannel. The entities its records made stay.
+- **At start**, **tenants** and **build** - as a Channel's: loaded after the file's (one on an endpoint the
+  file has is left out, with a warning), `dormant` when its bridge is not loaded, a `POST` creates the tenant,
+  `COR_FEATURE_CHANNEL_CRUD` (with `COR_FEATURE_DATA_CHANNELS`).
 
 ## AssetChannels
 

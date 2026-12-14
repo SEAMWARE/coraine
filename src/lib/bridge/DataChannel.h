@@ -24,6 +24,7 @@
 //
 // Compiled in with COR_FEATURE_DATA_CHANNELS.
 //
+#include <stdbool.h>                                  // bool
 #include <stdint.h>                                   // uint64_t
 
 #include "db/Tenant.h"                                // Tenant
@@ -61,6 +62,10 @@ typedef struct DataChannel
   uint64_t             recordsOut;                    // record fragments published - client writes written back
 #endif
 
+#if COR_FEATURE_CHANNEL_CRUD
+  bool                 stored;                        // made over the API (POST /ngsi-ld/ex/v1/dataChannels), in the database
+  struct DataChannel*  retiredNext;                   // taken out of the list (DELETE, PATCH): kept, never freed while the bridges run
+#endif
   struct DataChannel*  next;
 } DataChannel;
 

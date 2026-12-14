@@ -381,6 +381,124 @@ static int channelsLoad(const char*        alias,
 #if COR_FEATURE_DATA_CHANNELS
 // -----------------------------------------------------------------------------
 //
+// OtherDefault - a bridge's "otherColumns", the default of its DataChannels: kept for the ones made over the
+// API later (dataChannelOtherDefault)
+//
+typedef struct OtherDefault
+{
+  char*                 alias;
+  RecordOther           otherColumns;
+  struct OtherDefault*  next;
+} OtherDefault;
+
+static OtherDefault* otherDefaultList = NULL;         // written at start only
+
+
+
+// -----------------------------------------------------------------------------
+//
+// dataChannelOtherDefault - see channelConfigLoad.h
+//
+RecordOther dataChannelOtherDefault(const char* alias)
+{
+  for (OtherDefault* odP = otherDefaultList; odP != NULL; odP = odP->next)
+  {
+    if (strcmp(odP->alias, alias) == 0)
+      return odP->otherColumns;
+  }
+
+  return RecordOtherNone;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// dataChannelEntryParse - see channelConfigLoad.h
+//
+bool dataChannelEntryParse
+(
+  CorNode*          entryP,
+  RecordOther       otherColumnsDefault,
+  CorAlloc*         kaP,
+  RecordMap**       mapPP,
+  BridgeDirection*  directionP,
+  char**            infoP,
+  char*             why,
+  int               whySize
+)
+{
+  const char* mapWhy = NULL;
+  RecordMap*  mapP   = recordMapParse(entryP, kaP, &mapWhy);
+
+  *mapPP = NULL;
+  *infoP = NULL;
+
+  if (mapP == NULL)
+  {
+    snprintf(why, whySize, "%s", (mapWhy != NULL) ? mapWhy : "?");
+    return false;
+  }
+
+  if (mapP->otherColumns == RecordOtherUnset)
+    mapP->otherColumns = (otherColumnsDefault != RecordOtherUnset) ? otherColumnsDefault : RecordOtherNone;
+
+  //
+  // channelDirection - "in" (the default) or "both": a client's write to what it maps goes to the device
+  // first. Both needs ids that read back: percent, and no two placeholders side by side
+  //
+  BridgeDirection direction  = BridgeDirectionIn;
+  CorNode*        directionNodeP = corTreeLookup(entryP, "channelDirection");
+
+  if (directionNodeP != NULL)
+  {
+    const char* bad = NULL;
+
+    if ((directionNodeP->type != CorString) || ((strcmp(directionNodeP->value.s, "in") != 0) && (strcmp(directionNodeP->value.s, "both") != 0)))
+      bad = "'channelDirection' is \"in\" or \"both\"";
+    else if (strcmp(directionNodeP->value.s, "both") == 0)
+    {
+#if COR_FEATURE_CHANNEL_WRITE_BACK
+      direction = BridgeDirectionBoth;
+
+      if (mapP->idEncoding != RecordIdPercent)
+        bad = "'channelDirection' \"both\" needs \"idEncoding\": \"percent\" - a merged id does not read back";
+
+      for (RecordEntity* eP = mapP->entities; (eP != NULL) && (bad == NULL); eP = eP->next)
+        bad = dataChannelWriteBackTemplateOk(eP->id);
+#else
+      bad = "'channelDirection' \"both\" - write-back is not in this build (COR_FEATURE_CHANNEL_WRITE_BACK)";
+#endif
+    }
+
+    if (bad != NULL)
+    {
+      snprintf(why, whySize, "%s", bad);
+      recordMapFree(mapP);
+      return false;
+    }
+  }
+
+  bool  infoOk;
+  char* info = channelInfoText(corTreeLookup(entryP, "channelInfo"), &infoOk, why, whySize);
+
+  if (infoOk == false)
+  {
+    recordMapFree(mapP);
+    return false;
+  }
+
+  *mapPP      = mapP;
+  *directionP = direction;
+  *infoP      = info;
+
+  return true;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // dataChannelsLoad - a bridge's "dataChannels" section: one DataChannel (DataChannel.h) per endpoint
 //
 //   "dataChannels": { "<endpoint>": { "entities": [ ... ], "idEncoding": "merge", "channelDirection": "in", "channelInfo": [ ... ] } }
@@ -401,67 +519,20 @@ static int dataChannelsLoad(const char* alias, CorNode* sectionP, RecordOther ot
 
   for (CorNode* entryP = sectionP->value.head; entryP != NULL; entryP = entryP->next)
   {
-    const char* endpoint = entryP->name;
-    const char* why      = NULL;
-    RecordMap*  mapP     = recordMapParse(entryP, kaP, &why);
+    const char*     endpoint = entryP->name;
+    char            why[256];
+    RecordMap*      mapP;
+    BridgeDirection direction;
+    char*           info;
 
-    if (mapP == NULL)
+    if (dataChannelEntryParse(entryP, otherColumnsDefault, kaP, &mapP, &direction, &info, why, sizeof(why)) == false)
     {
-      COR_W("bridge '%s': DataChannel '%s' - %s - skipped", alias, endpoint, (why != NULL) ? why : "?");
+      COR_W("bridge '%s': DataChannel '%s' - %s - skipped", alias, endpoint, why);
       continue;
     }
 
-    if (mapP->otherColumns == RecordOtherUnset)
-      mapP->otherColumns = (otherColumnsDefault != RecordOtherUnset) ? otherColumnsDefault : RecordOtherNone;
-
-    //
-    // channelDirection - "in" (the default) or "both": a client's write to what it maps goes to the device
-    // first. Both needs ids that read back: percent, and no two placeholders side by side
-    //
-    BridgeDirection direction  = BridgeDirectionIn;
-    CorNode*        directionP = corTreeLookup(entryP, "channelDirection");
-
-    if (directionP != NULL)
-    {
-      const char* bad = NULL;
-
-      if ((directionP->type != CorString) || ((strcmp(directionP->value.s, "in") != 0) && (strcmp(directionP->value.s, "both") != 0)))
-        bad = "'channelDirection' is \"in\" or \"both\"";
-      else if (strcmp(directionP->value.s, "both") == 0)
-      {
-#if COR_FEATURE_CHANNEL_WRITE_BACK
-        direction = BridgeDirectionBoth;
-
-        if (mapP->idEncoding != RecordIdPercent)
-          bad = "'channelDirection' \"both\" needs \"idEncoding\": \"percent\" - a merged id does not read back";
-
-        for (RecordEntity* eP = mapP->entities; (eP != NULL) && (bad == NULL); eP = eP->next)
-          bad = dataChannelWriteBackTemplateOk(eP->id);
-#else
-        bad = "'channelDirection' \"both\" - write-back is not in this build (COR_FEATURE_CHANNEL_WRITE_BACK)";
-#endif
-      }
-
-      if (bad != NULL)
-      {
-        COR_W("bridge '%s': DataChannel '%s' - %s - skipped", alias, endpoint, bad);
-        recordMapFree(mapP);
-        continue;
-      }
-    }
-
-    bool  infoOk;
-    char  infoWhy[160];
-    char* info = channelInfoText(corTreeLookup(entryP, "channelInfo"), &infoOk, infoWhy, sizeof(infoWhy));
-
-    if (infoOk == false)
-    {
-      COR_W("bridge '%s': endpoint '%s' - %s - skipped", alias, endpoint, infoWhy);
-      recordMapFree(mapP);
-      continue;
-    }
-
-    int r = dataChannelCreate(alias, endpoint, tenantP, mapP, info);
+    DataChannel* dcP = NULL;
+    int          r   = dataChannelCreate(alias, endpoint, tenantP, mapP, info, &dcP);
 
     if (r == CHANNEL_DUP_ENDPOINT)
       COR_X(1, "bridge '%s': endpoint '%s' appears twice in the configuration - the DataChannel could never be reached, a Channel or DataChannel already claims it",
@@ -474,7 +545,7 @@ static int dataChannelsLoad(const char* alias, CorNode* sectionP, RecordOther ot
       COR_X(1, "bridge '%s': DataChannel '%s' could not be added (%d)", alias, endpoint, r);
 
 #if COR_FEATURE_CHANNEL_WRITE_BACK
-    dataChannelDirectionSet(dataChannelLookup(alias, endpoint), direction);
+    dataChannelDirectionSet(dcP, direction);
 #else
     (void) direction;
 #endif
@@ -838,18 +909,33 @@ int channelConfigLoad(const char* path, bool explicitly, Tenant* tenantP)
     //
     CorNode* dataChannelsP = corTreeLookup(ngsildP, "dataChannels");
 #if COR_FEATURE_DATA_CHANNELS
+    //
+    // The bridge's "otherColumns" - the default for its DataChannels: an IoT Agent's file says "property"
+    // once, as iotagent-json keeps every key a device sends. Kept for the DataChannels made over the API
+    //
+    CorNode*    otherColumnsP = corTreeLookup(ngsildP, "otherColumns");
+    const char* otherWhy      = NULL;
+    RecordOther otherColumns  = recordOtherParse(otherColumnsP, &otherWhy);
+
+    if (otherWhy != NULL)
+      COR_W("bridge '%s': %s - ignored", alias, otherWhy);
+
+    if (otherColumns != RecordOtherUnset)
+    {
+      OtherDefault* odP = (OtherDefault*) calloc(1, sizeof(OtherDefault));
+
+      if ((odP != NULL) && ((odP->alias = strdup(alias)) != NULL))
+      {
+        odP->otherColumns = otherColumns;
+        odP->next         = otherDefaultList;
+        otherDefaultList  = odP;
+      }
+      else if (odP != NULL)
+        free(odP);
+    }
+
     if (dataChannelsP != NULL)
     {
-      //
-      // The bridge's "otherColumns" - the default for its DataChannels: an IoT Agent's file says "property"
-      // once, as iotagent-json keeps every key a device sends
-      //
-      const char* why          = NULL;
-      RecordOther otherColumns = recordOtherParse(corTreeLookup(ngsildP, "otherColumns"), &why);
-
-      if (why != NULL)
-        COR_W("bridge '%s': %s - ignored", alias, why);
-
       int dataChannels = dataChannelsLoad(alias, dataChannelsP, otherColumns, tenantP, &kalloc);
 
       if (dataChannels > 0)

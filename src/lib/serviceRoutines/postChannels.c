@@ -9,6 +9,7 @@
 // POST /ngsi-ld/ex/v1/channels - create a Channel: stored, and carried by its bridge from now on
 //
 #include <stddef.h>                                   // NULL
+#include <pthread.h>                                  // pthread_mutex_lock, pthread_mutex_unlock
 #include <stdio.h>                                    // snprintf
 #include <string.h>                                   // strlen
 
@@ -26,20 +27,20 @@
 #include "bridge/channelCache.h"                      // channelCreate, channelLookup, channelRetire, channelHandOver, bridgeLookup
 #include "bridge/channelPrePopulate.h"                // channelPrePopulate
 #include "bridge/bridgeRender.h"                      // channelOfTenant, channelIdOf
-#include "serviceRoutines/channelCrudCommon.h"        // channelClashSay, channelRefusedSay, channelUncarry
+#include "serviceRoutines/channelCrudCommon.h"        // channelClashSay, channelRefusedSay, channelUncarry, channelCrudMutex
 #include "serviceRoutines/postChannels.h"             // Own interface
 
 
 
 // -----------------------------------------------------------------------------
 //
-// postChannels -
+// postChannelsLocked -
 //
 // In this order, each step undone when a later one fails: the cache (the clash checks - one endpoint one
 // Channel, one attribute one writer), the bridge (it may refuse the endpoint: 400, with its reason), the
 // database. The Channel's entity and attribute are created if they are not there (channelPrePopulate).
 //
-bool postChannels(void)
+static bool postChannelsLocked(void)
 {
   Tenant*     tenantP = (Tenant*) corNgsild.tenantP;
   ChannelSpec spec;
@@ -110,7 +111,7 @@ bool postChannels(void)
 
   if (r != DB_OK)
   {
-    channelUncarry(channelP);
+    channelUncarry(channelP->bridgeName, channelP->endpoint);
     channelRetire(channelP);
 
     if (r == DB_ALREADY_EXISTS)
@@ -131,4 +132,19 @@ bool postChannels(void)
 
   corRest.out.httpStatusCode = 201;
   return true;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// postChannels - under channelCrudMutex
+//
+bool postChannels(void)
+{
+  pthread_mutex_lock(&channelCrudMutex);
+  bool r = postChannelsLocked();
+  pthread_mutex_unlock(&channelCrudMutex);
+
+  return r;
 }

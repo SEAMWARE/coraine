@@ -11,6 +11,7 @@
 
 #include "corAlloc/CorAlloc.h"                        // CorAlloc
 #include "corTree/CorNode.h"                          // CorNode
+#include "corJsonld/CorLdContext.h"                   // CorLdContext
 
 #include "bridge/RecordMap.h"                         // RecordMap
 
@@ -65,5 +66,17 @@ extern void recordMapFree(RecordMap* mapP);
 // value in the record (absent, null, an empty string, an object or an array).
 //
 extern char* recordTemplateExpand(const char* templ, CorNode* recordP, RecordIdEncoding idEncoding, CorAlloc* kaP);
+
+// -----------------------------------------------------------------------------
+//
+// recordMapNames - the names a mapping's "entities" holds - each entity's type, each attribute's name - expanded
+// (expand true) or compacted with contextP, in place; the new names in kaP
+//
+// A DataChannel made over the API is stored with them expanded, with the request's @context, and shown with
+// them compacted with the reader's. A short name compacts to itself: the configuration file's show as written.
+//
+extern void recordMapNames(CorNode* entitiesP, CorLdContext* contextP, bool expand, CorAlloc* kaP);
+
+
 
 #endif  // BRIDGE_RECORDMAP_FUNCTIONS_H_

@@ -28,6 +28,8 @@ static const CorLdCoreTerm bridgeCoreTermV[] =
   { "ContextBridge",     NULL     },   // ⚠ provisional - "Bridge" is schema.org's
   { "Channel",           NULL     },
   { "Goal",              NULL     },
+  { "DataChannel",       NULL     },
+  { "AssetChannel",      NULL     },
   { "bridgeId",          "@id"    },
   { "bridgeOptions",     "@json"  },   // its keys are the transport's vocabulary - verbatim, as core "json" is
   { "plugin",            NULL     },
@@ -39,6 +41,9 @@ static const CorLdCoreTerm bridgeCoreTermV[] =
   { "codec",             NULL     },
   { "entityAttribute",   "@vocab" },   // the value is an Attribute name - expanded as core "attributes" is
   { "statusReason",      NULL     },
+  { "recordEntities",    "@json"  },   // a DataChannel's mapping - its own vocabulary, the names in it expanded by the broker (POST/PATCH)
+  { "idEncoding",        NULL     },
+  { "otherColumns",      NULL     },
   { "goals",             NULL     },
   { "goalId",            NULL     },
   { "goalRequest",       "@json"  },   // the transport's own JSON - verbatim

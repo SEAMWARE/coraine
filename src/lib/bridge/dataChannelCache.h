@@ -7,10 +7,11 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// The DataChannels (DataChannel.h) - every one from the configuration file, added before the bridges
-// start and kept until the broker stops: the list does not change while a bridge thread can read it, so a
-// lookup takes no lock. What changes - the status, its reason, the counters - is read and written
-// atomically.
+// The DataChannels (DataChannel.h) - the configuration file's, added before the bridges start, and the
+// stored ones (made over the API, COR_FEATURE_CHANNEL_CRUD). A lookup takes no lock: a DataChannel is added
+// at the end, taken out (DELETE) or replaced (PATCH) with one store, and one taken out is never freed while
+// the bridges run - a bridge thread may be inside a record of it. What changes - the status, its reason,
+// the counters - is read and written atomically.
 //
 #include "db/Tenant.h"                                // Tenant
 #include "bridge/Channel.h"                           // ChannelStatus
@@ -21,14 +22,15 @@
 
 // -----------------------------------------------------------------------------
 //
-// dataChannelCreate - add a DataChannel; it takes mapP and info over, on CHANNEL_OK only
+// dataChannelCreate - add a DataChannel; it takes mapP and info over, on CHANNEL_OK only (*dcPP: the new
+// DataChannel, when dcPP is not NULL)
 //
 // CHANNEL_DUP_ENDPOINT: (bridgeName, endpoint) is a Channel's or another DataChannel's.
 // CHANNEL_BAD_INPUT:    a name missing, or one with the Channel key separator in it.
 // CHANNEL_ERR:          out of memory - or no Bridge of that name is loaded: the DataChannel is then added,
 //                       dormant, as a Channel is.
 //
-extern int dataChannelCreate(const char* bridgeName, const char* endpoint, Tenant* tenantP, RecordMap* mapP, char* info);
+extern int dataChannelCreate(const char* bridgeName, const char* endpoint, Tenant* tenantP, RecordMap* mapP, char* info, DataChannel** dcPP);
 
 
 
@@ -56,10 +58,40 @@ extern DataChannel* dataChannelFirst(void);
 
 
 
+#if COR_FEATURE_CHANNEL_CRUD
+// -----------------------------------------------------------------------------
+//
+// dataChannelRetire - a DataChannel out of the list (DELETE): kept, freed when the broker stops
+//
+extern void dataChannelRetire(DataChannel* dcP);
+
+
+
+// -----------------------------------------------------------------------------
+//
+// dataChannelReplace - a new DataChannel in oldP's place (PATCH), in one step: the same bridge, endpoint and
+// tenant, mapP, info and direction new (taken over on CHANNEL_OK only), the counters carried over, the status
+// a new DataChannel's. oldP is retired.
+//
+// CHANNEL_ERR: out of memory, or oldP is no longer in the list.
+//
+extern int dataChannelReplace(DataChannel* oldP, RecordMap* mapP, char* info, BridgeDirection direction, DataChannel** newPP);
+
+
+
+// -----------------------------------------------------------------------------
+//
+// dataChannelRestore - undo a dataChannelReplace: oldP back in newP's place, newP retired
+//
+extern void dataChannelRestore(DataChannel* oldP, DataChannel* newP);
+#endif
+
+
+
 #if COR_FEATURE_CHANNEL_WRITE_BACK
 // -----------------------------------------------------------------------------
 //
-// dataChannelDirectionSet - at start, before any request: Both counts in dataChannelOutCount
+// dataChannelDirectionSet - a new DataChannel's direction: Both counts in dataChannelOutCount
 //
 extern void dataChannelDirectionSet(DataChannel* dcP, BridgeDirection direction);
 

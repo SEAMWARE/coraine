@@ -10,7 +10,16 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 
+#include <stdbool.h>                                  // bool
+
+#include "corAlloc/CorAlloc.h"                        // CorAlloc
+#include "corTree/CorNode.h"                          // CorNode
+#include "corBridge/BridgeDriver.h"                   // BridgeDirection
+
 #include "db/Tenant.h"                                // Tenant
+#if COR_FEATURE_DATA_CHANNELS
+#include "bridge/RecordMap.h"                         // RecordMap, RecordOther
+#endif
 
 
 
@@ -81,5 +90,39 @@ extern char* channelInfoText(CorNode* infoP, bool* okP, char* why, int whySize);
 // *uriP and *acceptP (NULL: application/json) pointing into notificationP; false with the reason in why
 //
 extern bool notificationParse(CorNode* notificationP, const char** uriP, const char** acceptP, char* why, int whySize);
+
+#if COR_FEATURE_DATA_CHANNELS
+// -----------------------------------------------------------------------------
+//
+// dataChannelEntryParse - a DataChannel's entry, { "entities", "idEncoding", "otherColumns", "channelDirection",
+// "channelInfo" }: its mapping (*mapPP, recordMapFree), its direction and its channelInfo as the text a plugin
+// is given (*infoP, malloc'd, NULL for none)
+//
+// The configuration file's entries and the API's (POST/PATCH /ngsi-ld/ex/v1/dataChannels) are read here, the
+// same way. An entry without "otherColumns" takes otherColumnsDefault.
+//
+// false with the reason in why; nothing to free then
+//
+extern bool dataChannelEntryParse
+(
+  CorNode*          entryP,
+  RecordOther       otherColumnsDefault,
+  CorAlloc*         kaP,
+  RecordMap**       mapPP,
+  BridgeDirection*  directionP,
+  char**            infoP,
+  char*             why,
+  int               whySize
+);
+
+
+
+// -----------------------------------------------------------------------------
+//
+// dataChannelOtherDefault - the bridge's "otherColumns" (ngsild of the configuration file), the default of its
+// DataChannels; RecordOtherNone when it says none
+//
+extern RecordOther dataChannelOtherDefault(const char* alias);
+#endif
 
 #endif  // BRIDGE_CHANNELCONFIGLOAD_H_

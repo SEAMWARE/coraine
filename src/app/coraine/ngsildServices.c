@@ -54,6 +54,11 @@
 #include "serviceRoutines/postChannels.h"        // postChannels
 #include "serviceRoutines/patchChannel.h"        // patchChannel
 #include "serviceRoutines/deleteChannel.h"       // deleteChannel
+#if COR_FEATURE_DATA_CHANNELS
+#include "serviceRoutines/postDataChannels.h"    // postDataChannels
+#include "serviceRoutines/patchDataChannel.h"    // patchDataChannel
+#include "serviceRoutines/deleteDataChannel.h"   // deleteDataChannel
+#endif
 #endif
 #include "serviceRoutines/getChannelGoals.h"     // getChannelGoals
 #include "serviceRoutines/getChannelGoal.h"      // getChannelGoal
@@ -205,6 +210,12 @@
 #  define CHCR(handler)   corNotInThisBuild
 #endif
 
+#if COR_FEATURE_CHANNEL_CRUD && COR_FEATURE_DATA_CHANNELS
+#  define DCCR(handler)   handler
+#else
+#  define DCCR(handler)   corNotInThisBuild
+#endif
+
 #if COR_FEATURE_ASSET_CHANNELS
 #  define ACHN(handler)   handler
 #else
@@ -292,6 +303,9 @@ CorRestServiceSimplified ngsildCoreServices[] =
   { CorVerbDelete, "/ngsi-ld/ex/v1/channels/*",       CHCR(deleteChannel), 0, LdOpNone },     // after its goals, as GET
   { CorVerbGet,    "/ngsi-ld/ex/v1/dataChannels",     DCHN(getDataChannels), 0, LdOpNone },
   { CorVerbGet,    "/ngsi-ld/ex/v1/dataChannels/*",   DCHN(getDataChannel),  0, LdOpNone },
+  { CorVerbPost,   "/ngsi-ld/ex/v1/dataChannels",     DCCR(postDataChannels),  0, LdOpNone },
+  { CorVerbPatch,  "/ngsi-ld/ex/v1/dataChannels/*",   DCCR(patchDataChannel),  0, LdOpNone },
+  { CorVerbDelete, "/ngsi-ld/ex/v1/dataChannels/*",   DCCR(deleteDataChannel), 0, LdOpNone },
   { CorVerbGet,    "/ngsi-ld/ex/v1/assetChannels",    ACHN(getAssetChannels), 0, LdOpNone },
   { CorVerbGet,    "/ngsi-ld/ex/v1/assetChannels/*",  ACHN(getAssetChannel),  0, LdOpNone },
 

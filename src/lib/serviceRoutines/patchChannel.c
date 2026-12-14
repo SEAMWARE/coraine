@@ -14,6 +14,7 @@
 // is back, carried again, and the answer is 400 with the bridge's reason.
 //
 #include <stddef.h>                                   // NULL
+#include <pthread.h>                                  // pthread_mutex_lock, pthread_mutex_unlock
 
 #include "corTree/corTreeLookup.h"                    // corTreeLookup
 #include "corRest/CorRestState.h"                     // corRest
@@ -27,7 +28,7 @@
 #include "bridge/channelApi.h"                        // ChannelSpec, channelSpecFrom, channelDocOf, channelSpecApply
 #include "bridge/channelCache.h"                      // channelReplace, channelRestore, channelHandOver, bridgeLookup
 #include "bridge/channelPrePopulate.h"                // channelPrePopulate
-#include "serviceRoutines/channelCrudCommon.h"        // channelStoredOf, channelClashSay, channelRefusedSay, channelUncarry
+#include "serviceRoutines/channelCrudCommon.h"        // channelStoredOf, channelClashSay, channelRefusedSay, channelUncarry, channelCrudMutex
 #include "serviceRoutines/patchChannel.h"             // Own interface
 
 
@@ -59,9 +60,9 @@ static int carry(Channel* channelP, const char** reasonPP)
 
 // -----------------------------------------------------------------------------
 //
-// patchChannel -
+// patchChannelLocked -
 //
-bool patchChannel(void)
+static bool patchChannelLocked(void)
 {
   Tenant*     tenantP   = (Tenant*) corNgsild.tenantP;
   const char* channelId = corRest.in.wildcard[0];
@@ -130,7 +131,7 @@ bool patchChannel(void)
 
   const char* reason = NULL;
 
-  channelUncarry(oldP);
+  channelUncarry(oldP->bridgeName, oldP->endpoint);
   r = carry(newP, &reason);
 
   if (r != BRIDGE_OK)
@@ -147,7 +148,7 @@ bool patchChannel(void)
   {
     const char* oldReason = NULL;
 
-    channelUncarry(newP);
+    channelUncarry(newP->bridgeName, newP->endpoint);
     channelRestore(oldP, newP);
     carry(oldP, &oldReason);
     ldError(500, LD_ERROR_INTERNAL_ERROR, "Internal Error", "database error storing Channel '%s'", channelId);
@@ -158,4 +159,19 @@ bool patchChannel(void)
 
   corRest.out.httpStatusCode = 204;
   return true;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// patchChannel - under channelCrudMutex
+//
+bool patchChannel(void)
+{
+  pthread_mutex_lock(&channelCrudMutex);
+  bool r = patchChannelLocked();
+  pthread_mutex_unlock(&channelCrudMutex);
+
+  return r;
 }
