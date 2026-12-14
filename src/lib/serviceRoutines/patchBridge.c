@@ -87,7 +87,7 @@ static bool patchBridgeLocked(void)
   {
     free(oldOptions);                                 // a refused rebuild leaves the instance as it was, its channels too (ABI 17)
     ldError((r == BRIDGE_UNSUPPORTED) ? 422 : 400, (r == BRIDGE_UNSUPPORTED) ? LD_ERROR_OP_NOT_SUPPORTED : LD_ERROR_BAD_REQUEST_DATA,
-            "Bridge refused", "%s", errBuf);
+            "Bridge refused", "bridge plugin '%s' would not take the new bridgeOptions of '%s': %s", biP->plugin, biP->alias, errBuf);
     return true;
   }
 

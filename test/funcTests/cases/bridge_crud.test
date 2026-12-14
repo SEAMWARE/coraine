@@ -543,10 +543,10 @@ Content-Length: 193
 HTTP/1.1 400 Bad Request
 Date: REGEX(.*)
 Content-Type: application/json
-Content-Length: 163
+Content-Length: 236
 
 {
-  "detail": "loopback: opc.tcp://b:4840 is down",
+  "detail": "bridge plugin 'loopback' would not take the new bridgeOptions of 'plc2': loopback: opc.tcp://b:4840 is down",
   "status": 400,
   "title": "Bridge refused",
   "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
