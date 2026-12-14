@@ -108,6 +108,7 @@ typedef struct Channel
   uint64_t           payloadsRefused;                 // client writes the bridge's payloadCheck refused (ABI 13)
 #endif
   int                requestsWaiting;                 // requests waiting for their reply right now
+  bool               populated;                       // channelPrePopulate has seen its entity and attribute there (__atomic)
 
   struct Channel*    next;
   struct Channel*    retiredNext;                     // on the retired list (channelRetire): unlinked at run time, never freed while the bridges run
