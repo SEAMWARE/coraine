@@ -24,7 +24,8 @@
 #include "db/Tenant.h"                                // Tenant
 #include "bridge/Channel.h"                           // Channel
 #include "bridge/channelApi.h"                        // ChannelSpec, channelSpecFrom, channelDocOf, channelSpecApply
-#include "bridge/channelCache.h"                      // channelCreate, channelLookup, channelRetire, channelHandOver, bridgeLookup
+#include "bridge/channelCache.h"                      // channelCreate, channelLookup, channelRetire
+#include "bridge/bridgeInstance.h"                    // bridgeLookup, channelHandOver
 #include "bridge/channelPrePopulate.h"                // channelPrePopulate
 #include "bridge/bridgeRender.h"                      // channelOfTenant, channelIdOf
 #include "serviceRoutines/channelCrudCommon.h"        // channelClashSay, channelRefusedSay, channelUncarry, channelCrudMutex
@@ -96,7 +97,7 @@ static bool postChannelsLocked(void)
 
   char* reasonBefore = channelP->statusReason;        // a reason the plugin gives inside the call (channelStatusIn) replaces it
 
-  r = channelHandOver(driverP, spec.endpoint, BridgeChannelTypeChannel, spec.kind, spec.direction, channelP->info, "");
+  r = channelHandOver(spec.bridgeName, spec.endpoint, BridgeChannelTypeChannel, spec.kind, spec.direction, channelP->info, "");
 
   if (r != BRIDGE_OK)
   {

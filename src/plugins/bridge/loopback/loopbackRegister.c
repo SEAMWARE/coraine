@@ -23,7 +23,7 @@
 #include <stdio.h>                                    // snprintf, fopen, fread
 #include <ctype.h>                                    // isspace
 #include <stdlib.h>                                   // malloc, free
-#include <string.h>                                   // strcmp, strdup, memset
+#include <string.h>                                   // strcmp, strdup, memset, strstr, strchr, strlen
 #include <unistd.h>                                   // usleep
 #include <stdint.h>                                   // uint64_t, int64_t
 #include <time.h>                                     // clock_gettime
@@ -1498,6 +1498,266 @@ static void loopbackRefuseTypesLoad(void)
 }
 
 
+#if BRIDGE_ABI_VERSION >= 17
+// -----------------------------------------------------------------------------
+//
+// LoopbackInstance - a Bridge made over the API (bridgeAdd, ABI 17): for the broker's tests, no transport of its
+// own - its options kept, its channels a list of endpoints; a sample for it comes in on the file Bridge's port
+// (POST /sample?bridge=<alias>&endpoint=<e>) and goes to the broker under the instance's alias
+//
+//   bridgeOptions { "refuse": "<why>" }   bridgeAdd / bridgeUpdate refuse, with <why>
+//
+#define LOOPBACK_INSTANCE_CHANNELS  32
+
+typedef struct LoopbackInstance
+{
+  char*                     alias;
+  char*                     options;
+  char*                     endpointV[LOOPBACK_INSTANCE_CHANNELS];
+  struct LoopbackInstance*  next;
+} LoopbackInstance;
+
+static LoopbackInstance*  instances     = NULL;
+static pthread_mutex_t    instanceMutex = PTHREAD_MUTEX_INITIALIZER;
+
+
+
+// -----------------------------------------------------------------------------
+//
+// loopbackRefusal - the "refuse" of a bridgeOptions text, into errBuf; false: none
+//
+static bool loopbackRefusal(const char* configJson, char* errBuf, int errBufLen)
+{
+  const char* refuseP = strstr(configJson, "\"refuse\"");
+
+  if (refuseP == NULL)
+    return false;
+
+  const char* startP = strchr(refuseP + 8, '"');
+  const char* endP   = (startP != NULL) ? strchr(startP + 1, '"') : NULL;
+
+  if (endP == NULL)
+    snprintf(errBuf, errBufLen, "loopback: told to refuse");
+  else
+    snprintf(errBuf, errBufLen, "loopback: %.*s", (int) (endP - startP - 1), startP + 1);
+
+  return true;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// loopbackEndpointsFree - an instance carries none
+//
+static void loopbackEndpointsFree(LoopbackInstance* liP)
+{
+  for (int ix = 0; ix < LOOPBACK_INSTANCE_CHANNELS; ix++)
+  {
+    if (liP->endpointV[ix] != NULL) free(liP->endpointV[ix]);
+    liP->endpointV[ix] = NULL;
+  }
+}
+
+
+
+static int loopbackBridgeAdd(const char* alias, const char* configJson, void** instancePP, char* errBuf, int errBufLen)
+{
+  if (loopbackRefusal(configJson, errBuf, errBufLen) == true)
+    return BRIDGE_BAD_INPUT;
+
+  LoopbackInstance* liP = (LoopbackInstance*) calloc(1, sizeof(LoopbackInstance));
+
+  if (liP == NULL)
+    return BRIDGE_ERR;
+
+  liP->alias   = strdup(alias);
+  liP->options = strdup(configJson);
+
+  pthread_mutex_lock(&instanceMutex);
+  liP->next = instances;
+  instances = liP;
+  pthread_mutex_unlock(&instanceMutex);
+
+  *instancePP = liP;
+  return BRIDGE_OK;
+}
+
+
+
+static int loopbackBridgeUpdate(void* instanceP, const char* configJson, char* errBuf, int errBufLen)
+{
+  LoopbackInstance* liP = (LoopbackInstance*) instanceP;
+
+  if (loopbackRefusal(configJson, errBuf, errBufLen) == true)
+    return BRIDGE_BAD_INPUT;                          // as it was, its channels too
+
+  char* options = strdup(configJson);
+
+  if (options == NULL)
+    return BRIDGE_ERR;
+
+  pthread_mutex_lock(&instanceMutex);
+  free(liP->options);
+  liP->options = options;
+  loopbackEndpointsFree(liP);                         // rebuilt: it carries none
+  pthread_mutex_unlock(&instanceMutex);
+
+  return BRIDGE_OK;
+}
+
+
+
+static void loopbackBridgeDel(void* instanceP)
+{
+  LoopbackInstance* liP = (LoopbackInstance*) instanceP;
+
+  pthread_mutex_lock(&instanceMutex);
+  for (LoopbackInstance** prevPP = &instances; *prevPP != NULL; prevPP = &(*prevPP)->next)
+  {
+    if (*prevPP == liP)
+    {
+      *prevPP = liP->next;
+      break;
+    }
+  }
+  pthread_mutex_unlock(&instanceMutex);
+
+  loopbackEndpointsFree(liP);
+  free(liP->alias);
+  free(liP->options);
+  free(liP);
+}
+
+
+
+static int loopbackInstChannelAdd(void* instanceP, const char* endpoint, BridgeChannelType type, BridgeChannelKind kind, BridgeDirection direction, const char* info)
+{
+  LoopbackInstance* liP = (LoopbackInstance*) instanceP;
+  int               rc  = BRIDGE_ERR;
+
+  (void) type; (void) kind; (void) direction; (void) info;
+
+  if ((endpoint == NULL) || (*endpoint == 0))
+    return BRIDGE_BAD_INPUT;
+
+  pthread_mutex_lock(&instanceMutex);
+  for (int ix = 0; ix < LOOPBACK_INSTANCE_CHANNELS; ix++)
+  {
+    if ((liP->endpointV[ix] != NULL) && (strcmp(liP->endpointV[ix], endpoint) == 0))
+      rc = BRIDGE_OK;                                 // already carried - adding twice is not an error
+  }
+
+  for (int ix = 0; (ix < LOOPBACK_INSTANCE_CHANNELS) && (rc != BRIDGE_OK); ix++)
+  {
+    if (liP->endpointV[ix] == NULL)
+    {
+      liP->endpointV[ix] = strdup(endpoint);
+      rc = BRIDGE_OK;
+    }
+  }
+  pthread_mutex_unlock(&instanceMutex);
+
+  return rc;
+}
+
+
+
+static int loopbackInstChannelDel(void* instanceP, const char* endpoint)
+{
+  LoopbackInstance* liP = (LoopbackInstance*) instanceP;
+  int               rc  = BRIDGE_NOT_FOUND;
+
+  pthread_mutex_lock(&instanceMutex);
+  for (int ix = 0; ix < LOOPBACK_INSTANCE_CHANNELS; ix++)
+  {
+    if ((liP->endpointV[ix] != NULL) && (strcmp(liP->endpointV[ix], endpoint) == 0))
+    {
+      free(liP->endpointV[ix]);
+      liP->endpointV[ix] = NULL;
+      rc = BRIDGE_OK;
+      break;
+    }
+  }
+  pthread_mutex_unlock(&instanceMutex);
+
+  return rc;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// loopbackInstanceCarries - the instance of this alias carries the endpoint
+//
+static bool loopbackInstanceCarries(const char* alias, const char* endpoint)
+{
+  bool carries = false;
+
+  pthread_mutex_lock(&instanceMutex);
+  for (LoopbackInstance* liP = instances; (liP != NULL) && (carries == false); liP = liP->next)
+  {
+    if (strcmp(liP->alias, alias) != 0)
+      continue;
+
+    for (int ix = 0; ix < LOOPBACK_INSTANCE_CHANNELS; ix++)
+    {
+      if ((liP->endpointV[ix] != NULL) && (strcmp(liP->endpointV[ix], endpoint) == 0))
+        carries = true;
+    }
+  }
+  pthread_mutex_unlock(&instanceMutex);
+
+  return carries;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// loopbackInstanceShow - GET /instance?alias=<a>: { "options": <its bridgeOptions>, "endpoints": [ ... ] } (malloc)
+//
+static char* loopbackInstanceShow(const char* alias)
+{
+  char* out = NULL;
+
+  pthread_mutex_lock(&instanceMutex);
+  for (LoopbackInstance* liP = instances; liP != NULL; liP = liP->next)
+  {
+    if (strcmp(liP->alias, alias) != 0)
+      continue;
+
+    int size = strlen(liP->options) + 64;
+
+    for (int ix = 0; ix < LOOPBACK_INSTANCE_CHANNELS; ix++)
+      size += (liP->endpointV[ix] != NULL) ? strlen(liP->endpointV[ix]) + 4 : 0;
+
+    if ((out = (char*) malloc(size)) == NULL)
+      break;
+
+    int len = snprintf(out, size, "{\"options\":%s,\"endpoints\":[", liP->options);
+    bool first = true;
+
+    for (int ix = 0; ix < LOOPBACK_INSTANCE_CHANNELS; ix++)
+    {
+      if (liP->endpointV[ix] == NULL)
+        continue;
+
+      len  += snprintf(&out[len], size - len, "%s\"%s\"", (first == true) ? "" : ",", liP->endpointV[ix]);
+      first = false;
+    }
+
+    snprintf(&out[len], size - len, "]}");
+    break;
+  }
+  pthread_mutex_unlock(&instanceMutex);
+
+  return out;
+}
+#endif
+
+
+
 #if BRIDGE_ABI_VERSION >= 16
 // -----------------------------------------------------------------------------
 //
@@ -1524,10 +1784,13 @@ static int loopbackHttpText(char* out, int size, const char* in)
 //
 // loopbackHttpHandle - the handler of a port the broker serves for the loopback (httpListen, ABI 16):
 //
-//   POST /sample?endpoint=<e>   the body is a sample on <e> (sampleIn) - 204, 404 when no channel has it
+//   POST /sample?endpoint=<e>   the body is a sample on <e> (sampleIn) - 204, 404 when no channel has it;
+//                               &bridge=<alias>: of the Bridge made over the API of that alias (ABI 17)
+//   GET /instance?alias=<a>     such a Bridge: its bridgeOptions and the endpoints it carries (ABI 17)
 //   /bad                        a status no HTTP knows (42): the broker answers 500
 //   anything else               200, the request echoed: method, path, the parameter q, the header
-//                               X-Loopback, the body's length, whether it was too big
+//                               X-Loopback, the body's length, whether it was too big; whose port it is
+//                               (bridge, port - ABI 17)
 //
 static int loopbackHttpHandle(const BridgeHttpRequest* reqP, char** bodyP, const char** contentTypeP)
 {
@@ -1538,8 +1801,33 @@ static int loopbackHttpHandle(const BridgeHttpRequest* reqP, char** bodyP, const
     if (endpoint == NULL)
       return 400;
 
+#if BRIDGE_ABI_VERSION >= 17
+    const char* bridge = reqP->param(reqP, "bridge");  // a Bridge made over the API (bridgeAdd): its sample, by its alias
+
+    if (bridge != NULL)
+    {
+      if (loopbackInstanceCarries(bridge, endpoint) == false)
+        return 404;
+
+      return (brokerP->sampleIn(bridge, endpoint, reqP->body, 0) == BRIDGE_OK) ? 204 : 404;
+    }
+#endif
+
     return (brokerP->sampleIn("loopback", endpoint, reqP->body, 0) == BRIDGE_OK) ? 204 : 404;
   }
+
+#if BRIDGE_ABI_VERSION >= 17
+  if ((strcmp(reqP->method, "GET") == 0) && (strcmp(reqP->path, "/instance") == 0))
+  {
+    const char* alias = reqP->param(reqP, "alias");
+
+    if ((alias == NULL) || ((*bodyP = loopbackInstanceShow(alias)) == NULL))
+      return 404;
+
+    *contentTypeP = "application/json";
+    return 200;
+  }
+#endif
 
   if (strcmp(reqP->path, "/bad") == 0)
     return 42;
@@ -1554,8 +1842,22 @@ static int loopbackHttpHandle(const BridgeHttpRequest* reqP, char** bodyP, const
   if ((*bodyP = malloc(1024)) == NULL)
     return 500;
 
-  snprintf(*bodyP, 1024, "{\"method\":\"%s\",\"path\":\"%s\",\"q\":\"%s\",\"x-loopback\":\"%s\",\"bodyLen\":%d,\"bodyTooBig\":%s}",
-           method, path, q, header, reqP->bodyLen, (reqP->bodyTooBig != 0) ? "true" : "false");
+  int len = snprintf(*bodyP, 1024, "{\"method\":\"%s\",\"path\":\"%s\",\"q\":\"%s\",\"x-loopback\":\"%s\",\"bodyLen\":%d,\"bodyTooBig\":%s",
+                     method, path, q, header, reqP->bodyLen, (reqP->bodyTooBig != 0) ? "true" : "false");
+
+  if (len > 1000)                                     // truncated: room for the end at least
+    len = 1000;
+
+#if BRIDGE_ABI_VERSION >= 17
+  if (brokerP->abiVersion >= 17)                      // whose port (ABI 17)
+  {
+    len += snprintf(&(*bodyP)[len], 1024 - len, ",\"bridge\":\"%s\",\"port\":%u", (reqP->bridgeName != NULL) ? reqP->bridgeName : "", reqP->port);
+    if (len > 1020)
+      len = 1020;
+  }
+#endif
+
+  snprintf(&(*bodyP)[len], 1024 - len, "}");
   *contentTypeP = "application/json";
   return 200;
 }
@@ -2169,6 +2471,17 @@ void bridgeRegister(BridgeDriver* driverP)
 #if BRIDGE_ABI_VERSION >= 15
   if (hostAbi >= 15)
     driverP->channelTypedAdd = loopbackChannelTypedAdd;
+#endif
+
+#if BRIDGE_ABI_VERSION >= 17
+  if (hostAbi >= 17)
+  {
+    driverP->bridgeAdd      = loopbackBridgeAdd;
+    driverP->bridgeUpdate   = loopbackBridgeUpdate;
+    driverP->bridgeDel      = loopbackBridgeDel;
+    driverP->instChannelAdd = loopbackInstChannelAdd;
+    driverP->instChannelDel = loopbackInstChannelDel;
+  }
 #endif
 
   //

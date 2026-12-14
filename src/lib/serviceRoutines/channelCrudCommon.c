@@ -7,6 +7,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 #include <stddef.h>                                   // NULL
+#include <string.h>                                   // strncmp
 #include <pthread.h>                                  // pthread_mutex_t, PTHREAD_MUTEX_INITIALIZER
 
 #include "corBridge/BridgeBroker.h"                   // BRIDGE_*
@@ -15,7 +16,8 @@
 
 #include "bridge/Channel.h"                           // Channel
 #include "bridge/channelApi.h"                        // ChannelSpec
-#include "bridge/channelCache.h"                      // CHANNEL_*, bridgeLookup, channelHandOver
+#include "bridge/channelCache.h"                      // CHANNEL_*
+#include "bridge/bridgeInstance.h"                    // bridgeChannelDel, bridgeLookup, channelHandOver, bridgeInstanceLookup
 #include "bridge/bridgeRender.h"                      // channelOfTenant, channelIdOf
 #if COR_FEATURE_DATA_CHANNELS
 #include "bridge/DataChannel.h"                       // DataChannel
@@ -101,10 +103,7 @@ Channel* channelStoredOf(Tenant* tenantP, const char* channelId)
 //
 void channelUncarry(const char* bridgeName, const char* endpoint)
 {
-  BridgeDriver* driverP = bridgeLookup(bridgeName);
-
-  if ((driverP != NULL) && (driverP->channelDel != NULL))
-    driverP->channelDel(endpoint);
+  bridgeChannelDel(bridgeName, endpoint);
 }
 
 
@@ -163,7 +162,7 @@ int dataChannelCarry(DataChannel* dcP, const char** reasonPP)
   BridgeDirection direction = BridgeDirectionIn;
 #endif
   char* reasonBefore = dcP->statusReason;             // a reason the plugin gives inside the call (channelStatusIn) replaces it
-  int   r            = channelHandOver(driverP, dcP->endpoint, BridgeChannelTypeDataChannel, BridgeChannelTopic, direction, dcP->info, "DataChannel ");
+  int   r            = channelHandOver(dcP->bridgeName, dcP->endpoint, BridgeChannelTypeDataChannel, BridgeChannelTopic, direction, dcP->info, "DataChannel ");
 
   if ((r != BRIDGE_OK) && (dcP->statusReason != reasonBefore))
     *reasonPP = dcP->statusReason;
@@ -220,11 +219,36 @@ int assetChannelCarry(AssetChannel* acP, const char** reasonPP)
   BridgeDirection direction = BridgeDirectionIn;
 #endif
   char* reasonBefore = acP->statusReason;             // a reason the plugin gives inside the call (channelStatusIn) replaces it
-  int   r            = channelHandOver(driverP, acP->endpoint, BridgeChannelTypeAssetChannel, BridgeChannelTopic, direction, acP->info, "AssetChannel ");
+  int   r            = channelHandOver(acP->bridgeName, acP->endpoint, BridgeChannelTypeAssetChannel, BridgeChannelTopic, direction, acP->info, "AssetChannel ");
 
   if ((r != BRIDGE_OK) && (acP->statusReason != reasonBefore))
     *reasonPP = acP->statusReason;
 
   return r;
+}
+#endif
+
+
+
+#if COR_FEATURE_BRIDGE_CRUD
+// -----------------------------------------------------------------------------
+//
+// bridgeStoredOf - see channelCrudCommon.h
+//
+BridgeInstance* bridgeStoredOf(const char* bridgeId)
+{
+  const char*     alias = (strncmp(bridgeId, "urn:ngsi-ld:ContextBridge:", 26) == 0) ? &bridgeId[26] : NULL;
+  BridgeInstance* biP   = (alias != NULL) ? bridgeInstanceLookup(alias) : NULL;
+
+  if (biP != NULL)
+    return biP;
+
+  if ((alias != NULL) && (bridgeLookup(alias) != NULL))
+    ldError(409, LD_ERROR_CONFLICT, "The Bridge of a plugin on --bridges",
+            "Bridge '%s' is its plugin's own, made from the configuration file at every start - change it there", bridgeId);
+  else
+    ldError(404, LD_ERROR_RESOURCE_NOT_FOUND, "Bridge not found", "Bridge '%s' not found", bridgeId);
+
+  return NULL;
 }
 #endif

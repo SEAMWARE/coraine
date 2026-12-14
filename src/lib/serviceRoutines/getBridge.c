@@ -18,6 +18,7 @@
 #include "bridge/Channel.h"                           // Channel
 #include "bridge/channelCache.h"                      // channelCacheFirst
 #include "bridge/bridgeRender.h"                      // bridgeRender, bridgeIdOf
+#include "bridge/bridgeInstance.h"                    // bridgeInstanceLookup
 #include "serviceRoutines/getBridges.h"               // bridgeLoaded
 #include "serviceRoutines/getBridge.h"                // Own interface
 
@@ -43,6 +44,14 @@ bool getBridge(void)
       return true;
     }
   }
+
+#if COR_FEATURE_BRIDGE_CRUD
+  if ((strncmp(bridgeId, "urn:ngsi-ld:ContextBridge:", 26) == 0) && (bridgeInstanceLookup(&bridgeId[26]) != NULL))
+  {
+    corRest.out.responseTree = bridgeRender(&bridgeId[26], true);
+    return true;
+  }
+#endif
 
   for (Channel* channelP = channelCacheFirst(); channelP != NULL; channelP = channelP->next)
   {

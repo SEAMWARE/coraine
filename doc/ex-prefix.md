@@ -14,7 +14,7 @@ ETSI specification.
 
 | Resource | Paths | Its page |
 |---|---|---|
-| ContextBridges | `GET /ngsi-ld/ex/v1/bridges`, `GET /ngsi-ld/ex/v1/bridges/{bridgeId}` | [Bridges and Channels](bridge-channels.md) |
+| ContextBridges | `GET`, `POST /ngsi-ld/ex/v1/bridges`, `GET`, `PATCH`, `DELETE /ngsi-ld/ex/v1/bridges/{bridgeId}` | [Bridges and Channels](bridge-channels.md) |
 | Channels | `GET`, `POST /ngsi-ld/ex/v1/channels`, `GET`, `PATCH`, `DELETE /ngsi-ld/ex/v1/channels/{channelId}` | [Bridges and Channels](bridge-channels.md) |
 | An action Channel's goals | `POST`, `GET /ngsi-ld/ex/v1/channels/{channelId}/goals`, `GET`, `DELETE .../goals/{goalId}` | [Bridges and Channels, details](bridge-channels-details.md) |
 | DataChannels | `GET`, `POST /ngsi-ld/ex/v1/dataChannels`, `GET`, `PATCH`, `DELETE /ngsi-ld/ex/v1/dataChannels/{dataChannelId}` | [Bridges and Channels](bridge-channels.md) |

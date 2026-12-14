@@ -15,7 +15,8 @@
 #include "corLog/corLog.h"                            // COR_T
 #include "corBridge/BridgeDriver.h"                   // BridgeDriver
 
-#include "bridge/channelCache.h"                      // CHANNEL_*, channelLookup, bridgeLookup
+#include "bridge/channelCache.h"                      // CHANNEL_*, channelLookup
+#include "bridge/bridgeInstance.h"                    // bridgeLookup
 #include "bridge/recordMap.h"                         // recordMapFree
 #if COR_FEATURE_ASSET_CHANNELS
 #include "bridge/assetChannelCache.h"                 // assetChannelLookup

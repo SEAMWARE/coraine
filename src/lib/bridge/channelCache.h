@@ -62,10 +62,10 @@ extern int channelCreate(const char*        id,
 
 
 
-#if COR_FEATURE_CHANNEL_STATUS_IN
 // -----------------------------------------------------------------------------
 //
-// channelStatusSet - a Channel's status and statusReason, as its bridge reports them (channelStatusIn)
+// channelStatusSet - a Channel's status and statusReason: as its bridge reports them (channelStatusIn), or as the
+// broker finds them (a hand-over its bridge refuses, its Bridge deleted)
 //
 // Any thread. reason is copied; NULL for none. CHANNEL_ERR: no such Channel.
 //
@@ -73,20 +73,13 @@ extern int channelStatusSet(const char* bridgeName, const char* endpoint, Channe
 
 
 
+#if COR_FEATURE_CHANNEL_STATUS_IN
 // -----------------------------------------------------------------------------
 //
 // bridgeChannelStatusIn - the broker's side of BridgeBroker.channelStatusIn (ABI 12): channelStatusSet
 //
 extern int bridgeChannelStatusIn(const char* bridgeName, const char* endpoint, int status, const char* reason);
 #endif
-
-
-
-// -----------------------------------------------------------------------------
-//
-// bridgeLookup - the loaded bridge plugin answering to this alias, or NULL
-//
-extern BridgeDriver* bridgeLookup(const char* bridgeName);
 
 
 
@@ -160,19 +153,6 @@ extern int channelReplace(Channel*           oldP,
 //
 extern void channelRestore(Channel* oldP, Channel* newP);
 #endif
-
-
-
-// -----------------------------------------------------------------------------
-//
-// channelHandOver - one Channel to its bridge
-//
-// channelTypedAdd (ABI 15) when the plugin has it - the type and the channelInfo come with it - else
-// channelAddInfo (ABI 9), else channelAdd, and a channelInfo the plugin cannot be given is said, not
-// silently dropped. what: "", "DataChannel ", "AssetChannel " for that line. BRIDGE_UNSUPPORTED when the
-// plugin can be handed none.
-//
-extern int channelHandOver(BridgeDriver* driverP, const char* endpoint, BridgeChannelType type, BridgeChannelKind kind, BridgeDirection direction, const char* info, const char* what);
 
 
 

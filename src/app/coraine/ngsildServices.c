@@ -64,6 +64,11 @@
 #include "serviceRoutines/patchAssetChannel.h"   // patchAssetChannel
 #include "serviceRoutines/deleteAssetChannel.h"  // deleteAssetChannel
 #endif
+#if COR_FEATURE_BRIDGE_CRUD
+#include "serviceRoutines/postBridges.h"         // postBridges
+#include "serviceRoutines/patchBridge.h"         // patchBridge
+#include "serviceRoutines/deleteBridge.h"        // deleteBridge
+#endif
 #endif
 #include "serviceRoutines/getChannelGoals.h"     // getChannelGoals
 #include "serviceRoutines/getChannelGoal.h"      // getChannelGoal
@@ -215,6 +220,12 @@
 #  define CHCR(handler)   corNotInThisBuild
 #endif
 
+#if COR_FEATURE_BRIDGE_CRUD
+#  define BRCR(handler)   handler
+#else
+#  define BRCR(handler)   corNotInThisBuild
+#endif
+
 #if COR_FEATURE_CHANNEL_CRUD && COR_FEATURE_DATA_CHANNELS
 #  define DCCR(handler)   handler
 #else
@@ -303,6 +314,9 @@ CorRestServiceSimplified ngsildCoreServices[] =
   //
   { CorVerbGet,    "/ngsi-ld/ex/v1/bridges",          getBridges,  0, LdOpNone },
   { CorVerbGet,    "/ngsi-ld/ex/v1/bridges/*",        getBridge,   0, LdOpNone },
+  { CorVerbPost,   "/ngsi-ld/ex/v1/bridges",          BRCR(postBridges),  0, LdOpNone },
+  { CorVerbPatch,  "/ngsi-ld/ex/v1/bridges/*",        BRCR(patchBridge),  0, LdOpNone },
+  { CorVerbDelete, "/ngsi-ld/ex/v1/bridges/*",        BRCR(deleteBridge), 0, LdOpNone },
   { CorVerbGet,    "/ngsi-ld/ex/v1/channels",         getChannels, 0, LdOpNone },
   { CorVerbPost,   "/ngsi-ld/ex/v1/channels/*/goals",   postChannelGoals,  0, LdOpNone },
   { CorVerbGet,    "/ngsi-ld/ex/v1/channels/*/goals",   getChannelGoals,   0, LdOpNone },

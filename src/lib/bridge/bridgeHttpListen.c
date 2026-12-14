@@ -159,6 +159,10 @@ static void requestServe(CorHttpConn* connP)
   req.param      = requestParam;
   req.header     = requestHeader;
   req.opaque     = connP;
+#if BRIDGE_ABI_VERSION >= 17
+  req.bridgeName = lP->bridgeName;                    // whose port - a plugin with several Bridges tells them apart by it
+  req.port       = lP->port;
+#endif
 
   char*       body        = NULL;
   const char* contentType = NULL;

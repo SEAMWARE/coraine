@@ -671,7 +671,7 @@ nothing); deleting a Channel does not tear down a participant, while
 deleting a Bridge cascades to its Channels; and `PATCH` still does the
 job it was wanted for, on Channels.
 
-### 3.5a Channels are stored; Bridges are not (yet)
+### 3.5a Channels and Bridges are stored
 
 A Channel created over the API (`POST /ngsi-ld/ex/v1/channels`, `PATCH`, `DELETE` -
 [bridge-channels.md](bridge-channels.md#creating-changing-and-deleting-channels)) is stored in the database
@@ -684,47 +684,37 @@ are stored the same way, in `dataChannels` and `assetChannels`
 ([DataChannels](bridge-channels.md#creating-changing-and-deleting-datachannels),
 [AssetChannels](bridge-channels.md#creating-changing-and-deleting-assetchannels)).
 
-Bridges are made from `--bridges` and the file only; the lifecycle below is theirs once they have CRUD.
+A Bridge is stored too, when it is created over the API
+([bridge-channels.md](bridge-channels.md#creating-changing-and-deleting-bridges)). Two things are kept apart:
+the bridge *kind* is startup-fixed - a shared library, named on `--bridges` (§3.5c) - and a bridge *instance*
+is not. A plugin on `--bridges` brings up its own Bridge from the configuration file, its alias the plugin's
+name; a Bridge `POST`ed is another instance of a loaded plugin (`bridgeAdd`, bridge ABI 17, §4) - a second
+DDS domain, another MQTT server - with an alias of its own.
 
-Two things must not be conflated here. The bridge
-*kind* is startup-fixed — a new one is a shared library and roughly a
-month of work, and `--bridges` names which are loaded. A bridge
-*instance* is not: nothing stops a second DDS bridge on a different
-domain being created while the broker runs, and the plugin is perfectly
-able to bring up another participant.
-
-So a Bridge is an ordinary broker-held object, and once what the API creates
-is persisted (the later step), it is in the database beside entities,
-subscriptions and registrations, with the lifecycle that implies:
-
-- **First startup**: somebody `POST`s the Bridge. It is stored.
-- **Every startup after**: it is read from the database and its
-  transport is brought up. Nobody posts anything.
-- **Modification**: `PATCH`.
-- **Re-`POST` of the same id**: **409**, "already exists" — exactly what
-  `postCsourceRegistration` already answers for a duplicate registration
-  id. Same rule, same status, no new concept for anyone to learn.
+- **Stored** in the default tenant's `bridges`: a Bridge is the broker's, not a tenant's. Its document is
+  `{ id, type, plugin, bridgeOptions }`; `bridgeOptions` is the plugin's own settings, what its section of the
+  configuration file holds for its own Bridge, minus `ngsild`.
+- **Every start**: the stored Bridges are read before any channel is made (a channel's Bridge must be known for
+  it to be available), and brought up after the plugins' `init()`. Nobody posts anything.
+- **Re-`POST` of the same alias** - a stored Bridge's or a plugin's own: **409**, as a duplicate registration
+  id is.
+- **A `PATCH`** changes `bridgeOptions` and is disruptive: `bridgeUpdate` rebuilds the transport instance, and
+  every reader and writer its channels own is dropped and made again - the broker hands every channel of the
+  Bridge over again. A plugin that refuses the new options leaves the instance as it was.
+- **A `DELETE`** brings the instance down (`bridgeDel`) and deletes its stored Channels, DataChannels and
+  AssetChannels, of every tenant. A channel of the configuration file that names the Bridge stays, `dormant`.
 
 Two levels of conflict, and they belong in different places:
 
 | Conflict | Detected by | Because |
 |---|---|---|
 | Same Bridge **id** | the broker | generic, and identical to every other stored object |
-| Same **transport** — one participant per domain, one client id per MQTT broker | the **plugin** | only the driver knows whether a second instance of *its* transport is legitimate. Some allow it, some cannot. |
+| Same **transport** — one participant per domain, one client id per MQTT broker | the **plugin** (`bridgeAdd` answers `BRIDGE_BAD_INPUT`) | only the driver knows whether a second instance of *its* transport is legitimate. Some allow it, some cannot. |
 
-**The orphan case follows directly and needs an answer** (the later step). A Bridge in
-the database whose plugin was not loaded — someone posts a `dds` bridge,
-then restarts without `--bridges dds`. Do not refuse to start: mark the
-Bridge unavailable, leave its Channels dormant, and say so in its status.
-That is how the broker already treats a registration whose endpoint does
-not answer, and a stored object should not be able to prevent a boot.
-
-⚠ **`PATCH` on a Bridge is disruptive and should say so.** Changing a
-domain, a QoS default or a types directory means tearing the transport
-down and building it again, which drops and re-establishes every reader
-and writer its Channels own. That is `bridgeUpdate` on the driver (§4).
-Patching a *Channel* is cheap; patching a *Bridge* is not, and the
-difference should be documented rather than discovered.
+**The orphan case.** A stored Bridge whose plugin is not loaded - posted as `dds`, then a restart without
+`--bridges dds` - does not stop the start: the Bridge is `unavailable`, its `statusReason` says why, and its
+channels are `dormant`. The same for one whose plugin will not bring it up (the plugin's reason). A stored
+object never prevents a boot.
 
 ### 3.5b Which plugin, and what if it is not there
 
@@ -1742,44 +1732,34 @@ broker boot
   ├── for each plugin named in --bridges (e.g. dds,opcua):
   │     dlopen("/opt/.../plugins/bridge/<name>.so")
   │     bridgeRegister() into the bridge registry
-  ├── bridgeCache load from DB               # the Bridge OBJECTS, posted earlier
-  │     for each Bridge:
-  │       plugin loaded?  driver->init(bridge)   # transport comes up
-  │       plugin absent?  mark unavailable       # do NOT fail the boot (§3.5a)
-  ├── channelCache load from DB
+  ├── stored Bridges read (default tenant, "bridges")     # the API's Bridges - not up yet
   ├── config-file loader (§3.6), if a file was given:
-  │     ddsmodule half  → the Bridge's config
-  │     ngsild half     → Channels, with direction/retention defaults
-  ├── for each Channel:
-  │     driver->channelCreate(channel)    # reader/writer, subscribe, advertise
-  ├── regCache load from DB
+  │     ngsild half     → Channels, DataChannels, AssetChannels
+  ├── stored Channels, DataChannels, AssetChannels read (every tenant)
   ├── REST listener up
-  └── plugin-owned threads running
+  ├── for each loaded plugin: driver->init(configFile)   # its own Bridge's transport
+  ├── for each stored Bridge: driver->bridgeAdd(alias, bridgeOptions)
+  │       plugin absent, or refusing?  unavailable, with the reason - the boot goes on
+  └── every available channel handed to its Bridge       # channelTypedAdd / instChannelAdd
 
 broker shutdown
   └── for each loaded bridge:
+        each stored Bridge of it: its ports closed, driver->bridgeDel(instance)
         driver->close()                   # plugin tears down its threads
 ```
 
-Two ordering constraints worth stating, because both are silent when
-wrong. `driver->init()` must precede any `channelCreate` — a Channel is
-meaningless without its transport. And the loader must run before
-`channelCreate` so that file-declared and API-declared Channels take the
-same path; a loader that opens DDS resources itself would be a second
-implementation of the thing it is feeding.
+Two ordering constraints worth stating, because both are silent when wrong. A Bridge's transport must be up
+before any channel is handed to it - a channel is meaningless without its transport. And the file's channels
+and the stored ones take the same path to the plugin; a loader that opened transport resources itself would be
+a second implementation of the thing it is feeding.
 
-`POST` / `PATCH` / `DELETE` of a Channel fires
-`channelCreate` / `channelUpdate` / `channelDelete` on the owning driver,
-so it can open, reconfigure or close the protocol resource.
+`POST` / `PATCH` / `DELETE` of a channel hands it to its Bridge, hands it over again, or takes it away
+(`channelTypedAdd`, `channelDel` - for a Bridge made over the API `instChannelAdd`, `instChannelDel`).
 
-Bridges fire the same three (§3.5a) — they are ordinary stored objects,
-not startup-only. What differs is the cost: `bridgeUpdate` tears the
-transport down and builds it again, so every reader and writer belonging
-to its Channels is dropped and re-established. A duplicate `POST` never
-reaches the driver; the broker answers 409 first.
-
-Deleting a Bridge — which only happens at shutdown — cascades to its
-Channels. Deleting a Channel never disturbs the transport.
+`POST` / `PATCH` / `DELETE` of a Bridge calls `bridgeAdd` / `bridgeUpdate` / `bridgeDel` (§3.5a). What differs
+is the cost: `bridgeUpdate` rebuilds the transport, so every reader and writer of its channels is dropped and
+made again. A duplicate `POST` never reaches the plugin; the broker answers 409 first. Deleting a Bridge
+deletes its stored channels; deleting a channel never disturbs the transport.
 
 ## 9. Concrete bridges — roadmap
 
@@ -1965,8 +1945,9 @@ topics:
   format: on an action entry for the Channel's, in the Bridge's `ngsild` section
   for the Bridge's. `GET /channels` and `GET /bridges` show them. Only http(s),
   accept `application/json` (the default) or `application/ld+json`; a default
-  that cannot be used is warned about and ignored, as an incomplete entry is. From
-  the config file until Channel/Bridge CRUD exists (§3.5a). Every feedback event
+  that cannot be used is warned about and ignored, as an incomplete entry is. A
+  Channel's also from its `POST` / `PATCH`; a Bridge made over the API has none - its goals
+  fall back to their Channel's, or are polled (§3.5a). Every feedback event
   is notified; no throttling.
 
 ⚠ **The anti-pattern to avoid**, because it is the obvious shortcut and

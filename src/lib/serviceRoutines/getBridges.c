@@ -26,6 +26,7 @@
 
 #include "bridge/Channel.h"                           // Channel
 #include "bridge/channelCache.h"                      // channelCacheFirst
+#include "bridge/bridgeInstance.h"                    // bridgeInstanceFirst, bridgeInstanceLookup
 #include "bridge/bridgeRender.h"                      // bridgeRender
 #include "serviceRoutines/getBridges.h"               // Own interface
 
@@ -43,7 +44,11 @@ bool bridgeLoaded(const char* bridgeName)
       return true;
   }
 
+#if COR_FEATURE_BRIDGE_CRUD
+  return bridgeInstanceLookup(bridgeName) != NULL;    // listed with the instances, loaded plugin or not
+#else
   return false;
+#endif
 }
 
 
@@ -79,6 +84,11 @@ bool getBridges(void)
 
   for (int ix = 0; ix < bridgeCount; ix++)
     corTreeChildAdd(arrayP, bridgeRender(bridges[ix].alias, true));
+
+#if COR_FEATURE_BRIDGE_CRUD
+  for (BridgeInstance* biP = bridgeInstanceFirst(); biP != NULL; biP = biP->next)
+    corTreeChildAdd(arrayP, bridgeRender(biP->alias, true));
+#endif
 
   for (Channel* channelP = channelCacheFirst(); channelP != NULL; channelP = channelP->next)
   {

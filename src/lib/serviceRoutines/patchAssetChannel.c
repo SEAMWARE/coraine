@@ -29,7 +29,8 @@
 #include "db/Tenant.h"                                // Tenant
 #include "bridge/AssetChannel.h"                      // AssetChannel
 #include "bridge/assetMap.h"                          // assetMapFree
-#include "bridge/channelCache.h"                      // bridgeLookup
+#include "bridge/channelCache.h"                      // CHANNEL_*
+#include "bridge/bridgeInstance.h"                    // bridgeLookup
 #include "bridge/assetChannelCache.h"                 // assetChannelInfoSwap, assetChannelInfoRetire, assetChannelDirectionSet
 #include "bridge/assetChannelSampleIn.h"              // assetChannelMappingSet
 #include "bridge/assetChannelApi.h"                   // AssetChannelSpec, assetChannelSpecFrom, assetChannelSpecMake, assetChannelDocOf

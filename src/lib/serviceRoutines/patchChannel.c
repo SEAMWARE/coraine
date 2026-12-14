@@ -26,7 +26,8 @@
 #include "db/Tenant.h"                                // Tenant
 #include "bridge/Channel.h"                           // Channel
 #include "bridge/channelApi.h"                        // ChannelSpec, channelSpecFrom, channelDocOf, channelSpecApply
-#include "bridge/channelCache.h"                      // channelReplace, channelRestore, channelHandOver, bridgeLookup
+#include "bridge/channelCache.h"                      // channelReplace, channelRestore
+#include "bridge/bridgeInstance.h"                    // bridgeLookup, channelHandOver
 #include "bridge/channelPrePopulate.h"                // channelPrePopulate
 #include "serviceRoutines/channelCrudCommon.h"        // channelStoredOf, channelClashSay, channelRefusedSay, channelUncarry, channelCrudMutex
 #include "serviceRoutines/patchChannel.h"             // Own interface
@@ -48,7 +49,7 @@ static int carry(Channel* channelP, const char** reasonPP)
     return BRIDGE_OK;
 
   char* reasonBefore = channelP->statusReason;
-  int   r            = channelHandOver(driverP, channelP->endpoint, BridgeChannelTypeChannel, channelP->kind, channelP->direction, channelP->info, "");
+  int   r            = channelHandOver(channelP->bridgeName, channelP->endpoint, BridgeChannelTypeChannel, channelP->kind, channelP->direction, channelP->info, "");
 
   if ((r != BRIDGE_OK) && (channelP->statusReason != reasonBefore))
     *reasonPP = channelP->statusReason;

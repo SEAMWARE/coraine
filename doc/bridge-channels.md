@@ -16,10 +16,11 @@ the attribute's value; a write to the attribute goes out on the endpoint.
 | | What it is | Changes at | Over the API |
 |---|---|---|---|
 | **Capability** | a bridge plugin (`dds.so`, `mqtt.so`, `modbus.so`), named on `--bridges` | startup | not an object |
-| **Bridge** | one transport instance - a DDS domain, an MQTT server | configuration | `GET /ngsi-ld/ex/v1/bridges` |
+| **Bridge** | one transport instance - a DDS domain, an MQTT server | configuration, or the API | `GET`, `POST`, `PATCH`, `DELETE /ngsi-ld/ex/v1/bridges` |
 | **Channel** | *this endpoint ↔ this attribute, this direction* | configuration | `GET /ngsi-ld/ex/v1/channels` |
 
-`--bridges dds` makes the broker *able* to speak DDS; it creates no Bridge.
+`--bridges dds` makes the broker *able* to speak DDS, and brings up the plugin's own Bridge from the
+configuration file; more Bridges of the plugin are created over the API ([below](#creating-changing-and-deleting-bridges)).
 Plugins are never loaded at runtime and never inferred from configuration.
 
 **A Channel is not a registration.** A registration says *another context
@@ -85,7 +86,8 @@ the broker calls a plugin's `channelDel`.
 ```
 
 - **`status`** - a Bridge is `available`, or `unavailable` when its plugin
-  was not named on `--bridges`; a Channel is `available`, or `dormant` when it
+  was not named on `--bridges` - or, for one created over the API, when its plugin would not bring it up
+  (`statusReason`, the plugin's words); a Channel is `available`, or `dormant` when it
   cannot carry (its Bridge is unavailable, or the transport refused it). A
   degraded object never stops the broker from starting; *"why is nothing
   arriving?"* is a `GET`, not a log hunt. A plugin can say so later, too, and
@@ -150,6 +152,50 @@ file live beside them, made from the file at every start as before; the API does
   ([DataChannels](#creating-changing-and-deleting-datachannels),
   [AssetChannels](#creating-changing-and-deleting-assetchannels)); every such request, of any of the three,
   waits for the one before it - two at once could each find one endpoint free, and both take it.
+
+## Creating, changing and deleting Bridges
+
+A plugin named on `--bridges` brings up its own Bridge, from the configuration file: its alias is the plugin's
+name (`urn:ngsi-ld:ContextBridge:mqtt`). More Bridges of the same plugin - a second MQTT server, another OPC UA
+server - are created over the API, and then they are **stored**: in the default tenant's database (the
+document collection `bridges` - a Bridge is the broker's, not a tenant's), up again at every start, until
+deleted. The plugin's own Bridge is the file's; the API does not change it (409).
+
+| Request | Answer |
+|---|---|
+| `POST /ngsi-ld/ex/v1/bridges` | 201, `Location: /ngsi-ld/ex/v1/bridges/{id}` |
+| `PATCH /ngsi-ld/ex/v1/bridges/{bridgeId}` | 204 - `bridgeOptions` replaced |
+| `DELETE /ngsi-ld/ex/v1/bridges/{bridgeId}` | 204 - its stored Channels, DataChannels and AssetChannels with it |
+
+```json
+{ "id": "urn:ngsi-ld:ContextBridge:plc2", "type": "ContextBridge",
+  "plugin": "opcua",
+  "bridgeOptions": { "server": "opc.tcp://plc2:4840" } }
+```
+
+- **The body** - mandatory: `id` (`urn:ngsi-ld:ContextBridge:<alias>`, the alias of letters, digits, `_` and
+  `-`), `plugin` (a plugin loaded with `--bridges`). Optional: `type` (`"ContextBridge"`), `bridgeOptions` (an
+  object: the plugin's own settings, what its section of the configuration file holds - without `ngsild`: a
+  Bridge's channels are created over the API, and a `bridgeOptions` with `ngsild` is a 400). A counter,
+  `status` or any other member: 400.
+- **The plugin decides** - it brings the Bridge up (`bridgeAdd`, bridge ABI 17) before it is stored; one that
+  will not is a 400 with the plugin's own reason, and nothing is stored. A plugin without `bridgeAdd` carries
+  its own Bridge only: 400. The alias of a Bridge that is there - the plugin's own included - is 409.
+- **Channels on it** - `bridgeId` names it, as any Bridge (`POST /ngsi-ld/ex/v1/channels`, `dataChannels`,
+  `assetChannels`).
+- **A `PATCH`** changes `bridgeOptions`, nothing else (`plugin` or `id`: 400). The plugin rebuilds the
+  transport instance with them (`bridgeUpdate`) and is handed every channel of the Bridge again - one that was
+  `dormant` too, `available` again when the plugin takes it. Options the plugin refuses: 400 with its reason,
+  and the Bridge as it was, its channels carried. A plugin without `bridgeUpdate`: 422.
+- **A `DELETE`** brings the Bridge down (`bridgeDel`, its ports closed first) and deletes its stored Channels,
+  DataChannels and AssetChannels, of every tenant, with it - an AssetChannel's Service Registrations too. The
+  entities they wrote stay.
+- **At start** - the stored Bridges are loaded before any channel, and brought up after the plugins' `init()`;
+  one whose plugin is not loaded, or will not come up, is there, `unavailable`, with the reason - and its
+  channels `dormant`, saying so. A stored Bridge whose alias a loaded plugin has is left out, with a warning.
+- **Build** - `COR_FEATURE_BRIDGE_CRUD` ([building](building-details.md#bridge_crud)), which needs
+  `COR_FEATURE_CHANNEL_CRUD`; off, the three routes answer 501. Every such request waits for the one before it,
+  as the channels' do.
 
 ## Behaviour
 
@@ -442,7 +488,8 @@ file's, which the API does not change (409).
 ## Key limits
 
 - Client side only: the broker never answers a DDS request or executes a goal.
-- One Bridge per plugin from the file (the format cannot name a second).
+- The file makes one Bridge per plugin (its format cannot name a second); more are made over the API, by a
+  plugin that can (`bridgeAdd`, bridge ABI 17).
 - An MQTT Channel's topic is exact - no `+` / `#` wildcards.
 - The plugin contract is `corBridge/BridgeDriver.h`: append-only, with an ABI
   version handshake; a feature compiled out of the broker is a NULL pointer,
