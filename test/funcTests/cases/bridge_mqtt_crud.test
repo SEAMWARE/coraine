@@ -1,0 +1,353 @@
+#
+# FILE            bridge_mqtt_crud.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# The MQTT bridge's Bridges made over the API (bridge ABI 17): each one its own connection, to the server of its
+# bridgeOptions ({ "server": { "uri", "MQTT-Version", "clientId" } }, the file's mqtt.server vocabulary), its
+# samples the broker's under its own alias.
+#
+# m2 is a second client of the same mosquitto as the plugin's own Bridge (clientId coraine-file). A Channel on m2
+# carries plant/m2/level both ways: a device's message becomes the attribute, a write to the attribute is
+# published - and not taken back in (MQTT 5 no-local). A clientId another Bridge of the plugin already has on the
+# same server is refused (the server would drop one for the other), as are a Bridge without a server and a server
+# URI with a topic. A PATCH reconnects m2 as another client and the Channel is subscribed again; a PATCH the
+# plugin refuses leaves m2 as it was. After a DELETE nothing of m2 arrives.
+#
+# REQUIRE_FEATURE: BRIDGE_CRUD
+#
+--NAME--
+MQTT bridge - Bridges made over the API: their own connections, created, patched and deleted
+
+--TAGS--
+bridge mqtt crud
+
+--INIT--
+corDbDrop
+rm -f /tmp/mqtt-crud-mosquitto.log
+echo "listener 11883
+allow_anonymous true
+log_dest file /tmp/mqtt-crud-mosquitto.log
+log_type subscribe" > /tmp/mqtt-crud-mosquitto.conf
+mosquitto -d -c /tmp/mqtt-crud-mosquitto.conf
+mosquittoWait 11883
+ftClientStart --mqttPort 11883
+
+cat > /tmp/coraine_bridges_mqtt_crud.json <<J
+{ "mqtt": { "server": { "uri": "mqtt://localhost:11883", "MQTT-Version": "mqtt5.0", "clientId": "coraine-file" } } }
+J
+coraineStart --bridges mqtt --bridgeConfig /tmp/coraine_bridges_mqtt_crud.json
+
+--RUN--
+
+mqttPublish() {  # mqttPublish <topic> <payload> - ftClient publishes, as a device on the bus would
+  curl -s -o /dev/null -w "%{http_code}\n" -X POST "$(ftClientUrl $FT_CLIENT_PORT /mqtt/publish)" -H 'Content-Type: application/json' -d "{\"topic\": \"$1\", \"payload\": $2}"
+}
+
+channel() {  # the Channel's status and counters
+  curl -s http://localhost:$CB_PORT/ngsi-ld/ex/v1/channels | python3 -c 'import sys, json
+for c in json.load(sys.stdin):
+  print(c["id"], c["bridgeId"], c["channelTarget"], c["status"], "samplesIn=%s samplesOut=%s" % (c.get("samplesIn"), c.get("samplesOut")))'
+}
+
+
+echo "01. POST Bridge m2, plugin mqtt, a second client of the same server - 201; GET m2 - available, its bridgeOptions"
+echo "================================================================================================================"
+corCurl --url /ngsi-ld/ex/v1/bridges --payload '{
+  "id": "urn:ngsi-ld:ContextBridge:m2", "type": "ContextBridge", "plugin": "mqtt",
+  "bridgeOptions": { "server": { "uri": "mqtt://localhost:11883", "MQTT-Version": "mqtt5.0", "clientId": "coraine-m2" } }
+}'
+echo
+corCurl --url /ngsi-ld/ex/v1/bridges/urn:ngsi-ld:ContextBridge:m2
+echo
+echo
+
+
+echo "02. A Channel on m2: plant/m2/level -> urn:ngsi-ld:Tank:M2 level - 201; m2 (client coraine-m2) subscribes; a device publishes 7 -"
+echo "    the attribute follows"
+echo "==================================================================================================================================="
+corCurl --url /ngsi-ld/ex/v1/channels --payload '{
+  "id": "urn:ngsi-ld:Channel:M2L", "type": "Channel",
+  "bridgeId": "urn:ngsi-ld:ContextBridge:m2", "channelTarget": "plant/m2/level", "channelKind": "topic",
+  "entity": { "id": "urn:ngsi-ld:Tank:M2", "type": "Tank" }, "entityAttribute": "level"
+}'
+echo
+mosquittoSubscribedWait /tmp/mqtt-crud-mosquitto.log coraine-m2 plant/m2/level
+mqttPublish plant/m2/level 7
+corAwaitBody 10 '/ngsi-ld/v1/entities/urn:ngsi-ld:Tank:M2?options=keyValues&attrs=level' '"level": 7'
+corCurl --url /ngsi-ld/v1/entities/urn:ngsi-ld:Tank:M2 --urlParams 'options=keyValues&attrs=level'
+echo
+echo
+
+
+echo "03. PATCH level 70 - published on plant/m2/level by m2, and not taken back in: samplesIn 1, samplesOut 1"
+echo "======================================================================================================="
+ftClientDump > /dev/null
+corCurl --url /ngsi-ld/v1/entities/urn:ngsi-ld:Tank:M2/attrs/level -X PATCH --payload '{"value": 70}' | head -1
+for i in $(seq 1 50); do d=$(ftClientDump); echo "$d" | grep -q '"plant/m2/level"' && break; sleep 0.1; done
+echo "$d" | python3 -c 'import sys, json
+for m in json.load(sys.stdin):
+  if m.get("verb") == "MQTT" and m.get("url") == "plant/m2/level": print(m["url"], m.get("body"))'
+sleep 1
+channel
+echo
+echo
+
+
+echo "04. Four 400s: clientId coraine-m2 again (m2 has it), coraine-file (the plugin's own Bridge has it), no server, a server URI"
+echo "    with a topic - each with the plugin's reason"
+echo "=========================================================================================================================="
+corCurl --url /ngsi-ld/ex/v1/bridges --payload '{ "id": "urn:ngsi-ld:ContextBridge:m3", "plugin": "mqtt",
+  "bridgeOptions": { "server": { "uri": "mqtt://localhost:11883", "clientId": "coraine-m2" } } }'
+echo
+corCurl --url /ngsi-ld/ex/v1/bridges --payload '{ "id": "urn:ngsi-ld:ContextBridge:m3", "plugin": "mqtt",
+  "bridgeOptions": { "server": { "uri": "mqtt://localhost:11883", "clientId": "coraine-file" } } }'
+echo
+corCurl --url /ngsi-ld/ex/v1/bridges --payload '{ "id": "urn:ngsi-ld:ContextBridge:m3", "plugin": "mqtt", "bridgeOptions": { "clientId": "x" } }'
+echo
+corCurl --url /ngsi-ld/ex/v1/bridges --payload '{ "id": "urn:ngsi-ld:ContextBridge:m3", "plugin": "mqtt",
+  "bridgeOptions": { "server": { "uri": "mqtt://localhost:11883/plant" } } }'
+echo
+echo
+
+
+echo "05. PATCH m2: client coraine-m2b - 204, the Channel subscribed again by coraine-m2b; a device publishes 8 - the attribute follows"
+echo "================================================================================================================================"
+corCurl --url /ngsi-ld/ex/v1/bridges/urn:ngsi-ld:ContextBridge:m2 -X PATCH --payload '{
+  "bridgeOptions": { "server": { "uri": "mqtt://localhost:11883", "MQTT-Version": "mqtt5.0", "clientId": "coraine-m2b" } }
+}'
+echo
+mosquittoSubscribedWait /tmp/mqtt-crud-mosquitto.log coraine-m2b plant/m2/level
+mqttPublish plant/m2/level 8
+corAwaitBody 10 '/ngsi-ld/v1/entities/urn:ngsi-ld:Tank:M2?options=keyValues&attrs=level' '"level": 8'
+corCurl --url /ngsi-ld/v1/entities/urn:ngsi-ld:Tank:M2 --urlParams 'options=keyValues&attrs=level'
+echo
+echo
+
+
+echo "06. PATCH m2 with a server URI the plugin refuses - 400 with its reason; m2 as it was: a device publishes 9 - the attribute follows"
+echo "=================================================================================================================================="
+corCurl --url /ngsi-ld/ex/v1/bridges/urn:ngsi-ld:ContextBridge:m2 -X PATCH --payload '{ "bridgeOptions": { "server": { "uri": "http://localhost:11883" } } }'
+echo
+mqttPublish plant/m2/level 9
+corAwaitBody 10 '/ngsi-ld/v1/entities/urn:ngsi-ld:Tank:M2?options=keyValues&attrs=level' '"level": 9'
+corCurl --url /ngsi-ld/v1/entities/urn:ngsi-ld:Tank:M2 --urlParams 'options=keyValues&attrs=level'
+echo
+echo
+
+
+echo "07. DELETE m2 - 204, its Channel with it; a device publishes 10 - nothing arrives: level stays 9"
+echo "================================================================================================"
+corCurl --url /ngsi-ld/ex/v1/bridges/urn:ngsi-ld:ContextBridge:m2 -X DELETE
+echo
+channel
+mqttPublish plant/m2/level 10
+sleep 1
+corCurl --url /ngsi-ld/v1/entities/urn:ngsi-ld:Tank:M2 --urlParams 'options=keyValues&attrs=level'
+echo
+echo
+
+
+--EXPECT--
+01. POST Bridge m2, plugin mqtt, a second client of the same server - 201; GET m2 - available, its bridgeOptions
+================================================================================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/ex/v1/bridges/urn:ngsi-ld:ContextBridge:m2
+Content-Length: 0
+
+
+
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 289
+
+{
+  "bridgeOptions": {
+    "server": {
+      "MQTT-Version": "mqtt5.0",
+      "clientId": "coraine-m2",
+      "uri": "mqtt://localhost:11883"
+    }
+  },
+  "id": "urn:ngsi-ld:ContextBridge:m2",
+  "plugin": "mqtt",
+  "samplesDropped": 0,
+  "status": "available",
+  "type": "ContextBridge"
+}
+
+
+
+02. A Channel on m2: plant/m2/level -> urn:ngsi-ld:Tank:M2 level - 201; m2 (client coraine-m2) subscribes; a device publishes 7 -
+    the attribute follows
+===================================================================================================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/ex/v1/channels/urn:ngsi-ld:Channel:M2L
+Content-Length: 0
+
+
+
+204
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 66
+
+{
+  "id": "urn:ngsi-ld:Tank:M2",
+  "level": 7,
+  "type": "Tank"
+}
+
+
+
+03. PATCH level 70 - published on plant/m2/level by m2, and not taken back in: samplesIn 1, samplesOut 1
+=======================================================================================================
+HTTP/1.1 204 No Content
+plant/m2/level 70
+urn:ngsi-ld:Channel:M2L urn:ngsi-ld:ContextBridge:m2 plant/m2/level available samplesIn=1 samplesOut=1
+
+
+04. Four 400s: clientId coraine-m2 again (m2 has it), coraine-file (the plugin's own Bridge has it), no server, a server URI
+    with a topic - each with the plugin's reason
+==========================================================================================================================
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 277
+
+{
+  "detail": "bridge plugin 'mqtt' would not bring 'm3' up: another Bridge is client 'coraine-m2' of localhost:11883 already - give this one a clientId of its own",
+  "status": 400,
+  "title": "Bridge refused",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 279
+
+{
+  "detail": "bridge plugin 'mqtt' would not bring 'm3' up: another Bridge is client 'coraine-file' of localhost:11883 already - give this one a clientId of its own",
+  "status": 400,
+  "title": "Bridge refused",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 277
+
+{
+  "detail": "bridge plugin 'mqtt' would not bring 'm3' up: bridgeOptions.server is missing - { \"server\": { \"uri\": \"mqtt[s]://[user[:pass]@]host[:port]\" } }",
+  "status": 400,
+  "title": "Bridge refused",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 295
+
+{
+  "detail": "bridge plugin 'mqtt' would not bring 'm3' up: server.uri 'mqtt://localhost:11883/plant' is not mqtt[s]://[user[:pass]@]host[:port] - no topic: those are the Channels'",
+  "status": 400,
+  "title": "Bridge refused",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+
+05. PATCH m2: client coraine-m2b - 204, the Channel subscribed again by coraine-m2b; a device publishes 8 - the attribute follows
+================================================================================================================================
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+
+204
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 66
+
+{
+  "id": "urn:ngsi-ld:Tank:M2",
+  "level": 8,
+  "type": "Tank"
+}
+
+
+
+06. PATCH m2 with a server URI the plugin refuses - 400 with its reason; m2 as it was: a device publishes 9 - the attribute follows
+==================================================================================================================================
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 274
+
+{
+  "detail": "bridge plugin 'mqtt' would not take the new bridgeOptions of 'm2': server.uri 'http://localhost:11883' is not mqtt[s]://[user[:pass]@]host[:port]",
+  "status": 400,
+  "title": "Bridge refused",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+204
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 66
+
+{
+  "id": "urn:ngsi-ld:Tank:M2",
+  "level": 9,
+  "type": "Tank"
+}
+
+
+
+07. DELETE m2 - 204, its Channel with it; a device publishes 10 - nothing arrives: level stays 9
+================================================================================================
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+
+204
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 66
+
+{
+  "id": "urn:ngsi-ld:Tank:M2",
+  "level": 9,
+  "type": "Tank"
+}
+
+
+
+--TEARDOWN--
+coraineStop
+ftClientStop
+corDbDrop
+mosquittoStop /tmp/mqtt-crud-mosquitto.conf 11883
+\rm -f /tmp/mqtt-crud-mosquitto.conf /tmp/mqtt-crud-mosquitto.log /tmp/coraine_bridges_mqtt_crud.json

@@ -53,8 +53,32 @@ connection, to the server its configuration names; each Channel is one topic. In
 
 Without a `server`, the Bridge delivers notifications only, and a configured Channel is refused.
 
+## 3. More Bridges - more servers, more clients
+
+The configuration file's Bridge (`urn:ngsi-ld:ContextBridge:mqtt`) is one connection. Another
+server, or another client of the same one, is a Bridge created over the API
+([Creating, changing and deleting Bridges](bridge-channels.md#creating-changing-and-deleting-bridges)):
+its own connection and its own Channels, its `bridgeOptions` the file's `mqtt.server` member as it is.
+
+```json
+{ "id": "urn:ngsi-ld:ContextBridge:site2", "type": "ContextBridge", "plugin": "mqtt",
+  "bridgeOptions": { "server": { "uri": "mqtt://site2:1883", "MQTT-Version": "mqtt5.0", "clientId": "coraine-site2" } } }
+```
+
+- **`server` is mandatory** - such a Bridge is for Channels. A missing one, or a `uri` with a
+  topic, is a 400 with the reason.
+- **One `clientId` per server.** A `clientId` another Bridge of the plugin - the file's included -
+  has on the same host and port is a 400: the server would drop one connection for the other,
+  over and over. Without `clientId`, libmosquitto makes a unique one.
+- **Channels on it** name it as their `bridgeId`; its messages arrive as its samples, everything
+  else as in [2](#2-channels---a-topic--an-entity-attribute).
+- **A `PATCH`** of `bridgeOptions` connects anew: the new connection is made first, so options that
+  cannot be used are a 400 and the Bridge stays as it was; on success the old connection is
+  closed and the Bridge's Channels are subscribed again on the new one.
+- **A `DELETE`** closes the connection; its Channels are deleted with it.
+
 ## Tests
 
 `subscription_*mqtt*` (notifications), `subscription_mqtt_endpoint_needs_bridge`, `bridge_mqtt`
-and `bridge_mqtt_v311_echo` (Channels). They run a private mosquitto; `corTestClient` plays the device,
+and `bridge_mqtt_v311_echo` (Channels), `bridge_mqtt_crud` (Bridges over the API). They run a private mosquitto; `corTestClient` plays the device,
 subscribing to every topic and publishing with `POST /mqtt/publish`.
