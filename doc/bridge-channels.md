@@ -146,9 +146,10 @@ file live beside them, made from the file at every start as before; the API does
 - **Tenants** - a Channel is its tenant's (`NGSILD-Tenant`); a `POST` creates the tenant, as an entity's does.
 - **Build** - `COR_FEATURE_CHANNEL_CRUD` ([building](building-details.md#channel_crud)); off, the three routes
   answer 501 and nothing is read from the database at start.
-- **DataChannels** are created, changed and deleted the same way
-  ([below](#creating-changing-and-deleting-datachannels)); every such request, of either, waits for the one
-  before it - two at once could each find one endpoint free, and both take it.
+- **DataChannels** and **AssetChannels** are created, changed and deleted the same way
+  ([DataChannels](#creating-changing-and-deleting-datachannels),
+  [AssetChannels](#creating-changing-and-deleting-assetchannels)); every such request, of any of the three,
+  waits for the one before it - two at once could each find one endpoint free, and both take it.
 
 ## Behaviour
 
@@ -385,6 +386,58 @@ sub-Property), the ids, and the write (a DataChannel's batch upsert) are in
 `urn:ngsi-ld:AssetChannel:<bridge>:<endpoint>`) lists them. `COR_FEATURE_ASSET_CHANNELS`; without it, an
 `assetChannels` section is warned about and ignored, and `GET /assetChannels` answers 501. One endpoint is
 a Channel's, a DataChannel's or an AssetChannel's, never two of them.
+
+### Creating, changing and deleting AssetChannels
+
+As a DataChannel: an AssetChannel created over the API is **stored** - in the database of its tenant (the
+document collection `assetChannels`), brought up again at every start, until it is deleted - beside the
+file's, which the API does not change (409).
+
+| Request | Answer |
+|---|---|
+| `POST /ngsi-ld/ex/v1/assetChannels` | 201, `Location: /ngsi-ld/ex/v1/assetChannels/{id}` |
+| `PATCH /ngsi-ld/ex/v1/assetChannels/{assetChannelId}` | 204 - the members of the body replace the AssetChannel's |
+| `DELETE /ngsi-ld/ex/v1/assetChannels/{assetChannelId}` | 204 |
+
+```json
+{ "type": "AssetChannel",
+  "bridgeId": "urn:ngsi-ld:ContextBridge:opcua",
+  "channelTarget": "ns=2;s=Press17",
+  "assetEntities": [ { "from": "object", "typeDefinition": "ns=3;i=1002", "type": "Press" },
+                     { "from": "object", "typeDefinition": "ns=3;i=1010", "type": "HydraulicUnit" } ],
+  "attributeLayout": "subAttributes",
+  "channelInfo": [ { "key": "publishingInterval", "value": "500" } ] }
+```
+
+- **The body** - the members `GET` shows that are not the broker's to report, in the file's vocabulary:
+  `assetEntities` is the file's `entities` (`"natural"` or the rules). Mandatory: `type` (`"AssetChannel"`),
+  `bridgeId`, `channelTarget` (the model's root), `assetEntities`. Optional: `attributeLayout` (`attributes`,
+  the default), `channelDirection` (`in`, the default; `both`), `channelInfo`, and `id` - which is made of the
+  bridge and the model's root (`urn:ngsi-ld:AssetChannel:<bridge>:<endpoint>`): another one is a 400. A
+  counter, `status` or any other member: 400; a mapping the file would refuse: 400, with the same reason.
+- **Names** - the entity type of each rule is expanded with the request's @context, and stored expanded;
+  `GET` compacts it with its own. An entity's id has the type's short name
+  ([asset-channels.md § 3](asset-channels.md#3-an-assetchannel)): `urn:ngsi-ld:Press:Press17`, whichever
+  @context named `Press`.
+- **The entities come with the model** - the bridge hands the model over when it has it; a `POST` writes
+  none itself.
+- **A `PATCH` cannot change `bridgeId` or `channelTarget`** (400): they are in the id. The AssetChannel is
+  changed in place - its counters, its status and the model it keeps go on. The bridge is handed the model's
+  root again, with the new `channelInfo` and direction; one it refuses leaves the AssetChannel as it was,
+  carried. A new mapping (`assetEntities`, `attributeLayout`) maps the model the AssetChannel keeps **before
+  the 204**: its entities written, its operations' Service Registrations made what the new mapping says, and
+  other AssetChannels whose references now point elsewhere mapped again - as a new model would, without
+  counting one (`modelsIn`). What only the old mapping made - an entity, an attribute - is left alone, as for
+  a node a model no longer has. No model yet: the next one is mapped with the new mapping.
+- **The checks** - one endpoint one Channel, DataChannel or AssetChannel (409 `Conflict`); an AssetChannel of
+  that id already (the file's included) is 409 `AlreadyExists`. The Bridge must be loaded (`--bridges`), else
+  400; a bridge that will not carry it is a 400 with its own reason, and nothing is stored.
+- **A `DELETE`** - out of the database, the bridge stops carrying the model's root (`channelDel`), and its
+  operations' Service Registrations are deleted at once: a service with no channel cannot run. The entities
+  its models made stay.
+- **At start**, **tenants** and **build** - as a Channel's: loaded after the file's (one on an endpoint the
+  file has is left out, with a warning), `dormant` when its bridge is not loaded, a `POST` creates the tenant,
+  `COR_FEATURE_CHANNEL_CRUD` (with `COR_FEATURE_ASSET_CHANNELS`).
 
 ## Key limits
 

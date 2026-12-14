@@ -36,6 +36,7 @@ bool getAssetChannel(void)
     return true;
   }
 
-  corRest.out.responseTree = assetChannelRender(acP);
+  ldContextResolve();
+  corRest.out.responseTree = assetChannelRender(acP, corNgsild.contextP);
   return true;
 }

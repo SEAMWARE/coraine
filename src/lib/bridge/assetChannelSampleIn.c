@@ -31,7 +31,7 @@
 #include <stdbool.h>                                  // bool
 #include <stdio.h>                                    // snprintf
 #include <stdlib.h>                                   // free, malloc
-#include <string.h>                                   // strcmp, strlen, strchr
+#include <string.h>                                   // strcmp, strlen, strchr, strrchr
 
 #include "corAlloc/corAlloc.h"                        // corAlloc
 #include "corAlloc/corAllocStrdup.h"                  // corAllocStrdup
@@ -256,9 +256,30 @@ static void idSegmentAppend(char* buf, int bufSize, CorNode* nodeP)
 
 // -----------------------------------------------------------------------------
 //
+// typeLocalName - an entity type as an entity id has it: an IRI's last segment (after its last '/' or '#'),
+// a short name as it is
+//
+// A rule's type is an IRI when an AssetChannel made over the API names it (expanded with the request's
+// @context) or a file writes one: https://example.org/Machine -> Machine, and the entity's id the one the
+// short name makes. A short name has no '/': ids as they always were.
+//
+static const char* typeLocalName(const char* type)
+{
+  const char* slash = strrchr(type, '/');
+  const char* hash  = strrchr(type, '#');
+  const char* lastP = (hash > slash) ? hash : slash;
+
+  return ((lastP != NULL) && (lastP[1] != 0)) ? &lastP[1] : type;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // entitiesFind - every node of the tree the mapping makes an entity, with its id
 //
-// The id: the node's own when it is an IRI; else urn:ngsi-ld:<type>:<the names from the root to the node>.
+// The id: the node's own when it is an IRI; else urn:ngsi-ld:<type>:<the names from the root to the node> -
+// the type's local name (typeLocalName).
 //
 static void entitiesFind(AssetModel* modelP, CorNode* nodeP, char* path, int pathSize)
 {
@@ -283,12 +304,13 @@ static void entitiesFind(AssetModel* modelP, CorNode* nodeP, char* path, int pat
       entP->id = (char*) sourceId;
     else
     {
-      int len = 12 + strlen(type) + 1 + strlen(path) + 1;   // "urn:ngsi-ld:" = 12
+      const char* typeName = typeLocalName(type);
+      int         len      = 12 + strlen(typeName) + 1 + strlen(path) + 1;   // "urn:ngsi-ld:" = 12
 
       entP->id = (char*) corAlloc(&corRest.kalloc, len);
 
       if (entP->id != NULL)
-        snprintf(entP->id, len, "urn:ngsi-ld:%s:%s", type, path);
+        snprintf(entP->id, len, "urn:ngsi-ld:%s:%s", typeName, path);
     }
   }
 
@@ -1303,10 +1325,26 @@ static const char* entityIdTwice(AssetModel* modelP)
 
 // -----------------------------------------------------------------------------
 //
-// modelMap - a model mapped and written: one in ({ "model": <node> }), or the kept one again (remap: not kept
-// anew, not counted as a model in, its services as they are). Under writeMutex
+// MapWhy - why a model is mapped
 //
-static int modelMap(AssetChannel* acP, CorNode* treeP, bool remap)
+//   MapModelIn   a model came in ({ "model": <node> }): kept, counted, its services synced
+//   MapAgain     the kept one again - a reference in it now becomes something else: its services as they are
+//   MapMapping   the kept one with a new mapping (PATCH): its entities and services anew, not a model in
+//
+typedef enum MapWhy
+{
+  MapModelIn,
+  MapAgain,
+  MapMapping
+} MapWhy;
+
+
+
+// -----------------------------------------------------------------------------
+//
+// modelMap - a model mapped and written (MapWhy). Under writeMutex
+//
+static int modelMap(AssetChannel* acP, CorNode* treeP, MapWhy why)
 {
   AssetModel model;
 
@@ -1333,7 +1371,7 @@ static int modelMap(AssetChannel* acP, CorNode* treeP, bool remap)
     return BRIDGE_BAD_INPUT;
   }
 
-  if (remap == false)
+  if (why == MapModelIn)
   {
     pthread_mutex_lock(&acP->modelMutex);
     modelKeep(acP, treeP);
@@ -1353,18 +1391,24 @@ static int modelMap(AssetChannel* acP, CorNode* treeP, bool remap)
 
   __atomic_add_fetch(&acP->entitiesWritten, (uint64_t) written, __ATOMIC_RELAXED);
 
-  if (remap == true)
+  if (why == MapAgain)
   {
     COR_T(CtBridge, "model on AssetChannel '%s' mapped again (a reference's target changed) -> %d entit%s", acP->endpoint, written, (written == 1) ? "y" : "ies");
     return BRIDGE_OK;
   }
 
 #if COR_FEATURE_ASSET_CHANNEL_SERVICES
-  servicesSync(acP, &model);                          // a new model, its operations: values do not change them
+  servicesSync(acP, &model);                          // a new model or a new mapping, its operations: values do not change them
 #endif
 
   if (__atomic_exchange_n(&acP->modelRefused, false, __ATOMIC_ACQ_REL) == true)
     assetChannelStatusSet(acP->bridgeName, acP->endpoint, ChannelStatusAvailable, NULL);   // a model taken: available again
+
+  if (why == MapMapping)
+  {
+    COR_T(CtBridge, "model on AssetChannel '%s' mapped with its new mapping -> %d entit%s", acP->endpoint, written, (written == 1) ? "y" : "ies");
+    return BRIDGE_OK;
+  }
 
   __atomic_add_fetch(&acP->modelsIn, 1, __ATOMIC_RELAXED);
   COR_T(CtBridge, "model on AssetChannel '%s' -> %d entit%s", acP->endpoint, written, (written == 1) ? "y" : "ies");
@@ -1389,9 +1433,25 @@ static void modelRemap(AssetChannel* acP)
   CorNode* treeP = (text != NULL) ? corJsonParse(corRest.corJsonP, text) : NULL;
 
   if (treeP != NULL)
-    modelMap(acP, treeP, true);
+    modelMap(acP, treeP, MapAgain);
 
   pthread_mutex_unlock(&acP->writeMutex);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// dependentsRemap - the other AssetChannels whose references a new model (or a new mapping) of acP changes,
+// mapped again. Under no writeMutex
+//
+static void dependentsRemap(AssetChannel* acP)
+{
+  AssetChannel** acV = NULL;
+  int            n   = assetChannelsToRemap(acP, &acV);
+
+  for (int ix = 0; ix < n; ix++)
+    modelRemap(acV[ix]);
 }
 
 
@@ -1406,17 +1466,11 @@ static void modelRemap(AssetChannel* acP)
 static int modelIn(AssetChannel* acP, CorNode* treeP)
 {
   pthread_mutex_lock(&acP->writeMutex);
-  int r = modelMap(acP, treeP, false);
+  int r = modelMap(acP, treeP, MapModelIn);
   pthread_mutex_unlock(&acP->writeMutex);
 
-  if (r != BRIDGE_OK)
-    return r;
-
-  AssetChannel** acV = NULL;
-  int            n   = assetChannelsToRemap(acP, &acV);
-
-  for (int ix = 0; ix < n; ix++)
-    modelRemap(acV[ix]);
+  if (r == BRIDGE_OK)
+    dependentsRemap(acP);
 
   return r;
 }
@@ -1573,3 +1627,87 @@ int assetChannelSampleIn(AssetChannel* acP, const char* json, int64_t publishTim
 
   return r;
 }
+
+
+
+#if COR_FEATURE_CHANNEL_CRUD
+// -----------------------------------------------------------------------------
+//
+// MappingSet - what assetChannelMappingSet's thread is given
+//
+typedef struct MappingSet
+{
+  AssetChannel*  acP;
+  AssetMap*      mapP;
+} MappingSet;
+
+
+
+// -----------------------------------------------------------------------------
+//
+// mappingSetThread - the new mapping in place, and the kept model mapped with it
+//
+// The mapping is swapped under writeMutex and modelMutex: everything that reads it in a model does so under one
+// of them (a model or values: writeMutex, a client's write written back: modelMutex). A GET reads it without
+// either - the old mapping is retired, not freed.
+//
+static void* mappingSetThread(void* argP)
+{
+  MappingSet*   setP = (MappingSet*) argP;
+  AssetChannel* acP  = setP->acP;
+
+  bridgeThreadBind(acP->tenantP);
+
+  pthread_mutex_lock(&acP->writeMutex);
+
+  pthread_mutex_lock(&acP->modelMutex);
+  AssetMap* oldMapP = acP->mapP;
+  __atomic_store_n(&acP->mapP, setP->mapP, __ATOMIC_RELEASE);
+  char*     text    = (acP->model != NULL) ? corAllocStrdup(&corRest.kalloc, acP->model) : NULL;
+  pthread_mutex_unlock(&acP->modelMutex);
+
+  CorNode* treeP = (text != NULL) ? corJsonParse(corRest.corJsonP, text) : NULL;
+  int      r     = (treeP != NULL) ? modelMap(acP, treeP, MapMapping) : BRIDGE_OK;   // no model yet: the next one is mapped with it
+
+  pthread_mutex_unlock(&acP->writeMutex);
+
+  assetChannelMapRetire(oldMapP);
+
+  if ((treeP != NULL) && (r == BRIDGE_OK))
+    dependentsRemap(acP);
+
+  return NULL;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// assetChannelMappingSet - see assetChannelSampleIn.h
+//
+// On a thread of its own, waited for: a model is written as a bridge's sample is (bridgeEntitiesUpsert), and
+// that takes over the thread's request state - the PATCH's own.
+//
+void assetChannelMappingSet(AssetChannel* acP, AssetMap* mapP)
+{
+  MappingSet set = { acP, mapP };
+  pthread_t  tid;
+
+  if (pthread_create(&tid, NULL, mappingSetThread, &set) != 0)
+  {
+    COR_W("AssetChannel '%s': no thread to map its model with the new mapping - mapped on the next model", acP->endpoint);
+
+    pthread_mutex_lock(&acP->writeMutex);
+    pthread_mutex_lock(&acP->modelMutex);
+    AssetMap* oldMapP = acP->mapP;
+    __atomic_store_n(&acP->mapP, mapP, __ATOMIC_RELEASE);
+    pthread_mutex_unlock(&acP->modelMutex);
+    pthread_mutex_unlock(&acP->writeMutex);
+
+    assetChannelMapRetire(oldMapP);
+    return;
+  }
+
+  pthread_join(tid, NULL);
+}
+#endif

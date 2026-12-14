@@ -1,0 +1,820 @@
+#
+# FILE            bridge_asset_channel_crud.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# AssetChannel CRUD - POST, PATCH and DELETE /ngsi-ld/ex/v1/assetChannels: an AssetChannel made over the API is
+# stored in the database and brought up again at every start, beside the AssetChannels of the configuration
+# file (which the API does not change: 409).
+#
+# The loopback bridge has one file AssetChannel (ns=2;s=F1), refuses ns=2;s=A9 with its own reason (statusIn),
+# and serves port 18997, where POST /sample?endpoint=<e> is a sample on <e> - how a model reaches an
+# AssetChannel made while the broker runs. It executes loopback://echo.
+#
+# The entity types of a mapping's rules are expanded with the request's @context and shown compacted with the
+# reader's: A1 is POSTed with a Link header (Machine of example.org) and read with and without it.
+#
+# A PATCH of the mapping maps the kept model with the new one before it answers (KZ 2026-12-14): its entities
+# written, its Service Registrations synced; what only the old mapping made is left alone. A DELETE deletes its
+# Service Registrations at once and leaves its entities. The restarts: a stored AssetChannel - as PATCHed - is
+# there again after one, carried by its bridge, and a DELETEd one is not.
+#
+# REQUIRE_FEATURE: ASSET_CHANNELS ASSET_CHANNEL_SERVICES CHANNEL_CRUD CHANNEL_STATUS_IN BRIDGE_HTTP_LISTEN
+#
+--NAME--
+Bridges: AssetChannel CRUD - stored AssetChannels, created, patched (the kept model mapped again) and deleted over the API
+
+--TAGS--
+bridge channel plugins crud services
+
+--INIT--
+corDbDrop
+contextServerStart
+contextServerPush /jsonldContexts/ac '{ "@context": { "Machine": "https://example.org/Machine" } }'
+
+cat > /tmp/coraine_bridges.json <<EOF
+{
+  "loopback": {
+    "httpListen": { "18997": true },
+    "statusIn": { "ns=2;s=A9": "refuse:A9 is not on this server" },
+    "ngsild": {
+      "defaultEntity": false,
+      "assetChannels": {
+        "ns=2;s=F1": { "entities": "natural" }
+      }
+    }
+  }
+}
+EOF
+
+coraineStart --bridges loopback --bridgeConfig /tmp/coraine_bridges.json
+
+--RUN--
+
+LINK='Link: <http://localhost:7080/jsonldContexts/ac>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"'
+
+MODEL='{ "model": { "node": "object", "id": "ns=2;s=Press30", "name": "Press30", "typeName": "Press", "typeDefinition": "PressT",
+         "children": [
+           { "node": "variable", "id": "ns=2;s=P30.Pressure", "name": "Pressure", "value": 212.5 },
+           { "node": "method", "id": "ns=2;s=P30.SetSpeed", "name": "SetSpeed", "endpoint": "loopback://echo", "input": [], "output": [] },
+           { "node": "object", "id": "ns=2;s=P30.Unit1", "name": "Unit1", "typeName": "HydraulicUnit", "typeDefinition": "UnitT",
+             "children": [ { "node": "variable", "id": "ns=2;s=P30.Unit1.Running", "name": "Running", "value": true },
+                           { "node": "method", "name": "Start", "endpoint": "loopback://echo", "input": [], "output": [] } ] } ] } }'
+
+sample() {  # sample <endpoint> <json> - the bridge's sample on that endpoint
+  curl -s -o /dev/null -w '%{http_code}\n' -X POST --data-binary "$2" "http://localhost:18997/sample?endpoint=$1"
+}
+
+regs() {  # the Service Registrations, by id: entity, service
+  curl -s "localhost:$CB_PORT/ngsi-ld/v1/serviceRegistrations" > /tmp/coraine_accrud_regs.json
+  python3 -c '
+import json
+for r in sorted(json.load(open("/tmp/coraine_accrud_regs.json")), key=lambda r: r["id"]):
+    print(r["id"], r["entities"][0]["id"], r["entities"][0]["type"], r["serviceInformation"]["serviceName"])'
+}
+
+entityAwait() {  # entityAwait <entity id> - until it is there, 10 s at most
+  local i
+  for ((i = 0; i < 100; i++)); do
+    [ "$(curl -s -o /dev/null -w '%{http_code}' "localhost:$CB_PORT/ngsi-ld/v1/entities/$1")" == 200 ] && return 0
+    sleep 0.1
+  done
+  echo "entityAwait $1: not there in 10 s" >&2
+}
+
+
+echo "01. POST AssetChannel A1 on ns=2;s=Press30, with a Link header: objects of PressT become Machines - 201, Location under ex/"
+echo "========================================================================================================================="
+corCurl --url /ngsi-ld/ex/v1/assetChannels -H "$LINK" --payload '{
+  "type": "AssetChannel",
+  "bridgeId": "urn:ngsi-ld:ContextBridge:loopback",
+  "channelTarget": "ns=2;s=Press30",
+  "assetEntities": [ { "from": "object", "typeDefinition": "PressT", "type": "Machine" } ],
+  "channelInfo": [ { "key": "publishingInterval", "value": "500" } ]
+}'
+echo
+echo
+
+
+echo "02. GET A1 with the Link header (Machine) and without it (the IRI): available, attributeLayout attributes, its channelInfo"
+echo "========================================================================================================================="
+corCurl --url '/ngsi-ld/ex/v1/assetChannels/urn:ngsi-ld:AssetChannel:loopback:ns=2;s=Press30' -H "$LINK"
+echo
+corCurl --url '/ngsi-ld/ex/v1/assetChannels/urn:ngsi-ld:AssetChannel:loopback:ns=2;s=Press30'
+echo
+echo
+
+
+echo "03. A model on ns=2;s=Press30 - one Machine (Unit1 is no entity: its leaves are the press's attributes), SetSpeed and Start its services"
+echo "======================================================================================================================================"
+sample 'ns=2;s=Press30' "$MODEL"
+entityAwait urn:ngsi-ld:Machine:Press30
+corCurl --url '/ngsi-ld/v1/entities?type=Machine&options=keyValues' -H "$LINK"
+echo
+regs
+echo
+echo
+
+
+echo "04. POST A1 again - 409 AlreadyExists; an AssetChannel on ns=2;s=F1, the FILE AssetChannel's endpoint - 409 AlreadyExists: its id is F1's"
+echo "============================================================================================================================================"
+corCurl --url /ngsi-ld/ex/v1/assetChannels --payload '{
+  "type": "AssetChannel", "bridgeId": "urn:ngsi-ld:ContextBridge:loopback", "channelTarget": "ns=2;s=Press30", "assetEntities": "natural"
+}'
+echo
+corCurl --url /ngsi-ld/ex/v1/assetChannels --payload '{
+  "type": "AssetChannel", "bridgeId": "urn:ngsi-ld:ContextBridge:loopback", "channelTarget": "ns=2;s=F1", "assetEntities": "natural"
+}'
+echo
+echo
+
+
+echo "05. Seven 400s: a read-only member, an unknown member, no assetEntities, an id that is not bridge+target, assetEntities"
+echo "    neither natural nor rules, an attributeLayout of no such kind, a rule without its type"
+echo "======================================================================================================================"
+corCurl --url /ngsi-ld/ex/v1/assetChannels --payload '{
+  "type": "AssetChannel", "bridgeId": "urn:ngsi-ld:ContextBridge:loopback", "channelTarget": "ns=2;s=A2", "assetEntities": "natural", "modelsIn": 4
+}'
+echo
+corCurl --url /ngsi-ld/ex/v1/assetChannels --payload '{
+  "type": "AssetChannel", "bridgeId": "urn:ngsi-ld:ContextBridge:loopback", "channelTarget": "ns=2;s=A2", "assetEntities": "natural", "colour": "red"
+}'
+echo
+corCurl --url /ngsi-ld/ex/v1/assetChannels --payload '{
+  "type": "AssetChannel", "bridgeId": "urn:ngsi-ld:ContextBridge:loopback", "channelTarget": "ns=2;s=A2"
+}'
+echo
+corCurl --url /ngsi-ld/ex/v1/assetChannels --payload '{
+  "id": "urn:ngsi-ld:AssetChannel:loopback:ns=2;s=A3", "type": "AssetChannel", "bridgeId": "urn:ngsi-ld:ContextBridge:loopback",
+  "channelTarget": "ns=2;s=A2", "assetEntities": "natural"
+}'
+echo
+corCurl --url /ngsi-ld/ex/v1/assetChannels --payload '{
+  "type": "AssetChannel", "bridgeId": "urn:ngsi-ld:ContextBridge:loopback", "channelTarget": "ns=2;s=A2", "assetEntities": "unnatural"
+}'
+echo
+corCurl --url /ngsi-ld/ex/v1/assetChannels --payload '{
+  "type": "AssetChannel", "bridgeId": "urn:ngsi-ld:ContextBridge:loopback", "channelTarget": "ns=2;s=A2", "assetEntities": "natural",
+  "attributeLayout": "columns"
+}'
+echo
+corCurl --url /ngsi-ld/ex/v1/assetChannels --payload '{
+  "type": "AssetChannel", "bridgeId": "urn:ngsi-ld:ContextBridge:loopback", "channelTarget": "ns=2;s=A2",
+  "assetEntities": [ { "from": "object" } ]
+}'
+echo
+echo
+
+
+echo "06. POST on a bridge that is not loaded - 400; on ns=2;s=A9, which the bridge refuses - 400 with its reason, and no A9 after it"
+echo "=============================================================================================================================="
+corCurl --url /ngsi-ld/ex/v1/assetChannels --payload '{
+  "type": "AssetChannel", "bridgeId": "urn:ngsi-ld:ContextBridge:opcua", "channelTarget": "ns=2;s=A2", "assetEntities": "natural"
+}'
+echo
+corCurl --url /ngsi-ld/ex/v1/assetChannels --payload '{
+  "type": "AssetChannel", "bridgeId": "urn:ngsi-ld:ContextBridge:loopback", "channelTarget": "ns=2;s=A9", "assetEntities": "natural"
+}'
+echo
+corCurl --url '/ngsi-ld/ex/v1/assetChannels/urn:ngsi-ld:AssetChannel:loopback:ns=2;s=A9'
+echo
+echo
+
+
+echo "07. PATCH and DELETE the FILE AssetChannel F1 - 409 both"
+echo "========================================================"
+corCurl --url '/ngsi-ld/ex/v1/assetChannels/urn:ngsi-ld:AssetChannel:loopback:ns=2;s=F1' -X PATCH --payload '{ "attributeLayout": "value" }'
+echo
+corCurl --url '/ngsi-ld/ex/v1/assetChannels/urn:ngsi-ld:AssetChannel:loopback:ns=2;s=F1' -X DELETE
+echo
+echo
+
+
+echo "08. PATCH A1: channelTarget - 400 (it is in the id); a mapping with a rule for UnitT and attributeLayout subAttributes - 204"
+echo "==========================================================================================================================="
+corCurl --url '/ngsi-ld/ex/v1/assetChannels/urn:ngsi-ld:AssetChannel:loopback:ns=2;s=Press30' -X PATCH --payload '{ "channelTarget": "ns=2;s=Press31" }'
+echo
+corCurl --url '/ngsi-ld/ex/v1/assetChannels/urn:ngsi-ld:AssetChannel:loopback:ns=2;s=Press30' -X PATCH -H "$LINK" --payload '{
+  "assetEntities": [ { "from": "object", "typeDefinition": "PressT", "type": "Machine" },
+                     { "from": "object", "typeDefinition": "UnitT", "type": "HydraulicUnit" } ],
+  "attributeLayout": "subAttributes"
+}'
+echo
+echo
+
+
+echo "09. Right after the PATCH, no new model: the kept one mapped again - Unit1 an entity of its own, Start its service now;"
+echo "    the press keeps unit1Running, which only the old mapping made (left alone); A1's modelsIn still 1"
+echo "======================================================================================================================"
+corCurl --url '/ngsi-ld/v1/entities?type=Machine,HydraulicUnit&options=keyValues' -H "$LINK"
+echo
+regs
+echo
+corCurl --url '/ngsi-ld/ex/v1/assetChannels/urn:ngsi-ld:AssetChannel:loopback:ns=2;s=Press30' -H "$LINK"
+echo
+echo
+
+
+echo "10. Restart the broker"
+echo "======================"
+coraineStop
+coraineStart --bridges loopback --bridgeConfig /tmp/coraine_bridges.json
+echo restarted
+echo
+echo
+
+
+echo "11. GET /assetChannels - F1 of the file, A1 back as PATCHed (its two rules, subAttributes); carried again: a model on it - 204,"
+echo "    its two Service Registrations"
+echo "=============================================================================================================================="
+corCurl --url /ngsi-ld/ex/v1/assetChannels -H "$LINK"
+echo
+sample 'ns=2;s=Press30' "$MODEL"
+regs
+echo
+echo
+
+
+echo "12. DELETE A1 - 204: its Service Registrations gone at once, its entities kept; GET A1 - 404; DELETE A1 again - 404;"
+echo "    a model on ns=2;s=Press30 - 404, no one carries it"
+echo "===================================================================================================================="
+corCurl --url '/ngsi-ld/ex/v1/assetChannels/urn:ngsi-ld:AssetChannel:loopback:ns=2;s=Press30' -X DELETE
+echo
+regs
+echo
+corCurl --url '/ngsi-ld/v1/entities?type=Machine,HydraulicUnit&options=keyValues' -H "$LINK"
+echo
+corCurl --url '/ngsi-ld/ex/v1/assetChannels/urn:ngsi-ld:AssetChannel:loopback:ns=2;s=Press30'
+echo
+corCurl --url '/ngsi-ld/ex/v1/assetChannels/urn:ngsi-ld:AssetChannel:loopback:ns=2;s=Press30' -X DELETE
+echo
+sample 'ns=2;s=Press30' "$MODEL"
+echo
+echo
+
+
+echo "13. Restart - only F1"
+echo "====================="
+coraineStop
+coraineStart --bridges loopback --bridgeConfig /tmp/coraine_bridges.json
+corCurl --url /ngsi-ld/ex/v1/assetChannels
+echo
+echo
+
+
+--EXPECT--
+01. POST AssetChannel A1 on ns=2;s=Press30, with a Link header: objects of PressT become Machines - 201, Location under ex/
+=========================================================================================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/ex/v1/assetChannels/urn:ngsi-ld:AssetChannel:loopback:ns=2;s=Press30
+Content-Length: 0
+
+
+
+
+02. GET A1 with the Link header (Machine) and without it (the IRI): available, attributeLayout attributes, its channelInfo
+=========================================================================================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <http://localhost:7080/jsonldContexts/ac>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 577
+
+{
+  "assetEntities": [
+    {
+      "from": "object",
+      "type": "Machine",
+      "typeDefinition": "PressT"
+    }
+  ],
+  "attributeLayout": "attributes",
+  "bridgeId": "urn:ngsi-ld:ContextBridge:loopback",
+  "channelInfo": [
+    {
+      "key": "publishingInterval",
+      "value": "500"
+    }
+  ],
+  "channelTarget": "ns=2;s=Press30",
+  "entitiesWritten": 0,
+  "id": "urn:ngsi-ld:AssetChannel:loopback:ns=2;s=Press30",
+  "modelsIn": 0,
+  "payloadsRefused": 0,
+  "samplesRefused": 0,
+  "status": "available",
+  "type": "AssetChannel",
+  "valuesIn": 0,
+  "valuesRefused": 0
+}
+
+
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 597
+
+{
+  "assetEntities": [
+    {
+      "from": "object",
+      "type": "https://example.org/Machine",
+      "typeDefinition": "PressT"
+    }
+  ],
+  "attributeLayout": "attributes",
+  "bridgeId": "urn:ngsi-ld:ContextBridge:loopback",
+  "channelInfo": [
+    {
+      "key": "publishingInterval",
+      "value": "500"
+    }
+  ],
+  "channelTarget": "ns=2;s=Press30",
+  "entitiesWritten": 0,
+  "id": "urn:ngsi-ld:AssetChannel:loopback:ns=2;s=Press30",
+  "modelsIn": 0,
+  "payloadsRefused": 0,
+  "samplesRefused": 0,
+  "status": "available",
+  "type": "AssetChannel",
+  "valuesIn": 0,
+  "valuesRefused": 0
+}
+
+
+
+03. A model on ns=2;s=Press30 - one Machine (Unit1 is no entity: its leaves are the press's attributes), SetSpeed and Start its services
+======================================================================================================================================
+204
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <http://localhost:7080/jsonldContexts/ac>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 124
+
+[
+  {
+    "id": "urn:ngsi-ld:Machine:Press30",
+    "pressure": 212.5,
+    "type": "Machine",
+    "unit1Running": true
+  }
+]
+
+
+urn:ngsi-ld:ServiceRegistration:assetChannel:a3bff6b2ef9985f8:3e901bc37ac4a22b:SetSpeed urn:ngsi-ld:Machine:Press30 https://example.org/Machine SetSpeed
+urn:ngsi-ld:ServiceRegistration:assetChannel:a3bff6b2ef9985f8:3e901bc37ac4a22b:Start urn:ngsi-ld:Machine:Press30 https://example.org/Machine Start
+
+
+04. POST A1 again - 409 AlreadyExists; an AssetChannel on ns=2;s=F1, the FILE AssetChannel's endpoint - 409 AlreadyExists: its id is F1's
+============================================================================================================================================
+HTTP/1.1 409 Conflict
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 206
+
+{
+  "detail": "AssetChannel 'urn:ngsi-ld:AssetChannel:loopback:ns=2;s=Press30' already exists",
+  "status": 409,
+  "title": "Already Exists",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/AlreadyExists"
+}
+
+
+HTTP/1.1 409 Conflict
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 201
+
+{
+  "detail": "AssetChannel 'urn:ngsi-ld:AssetChannel:loopback:ns=2;s=F1' already exists",
+  "status": 409,
+  "title": "Already Exists",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/AlreadyExists"
+}
+
+
+
+05. Seven 400s: a read-only member, an unknown member, no assetEntities, an id that is not bridge+target, assetEntities
+    neither natural nor rules, an attributeLayout of no such kind, a rule without its type
+======================================================================================================================
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 206
+
+{
+  "detail": "'modelsIn' is the broker's to report, not an AssetChannel's to be given",
+  "status": 400,
+  "title": "Invalid AssetChannel",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 178
+
+{
+  "detail": "'colour' is not a member of an AssetChannel",
+  "status": 400,
+  "title": "Invalid AssetChannel",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 163
+
+{
+  "detail": "'assetEntities' is mandatory",
+  "status": 400,
+  "title": "Invalid AssetChannel",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 285
+
+{
+  "detail": "'id' must be the one bridgeId and channelTarget make: 'urn:ngsi-ld:AssetChannel:loopback:ns=2;s=A2', not 'urn:ngsi-ld:AssetChannel:loopback:ns=2;s=A3'",
+  "status": 400,
+  "title": "Invalid AssetChannel",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 186
+
+{
+  "detail": "'assetEntities' is \"natural\" or an array of rules",
+  "status": 400,
+  "title": "Invalid AssetChannel",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 216
+
+{
+  "detail": "'attributeLayout' is \"attributes\" (the default), \"subAttributes\" or \"value\"",
+  "status": 400,
+  "title": "Invalid AssetChannel",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 295
+
+{
+  "detail": "a rule of 'assetEntities' names its node kind ('from') and its entity type ('type'), both non-empty strings - 'typeDefinition' and 'semanticId', when there, too",
+  "status": 400,
+  "title": "Invalid AssetChannel",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+
+06. POST on a bridge that is not loaded - 400; on ns=2;s=A9, which the bridge refuses - 400 with its reason, and no A9 after it
+==============================================================================================================================
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 181
+
+{
+  "detail": "no bridge plugin named 'opcua' is loaded (--bridges)",
+  "status": 400,
+  "title": "No such Bridge",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 197
+
+{
+  "detail": "bridge 'loopback' would not carry 'ns=2;s=A9': A9 is not on this server",
+  "status": 400,
+  "title": "Not carried",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+HTTP/1.1 404 Not Found
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 207
+
+{
+  "detail": "AssetChannel 'urn:ngsi-ld:AssetChannel:loopback:ns=2;s=A9' not found",
+  "status": 404,
+  "title": "AssetChannel not found",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/ResourceNotFound"
+}
+
+
+
+07. PATCH and DELETE the FILE AssetChannel F1 - 409 both
+========================================================
+HTTP/1.1 409 Conflict
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 277
+
+{
+  "detail": "AssetChannel 'urn:ngsi-ld:AssetChannel:loopback:ns=2;s=F1' is made from the configuration file at every start - change it there",
+  "status": 409,
+  "title": "An AssetChannel of the configuration file",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/Conflict"
+}
+
+
+HTTP/1.1 409 Conflict
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 277
+
+{
+  "detail": "AssetChannel 'urn:ngsi-ld:AssetChannel:loopback:ns=2;s=F1' is made from the configuration file at every start - change it there",
+  "status": 409,
+  "title": "An AssetChannel of the configuration file",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/Conflict"
+}
+
+
+
+08. PATCH A1: channelTarget - 400 (it is in the id); a mapping with a rule for UnitT and attributeLayout subAttributes - 204
+===========================================================================================================================
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 201
+
+{
+  "detail": "'channelTarget' cannot be changed - it is in the AssetChannel's id",
+  "status": 400,
+  "title": "Invalid AssetChannel",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+
+
+09. Right after the PATCH, no new model: the kept one mapped again - Unit1 an entity of its own, Start its service now;
+    the press keeps unit1Running, which only the old mapping made (left alone); A1's modelsIn still 1
+======================================================================================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <http://localhost:7080/jsonldContexts/ac>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 291
+
+[
+  {
+    "id": "urn:ngsi-ld:Machine:Press30",
+    "pressure": 212.5,
+    "type": "Machine",
+    "unit1": "urn:ngsi-ld:HydraulicUnit:Press30:Unit1",
+    "unit1Running": true
+  },
+  {
+    "id": "urn:ngsi-ld:HydraulicUnit:Press30:Unit1",
+    "running": true,
+    "type": "HydraulicUnit"
+  }
+]
+
+
+urn:ngsi-ld:ServiceRegistration:assetChannel:a3bff6b2ef9985f8:3e901bc37ac4a22b:SetSpeed urn:ngsi-ld:Machine:Press30 https://example.org/Machine SetSpeed
+urn:ngsi-ld:ServiceRegistration:assetChannel:a3bff6b2ef9985f8:9296319d253748b5:Start urn:ngsi-ld:HydraulicUnit:Press30:Unit1 HydraulicUnit Start
+
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <http://localhost:7080/jsonldContexts/ac>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 680
+
+{
+  "assetEntities": [
+    {
+      "from": "object",
+      "type": "Machine",
+      "typeDefinition": "PressT"
+    },
+    {
+      "from": "object",
+      "type": "HydraulicUnit",
+      "typeDefinition": "UnitT"
+    }
+  ],
+  "attributeLayout": "subAttributes",
+  "bridgeId": "urn:ngsi-ld:ContextBridge:loopback",
+  "channelInfo": [
+    {
+      "key": "publishingInterval",
+      "value": "500"
+    }
+  ],
+  "channelTarget": "ns=2;s=Press30",
+  "entitiesWritten": 3,
+  "id": "urn:ngsi-ld:AssetChannel:loopback:ns=2;s=Press30",
+  "modelsIn": 1,
+  "payloadsRefused": 0,
+  "samplesRefused": 0,
+  "status": "available",
+  "type": "AssetChannel",
+  "valuesIn": 0,
+  "valuesRefused": 0
+}
+
+
+
+10. Restart the broker
+======================
+restarted
+
+
+11. GET /assetChannels - F1 of the file, A1 back as PATCHed (its two rules, subAttributes); carried again: a model on it - 204,
+    its two Service Registrations
+==============================================================================================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <http://localhost:7080/jsonldContexts/ac>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 1164
+
+[
+  {
+    "assetEntities": "natural",
+    "attributeLayout": "attributes",
+    "bridgeId": "urn:ngsi-ld:ContextBridge:loopback",
+    "channelTarget": "ns=2;s=F1",
+    "entitiesWritten": 0,
+    "id": "urn:ngsi-ld:AssetChannel:loopback:ns=2;s=F1",
+    "modelsIn": 0,
+    "payloadsRefused": 0,
+    "samplesRefused": 0,
+    "status": "available",
+    "type": "AssetChannel",
+    "valuesIn": 0,
+    "valuesRefused": 0
+  },
+  {
+    "assetEntities": [
+      {
+        "from": "object",
+        "type": "Machine",
+        "typeDefinition": "PressT"
+      },
+      {
+        "from": "object",
+        "type": "HydraulicUnit",
+        "typeDefinition": "UnitT"
+      }
+    ],
+    "attributeLayout": "subAttributes",
+    "bridgeId": "urn:ngsi-ld:ContextBridge:loopback",
+    "channelInfo": [
+      {
+        "key": "publishingInterval",
+        "value": "500"
+      }
+    ],
+    "channelTarget": "ns=2;s=Press30",
+    "entitiesWritten": 0,
+    "id": "urn:ngsi-ld:AssetChannel:loopback:ns=2;s=Press30",
+    "modelsIn": 0,
+    "payloadsRefused": 0,
+    "samplesRefused": 0,
+    "status": "available",
+    "type": "AssetChannel",
+    "valuesIn": 0,
+    "valuesRefused": 0
+  }
+]
+
+
+204
+urn:ngsi-ld:ServiceRegistration:assetChannel:a3bff6b2ef9985f8:3e901bc37ac4a22b:SetSpeed urn:ngsi-ld:Machine:Press30 https://example.org/Machine SetSpeed
+urn:ngsi-ld:ServiceRegistration:assetChannel:a3bff6b2ef9985f8:9296319d253748b5:Start urn:ngsi-ld:HydraulicUnit:Press30:Unit1 HydraulicUnit Start
+
+
+12. DELETE A1 - 204: its Service Registrations gone at once, its entities kept; GET A1 - 404; DELETE A1 again - 404;
+    a model on ns=2;s=Press30 - 404, no one carries it
+====================================================================================================================
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+
+
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <http://localhost:7080/jsonldContexts/ac>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 291
+
+[
+  {
+    "id": "urn:ngsi-ld:Machine:Press30",
+    "pressure": 212.5,
+    "type": "Machine",
+    "unit1": "urn:ngsi-ld:HydraulicUnit:Press30:Unit1",
+    "unit1Running": true
+  },
+  {
+    "id": "urn:ngsi-ld:HydraulicUnit:Press30:Unit1",
+    "running": true,
+    "type": "HydraulicUnit"
+  }
+]
+
+
+HTTP/1.1 404 Not Found
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 212
+
+{
+  "detail": "AssetChannel 'urn:ngsi-ld:AssetChannel:loopback:ns=2;s=Press30' not found",
+  "status": 404,
+  "title": "AssetChannel not found",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/ResourceNotFound"
+}
+
+
+HTTP/1.1 404 Not Found
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 212
+
+{
+  "detail": "AssetChannel 'urn:ngsi-ld:AssetChannel:loopback:ns=2;s=Press30' not found",
+  "status": 404,
+  "title": "AssetChannel not found",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/ResourceNotFound"
+}
+
+
+404
+
+
+13. Restart - only F1
+=====================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 419
+
+[
+  {
+    "assetEntities": "natural",
+    "attributeLayout": "attributes",
+    "bridgeId": "urn:ngsi-ld:ContextBridge:loopback",
+    "channelTarget": "ns=2;s=F1",
+    "entitiesWritten": 0,
+    "id": "urn:ngsi-ld:AssetChannel:loopback:ns=2;s=F1",
+    "modelsIn": 0,
+    "payloadsRefused": 0,
+    "samplesRefused": 0,
+    "status": "available",
+    "type": "AssetChannel",
+    "valuesIn": 0,
+    "valuesRefused": 0
+  }
+]
+
+
+
+--TEARDOWN--
+coraineStop
+contextServerStop
+rm -f /tmp/coraine_bridges.json /tmp/coraine_accrud_regs.json

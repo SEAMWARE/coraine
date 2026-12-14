@@ -91,7 +91,8 @@ An AAS one, the same members:
     node matches wins. Nodes no rule names are not entities: their content goes into the entity above them
     (the root's, when the root is no entity, is dropped).
 - **The entity id** - the node's own id when it is an IRI (AAS ids are: `https://acme.example/ids/aas/press-17`
-  is a valid NGSI-LD id as it is); else `urn:ngsi-ld:<type>:<the names from the root to the node>`, each
+  is a valid NGSI-LD id as it is); else `urn:ngsi-ld:<type>:<the names from the root to the node>` - the
+  type's short name (an IRI's last segment: `https://example.org/Press` -> `Press`) - each
   byte outside `[A-Za-z0-9._-]` as `%XX` (`urn:ngsi-ld:HydraulicUnit:Press17:Unit1`). An id names one
   thing: a model in which two entity nodes have the same id (an AAS shell and a submodel given one id) is
   refused - nothing written, the AssetChannel dormant with why - until the source hands over a model with
@@ -258,7 +259,10 @@ One Service Registration per operation:
   }`) change none. An operation is an executable thing, so unlike an entity or an attribute (§ 6, decision 8) a gone
   operation is not left alone - a service that cannot run would only fail.
 - **An AssetChannel configured away**: its registrations are deleted when another AssetChannel of the same
-  tenant reads its model.
+  tenant reads its model. **One deleted over the API** (`DELETE /ngsi-ld/ex/v1/assetChannels/{id}`): at once.
+- **A new mapping** (`PATCH`, [bridge-channels.md](bridge-channels.md#creating-changing-and-deleting-assetchannels)):
+  the kept model's operations registered as the new mapping says - an operation now in another entity is that
+  entity's.
 - **A client's registration** is never touched. One that already offers the same service on the same entity
   wins: the operation is not registered (a warning in the log).
 - An operation with no `endpoint` (a bridge that does not execute) makes nothing; two operations of one
@@ -273,7 +277,9 @@ operation nodes make nothing.
 And `/{id}`, the id `urn:ngsi-ld:AssetChannel:<bridge>:<endpoint>`. The base (§ 2), and: the mapping as the
 file wrote it (`assetEntities`), `attributeLayout`, `modelsIn`, `valuesIn`, `valuesRefused`,
 `samplesRefused`, `entitiesWritten`, `payloadsRefused` - and `channelDirection` and `valuesOut` for one that
-writes back (§ 3.2). Without `COR_FEATURE_ASSET_CHANNELS`, an
+writes back (§ 3.2). `POST`, `PATCH` and `DELETE` create, change and delete stored AssetChannels
+([bridge-channels.md](bridge-channels.md#creating-changing-and-deleting-assetchannels),
+`COR_FEATURE_CHANNEL_CRUD`). Without `COR_FEATURE_ASSET_CHANNELS`, an
 `assetChannels` section is warned about and ignored, and `GET /assetChannels` answers 501.
 
 ## 6. Decisions
@@ -291,6 +297,10 @@ Decided (KZ, 2026-10-17):
    ABI, and the mapping in the broker, the same for every model bridge.
 8. **What a model no longer has** - an entity or an attribute whose node is gone: left alone, not deleted
    (KZ 2026-10-17) - a reconnect may bring it back, and its last values stay readable.
+9. **A new mapping over the API** (`PATCH`): the kept model mapped with it before the answer; what only the
+   old mapping made left alone, as in 8 (KZ 2026-12-14).
+10. **An AssetChannel deleted over the API**: its Service Registrations deleted at once, its entities kept
+   (KZ 2026-12-14).
 
 ## 7. Plan
 

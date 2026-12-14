@@ -21,6 +21,10 @@
 #include "bridge/DataChannel.h"                       // DataChannel
 #include "bridge/dataChannelCache.h"                  // dataChannelLookupById
 #endif
+#if COR_FEATURE_ASSET_CHANNELS
+#include "bridge/AssetChannel.h"                      // AssetChannel
+#include "bridge/assetChannelCache.h"                 // assetChannelLookupById
+#endif
 #include "serviceRoutines/channelCrudCommon.h"        // Own interface
 
 
@@ -163,6 +167,63 @@ int dataChannelCarry(DataChannel* dcP, const char** reasonPP)
 
   if ((r != BRIDGE_OK) && (dcP->statusReason != reasonBefore))
     *reasonPP = dcP->statusReason;
+
+  return r;
+}
+#endif
+
+
+
+#if COR_FEATURE_ASSET_CHANNELS
+// -----------------------------------------------------------------------------
+//
+// assetChannelStoredOf - see channelCrudCommon.h
+//
+AssetChannel* assetChannelStoredOf(Tenant* tenantP, const char* assetChannelId)
+{
+  AssetChannel* acP = assetChannelLookupById(assetChannelId, tenantP);
+
+  if (acP == NULL)
+  {
+    ldError(404, LD_ERROR_RESOURCE_NOT_FOUND, "AssetChannel not found", "AssetChannel '%s' not found", assetChannelId);
+    return NULL;
+  }
+
+  if (acP->stored == false)
+  {
+    ldError(409, LD_ERROR_CONFLICT, "An AssetChannel of the configuration file",
+            "AssetChannel '%s' is made from the configuration file at every start - change it there", assetChannelId);
+    return NULL;
+  }
+
+  return acP;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// assetChannelCarry - see channelCrudCommon.h
+//
+int assetChannelCarry(AssetChannel* acP, const char** reasonPP)
+{
+  BridgeDriver* driverP = bridgeLookup(acP->bridgeName);
+
+  *reasonPP = NULL;
+
+  if (driverP == NULL)
+    return BRIDGE_OK;
+
+#if COR_FEATURE_CHANNEL_WRITE_BACK
+  BridgeDirection direction = __atomic_load_n(&acP->direction, __ATOMIC_ACQUIRE);   // Both: the bridge publishes node values too
+#else
+  BridgeDirection direction = BridgeDirectionIn;
+#endif
+  char* reasonBefore = acP->statusReason;             // a reason the plugin gives inside the call (channelStatusIn) replaces it
+  int   r            = channelHandOver(driverP, acP->endpoint, BridgeChannelTypeAssetChannel, BridgeChannelTopic, direction, acP->info, "AssetChannel ");
+
+  if ((r != BRIDGE_OK) && (acP->statusReason != reasonBefore))
+    *reasonPP = acP->statusReason;
 
   return r;
 }

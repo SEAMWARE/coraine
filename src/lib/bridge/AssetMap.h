@@ -72,6 +72,7 @@ typedef struct AssetMap
   AssetRule*   rules;
   AssetLayout  layout;
   char*        text;                                  // "entities" as the file said it, for GET /assetChannels
+  struct AssetMap* retiredNext;                       // replaced (PATCH): kept, freed when the broker stops - a GET may be reading it
 } AssetMap;
 
 #endif  // BRIDGE_ASSETMAP_H_

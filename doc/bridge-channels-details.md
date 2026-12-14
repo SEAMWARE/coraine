@@ -679,7 +679,10 @@ of its tenant, the document collection `channels`, and brought up again at every
 the configuration file are not stored: they are made from the file at every start, the DDS deployment as
 Orion-LD runs it, and the API answers 409 to a `PATCH` or `DELETE` of one. Both live side by side; the
 file's are loaded first, and a stored Channel that clashes with one of them is left out at start, with a
-warning. The file's Channels go into the database as well later (roadmap).
+warning. The file's Channels go into the database as well later (roadmap). DataChannels and AssetChannels
+are stored the same way, in `dataChannels` and `assetChannels`
+([DataChannels](bridge-channels.md#creating-changing-and-deleting-datachannels),
+[AssetChannels](bridge-channels.md#creating-changing-and-deleting-assetchannels)).
 
 Bridges are made from `--bridges` and the file only; the lifecycle below is theirs once they have CRUD.
 

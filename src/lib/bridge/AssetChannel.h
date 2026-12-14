@@ -99,8 +99,9 @@ typedef struct AssetChannel
   char*                 bridgeName;                   // the Bridge's alias
   char*                 endpoint;                     // the model's root, the bridge's name for it (an OPC UA NodeId, an AAS id)
   Tenant*               tenantP;                      // whose entities it writes
-  AssetMap*             mapP;                         // which nodes become entities, and how
-  char*                 info;                         // channelInfo as JSON text (an array of {key, value}), NULL if none - for the plugin
+  AssetMap*             mapP;                         // which nodes become entities, and how - replaced (PATCH) under writeMutex
+                                                      // and modelMutex, read atomically without them (GET)
+  char*                 info;                         // channelInfo as JSON text (an array of {key, value}), NULL if none - for the plugin; atomic
 
   pthread_mutex_t       modelMutex;                   // model: replaced by a "model", updated by "values"
   char*                 model;                        // the last model, as JSON text (malloc); NULL before the first
@@ -135,6 +136,10 @@ typedef struct AssetChannel
   uint64_t              valuesOut;                    // node values published - client writes written back
 #endif
 
+#if COR_FEATURE_CHANNEL_CRUD
+  bool                  stored;                       // made over the API (POST /ngsi-ld/ex/v1/assetChannels), in the database
+  struct AssetChannel*  retiredNext;                  // taken out of the list (DELETE): kept, never freed while the bridges run
+#endif
   struct AssetChannel*  next;
 } AssetChannel;
 

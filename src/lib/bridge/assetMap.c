@@ -16,6 +16,11 @@
 #include "corJson/corJsonRender.h"                    // corJsonFastRender
 #include "corJson/corJsonRenderSize.h"                // corJsonFastRenderSize
 
+#include "corAlloc/CorAlloc.h"                        // CorAlloc
+#include "corJsonld/CorLdContext.h"                   // CorLdContext
+#include "corJsonld/corLdExpand.h"                    // corLdExpand
+#include "corJsonld/corLdCompact.h"                   // corLdCompact
+
 #include "bridge/AssetMap.h"                          // AssetMap, AssetRule, AssetLayout
 #include "bridge/assetMap.h"                          // Own interface
 
@@ -263,4 +268,29 @@ void assetMapFree(AssetMap* mapP)
   ruleFree(mapP->rules);
   free(mapP->text);
   free(mapP);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// assetMapNames - see assetMap.h
+//
+void assetMapNames(CorNode* entitiesP, CorLdContext* contextP, bool expand, CorAlloc* kaP)
+{
+  if ((entitiesP == NULL) || (entitiesP->type != CorArray) || (contextP == NULL))
+    return;                                           // "natural": the source's own type names
+
+  for (CorNode* ruleP = entitiesP->value.head; ruleP != NULL; ruleP = ruleP->next)
+  {
+    CorNode* typeP = (ruleP->type == CorObject) ? corTreeLookup(ruleP, "type") : NULL;
+
+    if ((typeP == NULL) || (typeP->type != CorString))
+      continue;
+
+    const char* name = expand ? corLdExpand(contextP, typeP->value.s, kaP, NULL, NULL) : corLdCompact(contextP, typeP->value.s, kaP);
+
+    if (name != NULL)
+      typeP->value.s = (char*) name;
+  }
 }

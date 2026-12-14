@@ -562,6 +562,69 @@ static int dataChannelsLoad(const char* alias, CorNode* sectionP, RecordOther ot
 #if COR_FEATURE_ASSET_CHANNELS
 // -----------------------------------------------------------------------------
 //
+// assetChannelEntryParse - see channelConfigLoad.h
+//
+bool assetChannelEntryParse(CorNode* entryP, AssetMap** mapPP, BridgeDirection* directionP, char** infoP, char* why, int whySize)
+{
+  const char* mapWhy = NULL;
+  AssetMap*   mapP   = assetMapParse(entryP, &mapWhy);
+
+  *mapPP      = NULL;
+  *infoP      = NULL;
+  *directionP = BridgeDirectionIn;
+
+  if (mapP == NULL)
+  {
+    snprintf(why, whySize, "%s", (mapWhy != NULL) ? mapWhy : "?");
+    return false;
+  }
+
+  //
+  // channelDirection - "in" (the default) or "both": a client's write to an attribute made from a node goes to
+  // that node first
+  //
+  CorNode* directionNodeP = corTreeLookup(entryP, "channelDirection");
+
+  if (directionNodeP != NULL)
+  {
+    if ((directionNodeP->type != CorString) || ((strcmp(directionNodeP->value.s, "in") != 0) && (strcmp(directionNodeP->value.s, "both") != 0)))
+    {
+      snprintf(why, whySize, "'channelDirection' is \"in\" or \"both\"");
+      assetMapFree(mapP);
+      return false;
+    }
+
+    if (strcmp(directionNodeP->value.s, "both") == 0)
+    {
+#if COR_FEATURE_CHANNEL_WRITE_BACK
+      *directionP = BridgeDirectionBoth;
+#else
+      snprintf(why, whySize, "'channelDirection' \"both\" - write-back is not in this build (COR_FEATURE_CHANNEL_WRITE_BACK)");
+      assetMapFree(mapP);
+      return false;
+#endif
+    }
+  }
+
+  bool  infoOk;
+  char* info = channelInfoText(corTreeLookup(entryP, "channelInfo"), &infoOk, why, whySize);
+
+  if (infoOk == false)
+  {
+    assetMapFree(mapP);
+    return false;
+  }
+
+  *mapPP = mapP;
+  *infoP = info;
+
+  return true;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // assetChannelsLoad - a bridge's "assetChannels" section: one AssetChannel (AssetChannel.h) per endpoint
 //
 //   "assetChannels": { "<model root>": { "entities": "natural" | [ ... ], "attributeLayout": "attributes", "channelDirection": "in", "channelInfo": [ ... ] } }
@@ -582,58 +645,20 @@ static int assetChannelsLoad(const char* alias, CorNode* sectionP, Tenant* tenan
 
   for (CorNode* entryP = sectionP->value.head; entryP != NULL; entryP = entryP->next)
   {
-    const char* endpoint = entryP->name;
-    const char* why      = NULL;
-    AssetMap*   mapP     = assetMapParse(entryP, &why);
+    const char*     endpoint = entryP->name;
+    AssetMap*       mapP;
+    BridgeDirection direction;
+    char*           info;
+    char            why[256];
 
-    if (mapP == NULL)
+    if (assetChannelEntryParse(entryP, &mapP, &direction, &info, why, sizeof(why)) == false)
     {
-      COR_W("bridge '%s': AssetChannel '%s' - %s - skipped", alias, endpoint, (why != NULL) ? why : "?");
+      COR_W("bridge '%s': AssetChannel '%s' - %s - skipped", alias, endpoint, why);
       continue;
     }
 
-    //
-    // channelDirection - "in" (the default) or "both": a client's write to an attribute made from a node goes to
-    // that node first
-    //
-    BridgeDirection direction  = BridgeDirectionIn;
-    CorNode*        directionP = corTreeLookup(entryP, "channelDirection");
-
-    if (directionP != NULL)
-    {
-      const char* bad = NULL;
-
-      if ((directionP->type != CorString) || ((strcmp(directionP->value.s, "in") != 0) && (strcmp(directionP->value.s, "both") != 0)))
-        bad = "'channelDirection' is \"in\" or \"both\"";
-      else if (strcmp(directionP->value.s, "both") == 0)
-      {
-#if COR_FEATURE_CHANNEL_WRITE_BACK
-        direction = BridgeDirectionBoth;
-#else
-        bad = "'channelDirection' \"both\" - write-back is not in this build (COR_FEATURE_CHANNEL_WRITE_BACK)";
-#endif
-      }
-
-      if (bad != NULL)
-      {
-        COR_W("bridge '%s': AssetChannel '%s' - %s - skipped", alias, endpoint, bad);
-        assetMapFree(mapP);
-        continue;
-      }
-    }
-
-    bool  infoOk;
-    char  infoWhy[160];
-    char* info = channelInfoText(corTreeLookup(entryP, "channelInfo"), &infoOk, infoWhy, sizeof(infoWhy));
-
-    if (infoOk == false)
-    {
-      COR_W("bridge '%s': endpoint '%s' - %s - skipped", alias, endpoint, infoWhy);
-      assetMapFree(mapP);
-      continue;
-    }
-
-    int r = assetChannelCreate(alias, endpoint, tenantP, mapP, info);
+    AssetChannel* acP = NULL;
+    int           r   = assetChannelCreate(alias, endpoint, tenantP, mapP, info, &acP);
 
     if (r == CHANNEL_DUP_ENDPOINT)
       COR_X(1, "bridge '%s': endpoint '%s' appears twice in the configuration - the AssetChannel could never be reached, a Channel, DataChannel or AssetChannel already claims it",
@@ -646,9 +671,10 @@ static int assetChannelsLoad(const char* alias, CorNode* sectionP, Tenant* tenan
       COR_X(1, "bridge '%s': AssetChannel '%s' could not be added (%d)", alias, endpoint, r);
 
 #if COR_FEATURE_CHANNEL_WRITE_BACK
-    assetChannelDirectionSet(assetChannelLookup(alias, endpoint), direction);
+    assetChannelDirectionSet(acP, direction);
 #else
     (void) direction;
+    (void) acP;
 #endif
 
     ++created;

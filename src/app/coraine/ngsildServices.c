@@ -59,6 +59,11 @@
 #include "serviceRoutines/patchDataChannel.h"    // patchDataChannel
 #include "serviceRoutines/deleteDataChannel.h"   // deleteDataChannel
 #endif
+#if COR_FEATURE_ASSET_CHANNELS
+#include "serviceRoutines/postAssetChannels.h"   // postAssetChannels
+#include "serviceRoutines/patchAssetChannel.h"   // patchAssetChannel
+#include "serviceRoutines/deleteAssetChannel.h"  // deleteAssetChannel
+#endif
 #endif
 #include "serviceRoutines/getChannelGoals.h"     // getChannelGoals
 #include "serviceRoutines/getChannelGoal.h"      // getChannelGoal
@@ -216,6 +221,12 @@
 #  define DCCR(handler)   corNotInThisBuild
 #endif
 
+#if COR_FEATURE_CHANNEL_CRUD && COR_FEATURE_ASSET_CHANNELS
+#  define ACCR(handler)   handler
+#else
+#  define ACCR(handler)   corNotInThisBuild
+#endif
+
 #if COR_FEATURE_ASSET_CHANNELS
 #  define ACHN(handler)   handler
 #else
@@ -308,6 +319,9 @@ CorRestServiceSimplified ngsildCoreServices[] =
   { CorVerbDelete, "/ngsi-ld/ex/v1/dataChannels/*",   DCCR(deleteDataChannel), 0, LdOpNone },
   { CorVerbGet,    "/ngsi-ld/ex/v1/assetChannels",    ACHN(getAssetChannels), 0, LdOpNone },
   { CorVerbGet,    "/ngsi-ld/ex/v1/assetChannels/*",  ACHN(getAssetChannel),  0, LdOpNone },
+  { CorVerbPost,   "/ngsi-ld/ex/v1/assetChannels",    ACCR(postAssetChannels),  0, LdOpNone },
+  { CorVerbPatch,  "/ngsi-ld/ex/v1/assetChannels/*",  ACCR(patchAssetChannel),  0, LdOpNone },
+  { CorVerbDelete, "/ngsi-ld/ex/v1/assetChannels/*",  ACCR(deleteAssetChannel), 0, LdOpNone },
 
   // The same under /ngsi-ld/v1 - DEPRECATED in 0.11.0 (the paths before ex/): answered as before for this release
   //

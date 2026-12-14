@@ -142,6 +142,9 @@
 #if COR_FEATURE_DATA_CHANNELS
 #include "bridge/dataChannelApi.h"              // dataChannelStoredLoad
 #endif
+#if COR_FEATURE_ASSET_CHANNELS
+#include "bridge/assetChannelApi.h"             // assetChannelStoredLoad
+#endif
 #endif
 #include "bridge/bridgeSampleIn.h"                // bridgeSampleIn, bridgeSampleQualifiedIn
 #include "bridge/bridgeGoal.h"                        // bridgeGoalEventIn
@@ -906,6 +909,13 @@ static void bridgeChannelsInit(void)
 
   if (storedData > 0)
     COR_I("%d stored DataChannel%s loaded", storedData, (storedData == 1) ? "" : "s");
+#endif
+
+#if COR_FEATURE_ASSET_CHANNELS
+  int storedAsset = assetChannelStoredLoad();         // after the file's, as Channels
+
+  if (storedAsset > 0)
+    COR_I("%d stored AssetChannel%s loaded", storedAsset, (storedAsset == 1) ? "" : "s");
 #endif
 #endif
 }
