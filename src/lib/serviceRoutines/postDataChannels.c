@@ -26,7 +26,8 @@
 #include "bridge/DataChannel.h"                       // DataChannel
 #include "bridge/RecordMap.h"                         // RecordMap
 #include "bridge/recordMap.h"                         // recordMapFree
-#include "bridge/channelCache.h"                      // CHANNEL_*, bridgeLookup
+#include "bridge/channelCache.h"                      // CHANNEL_*
+#include "bridge/bridgeInstance.h"                    // bridgeLookup
 #include "bridge/dataChannelCache.h"                  // dataChannelCreate, dataChannelLookupById, dataChannelRetire, dataChannelDirectionSet
 #include "bridge/dataChannelApi.h"                    // DataChannelSpec, dataChannelSpecFrom, dataChannelSpecMake, dataChannelDocOf
 #include "serviceRoutines/channelCrudCommon.h"        // channelRefusedSay, channelUncarry, dataChannelCarry, channelCrudMutex

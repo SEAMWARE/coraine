@@ -21,6 +21,7 @@
 #include "corBridge/BridgeDriver.h"                   // BridgeDriver, bridges, bridgeCount, BRIDGE_*
 #include "bridge/Channel.h"                           // Channel
 #include "bridge/channelCache.h"                      // channelLookupByTarget
+#include "bridge/bridgeInstance.h"                    // bridgeHas, bridgeActionGoalSend, bridgeActionGoalCancel
 #include "corTree/CorNode.h"                          // CorNode
 #include "corTree/corTreeBuilder.h"                   // corTreeObject, corTreeArray, corTreeString, corTreeChildAdd
 #include "corJson/corJsonParse.h"                     // corJsonParse
@@ -146,23 +147,6 @@ static int64_t nowMs(void)
 
   clock_gettime(CLOCK_MONOTONIC, &ts);
   return (int64_t) ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
-}
-
-
-
-// -----------------------------------------------------------------------------
-//
-// driverFor - the loaded bridge that carries a Channel
-//
-static BridgeDriver* driverFor(const char* bridgeName)
-{
-  for (int ix = 0; ix < bridgeCount; ix++)
-  {
-    if ((bridges[ix].alias != NULL) && (strcmp(bridges[ix].alias, bridgeName) == 0))
-      return &bridges[ix];
-  }
-
-  return NULL;
 }
 
 
@@ -529,9 +513,7 @@ static void goalNotifyChoose(Goal* goalP, Channel* channelP, const char* endpoin
 //
 int bridgeGoalSend(Channel* channelP, const char* json, const char* endpoint, uint64_t* tokenP)
 {
-  BridgeDriver* driverP = driverFor(channelP->bridgeName);
-
-  if ((driverP == NULL) || (driverP->actionGoalSend == NULL))
+  if (bridgeHas(channelP->bridgeName, BridgeSlotGoal) == false)
   {
     COR_W("bridge '%s' carries no goals - the write to %s/%s went nowhere",
           channelP->bridgeName, channelP->entityId, channelP->attrName);
@@ -567,7 +549,7 @@ int bridgeGoalSend(Channel* channelP, const char* json, const char* endpoint, ui
   uint64_t token = goalP->token;
   pthread_mutex_unlock(&goalMutex);
 
-  int r = driverP->actionGoalSend(channelP->endpoint, json, token);
+  int r = bridgeActionGoalSend(channelP->bridgeName, channelP->endpoint, json, token);
 
   if (r != BRIDGE_OK)
   {
@@ -1029,10 +1011,7 @@ static void goalDrop(Goal* goalP, const char* why, Channel* channelP)
   goalFree(goalP);
   pthread_mutex_unlock(&goalMutex);
 
-  BridgeDriver* driverP = driverFor(bridgeName);
-  int           r       = ((driverP == NULL) || (driverP->actionGoalCancel == NULL))
-                          ? BRIDGE_UNSUPPORTED
-                          : driverP->actionGoalCancel(endpoint, token);
+  int r = bridgeActionGoalCancel(bridgeName, endpoint, token);
 
   if (channelP != NULL)
     __atomic_add_fetch(&channelP->goalCancelsSent, 1, __ATOMIC_RELAXED);
@@ -1343,11 +1322,7 @@ bool bridgeGoalCancel(Tenant* tenantP, const char* entityId, const char* attrNam
   if (token == 0)
     return false;
 
-  BridgeDriver* driverP = driverFor(channelP->bridgeName);
-
-  *rcP = ((driverP == NULL) || (driverP->actionGoalCancel == NULL))
-         ? BRIDGE_UNSUPPORTED
-         : driverP->actionGoalCancel(channelP->endpoint, token);
+  *rcP = bridgeActionGoalCancel(channelP->bridgeName, channelP->endpoint, token);
 
   __atomic_add_fetch(&channelP->goalCancelsSent, 1, __ATOMIC_RELAXED);
   COR_T(CtBridge, "%s/%s asks to cancel goal %" PRIu64 " (%s) on bridge '%s' (%d)",

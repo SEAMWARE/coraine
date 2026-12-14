@@ -11,6 +11,7 @@ SET(SOURCES
   bridgeRender.c
   bridgeNotify.c
   bridgeService.c
+  bridgeInstance.c
 )
 
 IF (COR_FEATURE_CHANNEL_CHECKS)
@@ -24,6 +25,9 @@ IF (COR_FEATURE_CHANNEL_CRUD)
   ENDIF()
   IF (COR_FEATURE_ASSET_CHANNELS)
     LIST(APPEND SOURCES assetChannelApi.c)
+  ENDIF()
+  IF (COR_FEATURE_BRIDGE_CRUD)
+    LIST(APPEND SOURCES bridgeApi.c)
   ENDIF()
 ENDIF()
 

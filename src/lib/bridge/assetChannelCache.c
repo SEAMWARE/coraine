@@ -18,7 +18,8 @@
 #include "corAlloc/corAllocStrdup.h"                  // corAllocStrdup
 #include "corRest/CorRestState.h"                     // corRest
 
-#include "bridge/channelCache.h"                      // CHANNEL_*, channelLookup, bridgeLookup
+#include "bridge/channelCache.h"                      // CHANNEL_*, channelLookup
+#include "bridge/bridgeInstance.h"                    // bridgeLookup
 #include "bridge/assetMap.h"                          // assetMapFree
 #if COR_FEATURE_DATA_CHANNELS
 #include "bridge/dataChannelCache.h"                  // dataChannelLookup

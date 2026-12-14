@@ -307,7 +307,7 @@ the headers — read these before writing a plugin:
   `CorRestServiceSimplified[]` (verb + path + handler), optional URL `params`,
   optional `args`, and `init`/`close`/`versionInfo` hooks.
 - **`corBridge`** — the bridge contract, three structs in three headers, at
-  `BRIDGE_ABI_VERSION` **16**. Each slot below carries the revision that added it;
+  `BRIDGE_ABI_VERSION` **17**. Each slot below carries the revision that added it;
   the history comments in `BridgeBroker.h` and `BridgeDriver.h` are the reference.
   - **`BridgeDriver.h`** — what a bridge `.so` fills in (`BridgeDriver`):
     `alias`, `version`, `abiVersion`, `args`; ABI 1: `init`, `close`,
@@ -316,15 +316,19 @@ the headers — read these before writing a plugin:
     `actionGoalSend`, `actionGoalCancel`; ABI 9: `channelAddInfo`; ABI 10:
     `notifySchemes`, `notify`; ABI 11: `serviceSchemes`, `serviceExecute`,
     `serviceCancel`; ABI 13: `payloadCheck`; ABI 14: `inventory`; ABI 15:
-    `channelTypedAdd`. The broker does not call `channelDel` today: Channels come
-    from `--bridgeConfig` and from discovered endpoints, and none is removed while
-    the broker runs.
+    `channelTypedAdd`; ABI 17: `bridgeAdd`, `bridgeUpdate`, `bridgeDel` and the
+    per-instance slots `instChannelAdd`, `instChannelDel`, `instPublish`,
+    `instServiceInvoke`, `instGoalSend`, `instGoalCancel`, `instPayloadCheck`,
+    `instInventory` - more Bridges of one plugin, made over the API, opt-in. The
+    broker calls `channelDel` when a channel made over the API is changed or
+    deleted.
   - **`BridgeBroker.h`** — what the broker hands the plugin in `init()`
     (`BridgeBroker`): `abiVersion`; ABI 1: `sampleIn`, `logFunction`; ABI 2:
     `sampleQualifiedIn`; ABI 3: `replyIn`; ABI 4: `goalEventIn`; ABI 5:
     `goalEventPartIn`; ABI 6: `sampleMetaIn`, `replyMetaIn`, `goalEventMetaIn`;
     ABI 7: `replyExchangeIn`; ABI 8: `endpointDiscoveredIn`; ABI 11:
-    `serviceUpdateIn`; ABI 12: `channelStatusIn`; ABI 16: `httpListen`.
+    `serviceUpdateIn`; ABI 12: `channelStatusIn`; ABI 16: `httpListen`; ABI 17:
+    `BridgeHttpRequest.bridgeName`, `.port` - whose port a request came on.
   - **`BridgeServer.h`** — the peer side (`BridgeServer`, returned by
     `serverIface()`): `abiVersion`, `serviceServe`, `serviceUnserve`,
     `serviceReply`. The broker never uses it; the functional test client does.

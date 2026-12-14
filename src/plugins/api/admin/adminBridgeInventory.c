@@ -13,8 +13,9 @@
 #include "corTree/CorNode.h"                      // CorNode
 #include "corRest/CorRestState.h"                 // corRest
 #include "corNgsild/corNgsild.h"                  // corNgsild, ldError, LD_ERROR_*
-#include "corBridge/BridgeDriver.h"               // bridges, bridgeCount, BridgeDriver
+#include "corBridge/BridgeDriver.h"               // BridgeDriver
 #include "corBridge/BridgeBroker.h"               // BRIDGE_*
+#include "bridge/bridgeInstance.h"                // bridgeLookup, bridgeHas, bridgeInventory
 
 #include "api/admin/adminBridgeInventory.h"       // Own interface
 
@@ -43,22 +44,15 @@ static const char* param(const char* key)
 //
 bool adminGetBridgeInventory(void)
 {
-  const char*   alias   = corRest.in.wildcard[0];
-  BridgeDriver* driverP = NULL;
+  const char* alias = corRest.in.wildcard[0];
 
-  for (int ix = 0; ix < bridgeCount; ix++)
-  {
-    if ((bridges[ix].alias != NULL) && (strcmp(bridges[ix].alias, alias) == 0))
-      driverP = &bridges[ix];
-  }
-
-  if (driverP == NULL)
+  if (bridgeLookup(alias) == NULL)
   {
     ldError(404, LD_ERROR_RESOURCE_NOT_FOUND, "Bridge not found", "no bridge '%s' is loaded", alias);
     return true;
   }
 
-  if ((driverP->abiVersion < 14) || (driverP->inventory == NULL))
+  if (bridgeHas(alias, BridgeSlotInventory) == false)
   {
     ldError(501, LD_ERROR_OP_NOT_SUPPORTED, "Bridge has no inventory", "bridge '%s' has no inventory (bridge ABI 14)", alias);
     return true;
@@ -75,7 +69,7 @@ bool adminGetBridgeInventory(void)
 
   char  err[256] = "";
   char* json     = NULL;
-  int   r        = driverP->inventory(param("from"), depth, 10000, &json, err, sizeof(err));
+  int   r        = bridgeInventory(alias, param("from"), depth, 10000, &json, err, sizeof(err));
 
   if (r == BRIDGE_NOT_FOUND)
   {

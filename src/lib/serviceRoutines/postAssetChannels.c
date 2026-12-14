@@ -26,7 +26,8 @@
 #include "db/Tenant.h"                                // Tenant
 #include "bridge/AssetChannel.h"                      // AssetChannel
 #include "bridge/assetMap.h"                          // assetMapFree
-#include "bridge/channelCache.h"                      // CHANNEL_*, bridgeLookup
+#include "bridge/channelCache.h"                      // CHANNEL_*
+#include "bridge/bridgeInstance.h"                    // bridgeLookup
 #include "bridge/assetChannelCache.h"                 // assetChannelCreate, assetChannelLookupById, assetChannelRetire
 #include "bridge/assetChannelApi.h"                   // AssetChannelSpec, assetChannelSpecFrom, assetChannelSpecMake, assetChannelDocOf
 #include "serviceRoutines/channelCrudCommon.h"        // assetChannelCarry, channelUncarry, channelRefusedSay, channelCrudMutex

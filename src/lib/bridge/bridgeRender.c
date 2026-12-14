@@ -12,6 +12,7 @@
 
 #include "corJson/corJsonParse.h"                       // corJsonParse
 #include "corAlloc/corAlloc.h"                        // corAlloc
+#include "corAlloc/corAllocStrdup.h"                  // corAllocStrdup
 #include "corAlloc/CorAlloc.h"                        // CorAlloc
 #include "corTree/CorNode.h"                          // CorNode
 #include "corTree/corTreeBuilder.h"                   // corTreeObject, corTreeArray, corTreeString, corTreeInteger, corTreeBoolean, corTreeChildAdd
@@ -21,6 +22,7 @@
 
 #include "bridge/Channel.h"                           // Channel, ChannelStatus*, ChannelRetention*
 #include "bridge/channelCache.h"                      // channelCacheFirst
+#include "bridge/bridgeInstance.h"                    // BridgeInstance, bridgeInstanceLookup
 #include "bridge/bridgeGoal.h"                        // bridgeGoalNotifyDefault
 #include "bridge/bridgeSampleIn.h"                    // bridgeSamplesDropped
 #if COR_FEATURE_DATA_CHANNELS
@@ -287,6 +289,55 @@ static void carriedRender(CorNode* bodyP, const char* bridgeName)
 
 
 
+#if COR_FEATURE_BRIDGE_CRUD
+// -----------------------------------------------------------------------------
+//
+// instanceRender - a Bridge created over the API: its plugin, its bridgeOptions, up or not (and why not)
+//
+static CorNode* instanceRender(CorNode* bodyP, BridgeInstance* biP)
+{
+  CorAlloc*   allocP  = corRest.kallocP;
+  bool        up      = (__atomic_load_n(&biP->handleP, __ATOMIC_ACQUIRE) != NULL);
+  const char* reason  = __atomic_load_n(&biP->statusReason, __ATOMIC_ACQUIRE);
+  const char* options = __atomic_load_n(&biP->options, __ATOMIC_ACQUIRE);
+
+  corTreeChildAdd(bodyP, corTreeString(allocP, "id", (char*) bridgeIdOf(biP->alias)));
+  corTreeChildAdd(bodyP, corTreeString(allocP, "type", "ContextBridge"));
+  corTreeChildAdd(bodyP, corTreeString(allocP, "plugin", biP->plugin));
+
+  if ((options != NULL) && (corRest.corJsonP != NULL))
+  {
+    int   len  = strlen(options);
+    char* copy = corAlloc(allocP, len + 1);
+
+    if (copy != NULL)
+    {
+      memcpy(copy, options, len + 1);                 // the parser writes into its buffer
+
+      CorNode* optionsP = corJsonParse(corRest.corJsonP, copy);
+
+      if (optionsP != NULL)
+      {
+        optionsP->name = (char*) "bridgeOptions";
+        corTreeChildAdd(bodyP, optionsP);
+      }
+    }
+  }
+
+  corTreeChildAdd(bodyP, corTreeString(allocP, "status", up ? "available" : "unavailable"));
+
+  if ((up == false) && (reason != NULL))
+    corTreeChildAdd(bodyP, corTreeString(allocP, "statusReason", corAllocStrdup(allocP, reason)));
+
+  corTreeChildAdd(bodyP, corTreeInteger(allocP, "samplesDropped", (long long) bridgeSamplesDropped(biP->alias)));
+  carriedRender(bodyP, biP->alias);
+
+  return bodyP;
+}
+#endif
+
+
+
 // -----------------------------------------------------------------------------
 //
 // bridgeRender -
@@ -295,6 +346,13 @@ CorNode* bridgeRender(const char* bridgeName, bool loaded)
 {
   CorAlloc* allocP = corRest.kallocP;
   CorNode* bodyP = corTreeObject(allocP, NULL);
+
+#if COR_FEATURE_BRIDGE_CRUD
+  BridgeInstance* biP = bridgeInstanceLookup(bridgeName);
+
+  if (biP != NULL)
+    return instanceRender(bodyP, biP);
+#endif
 
   corTreeChildAdd(bodyP, corTreeString(allocP, "id", (char*) bridgeIdOf(bridgeName)));
   corTreeChildAdd(bodyP, corTreeString(allocP, "type", "ContextBridge"));

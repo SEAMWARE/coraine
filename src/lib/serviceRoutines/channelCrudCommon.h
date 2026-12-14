@@ -14,6 +14,7 @@
 
 #include "bridge/Channel.h"                           // Channel
 #include "bridge/channelApi.h"                        // ChannelSpec
+#include "bridge/bridgeInstance.h"                    // BridgeInstance
 #include "db/Tenant.h"                                // Tenant
 #if COR_FEATURE_DATA_CHANNELS
 #include "bridge/DataChannel.h"                       // DataChannel
@@ -100,6 +101,15 @@ extern AssetChannel* assetChannelStoredOf(Tenant* tenantP, const char* assetChan
 // dormant), or the bridge's refusal - and its reason, *reasonPP, when it gave one inside the call
 //
 extern int assetChannelCarry(AssetChannel* acP, const char** reasonPP);
+#endif
+
+#if COR_FEATURE_BRIDGE_CRUD
+// -----------------------------------------------------------------------------
+//
+// bridgeStoredOf - the request's Bridge ({bridgeId}) when it is one created over the API; NULL with the error set:
+// 404, or 409 for a --bridges plugin's own Bridge (its settings are the configuration file's)
+//
+extern BridgeInstance* bridgeStoredOf(const char* bridgeId);
 #endif
 
 #endif  // SERVICEROUTINES_CHANNELCRUDCOMMON_H_

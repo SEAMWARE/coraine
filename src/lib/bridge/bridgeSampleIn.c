@@ -50,6 +50,7 @@
 #include "troe/troeDispatch.h"                        // troeDeferAttrEvent
 #include "bridge/Channel.h"                           // Channel
 #include "bridge/channelCache.h"                      // channelLookup, channelLookupByTarget, channelCreate
+#include "bridge/bridgeInstance.h"                    // channelHandOver, bridgeInstanceLookup
 #include "bridge/channelPrePopulate.h"                 // channelPrePopulate
 #include "bridge/bridgeDefaultEntity.h"               // bridgeDefaultEntityGet, bridgeDefaultEntityCreated
 #if COR_FEATURE_DATA_CHANNELS
@@ -481,6 +482,13 @@ static void samplesDroppedCount(const char* bridgeName)
       return;
     }
   }
+
+#if COR_FEATURE_BRIDGE_CRUD
+  BridgeInstance* biP = bridgeInstanceLookup(bridgeName);
+
+  if (biP != NULL)
+    __atomic_add_fetch(&biP->samplesDropped, 1, __ATOMIC_RELAXED);
+#endif
 }
 
 
@@ -496,6 +504,13 @@ uint64_t bridgeSamplesDropped(const char* bridgeName)
     if ((bridges[ix].alias != NULL) && (strcmp(bridges[ix].alias, bridgeName) == 0))
       return __atomic_load_n(&samplesDroppedV[ix], __ATOMIC_RELAXED);
   }
+
+#if COR_FEATURE_BRIDGE_CRUD
+  BridgeInstance* biP = bridgeInstanceLookup(bridgeName);
+
+  if (biP != NULL)
+    return __atomic_load_n(&biP->samplesDropped, __ATOMIC_RELAXED);
+#endif
 
   return 0;
 }
@@ -1348,21 +1363,13 @@ int bridgeEndpointDiscoveredIn(const char* bridgeName, const char* endpoint, int
   channelPrePopulate(tenantP);
   bridgeDefaultEntityCreated(bridgeName);
 
-  for (int ix = 0; ix < bridgeCount; ix++)
-  {
-    if ((bridges[ix].alias == NULL) || (strcmp(bridges[ix].alias, bridgeName) != 0))
-      continue;
+  //
+  // Handed over as any Channel is - channelTypedAdd too, and to a Bridge made over the API (bridge ABI 17)
+  //
+  r = channelHandOver(bridgeName, endpoint, BridgeChannelTypeChannel, (BridgeChannelKind) kind, BridgeDirectionOut, NULL, "");
 
-    if (bridges[ix].channelAdd != NULL)
-    {
-      r = bridges[ix].channelAdd(endpoint, (BridgeChannelKind) kind, BridgeDirectionOut);
-
-      if (r != BRIDGE_OK)
-        COR_W("bridge '%s' would not carry the discovered '%s' (%d)", bridgeName, endpoint, r);
-    }
-
-    break;
-  }
+  if ((r != BRIDGE_OK) && (r != BRIDGE_UNSUPPORTED))
+    COR_W("bridge '%s' would not carry the discovered '%s' (%d)", bridgeName, endpoint, r);
 
   Channel* newP = channelLookup(bridgeName, endpoint);
   if (newP != NULL)

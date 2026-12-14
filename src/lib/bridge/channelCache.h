@@ -84,14 +84,6 @@ extern int bridgeChannelStatusIn(const char* bridgeName, const char* endpoint, i
 
 // -----------------------------------------------------------------------------
 //
-// bridgeLookup - the loaded bridge plugin answering to this alias, or NULL
-//
-extern BridgeDriver* bridgeLookup(const char* bridgeName);
-
-
-
-// -----------------------------------------------------------------------------
-//
 // channelLookup - find the Channel carrying (bridgeName, endpoint)
 //
 // ⚠ THE HOT PATH: called once per arriving sample, from a plugin thread.
@@ -160,19 +152,6 @@ extern int channelReplace(Channel*           oldP,
 //
 extern void channelRestore(Channel* oldP, Channel* newP);
 #endif
-
-
-
-// -----------------------------------------------------------------------------
-//
-// channelHandOver - one Channel to its bridge
-//
-// channelTypedAdd (ABI 15) when the plugin has it - the type and the channelInfo come with it - else
-// channelAddInfo (ABI 9), else channelAdd, and a channelInfo the plugin cannot be given is said, not
-// silently dropped. what: "", "DataChannel ", "AssetChannel " for that line. BRIDGE_UNSUPPORTED when the
-// plugin can be handed none.
-//
-extern int channelHandOver(BridgeDriver* driverP, const char* endpoint, BridgeChannelType type, BridgeChannelKind kind, BridgeDirection direction, const char* info, const char* what);
 
 
 

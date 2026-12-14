@@ -9,7 +9,7 @@
 # the client (an IoT Agent's southbound port). The loopback asks for port 18997 ("httpListen") and answers
 # its requests (loopbackHttpHandle):
 #   - a request echoed: the method, the path percent-decoded, a parameter ('+' a space, %2B a '+'), a
-#     header, the body's length
+#     header, the body's length, and whose port it is - the Bridge and the port (BridgeHttpRequest, ABI 17)
 #   - POST /sample?endpoint=P1: the body is a sample on P1 - the handler calls back into the broker
 #   - a handler answering a status no HTTP knows: the broker answers 500
 #   - the NGSI-LD API is not on that port: /ngsi-ld/v1/entities is the loopback's, echoed
@@ -103,13 +103,13 @@ rm -f /tmp/coraine_bridges.json
 --EXPECT--
 01. GET on the bridge's port - the request echoed: path decoded, q with '+' a space and %2B a '+', the header
 ==============================================================================================================
-{"method":"GET","path":"/iot/d/x","q":"a b+c","x-loopback":"hello","bodyLen":0,"bodyTooBig":false}
+{"method":"GET","path":"/iot/d/x","q":"a b+c","x-loopback":"hello","bodyLen":0,"bodyTooBig":false,"bridge":"loopback","port":18997}
 200 application/json
 
 
 02. POST with a body - its length
 =================================
-{"method":"POST","path":"/iot/d","q":"","x-loopback":"","bodyLen":11,"bodyTooBig":false}
+{"method":"POST","path":"/iot/d","q":"","x-loopback":"","bodyLen":11,"bodyTooBig":false,"bridge":"loopback","port":18997}
 200
 
 
@@ -140,13 +140,13 @@ Content-Length: 26
 
 06. No NGSI-LD on the bridge's port - /ngsi-ld/v1/entities is the loopback's
 ============================================================================
-{"method":"GET","path":"/ngsi-ld/v1/entities","q":"","x-loopback":"","bodyLen":0,"bodyTooBig":false}
+{"method":"GET","path":"/ngsi-ld/v1/entities","q":"","x-loopback":"","bodyLen":0,"bodyTooBig":false,"bridge":"loopback","port":18997}
 200
 
 
 07. A body over 1 MB - not read: the handler is told, its length 0
 ==================================================================
-{"method":"POST","path":"/iot/d","q":"","x-loopback":"","bodyLen":0,"bodyTooBig":true}
+{"method":"POST","path":"/iot/d","q":"","x-loopback":"","bodyLen":0,"bodyTooBig":true,"bridge":"loopback","port":18997}
 200
 
 

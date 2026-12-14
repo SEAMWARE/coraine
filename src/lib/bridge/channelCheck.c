@@ -20,6 +20,7 @@
 #include "serviceRoutines/AttrsNotWritten.h"          // AttrsNotWritten, attrsNotWrittenAdd
 #include "bridge/Channel.h"                           // Channel
 #include "bridge/channelCache.h"                      // channelLookupByTarget
+#include "bridge/bridgeInstance.h"                    // bridgeHas, bridgePayloadCheck
 #include "bridge/bridgeServiceSync.h"                 // bridgeWireRender, BRIDGE_REQ_PER_ENTITY
 #if COR_FEATURE_DATA_CHANNELS
 #include "bridge/DataChannel.h"                       // DataChannel
@@ -60,7 +61,7 @@ bool channelChecksActive(void)
 
     for (int ix = 0; ix < bridgeCount; ix++)
     {
-      if (bridges[ix].payloadCheck != NULL)
+      if ((bridges[ix].payloadCheck != NULL) || (bridges[ix].instPayloadCheck != NULL))   // its own Bridge's, or its instances'
         n++;
     }
 
@@ -68,23 +69,6 @@ bool channelChecksActive(void)
   }
 
   return n > 0;
-}
-
-
-
-// -----------------------------------------------------------------------------
-//
-// checkerOf - the loaded bridge 'alias', when it has a payload check
-//
-static BridgeDriver* checkerOf(const char* alias)
-{
-  for (int ix = 0; ix < bridgeCount; ix++)
-  {
-    if ((bridges[ix].alias != NULL) && (strcmp(bridges[ix].alias, alias) == 0))
-      return (bridges[ix].payloadCheck != NULL) ? &bridges[ix] : NULL;
-  }
-
-  return NULL;
 }
 
 
@@ -143,7 +127,7 @@ static DataChannel* dataChannelOf(Tenant* tenantP, const char* entityId, const c
 {
   for (DataChannel* dcP = dataChannelFirst(); dcP != NULL; dcP = dcP->next)
   {
-    if ((dcP->tenantP != tenantP) || (checkerOf(dcP->bridgeName) == NULL))
+    if ((dcP->tenantP != tenantP) || (bridgeHas(dcP->bridgeName, BridgeSlotPayloadCheck) == false))
       continue;
 
     for (RecordEntity* entityP = dcP->mapP->entities; entityP != NULL; entityP = entityP->next)
@@ -243,7 +227,7 @@ bool channelChecksBeforeWrite(Tenant* tenantP, const char* entityId, CorNode* fr
       const char*   nodeId = NULL;
       const char*   name   = NULL;
 
-      if ((assetChannelMappedLookup(tenantP, entityId, attrP->name, &acP, &nodeId, &name) == true) && (checkerOf(acP->bridgeName) != NULL))
+      if ((assetChannelMappedLookup(tenantP, entityId, attrP->name, &acP, &nodeId, &name) == true) && (bridgeHas(acP->bridgeName, BridgeSlotPayloadCheck) == true))
       {
         bridgeName = acP->bridgeName;
         endpoint   = (nodeId != NULL) ? nodeId : acP->endpoint;
@@ -256,9 +240,7 @@ bool channelChecksBeforeWrite(Tenant* tenantP, const char* entityId, CorNode* fr
     if (bridgeName == NULL)
       continue;
 
-    BridgeDriver* driverP = checkerOf(bridgeName);
-
-    if (driverP == NULL)
+    if (bridgeHas(bridgeName, BridgeSlotPayloadCheck) == false)
       continue;
 
     //
@@ -283,7 +265,7 @@ bool channelChecksBeforeWrite(Tenant* tenantP, const char* entityId, CorNode* fr
 
     reason[0] = 0;
 
-    int r = driverP->payloadCheck(endpoint, attrName, json, reason, sizeof(reason));
+    int r = bridgePayloadCheck(bridgeName, endpoint, attrName, json, reason, sizeof(reason));
 
     if (r == BRIDGE_OK)
       continue;

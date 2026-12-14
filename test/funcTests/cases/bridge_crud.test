@@ -1,0 +1,756 @@
+#
+# FILE            bridge_crud.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# Bridge CRUD - POST, PATCH and DELETE /ngsi-ld/ex/v1/bridges: a Bridge made over the API is another transport
+# instance of a loaded plugin (bridge ABI 17 bridgeAdd), stored in the database and up again at every start. The
+# plugin's own Bridge - the one --bridges loads - is the configuration file's: the API does not change it (409).
+#
+# The loopback plugin makes instances: it keeps their bridgeOptions and the endpoints handed to them, shown on its
+# port 18997 (GET /instance?alias=<a>); POST /sample?bridge=<a>&endpoint=<e> is a sample of the instance <a> - 404
+# when it does not carry <e>. bridgeOptions { "refuse": "<why>" } makes bridgeAdd and bridgeUpdate refuse.
+#
+# A PATCH of bridgeOptions rebuilds the instance (bridgeUpdate): it carries no channel after it, and the broker
+# hands it every one of its channels again. A refused PATCH leaves it as it was. A DELETE takes the Bridge's
+# stored Channels and DataChannels with it.
+#
+# REQUIRE_FEATURE: BRIDGE_CRUD CHANNEL_CRUD DATA_CHANNELS BRIDGE_HTTP_LISTEN
+#
+--NAME--
+Bridges: Bridge CRUD - more Bridges of a loaded plugin, created, patched and deleted over the API, stored
+
+--TAGS--
+bridge plugins crud
+
+--INIT--
+corDbDrop
+
+cat > /tmp/coraine_bridges.json <<EOF2
+{
+  "loopback": {
+    "httpListen": { "18997": true },
+    "ngsild": { "defaultEntity": false }
+  }
+}
+EOF2
+
+coraineStart --bridges loopback --bridgeConfig /tmp/coraine_bridges.json
+
+--RUN--
+
+sample() {  # sample <bridge> <endpoint> <json> - a sample of the loopback instance <bridge>
+  curl -s -o /dev/null -w '%{http_code}\n' -X POST --data-binary "$3" "http://localhost:18997/sample?bridge=$1&endpoint=$2"
+}
+
+instance() {  # instance <alias> - what the loopback holds for the instance: its options and endpoints
+  curl -s -w ' %{http_code}\n' "http://localhost:18997/instance?alias=$1"
+}
+
+
+echo "01. POST Bridge plc2, plugin loopback, with bridgeOptions - 201, Location under ex/"
+echo "==================================================================================="
+corCurl --url /ngsi-ld/ex/v1/bridges --payload '{
+  "id": "urn:ngsi-ld:ContextBridge:plc2",
+  "type": "ContextBridge",
+  "plugin": "loopback",
+  "bridgeOptions": { "server": "opc.tcp://a:4840", "timeout": 5 }
+}'
+echo
+echo
+
+
+echo "02. GET /bridges - loopback and plc2, both available; GET plc2 - its plugin and bridgeOptions; the instance: its options, no endpoint"
+echo "====================================================================================================================================="
+corCurl --url /ngsi-ld/ex/v1/bridges
+echo
+corCurl --url /ngsi-ld/ex/v1/bridges/urn:ngsi-ld:ContextBridge:plc2
+echo
+instance plc2
+echo
+echo
+
+
+echo "03. Eight 400s: no plugin, an id that is no ContextBridge's, an alias with a space, an unknown member, a read-only member,"
+echo "    bridgeOptions with ngsild, bridgeOptions not an object, a plugin that is not loaded"
+echo "========================================================================================================================"
+corCurl --url /ngsi-ld/ex/v1/bridges --payload '{ "id": "urn:ngsi-ld:ContextBridge:x1" }'
+echo
+corCurl --url /ngsi-ld/ex/v1/bridges --payload '{ "id": "urn:ngsi-ld:Bridge:x1", "plugin": "loopback" }'
+echo
+corCurl --url /ngsi-ld/ex/v1/bridges --payload '{ "id": "urn:ngsi-ld:ContextBridge:x 1", "plugin": "loopback" }'
+echo
+corCurl --url /ngsi-ld/ex/v1/bridges --payload '{ "id": "urn:ngsi-ld:ContextBridge:x1", "plugin": "loopback", "color": "red" }'
+echo
+corCurl --url /ngsi-ld/ex/v1/bridges --payload '{ "id": "urn:ngsi-ld:ContextBridge:x1", "plugin": "loopback", "status": "available" }'
+echo
+corCurl --url /ngsi-ld/ex/v1/bridges --payload '{ "id": "urn:ngsi-ld:ContextBridge:x1", "plugin": "loopback", "bridgeOptions": { "ngsild": {} } }'
+echo
+corCurl --url /ngsi-ld/ex/v1/bridges --payload '{ "id": "urn:ngsi-ld:ContextBridge:x1", "plugin": "loopback", "bridgeOptions": [ 1 ] }'
+echo
+corCurl --url /ngsi-ld/ex/v1/bridges --payload '{ "id": "urn:ngsi-ld:ContextBridge:x1", "plugin": "mqtt" }'
+echo
+echo
+
+
+echo "04. POST plc2 again - 409; POST loopback, the plugin's own Bridge's name - 409; POST x2, which the plugin refuses - 400 with its"
+echo "    reason, and no x2 after it"
+echo "==============================================================================================================================="
+corCurl --url /ngsi-ld/ex/v1/bridges --payload '{ "id": "urn:ngsi-ld:ContextBridge:plc2", "plugin": "loopback" }'
+echo
+corCurl --url /ngsi-ld/ex/v1/bridges --payload '{ "id": "urn:ngsi-ld:ContextBridge:loopback", "plugin": "loopback" }'
+echo
+corCurl --url /ngsi-ld/ex/v1/bridges --payload '{ "id": "urn:ngsi-ld:ContextBridge:x2", "plugin": "loopback", "bridgeOptions": { "refuse": "no server at opc.tcp://x:1" } }'
+echo
+corCurl --url /ngsi-ld/ex/v1/bridges/urn:ngsi-ld:ContextBridge:x2
+echo
+echo
+
+
+echo "05. A Channel C1 (P1 -> urn:M:1 temperature) and a DataChannel on plc2 (P2) - 201 both; the instance carries P1 and P2;"
+echo "    a sample of plc2 on P1 - 204, urn:M:1 temperature 21; the plugin's own Bridge does not carry P1; GET plc2 - C1 and D1"
+echo "========================================================================================================================"
+corCurl --url /ngsi-ld/ex/v1/channels --payload '{
+  "id": "urn:ngsi-ld:Channel:C1",
+  "type": "Channel",
+  "bridgeId": "urn:ngsi-ld:ContextBridge:plc2",
+  "channelTarget": "P1",
+  "channelKind": "topic",
+  "entity": { "id": "urn:M:1", "type": "Machine" },
+  "entityAttribute": "temperature"
+}'
+echo
+corCurl --url /ngsi-ld/ex/v1/dataChannels --payload '{
+  "type": "DataChannel", "bridgeId": "urn:ngsi-ld:ContextBridge:plc2", "channelTarget": "P2",
+  "recordEntities": [ { "type": "Station", "id": "urn:S:{N}" } ]
+}'
+echo
+instance plc2
+sample plc2 P1 21
+corCurl --url '/ngsi-ld/v1/entities/urn:M:1?options=keyValues'
+echo
+curl -s -o /dev/null -w '%{http_code}\n' -X POST --data-binary 22 "http://localhost:18997/sample?endpoint=P1"
+corCurl --url /ngsi-ld/ex/v1/bridges/urn:ngsi-ld:ContextBridge:plc2
+echo
+echo
+
+
+echo "06. PATCH the plugin's own Bridge - 409; PATCH plc2's plugin - 400; no bridgeOptions - 400; options the plugin refuses - 400 with"
+echo "    its reason, and the instance as it was: its old options, P1 and P2"
+echo "==============================================================================================================================="
+corCurl --url /ngsi-ld/ex/v1/bridges/urn:ngsi-ld:ContextBridge:loopback -X PATCH --payload '{ "bridgeOptions": {} }'
+echo
+corCurl --url /ngsi-ld/ex/v1/bridges/urn:ngsi-ld:ContextBridge:plc2 -X PATCH --payload '{ "plugin": "mqtt", "bridgeOptions": {} }'
+echo
+corCurl --url /ngsi-ld/ex/v1/bridges/urn:ngsi-ld:ContextBridge:plc2 -X PATCH --payload '{ "type": "ContextBridge" }'
+echo
+corCurl --url /ngsi-ld/ex/v1/bridges/urn:ngsi-ld:ContextBridge:plc2 -X PATCH --payload '{ "bridgeOptions": { "refuse": "opc.tcp://b:4840 is down" } }'
+echo
+instance plc2
+echo
+echo
+
+
+echo "07. PATCH plc2's bridgeOptions - 204: rebuilt with them, and P1 and P2 handed to it again; a sample on P1 - 204, temperature 23"
+echo "=============================================================================================================================="
+corCurl --url /ngsi-ld/ex/v1/bridges/urn:ngsi-ld:ContextBridge:plc2 -X PATCH --payload '{ "bridgeOptions": { "server": "opc.tcp://b:4840" } }'
+echo
+instance plc2
+sample plc2 P1 23
+corCurl --url '/ngsi-ld/v1/entities/urn:M:1?options=keyValues'
+echo
+corCurl --url /ngsi-ld/ex/v1/bridges/urn:ngsi-ld:ContextBridge:plc2
+echo
+echo
+
+
+echo "08. Restart - plc2 up again as PATCHed, C1 and D1 handed to it: the instance carries P1 and P2; a sample on P1 - 204, temperature 24"
+echo "===================================================================================================================================="
+coraineStop
+coraineStart --bridges loopback --bridgeConfig /tmp/coraine_bridges.json
+corCurl --url /ngsi-ld/ex/v1/bridges/urn:ngsi-ld:ContextBridge:plc2
+echo
+instance plc2
+sample plc2 P1 24
+corCurl --url '/ngsi-ld/v1/entities/urn:M:1?options=keyValues'
+echo
+echo
+
+
+echo "09. DELETE plc2 - 204: no plc2, its C1 and D1 deleted with it, the instance gone (404), a sample of it - 404; DELETE plc2 again - 404;"
+echo "    DELETE the plugin's own Bridge - 409"
+echo "======================================================================================================================================"
+corCurl --url /ngsi-ld/ex/v1/bridges/urn:ngsi-ld:ContextBridge:plc2 -X DELETE
+echo
+corCurl --url /ngsi-ld/ex/v1/bridges/urn:ngsi-ld:ContextBridge:plc2
+echo
+corCurl --url /ngsi-ld/ex/v1/channels
+echo
+corCurl --url /ngsi-ld/ex/v1/dataChannels
+echo
+instance plc2
+sample plc2 P1 25
+corCurl --url /ngsi-ld/ex/v1/bridges/urn:ngsi-ld:ContextBridge:plc2 -X DELETE
+echo
+corCurl --url /ngsi-ld/ex/v1/bridges/urn:ngsi-ld:ContextBridge:loopback -X DELETE
+echo
+echo
+
+
+echo "10. Restart - only the plugin's own Bridge, no Channel, no DataChannel"
+echo "======================================================================"
+coraineStop
+coraineStart --bridges loopback --bridgeConfig /tmp/coraine_bridges.json
+corCurl --url /ngsi-ld/ex/v1/bridges
+echo
+corCurl --url /ngsi-ld/ex/v1/channels
+echo
+corCurl --url /ngsi-ld/ex/v1/dataChannels
+echo
+echo
+
+
+--EXPECT--
+01. POST Bridge plc2, plugin loopback, with bridgeOptions - 201, Location under ex/
+===================================================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/ex/v1/bridges/urn:ngsi-ld:ContextBridge:plc2
+Content-Length: 0
+
+
+
+
+02. GET /bridges - loopback and plc2, both available; GET plc2 - its plugin and bridgeOptions; the instance: its options, no endpoint
+=====================================================================================================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 410
+
+[
+  {
+    "id": "urn:ngsi-ld:ContextBridge:loopback",
+    "plugin": "loopback",
+    "samplesDropped": 0,
+    "status": "available",
+    "type": "ContextBridge"
+  },
+  {
+    "bridgeOptions": {
+      "server": "opc.tcp://a:4840",
+      "timeout": 5
+    },
+    "id": "urn:ngsi-ld:ContextBridge:plc2",
+    "plugin": "loopback",
+    "samplesDropped": 0,
+    "status": "available",
+    "type": "ContextBridge"
+  }
+]
+
+
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 221
+
+{
+  "bridgeOptions": {
+    "server": "opc.tcp://a:4840",
+    "timeout": 5
+  },
+  "id": "urn:ngsi-ld:ContextBridge:plc2",
+  "plugin": "loopback",
+  "samplesDropped": 0,
+  "status": "available",
+  "type": "ContextBridge"
+}
+
+
+{"options":{"server":"opc.tcp://a:4840","timeout":5},"endpoints":[]} 200
+
+
+03. Eight 400s: no plugin, an id that is no ContextBridge's, an alias with a space, an unknown member, a read-only member,
+    bridgeOptions with ngsild, bridgeOptions not an object, a plugin that is not loaded
+========================================================================================================================
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 150
+
+{
+  "detail": "'plugin' is mandatory",
+  "status": 400,
+  "title": "Invalid Bridge",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 241
+
+{
+  "detail": "'id' must be urn:ngsi-ld:ContextBridge:<name>, the name of letters, digits, '_' and '-': 'urn:ngsi-ld:Bridge:x1'",
+  "status": 400,
+  "title": "Invalid Bridge",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 249
+
+{
+  "detail": "'id' must be urn:ngsi-ld:ContextBridge:<name>, the name of letters, digits, '_' and '-': 'urn:ngsi-ld:ContextBridge:x 1'",
+  "status": 400,
+  "title": "Invalid Bridge",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 164
+
+{
+  "detail": "'color' is not a member of a Bridge",
+  "status": 400,
+  "title": "Invalid Bridge",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 191
+
+{
+  "detail": "'status' is the broker's to report, not a Bridge's to be given",
+  "status": 400,
+  "title": "Invalid Bridge",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 207
+
+{
+  "detail": "'bridgeOptions' has no 'ngsild' - a Bridge's channels are created over the API",
+  "status": 400,
+  "title": "Invalid Bridge",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 194
+
+{
+  "detail": "'bridgeOptions' must be a JSON object - the plugin's own settings",
+  "status": 400,
+  "title": "Invalid Bridge",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 180
+
+{
+  "detail": "no bridge plugin named 'mqtt' is loaded (--bridges)",
+  "status": 400,
+  "title": "No such plugin",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+
+04. POST plc2 again - 409; POST loopback, the plugin's own Bridge's name - 409; POST x2, which the plugin refuses - 400 with its
+    reason, and no x2 after it
+===============================================================================================================================
+HTTP/1.1 409 Conflict
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 182
+
+{
+  "detail": "Bridge 'urn:ngsi-ld:ContextBridge:plc2' already exists",
+  "status": 409,
+  "title": "Already Exists",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/AlreadyExists"
+}
+
+
+HTTP/1.1 409 Conflict
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 186
+
+{
+  "detail": "Bridge 'urn:ngsi-ld:ContextBridge:loopback' already exists",
+  "status": 409,
+  "title": "Already Exists",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/AlreadyExists"
+}
+
+
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 215
+
+{
+  "detail": "bridge plugin 'loopback' would not bring 'x2' up: loopback: no server at opc.tcp://x:1",
+  "status": 400,
+  "title": "Bridge refused",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+HTTP/1.1 404 Not Found
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 180
+
+{
+  "detail": "bridge 'urn:ngsi-ld:ContextBridge:x2' not found",
+  "status": 404,
+  "title": "Bridge not found",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/ResourceNotFound"
+}
+
+
+
+05. A Channel C1 (P1 -> urn:M:1 temperature) and a DataChannel on plc2 (P2) - 201 both; the instance carries P1 and P2;
+    a sample of plc2 on P1 - 204, urn:M:1 temperature 21; the plugin's own Bridge does not carry P1; GET plc2 - C1 and D1
+========================================================================================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/ex/v1/channels/urn:ngsi-ld:Channel:C1
+Content-Length: 0
+
+
+
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/ex/v1/dataChannels/urn:ngsi-ld:DataChannel:plc2:P2
+Content-Length: 0
+
+
+
+{"options":{"server":"opc.tcp://a:4840","timeout":5},"endpoints":["P1","P2"]} 200
+204
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 64
+
+{
+  "id": "urn:M:1",
+  "temperature": 21,
+  "type": "Machine"
+}
+
+
+404
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 334
+
+{
+  "bridgeOptions": {
+    "server": "opc.tcp://a:4840",
+    "timeout": 5
+  },
+  "channels": [
+    "urn:ngsi-ld:Channel:C1"
+  ],
+  "dataChannels": [
+    "urn:ngsi-ld:DataChannel:plc2:P2"
+  ],
+  "id": "urn:ngsi-ld:ContextBridge:plc2",
+  "plugin": "loopback",
+  "samplesDropped": 0,
+  "status": "available",
+  "type": "ContextBridge"
+}
+
+
+
+06. PATCH the plugin's own Bridge - 409; PATCH plc2's plugin - 400; no bridgeOptions - 400; options the plugin refuses - 400 with
+    its reason, and the instance as it was: its old options, P1 and P2
+===============================================================================================================================
+HTTP/1.1 409 Conflict
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 274
+
+{
+  "detail": "Bridge 'urn:ngsi-ld:ContextBridge:loopback' is its plugin's own, made from the configuration file at every start - change it there",
+  "status": 409,
+  "title": "The Bridge of a plugin on --bridges",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/Conflict"
+}
+
+
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 195
+
+{
+  "detail": "'plugin' cannot be changed - delete the Bridge and create it again",
+  "status": 400,
+  "title": "Invalid Bridge",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 193
+
+{
+  "detail": "'bridgeOptions' is what a Bridge's PATCH changes - it is missing",
+  "status": 400,
+  "title": "Invalid Bridge",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 163
+
+{
+  "detail": "loopback: opc.tcp://b:4840 is down",
+  "status": 400,
+  "title": "Bridge refused",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+{"options":{"server":"opc.tcp://a:4840","timeout":5},"endpoints":["P1","P2"]} 200
+
+
+07. PATCH plc2's bridgeOptions - 204: rebuilt with them, and P1 and P2 handed to it again; a sample on P1 - 204, temperature 23
+==============================================================================================================================
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+
+{"options":{"server":"opc.tcp://b:4840"},"endpoints":["P1","P2"]} 200
+204
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 64
+
+{
+  "id": "urn:M:1",
+  "temperature": 23,
+  "type": "Machine"
+}
+
+
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 316
+
+{
+  "bridgeOptions": {
+    "server": "opc.tcp://b:4840"
+  },
+  "channels": [
+    "urn:ngsi-ld:Channel:C1"
+  ],
+  "dataChannels": [
+    "urn:ngsi-ld:DataChannel:plc2:P2"
+  ],
+  "id": "urn:ngsi-ld:ContextBridge:plc2",
+  "plugin": "loopback",
+  "samplesDropped": 0,
+  "status": "available",
+  "type": "ContextBridge"
+}
+
+
+
+08. Restart - plc2 up again as PATCHed, C1 and D1 handed to it: the instance carries P1 and P2; a sample on P1 - 204, temperature 24
+====================================================================================================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 316
+
+{
+  "bridgeOptions": {
+    "server": "opc.tcp://b:4840"
+  },
+  "channels": [
+    "urn:ngsi-ld:Channel:C1"
+  ],
+  "dataChannels": [
+    "urn:ngsi-ld:DataChannel:plc2:P2"
+  ],
+  "id": "urn:ngsi-ld:ContextBridge:plc2",
+  "plugin": "loopback",
+  "samplesDropped": 0,
+  "status": "available",
+  "type": "ContextBridge"
+}
+
+
+{"options":{"server":"opc.tcp://b:4840"},"endpoints":["P1","P2"]} 200
+204
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 64
+
+{
+  "id": "urn:M:1",
+  "temperature": 24,
+  "type": "Machine"
+}
+
+
+
+09. DELETE plc2 - 204: no plc2, its C1 and D1 deleted with it, the instance gone (404), a sample of it - 404; DELETE plc2 again - 404;
+    DELETE the plugin's own Bridge - 409
+======================================================================================================================================
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+
+HTTP/1.1 404 Not Found
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 182
+
+{
+  "detail": "bridge 'urn:ngsi-ld:ContextBridge:plc2' not found",
+  "status": 404,
+  "title": "Bridge not found",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/ResourceNotFound"
+}
+
+
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 3
+
+[]
+
+
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 3
+
+[]
+
+
+ 404
+404
+HTTP/1.1 404 Not Found
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 182
+
+{
+  "detail": "Bridge 'urn:ngsi-ld:ContextBridge:plc2' not found",
+  "status": 404,
+  "title": "Bridge not found",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/ResourceNotFound"
+}
+
+
+HTTP/1.1 409 Conflict
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 274
+
+{
+  "detail": "Bridge 'urn:ngsi-ld:ContextBridge:loopback' is its plugin's own, made from the configuration file at every start - change it there",
+  "status": 409,
+  "title": "The Bridge of a plugin on --bridges",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/Conflict"
+}
+
+
+
+10. Restart - only the plugin's own Bridge, no Channel, no DataChannel
+======================================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 166
+
+[
+  {
+    "id": "urn:ngsi-ld:ContextBridge:loopback",
+    "plugin": "loopback",
+    "samplesDropped": 0,
+    "status": "available",
+    "type": "ContextBridge"
+  }
+]
+
+
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 3
+
+[]
+
+
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 3
+
+[]
+
+
+
+--TEARDOWN--
+coraineStop
+rm -f /tmp/coraine_bridges.json

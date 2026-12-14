@@ -37,6 +37,7 @@
 #include "db/DbDriver.h"                              // db, DB_OK
 #include "bridge/Channel.h"                           // Channel
 #include "bridge/channelCache.h"                      // channelLookupByTarget, channelCount
+#include "bridge/bridgeInstance.h"                    // bridgeHas, bridgePublish, bridgeServiceInvoke, bridgeServiceInvokeUntracked
 #include "bridge/bridgeGoal.h"                        // bridgeGoalSend, bridgeGoalAwait, bridgeGoalAbandon, BridgeGoalAnswer
 #include "bridge/bridgeSampleIn.h"                    // bridgeSampleQualifiedIn, bridgeReplySubAttr, bridgeGoalInstance
 #if COR_FEATURE_CHANNEL_WRITE_BACK && COR_FEATURE_DATA_CHANNELS
@@ -358,23 +359,6 @@ bool bridgeSyncRequested(bool* syncP)
 
 // -----------------------------------------------------------------------------
 //
-// driverFor - the loaded bridge that carries a Channel
-//
-static BridgeDriver* driverFor(const Channel* channelP)
-{
-  for (int ix = 0; ix < bridgeCount; ix++)
-  {
-    if ((bridges[ix].alias != NULL) && (strcmp(bridges[ix].alias, channelP->bridgeName) == 0))
-      return &bridges[ix];
-  }
-
-  return NULL;
-}
-
-
-
-// -----------------------------------------------------------------------------
-//
 // sendError - the answer to a request whose request to the DDS side did not go
 //
 static void sendError(int r, const char* attrName, const char* endpoint, const char* bridgeName, const char* what)
@@ -488,9 +472,7 @@ typedef enum SyncOutcome
 //
 static SyncOutcome syncInvoke(const char* entityId, const char* attrName, Channel* channelP, const char* json, SyncWaiter** waiterPP, uint64_t* tokenP)
 {
-  BridgeDriver* driverP = driverFor(channelP);
-
-  if ((driverP == NULL) || (driverP->serviceInvokeTracked == NULL))
+  if (bridgeHas(channelP->bridgeName, BridgeSlotServiceInvoke) == false)
   {
     sendError(BRIDGE_UNSUPPORTED, attrName, channelP->endpoint, channelP->bridgeName, "tracked request");
     return SyncFailed;
@@ -504,7 +486,7 @@ static SyncOutcome syncInvoke(const char* entityId, const char* attrName, Channe
     return SyncFailed;
   }
 
-  int r = driverP->serviceInvokeTracked(channelP->endpoint, json, wP->token);
+  int r = bridgeServiceInvoke(channelP->bridgeName, channelP->endpoint, json, wP->token);
 
   if (r != BRIDGE_OK)
   {
@@ -754,20 +736,6 @@ char* bridgeWireRender(CorNode* valueP)
 
 
 #if COR_FEATURE_CHANNEL_WRITE_BACK
-// -----------------------------------------------------------------------------
-//
-// driverOf - the loaded bridge of this alias; NULL: none
-//
-static BridgeDriver* driverOf(const char* bridgeName)
-{
-  for (int ix = 0; ix < bridgeCount; ix++)
-  {
-    if ((bridges[ix].alias != NULL) && (strcmp(bridges[ix].alias, bridgeName) == 0))
-      return &bridges[ix];
-  }
-
-  return NULL;
-}
 #endif
 
 
@@ -812,9 +780,7 @@ static bool writeBack(Tenant* tenantP, const char* entityId, CorNode* fragmentP,
       return true;
   }
 
-  BridgeDriver* driverP = driverOf(dcP->bridgeName);
-
-  if ((driverP == NULL) || (driverP->publish == NULL))
+  if (bridgeHas(dcP->bridgeName, BridgeSlotPublish) == false)
     return true;                                      // this transport does not send - stored as ever
 
   char*       buf = bridgeWireRender(valueP);
@@ -839,7 +805,7 @@ static bool writeBack(Tenant* tenantP, const char* entityId, CorNode* fragmentP,
     return false;
   }
 
-  int r = driverP->publish(dcP->endpoint, record);
+  int r = bridgePublish(dcP->bridgeName, dcP->endpoint, record);
 
   COR_T(CtBridge, "%s/%s -> record %s on DataChannel '%s' of bridge '%s' (%d)", entityId, attrP->name, record, dcP->endpoint, dcP->bridgeName, r);
   free(record);
@@ -925,9 +891,7 @@ static bool assetWriteBack(Tenant* tenantP, const char* entityId, CorNode* fragm
       return true;
   }
 
-  BridgeDriver* driverP = driverOf(acP->bridgeName);
-
-  if ((driverP == NULL) || (driverP->publish == NULL))
+  if (bridgeHas(acP->bridgeName, BridgeSlotPublish) == false)
     return true;                                      // this transport does not send - stored as ever
 
   char* buf = bridgeWireRender(valueP);
@@ -938,7 +902,7 @@ static bool assetWriteBack(Tenant* tenantP, const char* entityId, CorNode* fragm
     return false;
   }
 
-  int r = driverP->publish(nodeId, buf);
+  int r = bridgePublish(acP->bridgeName, nodeId, buf);
 
   COR_T(CtBridge, "%s/%s -> %s on node '%s' of AssetChannel '%s' of bridge '%s' (%d)", entityId, attrP->name, buf, nodeId, acP->endpoint, acP->bridgeName, r);
   (void) name;
@@ -1086,12 +1050,10 @@ bool bridgeRequestsBeforeWrite(Tenant* tenantP, const char* entityId, CorNode* f
     //
     if (channelP->kind == BridgeChannelTopic)
     {
-      BridgeDriver* driverP = driverFor(channelP);
-
-      if ((driverP == NULL) || (driverP->publish == NULL))
+      if (bridgeHas(channelP->bridgeName, BridgeSlotPublish) == false)
         continue;                                     // this transport does not send - the value is stored as ever
 
-      int r = driverP->publish(channelP->endpoint, buf);
+      int r = bridgePublish(channelP->bridgeName, channelP->endpoint, buf);
 
       if (r != BRIDGE_OK)
       {
@@ -1165,11 +1127,10 @@ bool bridgeRequestsBeforeWrite(Tenant* tenantP, const char* entityId, CorNode* f
     //
     if ((wait == false) || (waitSlotTake() == false))
     {
-      BridgeDriver* driverP = driverFor(channelP);
-      uint64_t      token   = 0;
-      int           r;
+      uint64_t token = 0;
+      int      r;
 
-      if ((driverP != NULL) && (driverP->serviceInvokeTracked != NULL))
+      if (bridgeHas(channelP->bridgeName, BridgeSlotServiceInvoke) == true)
       {
         SyncWaiter* wP = waiterCreate();
 
@@ -1185,7 +1146,7 @@ bool bridgeRequestsBeforeWrite(Tenant* tenantP, const char* entityId, CorNode* f
         token            = wP->token;
         pthread_mutex_unlock(&syncMutex);
 
-        r = driverP->serviceInvokeTracked(channelP->endpoint, buf, token);
+        r = bridgeServiceInvoke(channelP->bridgeName, channelP->endpoint, buf, token);
 
         if (r != BRIDGE_OK)
         {
@@ -1197,7 +1158,7 @@ bool bridgeRequestsBeforeWrite(Tenant* tenantP, const char* entityId, CorNode* f
         }
       }
       else
-        r = ((driverP == NULL) || (driverP->serviceInvoke == NULL)) ? BRIDGE_UNSUPPORTED : driverP->serviceInvoke(channelP->endpoint, buf);
+        r = bridgeServiceInvokeUntracked(channelP->bridgeName, channelP->endpoint, buf);
 
       if (r != BRIDGE_OK)
       {

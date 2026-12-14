@@ -56,6 +56,7 @@ option(COR_FEATURE_ASSET_CHANNELS "Enable AssetChannels - a bridge endpoint whos
 option(COR_FEATURE_ASSET_CHANNEL_SERVICES "Enable an AssetChannel's operations as services - each operation of its model (an AAS Operation) a Service Registration of the entity it is in, executed by the bridge; kept as the model changes (doc/asset-channels.md)" ON)
 option(COR_FEATURE_CHANNEL_STATUS_IN "Enable BridgeBroker.channelStatusIn (bridge ABI 12) - a bridge plugin reports whether a Channel carries, and why not, as the Channel's status and statusReason" ON)
 option(COR_FEATURE_CHANNEL_CRUD "Enable Channel, DataChannel and AssetChannel CRUD - POST, PATCH and DELETE /ngsi-ld/ex/v1/channels, /ngsi-ld/ex/v1/dataChannels and /ngsi-ld/ex/v1/assetChannels, stored in the database and brought up at every start (doc/bridge-channels.md)" ON)
+option(COR_FEATURE_BRIDGE_CRUD "Enable Bridge CRUD - POST, PATCH and DELETE /ngsi-ld/ex/v1/bridges: more Bridges of a loaded plugin (bridge ABI 17 bridgeAdd), stored in the database and brought up at every start; needs CHANNEL_CRUD (doc/bridge-channels.md)" ON)
 option(COR_FEATURE_CHANNEL_CHECKS "Enable BridgeDriver.payloadCheck (bridge ABI 13) - a bridge plugin may refuse a client's write to an attribute one of its Channels or DataChannels maps (doc/bridge-channels.md)" ON)
 option(COR_FEATURE_ADMIN_CONFIG "Enable GET /admin/config - every option the broker runs with: its value, default and where it came from, a secret masked (the admin API plugin)" ON)
 option(COR_FEATURE_BRIDGE_INVENTORY "Enable GET /admin/bridges/{bridge}/inventory (bridge ABI 14) - what a bridge's transport can carry, for a mapping tool (c3's Configure)" ON)
@@ -103,13 +104,20 @@ option(COR_FEATURE_MIGRATE           "Build coraine-import - a migration stream 
 # coraineFeatures.c reports the build's feature set on --version and /version
 # without fifteen #ifdefs.
 #
-set(COR_FEATURES SUBSCRIPTIONS REGISTRATIONS GEOQ GEOPROPERTY_ANY TEMPORAL_PROPERTY CONTEXT_HOSTING MONGOC CORDB TROE_CORDB TROE_TIMESCALE TROE_MONGOC ADMIN_API METRICS AUTH POLICY_API COR_PROTOCOL TRANSPORTS HA_RUNS SERVICE_EXECUTION SNAPSHOT_WRITE SNAPSHOT_SUBSCRIPTIONS MIGRATE HEALTH RESPONSE_BUDGET AUTO_ENTITY_MAP CHANNEL_STATUS_IN CHANNEL_CHECKS CHANNEL_CRUD CHANNEL_WRITE_BACK BRIDGE_INVENTORY BRIDGE_HTTP_LISTEN ADMIN_CONFIG DATA_CHANNELS ASSET_CHANNELS ASSET_CHANNEL_SERVICES ICU_COLLATION TIMEPOINT TEMPORAL_ENTITY_MAP AUTH_OIDC AUTH_METADATA SSE NOTIFY_ASYNC Q_PREFILTER DB_INDEXES PROBES LOG_LINES LOG_TRIM)
+set(COR_FEATURES SUBSCRIPTIONS REGISTRATIONS GEOQ GEOPROPERTY_ANY TEMPORAL_PROPERTY CONTEXT_HOSTING MONGOC CORDB TROE_CORDB TROE_TIMESCALE TROE_MONGOC ADMIN_API METRICS AUTH POLICY_API COR_PROTOCOL TRANSPORTS HA_RUNS SERVICE_EXECUTION SNAPSHOT_WRITE SNAPSHOT_SUBSCRIPTIONS MIGRATE HEALTH RESPONSE_BUDGET AUTO_ENTITY_MAP CHANNEL_STATUS_IN CHANNEL_CHECKS CHANNEL_CRUD BRIDGE_CRUD CHANNEL_WRITE_BACK BRIDGE_INVENTORY BRIDGE_HTTP_LISTEN ADMIN_CONFIG DATA_CHANNELS ASSET_CHANNELS ASSET_CHANNEL_SERVICES ICU_COLLATION TIMEPOINT TEMPORAL_ENTITY_MAP AUTH_OIDC AUTH_METADATA SSE NOTIFY_ASYNC Q_PREFILTER DB_INDEXES PROBES LOG_LINES LOG_TRIM)
 #
 # A subscription on a Snapshot is a subscription (SUBSCRIPTIONS), notified by the writes on the
 # snapshot (SNAPSHOT_WRITE) - without either it is off, and reported off.
 #
 if (NOT COR_FEATURE_SUBSCRIPTIONS OR NOT COR_FEATURE_SNAPSHOT_WRITE)
   set(COR_FEATURE_SNAPSHOT_SUBSCRIPTIONS OFF)
+endif()
+
+#
+# A Bridge's DELETE takes its Channels with it: Bridge CRUD is Channel CRUD's.
+#
+if (NOT COR_FEATURE_CHANNEL_CRUD)
+  set(COR_FEATURE_BRIDGE_CRUD OFF)
 endif()
 
 #

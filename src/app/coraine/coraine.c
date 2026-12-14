@@ -127,6 +127,10 @@
 #include "serviceExecution/seRequest.h"              // SE_PARAM_*
 #endif
 #include "bridge/channelCache.h"                  // channelCacheInit, channelCacheFirst, Channel
+#include "bridge/bridgeInstance.h"                // channelHandOver, bridgeInstance*
+#if COR_FEATURE_BRIDGE_CRUD
+#include "bridge/bridgeApi.h"                     // bridgeStoredLoad
+#endif
 #if COR_FEATURE_DATA_CHANNELS
 #include "bridge/DataChannel.h"                   // DataChannel
 #include "bridge/dataChannelCache.h"              // dataChannelFirst, dataChannelStatusSet, dataChannelsRelease
@@ -876,6 +880,13 @@ static void bridgeChannelsInit(void)
   if (channelCacheInit() != CHANNEL_OK)
     COR_X(1, "unable to create the channel cache");
 
+#if COR_FEATURE_BRIDGE_CRUD
+  int storedBridges = bridgeStoredLoad();             // FIRST: a channel's Bridge must be known for it to be available
+
+  if (storedBridges > 0)
+    COR_I("%d stored Bridge%s loaded", storedBridges, (storedBridges == 1) ? "" : "s");
+#endif
+
   int channels = (bridgeCount > 0) ? channelConfigLoad(bridgeConfig, (bridgeConfig != NULL), &tenant0) : 0;
 #else
   if (bridgeCount == 0)
@@ -956,159 +967,25 @@ static void bridgesInit(void)
           (driverP->versionInfo != NULL) ? driverP->versionInfo() : "");
   }
 
+#if COR_FEATURE_BRIDGE_CRUD
   //
-  // And only now is each Channel handed to its Bridge. A driver cannot
-  // subscribe before its transport exists, so this cannot move above init() -
-  // which is the whole reason the cache is filled first and the wire opened
-  // last.
+  // The stored Bridges - more transport instances of the plugins just brought up. One its plugin will not bring
+  // up stays, not up, with the plugin's reason (GET /bridges); its channels go dormant below, saying so
   //
-  for (Channel* channelP = channelCacheFirst(); channelP != NULL; channelP = channelP->next)
+  for (BridgeInstance* biP = bridgeInstanceFirst(); biP != NULL; biP = biP->next)
   {
-    if (channelP->status != ChannelStatusAvailable)
-    {
-      COR_I("channel '%s' is dormant: %s", channelP->endpoint,
-            (channelP->statusReason != NULL) ? channelP->statusReason : "?");
-      continue;
-    }
+    char errBuf[256];
 
-    for (int i = 0; i < bridgeCount; i++)
-    {
-      if ((bridges[i].alias == NULL) || (strcmp(bridges[i].alias, channelP->bridgeName) != 0))
-        continue;
-
-      char* reasonBefore = channelP->statusReason;   // a reason the plugin gives inside the call (channelStatusIn) replaces it
-
-      int r = channelHandOver(&bridges[i], channelP->endpoint, BridgeChannelTypeChannel, channelP->kind, channelP->direction, channelP->info, "");
-
-      if ((r == BRIDGE_UNSUPPORTED) && (bridges[i].channelAdd == NULL) && (bridges[i].channelAddInfo == NULL))
-        break;                                       // a plugin that carries no channel at all
-      //
-      // Refused - an address or a channelInfo the transport cannot use. The Channel stays, DORMANT, with the
-      // reason: GET /channels is where an operator (and a test) looks, not the log.
-      //
-      if (r != BRIDGE_OK)
-      {
-        COR_W("bridge '%s' would not carry '%s' (%d)", channelP->bridgeName, channelP->endpoint, r);
-
-        if (channelP->statusReason != reasonBefore)  // the plugin said why, in its own words
-        {
-          channelP->status = ChannelStatusDormant;
-          break;
-        }
-
-        char reason[128];
-        snprintf(reason, sizeof(reason), "the bridge would not carry it: %s",
-                 (r == BRIDGE_BAD_INPUT)   ? "its address or channelInfo does not fit the transport" :
-                 (r == BRIDGE_UNSUPPORTED) ? "the transport does not support this kind of channel"   : "refused");
-        channelP->status       = ChannelStatusDormant;
-        channelP->statusReason = strdup(reason);
-      }
-
-      break;
-    }
-  }
-
-#if COR_FEATURE_DATA_CHANNELS
-  //
-  // And each DataChannel: to its bridge, its endpoint is a topic it carries inbound - what the broker makes
-  // of a sample there is the broker's
-  //
-  for (DataChannel* dcP = dataChannelFirst(); dcP != NULL; dcP = dcP->next)
-  {
-    if (dcP->status != ChannelStatusAvailable)
-    {
-      COR_I("DataChannel '%s' is dormant: %s", dcP->endpoint, (dcP->statusReason != NULL) ? dcP->statusReason : "?");
-      continue;
-    }
-
-    for (int i = 0; i < bridgeCount; i++)
-    {
-      if ((bridges[i].alias == NULL) || (strcmp(bridges[i].alias, dcP->bridgeName) != 0))
-        continue;
-
-      char* reasonBefore = dcP->statusReason;        // a reason the plugin gives inside the call (channelStatusIn) replaces it
-
-#if COR_FEATURE_CHANNEL_WRITE_BACK
-      BridgeDirection direction = dcP->direction;     // Both: the bridge publishes record fragments too
-#else
-      BridgeDirection direction = BridgeDirectionIn;
-#endif
-      int r = channelHandOver(&bridges[i], dcP->endpoint, BridgeChannelTypeDataChannel, BridgeChannelTopic, direction, dcP->info, "DataChannel ");
-
-      if ((r == BRIDGE_UNSUPPORTED) && (bridges[i].channelAdd == NULL) && (bridges[i].channelAddInfo == NULL))
-        break;                                       // a plugin that carries no channel at all
-
-      if (r != BRIDGE_OK)
-      {
-        COR_W("bridge '%s' would not carry DataChannel '%s' (%d)", dcP->bridgeName, dcP->endpoint, r);
-
-        if (dcP->statusReason != reasonBefore)      // the plugin said why, in its own words
-          dcP->status = ChannelStatusDormant;
-        else
-        {
-          char reason[128];
-          snprintf(reason, sizeof(reason), "the bridge would not carry it: %s",
-                   (r == BRIDGE_BAD_INPUT)   ? "its address or channelInfo does not fit the transport" :
-                   (r == BRIDGE_UNSUPPORTED) ? "the transport does not support this kind of channel"   : "refused");
-          dataChannelStatusSet(dcP->bridgeName, dcP->endpoint, ChannelStatusDormant, reason);
-        }
-      }
-
-      break;
-    }
+    if ((biP->driverP != NULL) && (bridgeInstanceUp(biP, errBuf, sizeof(errBuf)) != BRIDGE_OK))
+      COR_W("bridge '%s' (plugin '%s') not up: %s", biP->alias, biP->plugin, errBuf);
   }
 #endif
 
-#if COR_FEATURE_ASSET_CHANNELS
   //
-  // And each AssetChannel: to its bridge, its endpoint (the model's root) is a topic it carries inbound - the
-  // model and its values arrive there as samples, and what the broker makes of them is the broker's
+  // And only now is each Channel handed to its Bridge. A driver cannot subscribe before its transport exists, so
+  // this cannot move above init() - which is the whole reason the cache is filled first and the wire opened last.
   //
-  for (AssetChannel* acP = assetChannelFirst(); acP != NULL; acP = acP->next)
-  {
-    if (acP->status != ChannelStatusAvailable)
-    {
-      COR_I("AssetChannel '%s' is dormant: %s", acP->endpoint, (acP->statusReason != NULL) ? acP->statusReason : "?");
-      continue;
-    }
-
-    for (int i = 0; i < bridgeCount; i++)
-    {
-      if ((bridges[i].alias == NULL) || (strcmp(bridges[i].alias, acP->bridgeName) != 0))
-        continue;
-
-      char* reasonBefore = acP->statusReason;        // a reason the plugin gives inside the call (channelStatusIn) replaces it
-
-#if COR_FEATURE_CHANNEL_WRITE_BACK
-      BridgeDirection direction = acP->direction;     // Both: the bridge publishes node values too
-#else
-      BridgeDirection direction = BridgeDirectionIn;
-#endif
-      int r = channelHandOver(&bridges[i], acP->endpoint, BridgeChannelTypeAssetChannel, BridgeChannelTopic, direction, acP->info, "AssetChannel ");
-
-      if ((r == BRIDGE_UNSUPPORTED) && (bridges[i].channelAdd == NULL) && (bridges[i].channelAddInfo == NULL))
-        break;                                       // a plugin that carries no channel at all
-
-      if (r != BRIDGE_OK)
-      {
-        COR_W("bridge '%s' would not carry AssetChannel '%s' (%d)", acP->bridgeName, acP->endpoint, r);
-
-        if (acP->statusReason != reasonBefore)      // the plugin said why, in its own words
-          acP->status = ChannelStatusDormant;
-        else
-        {
-          char reason[128];
-          snprintf(reason, sizeof(reason), "the bridge would not carry it: %s",
-                   (r == BRIDGE_BAD_INPUT)   ? "its address or channelInfo does not fit the transport" :
-                   (r == BRIDGE_UNSUPPORTED) ? "the transport does not support this kind of channel"   : "refused");
-          assetChannelStatusSet(acP->bridgeName, acP->endpoint, ChannelStatusDormant, reason);
-        }
-      }
-
-      break;
-    }
-  }
-#endif
+  bridgeChannelsHandOver(NULL);
 }
 
 
@@ -1125,6 +1002,16 @@ static void bridgesInit(void)
 //
 static void bridgesClose(void)
 {
+#if COR_FEATURE_BRIDGE_CRUD
+  for (BridgeInstance* biP = bridgeInstanceFirst(); biP != NULL; biP = biP->next)
+  {
+#if COR_FEATURE_BRIDGE_HTTP_LISTEN
+    bridgeHttpListenStop(biP->alias);                 // as for a plugin's own Bridge below
+#endif
+    bridgeInstanceDown(biP);                          // before its plugin's close()
+  }
+#endif
+
   for (int i = 0; i < bridgeCount; i++)
   {
 #if COR_FEATURE_BRIDGE_HTTP_LISTEN
@@ -1136,6 +1023,9 @@ static void bridgesClose(void)
       bridges[i].close();
   }
 
+#if COR_FEATURE_BRIDGE_CRUD
+  bridgeInstancesRelease();
+#endif
 #if COR_FEATURE_DATA_CHANNELS
   dataChannelsRelease();                              // no bridge thread is left to deliver a record
 #endif

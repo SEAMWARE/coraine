@@ -25,6 +25,7 @@
 #if COR_FEATURE_ASSET_CHANNELS
 #include "bridge/assetChannelCache.h"                 // assetChannelLookup, assetChannelStatusSet
 #endif
+#include "bridge/bridgeInstance.h"                    // bridgeLookup
 #include "bridge/channelCache.h"                      // Own interface
 #include "coraineTraceLevels.h"                       // CtBridge
 
@@ -193,23 +194,6 @@ Channel* channelLookupByTarget(Tenant* tenantP, const char* entityId, const char
 
     if ((strcmp(channelP->entityId, entityId) == 0) && (strcmp(channelP->attrName, attrName) == 0))
       return channelP;
-  }
-
-  return NULL;
-}
-
-
-
-// -----------------------------------------------------------------------------
-//
-// bridgeLookup - which loaded plugin answers to this name
-//
-BridgeDriver* bridgeLookup(const char* bridgeName)
-{
-  for (int i = 0; i < bridgeCount; i++)
-  {
-    if ((bridges[i].alias != NULL) && (strcmp(bridges[i].alias, bridgeName) == 0))
-      return &bridges[i];
   }
 
   return NULL;
@@ -668,33 +652,6 @@ void channelRestore(Channel* oldP, Channel* newP)
   pthread_rwlock_unlock(&cacheLock);
 }
 #endif
-
-
-
-// -----------------------------------------------------------------------------
-//
-// channelHandOver - see channelCache.h
-//
-int channelHandOver(BridgeDriver* driverP, const char* endpoint, BridgeChannelType type, BridgeChannelKind kind, BridgeDirection direction, const char* info, const char* what)
-{
-#if BRIDGE_ABI_VERSION >= 15
-  if ((driverP->abiVersion >= 15) && (driverP->channelTypedAdd != NULL))
-    return driverP->channelTypedAdd(endpoint, type, kind, direction, info);
-#else
-  (void) type;
-#endif
-
-  if ((driverP->abiVersion >= 9) && (driverP->channelAddInfo != NULL))
-    return driverP->channelAddInfo(endpoint, kind, direction, info);
-
-  if (driverP->channelAdd == NULL)
-    return BRIDGE_UNSUPPORTED;
-
-  if (info != NULL)
-    COR_W("bridge '%s' takes no channelInfo (ABI %d) - ignored for %s'%s'", driverP->alias, driverP->abiVersion, what, endpoint);
-
-  return driverP->channelAdd(endpoint, kind, direction);
-}
 
 
 
