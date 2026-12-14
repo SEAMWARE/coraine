@@ -99,9 +99,11 @@ not a bridge.
 
 ### Bridges and Channels over the API
 
-Today they come from the configuration file and are read over `GET`; create, update and delete over
-the API, persisted - the design is in `bridge-channels-details.md` (not published while the concept
-is in front of ETSI).
+Channels are created, changed and deleted over the API, and stored
+([bridge-channels.md](bridge-channels.md#creating-changing-and-deleting-channels)). DataChannels,
+AssetChannels and Bridges come from the configuration file and are read over `GET`; the same for them,
+stored, and the configuration file's Channels stored in the database too - the design is in
+`bridge-channels-details.md` (not published while the concept is in front of ETSI).
 
 ### Aligning Bridges and Channels with ETSI
 

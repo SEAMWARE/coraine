@@ -1,0 +1,101 @@
+//
+// FILE            channelCrudCommon.c
+//
+// AUTHOR          Ken Zangelin
+//
+// Copyright 2026 Seamware
+// SPDX-License-Identifier: Apache-2.0
+//
+#include <stddef.h>                                   // NULL
+
+#include "corBridge/BridgeBroker.h"                   // BRIDGE_*
+#include "corNgsild/ldError.h"                        // ldError
+#include "corNgsild/LdProblem.h"                      // LD_ERROR_*
+
+#include "bridge/Channel.h"                           // Channel
+#include "bridge/channelApi.h"                        // ChannelSpec
+#include "bridge/channelCache.h"                      // CHANNEL_*, bridgeLookup
+#include "bridge/bridgeRender.h"                      // channelOfTenant, channelIdOf
+#include "serviceRoutines/channelCrudCommon.h"        // Own interface
+
+
+
+// -----------------------------------------------------------------------------
+//
+// channelClashSay - see channelCrudCommon.h
+//
+void channelClashSay(int r, ChannelSpec* specP, Channel* clashP)
+{
+  const char* other = (clashP == NULL) ? "a DataChannel or an AssetChannel" : channelIdOf(clashP);
+
+  if (r == CHANNEL_DUP_ENDPOINT)
+    ldError(409, LD_ERROR_CONFLICT, "Endpoint already carried",
+            "'%s' on bridge '%s' is carried by %s already - one endpoint, one Channel", specP->endpoint, specP->bridgeName, other);
+  else if (r == CHANNEL_DUP_TARGET)
+    ldError(409, LD_ERROR_CONFLICT, "Attribute already written",
+            "the attribute of '%s' is written by %s already - one attribute, one Channel", specP->entityId, other);
+  else if (r == CHANNEL_BAD_INPUT)
+    ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Channel", "'%s' cannot be a channelTarget", specP->endpoint);
+  else
+    ldError(500, LD_ERROR_INTERNAL_ERROR, "Internal Error", "the Channel could not be made (%d)", r);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// channelRefusedSay - see channelCrudCommon.h
+//
+void channelRefusedSay(int r, const char* bridgeName, const char* endpoint, const char* reason)
+{
+  if (reason == NULL)
+    reason = (r == BRIDGE_BAD_INPUT)   ? "its address or channelInfo does not fit the transport" :
+             (r == BRIDGE_UNSUPPORTED) ? "the transport does not support this kind of channel"   : "refused";
+
+  ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Not carried", "bridge '%s' would not carry '%s': %s", bridgeName, endpoint, reason);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// channelStoredOf - see channelCrudCommon.h
+//
+Channel* channelStoredOf(Tenant* tenantP, const char* channelId)
+{
+  Channel* channelP = channelOfTenant(tenantP, channelId);
+
+  if (channelP == NULL)
+  {
+    ldError(404, LD_ERROR_RESOURCE_NOT_FOUND, "Channel not found", "channel '%s' not found", channelId);
+    return NULL;
+  }
+
+  if (channelP->id == NULL)
+  {
+    ldError(409, LD_ERROR_CONFLICT, "A Channel of the configuration file",
+            "channel '%s' is made from the configuration file at every start - change it there", channelId);
+    return NULL;
+  }
+
+  return channelP;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// channelUncarry - see channelCrudCommon.h
+//
+// Its bridge stops carrying a Channel (channelDel)
+//
+// Dormant or not: a plugin may report a Channel dormant (channelStatusIn) and still hold it. One it never took
+// answers BRIDGE_NOT_FOUND, and that is all.
+//
+void channelUncarry(Channel* channelP)
+{
+  BridgeDriver* driverP = bridgeLookup(channelP->bridgeName);
+
+  if ((driverP != NULL) && (driverP->channelDel != NULL))
+    driverP->channelDel(channelP->endpoint);
+}

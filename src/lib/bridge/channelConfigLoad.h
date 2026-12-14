@@ -64,4 +64,22 @@ extern int channelConfigLoad(const char* path, bool explicitly, Tenant* tenantP)
 //
 extern const char* channelConfigPath(const char* path);
 
+
+// -----------------------------------------------------------------------------
+//
+// channelInfoText - a "channelInfo" (an array of {"key": string, "value": string}), checked, as the JSON
+// text a plugin is given: malloc'd; NULL with *okP true when infoP is NULL; NULL with *okP false and the
+// reason in why when its shape is wrong
+//
+extern char* channelInfoText(CorNode* infoP, bool* okP, char* why, int whySize);
+
+
+
+// -----------------------------------------------------------------------------
+//
+// notificationParse - a default goal endpoint, { "endpoint": { "uri": http(s), "accept": ... } }: true with
+// *uriP and *acceptP (NULL: application/json) pointing into notificationP; false with the reason in why
+//
+extern bool notificationParse(CorNode* notificationP, const char** uriP, const char** acceptP, char* why, int whySize);
+
 #endif  // BRIDGE_CHANNELCONFIGLOAD_H_

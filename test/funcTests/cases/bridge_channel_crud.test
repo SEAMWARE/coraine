@@ -1,0 +1,805 @@
+#
+# FILE            bridge_channel_crud.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# Channel CRUD - POST, PATCH and DELETE /ngsi-ld/ex/v1/channels: a Channel made over the API is stored in the
+# database and brought up again at every start, beside the Channels of the configuration file (which the API
+# does not change: 409).
+#
+# The loopback bridge is given one file Channel (F1) and told to refuse P9 with its own reason
+# (bridgeConfig --statusIn): the 400 a POST then answers carries that reason.
+#
+# The restarts in the middle are the point: a stored Channel - and a PATCHed one, as PATCHed - is there
+# again after one, and a DELETEd one is not.
+#
+--NAME--
+Bridges: Channel CRUD - stored Channels, created, patched and deleted over the API, back after a restart
+
+--TAGS--
+bridge channel plugins crud
+
+--INIT--
+corDbDrop
+
+BRIDGE_CONFIG=$(bridgeConfig \
+  --topic    "F1,Machine,urn:M:F,pressure" \
+  --statusIn "P9=refuse:P9 is not on this bus")
+
+coraineStart --bridges loopback --bridgeConfig $BRIDGE_CONFIG
+
+--RUN--
+
+BRIDGE_CONFIG=/tmp/coraine_bridges.json
+
+echo "01. POST a topic Channel C1 (P1 -> urn:M:1 temperature) - 201, Location under ex/"
+echo "================================================================================"
+corCurl --url /ngsi-ld/ex/v1/channels --payload '{
+  "id": "urn:ngsi-ld:Channel:C1",
+  "type": "Channel",
+  "bridgeId": "urn:ngsi-ld:ContextBridge:loopback",
+  "channelTarget": "P1",
+  "channelKind": "topic",
+  "entity": { "id": "urn:M:1", "type": "Machine" },
+  "entityAttribute": "temperature",
+  "channelInfo": [ { "key": "qos", "value": "reliable" } ]
+}'
+echo
+echo
+
+
+echo "02. GET C1 - available, both ways (a topic's default), mirror, its channelInfo"
+echo "============================================================================="
+corCurl --url /ngsi-ld/ex/v1/channels/urn:ngsi-ld:Channel:C1
+echo
+echo
+
+
+echo "03. GET urn:M:1 - the Channel's entity and attribute, made at POST"
+echo "=================================================================="
+corCurl --url /ngsi-ld/v1/entities/urn:M:1
+echo
+echo
+
+
+echo "04. POST C1 again - 409 AlreadyExists"
+echo "====================================="
+corCurl --url /ngsi-ld/ex/v1/channels --payload '{
+  "id": "urn:ngsi-ld:Channel:C1", "type": "Channel", "bridgeId": "urn:ngsi-ld:ContextBridge:loopback",
+  "channelTarget": "P5", "entity": { "id": "urn:M:5", "type": "Machine" }, "entityAttribute": "temperature"
+}'
+echo
+echo
+
+
+echo "05. POST C2 on the endpoint of the FILE Channel F1 - 409 Conflict, one endpoint one Channel"
+echo "==========================================================================================="
+corCurl --url /ngsi-ld/ex/v1/channels --payload '{
+  "id": "urn:ngsi-ld:Channel:C2", "type": "Channel", "bridgeId": "urn:ngsi-ld:ContextBridge:loopback",
+  "channelTarget": "F1", "entity": { "id": "urn:M:2", "type": "Machine" }, "entityAttribute": "temperature"
+}'
+echo
+echo
+
+
+echo "06. POST C2 writing C1's attribute - 409 Conflict, one attribute one writer"
+echo "==========================================================================="
+corCurl --url /ngsi-ld/ex/v1/channels --payload '{
+  "id": "urn:ngsi-ld:Channel:C2", "type": "Channel", "bridgeId": "urn:ngsi-ld:ContextBridge:loopback",
+  "channelTarget": "P2", "entity": { "id": "urn:M:1", "type": "Machine" }, "entityAttribute": "temperature"
+}'
+echo
+echo
+
+
+echo "07. POST C2 on a bridge that is not loaded - 400"
+echo "================================================"
+corCurl --url /ngsi-ld/ex/v1/channels --payload '{
+  "id": "urn:ngsi-ld:Channel:C2", "type": "Channel", "bridgeId": "urn:ngsi-ld:ContextBridge:opcua",
+  "channelTarget": "P2", "entity": { "id": "urn:M:2", "type": "Machine" }, "entityAttribute": "temperature"
+}'
+echo
+echo
+
+
+echo "08. POST C2 with a read-only member (samplesIn), an unknown member, without entityAttribute - three 400s"
+echo "======================================================================================================="
+corCurl --url /ngsi-ld/ex/v1/channels --payload '{
+  "id": "urn:ngsi-ld:Channel:C2", "type": "Channel", "bridgeId": "urn:ngsi-ld:ContextBridge:loopback",
+  "channelTarget": "P2", "entity": { "id": "urn:M:2", "type": "Machine" }, "entityAttribute": "temperature", "samplesIn": 4
+}'
+echo
+corCurl --url /ngsi-ld/ex/v1/channels --payload '{
+  "id": "urn:ngsi-ld:Channel:C2", "type": "Channel", "bridgeId": "urn:ngsi-ld:ContextBridge:loopback",
+  "channelTarget": "P2", "entity": { "id": "urn:M:2", "type": "Machine" }, "entityAttribute": "temperature", "colour": "red"
+}'
+echo
+corCurl --url /ngsi-ld/ex/v1/channels --payload '{
+  "id": "urn:ngsi-ld:Channel:C2", "type": "Channel", "bridgeId": "urn:ngsi-ld:ContextBridge:loopback",
+  "channelTarget": "P2", "entity": { "id": "urn:M:2", "type": "Machine" }
+}'
+echo
+echo
+
+
+echo "09. POST C9 on P9, which the bridge refuses - 400 with the bridge's reason, and no C9 after it"
+echo "=============================================================================================="
+corCurl --url /ngsi-ld/ex/v1/channels --payload '{
+  "id": "urn:ngsi-ld:Channel:C9", "type": "Channel", "bridgeId": "urn:ngsi-ld:ContextBridge:loopback",
+  "channelTarget": "P9", "entity": { "id": "urn:M:9", "type": "Machine" }, "entityAttribute": "temperature"
+}'
+echo
+corCurl --url /ngsi-ld/ex/v1/channels/urn:ngsi-ld:Channel:C9
+echo
+echo
+
+
+echo "10. PATCH C1: channelTarget P1 -> P3, retention relay - 204"
+echo "==========================================================="
+corCurl -X PATCH --url /ngsi-ld/ex/v1/channels/urn:ngsi-ld:Channel:C1 --payload '{ "channelTarget": "P3", "retention": "relay" }'
+echo
+echo
+
+
+echo "11. PATCH C1: another id - 400; onto F1's endpoint - 409; onto P9, refused by the bridge - 400, and C1 as it was, carried"
+echo "========================================================================================================================"
+corCurl -X PATCH --url /ngsi-ld/ex/v1/channels/urn:ngsi-ld:Channel:C1 --payload '{ "id": "urn:ngsi-ld:Channel:C7" }'
+echo
+corCurl -X PATCH --url /ngsi-ld/ex/v1/channels/urn:ngsi-ld:Channel:C1 --payload '{ "channelTarget": "F1" }'
+echo
+corCurl -X PATCH --url /ngsi-ld/ex/v1/channels/urn:ngsi-ld:Channel:C1 --payload '{ "channelTarget": "P9" }'
+echo
+corCurl --url /ngsi-ld/ex/v1/channels/urn:ngsi-ld:Channel:C1
+echo
+echo
+
+
+echo "12. PATCH and DELETE the FILE Channel F1 - 409 Conflict both"
+echo "============================================================"
+corCurl -X PATCH --url /ngsi-ld/ex/v1/channels/urn:ngsi-ld:Channel:loopback:F1 --payload '{ "retention": "relay" }'
+echo
+corCurl -X DELETE --url /ngsi-ld/ex/v1/channels/urn:ngsi-ld:Channel:loopback:F1
+echo
+echo
+
+
+echo "13. POST C3 in tenant t1 (P4 -> urn:M:3 temperature) - 201"
+echo "=========================================================="
+corCurl --url /ngsi-ld/ex/v1/channels -H "NGSILD-Tenant: t1" --payload '{
+  "id": "urn:ngsi-ld:Channel:C3", "type": "Channel", "bridgeId": "urn:ngsi-ld:ContextBridge:loopback",
+  "channelTarget": "P4", "entity": { "id": "urn:M:3", "type": "Machine" }, "entityAttribute": "temperature"
+}'
+echo
+echo
+
+
+echo "14. Restart the broker"
+echo "======================"
+coraineStop
+coraineStart --bridges loopback --bridgeConfig $BRIDGE_CONFIG
+echo restarted
+echo
+echo
+
+
+echo "15. GET /channels - C1 back as PATCHed (P3, relay, its channelInfo), beside the file's F1; C3 not here"
+echo "======================================================================================================"
+corCurl --url /ngsi-ld/ex/v1/channels
+echo
+echo
+
+
+echo "16. GET /channels in t1 - C3"
+echo "============================"
+corCurl --url /ngsi-ld/ex/v1/channels -H "NGSILD-Tenant: t1"
+echo
+echo
+
+
+echo "17. DELETE C1 - 204; GET C1 - 404; DELETE C1 again - 404"
+echo "========================================================"
+corCurl -X DELETE --url /ngsi-ld/ex/v1/channels/urn:ngsi-ld:Channel:C1
+echo
+corCurl --url /ngsi-ld/ex/v1/channels/urn:ngsi-ld:Channel:C1
+echo
+corCurl -X DELETE --url /ngsi-ld/ex/v1/channels/urn:ngsi-ld:Channel:C1
+echo
+echo
+
+
+echo "18. POST C4 on P3, C1's endpoint until now - 201: deleted, its endpoint is free"
+echo "==============================================================================="
+corCurl --url /ngsi-ld/ex/v1/channels --payload '{
+  "id": "urn:ngsi-ld:Channel:C4", "type": "Channel", "bridgeId": "urn:ngsi-ld:ContextBridge:loopback",
+  "channelTarget": "P3", "channelKind": "service", "entity": { "id": "urn:M:4", "type": "Machine" }, "entityAttribute": "calibrate"
+}'
+echo
+echo
+
+
+echo "19. GET C4 - a service: out; PATCH C4 to a topic, no direction - 204, and both, a topic's"
+echo "========================================================================================="
+corCurl --url /ngsi-ld/ex/v1/channels/urn:ngsi-ld:Channel:C4 | grep -E '"channel(Kind|Direction)"'
+corCurl -X PATCH --url /ngsi-ld/ex/v1/channels/urn:ngsi-ld:Channel:C4 --payload '{ "channelKind": "topic" }' | head -1
+corCurl --url /ngsi-ld/ex/v1/channels/urn:ngsi-ld:Channel:C4 | grep -E '"channel(Kind|Direction)"'
+echo
+echo
+
+
+echo "20. DELETE C4, restart - only the file's F1 in the default tenant"
+echo "================================================================="
+corCurl -X DELETE --url /ngsi-ld/ex/v1/channels/urn:ngsi-ld:Channel:C4
+echo
+coraineStop
+coraineStart --bridges loopback --bridgeConfig $BRIDGE_CONFIG
+corCurl --url /ngsi-ld/ex/v1/channels
+echo
+echo
+
+
+echo "21. Restart with NO bridge loaded - C3 in t1, stored, is there, dormant"
+echo "======================================================================="
+coraineStop
+coraineStart
+corCurl --url /ngsi-ld/ex/v1/channels -H "NGSILD-Tenant: t1"
+echo
+echo
+
+
+--TEARDOWN--
+coraineStop
+rm -f /tmp/coraine_bridges.json
+
+
+--EXPECT--
+01. POST a topic Channel C1 (P1 -> urn:M:1 temperature) - 201, Location under ex/
+================================================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/ex/v1/channels/urn:ngsi-ld:Channel:C1
+Content-Length: 0
+
+
+
+
+02. GET C1 - available, both ways (a topic's default), mirror, its channelInfo
+=============================================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 532
+
+{
+  "bridgeId": "urn:ngsi-ld:ContextBridge:loopback",
+  "channelDirection": "both",
+  "channelInfo": [
+    {
+      "key": "qos",
+      "value": "reliable"
+    }
+  ],
+  "channelKind": "topic",
+  "channelTarget": "P1",
+  "entity": {
+    "id": "urn:M:1",
+    "type": "Machine"
+  },
+  "entityAttribute": "temperature",
+  "id": "urn:ngsi-ld:Channel:C1",
+  "payloadsRefused": 0,
+  "requestsNotWaited": 0,
+  "requestsWaiting": 0,
+  "retention": "mirror",
+  "samplesIn": 0,
+  "samplesOut": 0,
+  "status": "available",
+  "type": "Channel"
+}
+
+
+
+03. GET urn:M:1 - the Channel's entity and attribute, made at POST
+==================================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 120
+
+{
+  "id": "urn:M:1",
+  "temperature": {
+    "type": "Property",
+    "value": "uninitialized"
+  },
+  "type": "Machine"
+}
+
+
+
+04. POST C1 again - 409 AlreadyExists
+=====================================
+HTTP/1.1 409 Conflict
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 175
+
+{
+  "detail": "Channel 'urn:ngsi-ld:Channel:C1' already exists",
+  "status": 409,
+  "title": "Already Exists",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/AlreadyExists"
+}
+
+
+
+05. POST C2 on the endpoint of the FILE Channel F1 - 409 Conflict, one endpoint one Channel
+===========================================================================================
+HTTP/1.1 409 Conflict
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 240
+
+{
+  "detail": "'F1' on bridge 'loopback' is carried by urn:ngsi-ld:Channel:loopback:F1 already - one endpoint, one Channel",
+  "status": 409,
+  "title": "Endpoint already carried",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/Conflict"
+}
+
+
+
+06. POST C2 writing C1's attribute - 409 Conflict, one attribute one writer
+===========================================================================
+HTTP/1.1 409 Conflict
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 234
+
+{
+  "detail": "the attribute of 'urn:M:1' is written by urn:ngsi-ld:Channel:C1 already - one attribute, one Channel",
+  "status": 409,
+  "title": "Attribute already written",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/Conflict"
+}
+
+
+
+07. POST C2 on a bridge that is not loaded - 400
+================================================
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 181
+
+{
+  "detail": "no bridge plugin named 'opcua' is loaded (--bridges)",
+  "status": 400,
+  "title": "No such Bridge",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+
+08. POST C2 with a read-only member (samplesIn), an unknown member, without entityAttribute - three 400s
+=======================================================================================================
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 196
+
+{
+  "detail": "'samplesIn' is the broker's to report, not a Channel's to be given",
+  "status": 400,
+  "title": "Invalid Channel",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 167
+
+{
+  "detail": "'colour' is not a member of a Channel",
+  "status": 400,
+  "title": "Invalid Channel",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 160
+
+{
+  "detail": "'entityAttribute' is mandatory",
+  "status": 400,
+  "title": "Invalid Channel",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+
+09. POST C9 on P9, which the bridge refuses - 400 with the bridge's reason, and no C9 after it
+==============================================================================================
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 187
+
+{
+  "detail": "bridge 'loopback' would not carry 'P9': P9 is not on this bus",
+  "status": 400,
+  "title": "Not carried",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+HTTP/1.1 404 Not Found
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 176
+
+{
+  "detail": "channel 'urn:ngsi-ld:Channel:C9' not found",
+  "status": 404,
+  "title": "Channel not found",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/ResourceNotFound"
+}
+
+
+
+10. PATCH C1: channelTarget P1 -> P3, retention relay - 204
+===========================================================
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+
+
+11. PATCH C1: another id - 400; onto F1's endpoint - 409; onto P9, refused by the bridge - 400, and C1 as it was, carried
+========================================================================================================================
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 209
+
+{
+  "detail": "'id' cannot be changed ('urn:ngsi-ld:Channel:C1', not 'urn:ngsi-ld:Channel:C7')",
+  "status": 400,
+  "title": "Invalid Channel",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+HTTP/1.1 409 Conflict
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 240
+
+{
+  "detail": "'F1' on bridge 'loopback' is carried by urn:ngsi-ld:Channel:loopback:F1 already - one endpoint, one Channel",
+  "status": 409,
+  "title": "Endpoint already carried",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/Conflict"
+}
+
+
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 187
+
+{
+  "detail": "bridge 'loopback' would not carry 'P9': P9 is not on this bus",
+  "status": 400,
+  "title": "Not carried",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 531
+
+{
+  "bridgeId": "urn:ngsi-ld:ContextBridge:loopback",
+  "channelDirection": "both",
+  "channelInfo": [
+    {
+      "key": "qos",
+      "value": "reliable"
+    }
+  ],
+  "channelKind": "topic",
+  "channelTarget": "P3",
+  "entity": {
+    "id": "urn:M:1",
+    "type": "Machine"
+  },
+  "entityAttribute": "temperature",
+  "id": "urn:ngsi-ld:Channel:C1",
+  "payloadsRefused": 0,
+  "requestsNotWaited": 0,
+  "requestsWaiting": 0,
+  "retention": "relay",
+  "samplesIn": 0,
+  "samplesOut": 0,
+  "status": "available",
+  "type": "Channel"
+}
+
+
+
+12. PATCH and DELETE the FILE Channel F1 - 409 Conflict both
+============================================================
+HTTP/1.1 409 Conflict
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 254
+
+{
+  "detail": "channel 'urn:ngsi-ld:Channel:loopback:F1' is made from the configuration file at every start - change it there",
+  "status": 409,
+  "title": "A Channel of the configuration file",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/Conflict"
+}
+
+
+HTTP/1.1 409 Conflict
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 254
+
+{
+  "detail": "channel 'urn:ngsi-ld:Channel:loopback:F1' is made from the configuration file at every start - change it there",
+  "status": 409,
+  "title": "A Channel of the configuration file",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/Conflict"
+}
+
+
+
+13. POST C3 in tenant t1 (P4 -> urn:M:3 temperature) - 201
+==========================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+NGSILD-Tenant: t1
+Location: /ngsi-ld/ex/v1/channels/urn:ngsi-ld:Channel:C3
+Content-Length: 0
+
+
+
+
+14. Restart the broker
+======================
+restarted
+
+
+15. GET /channels - C1 back as PATCHed (P3, relay, its channelInfo), beside the file's F1; C3 not here
+======================================================================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 1084
+
+[
+  {
+    "bridgeId": "urn:ngsi-ld:ContextBridge:loopback",
+    "channelDirection": "both",
+    "channelInfo": [
+      {
+        "key": "qos",
+        "value": "reliable"
+      }
+    ],
+    "channelKind": "topic",
+    "channelTarget": "P3",
+    "entity": {
+      "id": "urn:M:1",
+      "type": "Machine"
+    },
+    "entityAttribute": "temperature",
+    "id": "urn:ngsi-ld:Channel:C1",
+    "payloadsRefused": 0,
+    "requestsNotWaited": 0,
+    "requestsWaiting": 0,
+    "retention": "relay",
+    "samplesIn": 0,
+    "samplesOut": 0,
+    "status": "available",
+    "type": "Channel"
+  },
+  {
+    "bridgeId": "urn:ngsi-ld:ContextBridge:loopback",
+    "channelDirection": "both",
+    "channelKind": "topic",
+    "channelTarget": "F1",
+    "entity": {
+      "id": "urn:M:F",
+      "type": "Machine"
+    },
+    "entityAttribute": "pressure",
+    "id": "urn:ngsi-ld:Channel:loopback:F1",
+    "payloadsRefused": 0,
+    "requestsNotWaited": 0,
+    "requestsWaiting": 0,
+    "retention": "mirror",
+    "samplesIn": 0,
+    "samplesOut": 0,
+    "status": "available",
+    "type": "Channel"
+  }
+]
+
+
+
+16. GET /channels in t1 - C3
+============================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+NGSILD-Tenant: t1
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 494
+
+[
+  {
+    "bridgeId": "urn:ngsi-ld:ContextBridge:loopback",
+    "channelDirection": "both",
+    "channelKind": "topic",
+    "channelTarget": "P4",
+    "entity": {
+      "id": "urn:M:3",
+      "type": "Machine"
+    },
+    "entityAttribute": "temperature",
+    "id": "urn:ngsi-ld:Channel:C3",
+    "payloadsRefused": 0,
+    "requestsNotWaited": 0,
+    "requestsWaiting": 0,
+    "retention": "mirror",
+    "samplesIn": 0,
+    "samplesOut": 0,
+    "status": "available",
+    "type": "Channel"
+  }
+]
+
+
+
+17. DELETE C1 - 204; GET C1 - 404; DELETE C1 again - 404
+========================================================
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+
+HTTP/1.1 404 Not Found
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 176
+
+{
+  "detail": "channel 'urn:ngsi-ld:Channel:C1' not found",
+  "status": 404,
+  "title": "Channel not found",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/ResourceNotFound"
+}
+
+
+HTTP/1.1 404 Not Found
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 176
+
+{
+  "detail": "channel 'urn:ngsi-ld:Channel:C1' not found",
+  "status": 404,
+  "title": "Channel not found",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/ResourceNotFound"
+}
+
+
+
+18. POST C4 on P3, C1's endpoint until now - 201: deleted, its endpoint is free
+===============================================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/ex/v1/channels/urn:ngsi-ld:Channel:C4
+Content-Length: 0
+
+
+
+
+19. GET C4 - a service: out; PATCH C4 to a topic, no direction - 204, and both, a topic's
+=========================================================================================
+  "channelDirection": "out",
+  "channelKind": "service",
+HTTP/1.1 204 No Content
+  "channelDirection": "both",
+  "channelKind": "topic",
+
+
+20. DELETE C4, restart - only the file's F1 in the default tenant
+=================================================================
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 500
+
+[
+  {
+    "bridgeId": "urn:ngsi-ld:ContextBridge:loopback",
+    "channelDirection": "both",
+    "channelKind": "topic",
+    "channelTarget": "F1",
+    "entity": {
+      "id": "urn:M:F",
+      "type": "Machine"
+    },
+    "entityAttribute": "pressure",
+    "id": "urn:ngsi-ld:Channel:loopback:F1",
+    "payloadsRefused": 0,
+    "requestsNotWaited": 0,
+    "requestsWaiting": 0,
+    "retention": "mirror",
+    "samplesIn": 0,
+    "samplesOut": 0,
+    "status": "available",
+    "type": "Channel"
+  }
+]
+
+
+
+21. Restart with NO bridge loaded - C3 in t1, stored, is there, dormant
+=======================================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+NGSILD-Tenant: t1
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 559
+
+[
+  {
+    "bridgeId": "urn:ngsi-ld:ContextBridge:loopback",
+    "channelDirection": "both",
+    "channelKind": "topic",
+    "channelTarget": "P4",
+    "entity": {
+      "id": "urn:M:3",
+      "type": "Machine"
+    },
+    "entityAttribute": "temperature",
+    "id": "urn:ngsi-ld:Channel:C3",
+    "payloadsRefused": 0,
+    "requestsNotWaited": 0,
+    "requestsWaiting": 0,
+    "retention": "mirror",
+    "samplesIn": 0,
+    "samplesOut": 0,
+    "status": "dormant",
+    "statusReason": "no bridge plugin named 'loopback' is loaded",
+    "type": "Channel"
+  }
+]
+
+
+

@@ -137,6 +137,9 @@
 #endif
 #include "bridge/channelConfigLoad.h"             // channelConfigLoad, channelConfigPath
 #include "bridge/channelPrePopulate.h"            // channelPrePopulate
+#if COR_FEATURE_CHANNEL_CRUD
+#include "bridge/channelApi.h"                  // channelStoredLoad
+#endif
 #include "bridge/bridgeSampleIn.h"                // bridgeSampleIn, bridgeSampleQualifiedIn
 #include "bridge/bridgeGoal.h"                        // bridgeGoalEventIn
 #include "bridge/bridgeServiceSync.h"             // bridgeReplyIn, bridgeSyncDefault, bridgeSyncTimeoutMs, bridgeRequestsReleasePending
@@ -859,6 +862,16 @@ static BridgeBroker bridgeBroker =
 //
 static void bridgeChannelsInit(void)
 {
+#if COR_FEATURE_CHANNEL_CRUD
+  //
+  // With no bridge loaded the configuration file makes no Channel, but a stored one is still there: dormant,
+  // shown, and its bridge's when it is loaded again
+  //
+  if (channelCacheInit() != CHANNEL_OK)
+    COR_X(1, "unable to create the channel cache");
+
+  int channels = (bridgeCount > 0) ? channelConfigLoad(bridgeConfig, (bridgeConfig != NULL), &tenant0) : 0;
+#else
   if (bridgeCount == 0)
     return;
 
@@ -866,6 +879,7 @@ static void bridgeChannelsInit(void)
     COR_X(1, "unable to create the channel cache");
 
   int channels = channelConfigLoad(bridgeConfig, (bridgeConfig != NULL), &tenant0);
+#endif
 
   if (channels > 0)
   {
@@ -877,35 +891,13 @@ static void bridgeChannelsInit(void)
 
   if (channels > 0)
     COR_I("%d channel%s configured", channels, (channels == 1) ? "" : "s");
-}
 
+#if COR_FEATURE_CHANNEL_CRUD
+  int stored = channelStoredLoad();                   // after the file's: a clash leaves the stored one out, not the file's
 
-
-// -----------------------------------------------------------------------------
-//
-// channelHandOver - one channel to its bridge: channelTypedAdd (ABI 15) when the plugin has it - the type and
-// the channelInfo come with it - else channelAddInfo (ABI 9), else channelAdd, and a channelInfo the plugin
-// cannot be given is said, not silently dropped. BRIDGE_UNSUPPORTED when the plugin can be handed none
-//
-static int channelHandOver(int ix, const char* endpoint, BridgeChannelType type, BridgeChannelKind kind, BridgeDirection direction, const char* info, const char* what)
-{
-#if BRIDGE_ABI_VERSION >= 15
-  if ((bridges[ix].abiVersion >= 15) && (bridges[ix].channelTypedAdd != NULL))
-    return bridges[ix].channelTypedAdd(endpoint, type, kind, direction, info);
-#else
-  (void) type;
+  if (stored > 0)
+    COR_I("%d stored channel%s loaded", stored, (stored == 1) ? "" : "s");
 #endif
-
-  if ((bridges[ix].abiVersion >= 9) && (bridges[ix].channelAddInfo != NULL))
-    return bridges[ix].channelAddInfo(endpoint, kind, direction, info);
-
-  if (bridges[ix].channelAdd == NULL)
-    return BRIDGE_UNSUPPORTED;
-
-  if (info != NULL)
-    COR_W("bridge '%s' takes no channelInfo (ABI %d) - ignored for %s'%s'", bridges[ix].alias, bridges[ix].abiVersion, what, endpoint);
-
-  return bridges[ix].channelAdd(endpoint, kind, direction);
 }
 
 
@@ -966,7 +958,7 @@ static void bridgesInit(void)
 
       char* reasonBefore = channelP->statusReason;   // a reason the plugin gives inside the call (channelStatusIn) replaces it
 
-      int r = channelHandOver(i, channelP->endpoint, BridgeChannelTypeChannel, channelP->kind, channelP->direction, channelP->info, "");
+      int r = channelHandOver(&bridges[i], channelP->endpoint, BridgeChannelTypeChannel, channelP->kind, channelP->direction, channelP->info, "");
 
       if ((r == BRIDGE_UNSUPPORTED) && (bridges[i].channelAdd == NULL) && (bridges[i].channelAddInfo == NULL))
         break;                                       // a plugin that carries no channel at all
@@ -1021,7 +1013,7 @@ static void bridgesInit(void)
 #else
       BridgeDirection direction = BridgeDirectionIn;
 #endif
-      int r = channelHandOver(i, dcP->endpoint, BridgeChannelTypeDataChannel, BridgeChannelTopic, direction, dcP->info, "DataChannel ");
+      int r = channelHandOver(&bridges[i], dcP->endpoint, BridgeChannelTypeDataChannel, BridgeChannelTopic, direction, dcP->info, "DataChannel ");
 
       if ((r == BRIDGE_UNSUPPORTED) && (bridges[i].channelAdd == NULL) && (bridges[i].channelAddInfo == NULL))
         break;                                       // a plugin that carries no channel at all
@@ -1072,7 +1064,7 @@ static void bridgesInit(void)
 #else
       BridgeDirection direction = BridgeDirectionIn;
 #endif
-      int r = channelHandOver(i, acP->endpoint, BridgeChannelTypeAssetChannel, BridgeChannelTopic, direction, acP->info, "AssetChannel ");
+      int r = channelHandOver(&bridges[i], acP->endpoint, BridgeChannelTypeAssetChannel, BridgeChannelTopic, direction, acP->info, "AssetChannel ");
 
       if ((r == BRIDGE_UNSUPPORTED) && (bridges[i].channelAdd == NULL) && (bridges[i].channelAddInfo == NULL))
         break;                                       // a plugin that carries no channel at all

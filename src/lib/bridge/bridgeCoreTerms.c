@@ -34,6 +34,7 @@ static const CorLdCoreTerm bridgeCoreTermV[] =
   { "channelTarget",     NULL     },
   { "channelKind",       NULL     },
   { "channelDirection",  NULL     },
+  { "channelInfo",       "@json"  },   // the transport's {"key", "value"} pairs - verbatim (a Channel's body, POST/PATCH)
   { "retention",         NULL     },
   { "codec",             NULL     },
   { "entityAttribute",   "@vocab" },   // the value is an Attribute name - expanded as core "attributes" is

@@ -671,15 +671,17 @@ nothing); deleting a Channel does not tear down a participant, while
 deleting a Bridge cascades to its Channels; and `PATCH` still does the
 job it was wanted for, on Channels.
 
-### 3.5a Both objects have CRUD; neither is persisted (for now)
+### 3.5a Channels are stored; Bridges are not (yet)
 
-**Decided 2026-10-20:** Bridges and Channels are NOT stored in the database. They live in memory, built
-from the configuration file at every start - the DDS deployment as Orion-LD runs it, the broker a black
-box: the file plus the default user @context. A `POST`, `PATCH` or `DELETE` over the API (not yet built)
-changes them in memory and lasts until the restart, when the file rebuilds them. What the file no longer
-names is gone after the restart - nothing to compare, nothing to delete, no duplicate from a second
-start - and two brokers sharing one database, each with its own file, never touch each other's
-Channels. Persisting what the API creates is a later step; the lifecycle below is that step.
+A Channel created over the API (`POST /ngsi-ld/ex/v1/channels`, `PATCH`, `DELETE` -
+[bridge-channels.md](bridge-channels.md#creating-changing-and-deleting-channels)) is stored in the database
+of its tenant, the document collection `channels`, and brought up again at every start. The Channels of
+the configuration file are not stored: they are made from the file at every start, the DDS deployment as
+Orion-LD runs it, and the API answers 409 to a `PATCH` or `DELETE` of one. Both live side by side; the
+file's are loaded first, and a stored Channel that clashes with one of them is left out at start, with a
+warning. The file's Channels go into the database as well later (roadmap).
+
+Bridges are made from `--bridges` and the file only; the lifecycle below is theirs once they have CRUD.
 
 Two things must not be conflated here. The bridge
 *kind* is startup-fixed — a new one is a shared library and roughly a

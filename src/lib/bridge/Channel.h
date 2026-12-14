@@ -110,6 +110,7 @@ typedef struct Channel
   int                requestsWaiting;                 // requests waiting for their reply right now
 
   struct Channel*    next;
+  struct Channel*    retiredNext;                     // on the retired list (channelRetire): unlinked at run time, never freed while the bridges run
 } Channel;
 
 #endif  // BRIDGE_CHANNEL_H_

@@ -70,6 +70,10 @@ SET(SOURCES
   deleteChannelGoal.c
 )
 
+IF (COR_FEATURE_CHANNEL_CRUD)
+  LIST(APPEND SOURCES channelCrudCommon.c postChannels.c patchChannel.c deleteChannel.c)
+ENDIF()
+
 IF (COR_FEATURE_CONTEXT_HOSTING)
   LIST(APPEND SOURCES
     getJsonldContexts.c

@@ -103,10 +103,10 @@ static const char* stringMember(CorNode* objectP, const char* name)
 // receiverInfo is for a notification endpoint: an array of {"key": "...", "value": "..."}, both strings.
 // The broker checks the shape and never a key; which keys mean something is the plugin's business.
 //
-// Returns the malloc'd text, or NULL with *okP false (and the reason logged) when the shape is wrong.
+// Returns the malloc'd text, or NULL with *okP false and the reason in why when the shape is wrong.
 // No "channelInfo" at all: NULL, *okP true.
 //
-static char* channelInfoText(const char* alias, const char* endpoint, CorNode* infoP, bool* okP)
+char* channelInfoText(CorNode* infoP, bool* okP, char* why, int whySize)
 {
   *okP = true;
 
@@ -115,7 +115,7 @@ static char* channelInfoText(const char* alias, const char* endpoint, CorNode* i
 
   if (infoP->type != CorArray)
   {
-    COR_W("bridge '%s': endpoint '%s' - 'channelInfo' must be an array of {\"key\", \"value\"} - skipped", alias, endpoint);
+    snprintf(why, whySize, "'channelInfo' must be an array of {\"key\", \"value\"}");
     *okP = false;
     return NULL;
   }
@@ -127,7 +127,7 @@ static char* channelInfoText(const char* alias, const char* endpoint, CorNode* i
 
     if ((keyP == NULL) || (keyP->type != CorString) || (valueP == NULL) || (valueP->type != CorString))
     {
-      COR_W("bridge '%s': endpoint '%s' - every 'channelInfo' item is {\"key\": string, \"value\": string} - skipped", alias, endpoint);
+      snprintf(why, whySize, "every 'channelInfo' item is {\"key\": string, \"value\": string}");
       *okP = false;
       return NULL;
     }
@@ -168,9 +168,9 @@ static char* channelInfoText(const char* alias, const char* endpoint, CorNode* i
 // Channel entry is: its goals then fall back to the next default, or are polled,
 // and a working deployment is not refused a start over where it notifies.
 //
-// @return true with *uriP (and *acceptP, NULL for the default) set
+// @return true with *uriP (and *acceptP, NULL for the default) set; false with the reason in why
 //
-static bool notificationParse(const char* alias, const char* where, CorNode* notificationP, const char** uriP, const char** acceptP)
+bool notificationParse(CorNode* notificationP, const char** uriP, const char** acceptP, char* why, int whySize)
 {
   CorNode*    endpointP = (notificationP->type == CorObject) ? corTreeLookup(notificationP, "endpoint") : NULL;
   const char* uri       = ((endpointP != NULL) && (endpointP->type == CorObject)) ? stringMember(endpointP, "uri")   : NULL;
@@ -178,13 +178,13 @@ static bool notificationParse(const char* alias, const char* where, CorNode* not
 
   if ((uri == NULL) || ((strncmp(uri, "http://", 7) != 0) && (strncmp(uri, "https://", 8) != 0)))
   {
-    COR_W("bridge '%s': %s - notification.endpoint.uri must be an http(s) URL - ignored", alias, where);
+    snprintf(why, whySize, "notification.endpoint.uri must be an http(s) URL");
     return false;
   }
 
   if ((accept != NULL) && (strcmp(accept, "application/json") != 0) && (strcmp(accept, "application/ld+json") != 0))
   {
-    COR_W("bridge '%s': %s - notification.endpoint.accept '%s' is neither application/json nor application/ld+json - ignored", alias, where, accept);
+    snprintf(why, whySize, "notification.endpoint.accept '%s' is neither application/json nor application/ld+json", accept);
     return false;
   }
 
@@ -281,10 +281,14 @@ static int channelsLoad(const char*        alias,
     }
 
     bool  infoOk;
-    char* info = channelInfoText(alias, endpoint, corTreeLookup(entryP, "channelInfo"), &infoOk);
+    char  infoWhy[160];
+    char* info = channelInfoText(corTreeLookup(entryP, "channelInfo"), &infoOk, infoWhy, sizeof(infoWhy));
 
     if (infoOk == false)
+    {
+      COR_W("bridge '%s': endpoint '%s' - %s - skipped", alias, endpoint, infoWhy);
       continue;
+    }
 
     Channel* clashP = NULL;
 
@@ -355,11 +359,11 @@ static int channelsLoad(const char*        alias,
       const char* uri    = NULL;
       const char* accept = NULL;
       Channel*    chP    = channelLookup(alias, endpoint);
-      char        where[256];
+      char        why[160];
 
-      snprintf(where, sizeof(where), "endpoint '%s'", endpoint);
-
-      if ((chP != NULL) && (notificationParse(alias, where, notificationP, &uri, &accept) == true))
+      if (notificationParse(notificationP, &uri, &accept, why, sizeof(why)) == false)
+        COR_W("bridge '%s': endpoint '%s' - %s - ignored", alias, endpoint, why);
+      else if (chP != NULL)
       {
         chP->notifyUri    = strdup(uri);
         chP->notifyAccept = (accept != NULL) ? strdup(accept) : NULL;
@@ -447,10 +451,12 @@ static int dataChannelsLoad(const char* alias, CorNode* sectionP, RecordOther ot
     }
 
     bool  infoOk;
-    char* info = channelInfoText(alias, endpoint, corTreeLookup(entryP, "channelInfo"), &infoOk);
+    char  infoWhy[160];
+    char* info = channelInfoText(corTreeLookup(entryP, "channelInfo"), &infoOk, infoWhy, sizeof(infoWhy));
 
     if (infoOk == false)
     {
+      COR_W("bridge '%s': endpoint '%s' - %s - skipped", alias, endpoint, infoWhy);
       recordMapFree(mapP);
       continue;
     }
@@ -546,10 +552,12 @@ static int assetChannelsLoad(const char* alias, CorNode* sectionP, Tenant* tenan
     }
 
     bool  infoOk;
-    char* info = channelInfoText(alias, endpoint, corTreeLookup(entryP, "channelInfo"), &infoOk);
+    char  infoWhy[160];
+    char* info = channelInfoText(corTreeLookup(entryP, "channelInfo"), &infoOk, infoWhy, sizeof(infoWhy));
 
     if (infoOk == false)
     {
+      COR_W("bridge '%s': endpoint '%s' - %s - skipped", alias, endpoint, infoWhy);
       assetMapFree(mapP);
       continue;
     }
@@ -778,9 +786,12 @@ int channelConfigLoad(const char* path, bool explicitly, Tenant* tenantP)
     {
       const char* uri    = NULL;
       const char* accept = NULL;
+      char        why[160];
 
-      if (notificationParse(alias, "its ngsild section", bridgeNotificationP, &uri, &accept) == true)
+      if (notificationParse(bridgeNotificationP, &uri, &accept, why, sizeof(why)) == true)
         bridgeGoalNotifyDefaultSet(alias, uri, accept);
+      else
+        COR_W("bridge '%s': its ngsild section - %s - ignored", alias, why);
     }
 
     //

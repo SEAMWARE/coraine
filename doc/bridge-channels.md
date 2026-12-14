@@ -65,16 +65,13 @@ Anything the file does not say has a default: direction
 configured attribute exists from startup, with the value `"uninitialized"`
 until the first sample.
 
-Today Bridges and Channels come **only** from this file - plus the Channels the broker makes on a
-bridge's catch-all entity (`ngsild.defaultEntity`) for endpoints its transport discovers - and are
-read-only over the API. No Channel is removed while the broker runs, so the broker never calls a
-plugin's `channelDel`.
-
-**Not stored in the database** (decided 2026-10-20): Bridges and Channels live in memory, built from
-the file at every start. A Bridge or Channel the file no longer names is gone after the restart, and
-nothing has to be found and deleted. Creating, changing and deleting them over the API (`POST` /
-`PATCH` / `DELETE`, 409 on a duplicate id) is the design, not yet built; such a change lasts until the
-broker restarts, when the file rebuilds them. The same holds for DataChannels and AssetChannels.
+Bridges, DataChannels and AssetChannels come **only** from this file - plus the Channels the broker makes
+on a bridge's catch-all entity (`ngsild.defaultEntity`) for endpoints its transport discovers - and are
+read over the API. The file's objects are not stored in the database: they are built from the file at
+every start, and one the file no longer names is gone after the restart. Channels are also created,
+changed and deleted over the API, and those are stored
+([below](#creating-changing-and-deleting-channels)); a `DELETE` or a `PATCH` that moves a Channel is when
+the broker calls a plugin's `channelDel`.
 
 ## What `GET` shows
 
@@ -106,6 +103,49 @@ broker restarts, when the file rebuilds them. The same holds for DataChannels an
   before, never `false`); `payloadsRefused` (the payload check, below). On the
   Bridge, `samplesDropped`. In memory, from the
   broker's start. Tests wait on these, never on a trace line.
+
+## Creating, changing and deleting Channels
+
+A Channel is created over the API too, and then it is **stored**: in the database of its tenant (the document
+collection `channels`), brought up again at every start, until it is deleted. The Channels of the configuration
+file live beside them, made from the file at every start as before; the API does not change those (409).
+
+| Request | Answer |
+|---|---|
+| `POST /ngsi-ld/ex/v1/channels` | 201, `Location: /ngsi-ld/ex/v1/channels/{id}` |
+| `PATCH /ngsi-ld/ex/v1/channels/{channelId}` | 204 - the members of the body replace the Channel's |
+| `DELETE /ngsi-ld/ex/v1/channels/{channelId}` | 204 |
+
+```json
+{ "id": "urn:ngsi-ld:Channel:C1", "type": "Channel",
+  "bridgeId": "urn:ngsi-ld:ContextBridge:loopback",
+  "channelTarget": "P1", "channelKind": "topic",
+  "entity": { "id": "urn:M:1", "type": "Machine" }, "entityAttribute": "temperature",
+  "channelInfo": [ { "key": "qos", "value": "reliable" } ] }
+```
+
+- **The body** - the members `GET` shows that are not the broker's to report. Mandatory: `id` (a URI),
+  `type` (`"Channel"`), `bridgeId`, `channelTarget`, `entity` (`id`, `type`), `entityAttribute`. Optional:
+  `channelKind` (`topic`, the default; `service`, `action`), `channelDirection` (a topic's default `both`, a
+  service's and an action's `out`), `retention` (`mirror`, the default; `relay`), `channelInfo` (the
+  transport's `{"key", "value"}` pairs, as in the file) and, on an action, `notification` (its goals' default
+  endpoint, as in the file). `entity.type` and `entityAttribute` are expanded with the request's @context.
+  A counter, `status` or any other member: 400.
+- **The checks** - those of the file: one endpoint one Channel, one attribute one writer, DataChannels and
+  AssetChannels included (409 `Conflict`, naming the other); the same `id` twice is 409 `AlreadyExists`. The
+  Bridge must be loaded (`--bridges`), else 400.
+- **The bridge decides** - the Channel is handed to its bridge before it is stored; a bridge that will not
+  carry it is a 400 with the bridge's own reason, and nothing is stored. A `PATCH` the bridge refuses
+  leaves the Channel as it was, carried.
+- **What it writes** - the Channel's entity and attribute are created at `POST`, as the file's are at start
+  (`"uninitialized"`); a `DELETE` leaves them: the attribute is the entity's, as any other.
+- **A `PATCH` keeps the counters**, and the entity attribute a moved Channel wrote stays where it is.
+- **At start** - the stored Channels are loaded after the file's; one whose endpoint or attribute a file
+  Channel has is left out, with a warning. A stored Channel whose bridge is not loaded is there, `dormant`,
+  `statusReason` naming the bridge: a stored object never stops a start.
+- **Tenants** - a Channel is its tenant's (`NGSILD-Tenant`); a `POST` creates the tenant, as an entity's does.
+- **Build** - `COR_FEATURE_CHANNEL_CRUD` ([building](building-details.md#channel_crud)); off, the three routes
+  answer 501 and nothing is read from the database at start.
 
 ## Behaviour
 
