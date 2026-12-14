@@ -6,7 +6,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// GET /ngsi-ld/v1/channels/{channelId}/goals/{goalId} - poll a goal
+// GET /ngsi-ld/ex/v1/channels/{channelId}/goals/{goalId} - poll a goal
 //
 // {goalId} is the transport's own id - the one POST put in Location. 404 once
 // the goal has ended (as in phase 1: its end is in TRoE and the notifications).

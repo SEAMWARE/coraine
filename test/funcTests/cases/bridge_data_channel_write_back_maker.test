@@ -48,7 +48,7 @@ coraineStart --bridges loopback --bridgeConfig /tmp/coraine_bridges.json
 
 --RUN--
 dc() {  # dc <endpoint> - its counters
-  curl -s "localhost:$CB_PORT/ngsi-ld/v1/dataChannels" | python3 -c "
+  curl -s "localhost:$CB_PORT/ngsi-ld/ex/v1/dataChannels" | python3 -c "
 import json, sys
 for d in json.load(sys.stdin):
     if d['channelTarget'] == sys.argv[1]:

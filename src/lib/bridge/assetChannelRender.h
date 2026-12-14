@@ -23,7 +23,7 @@ extern const char* assetChannelIdOf(AssetChannel* acP);
 
 // -----------------------------------------------------------------------------
 //
-// assetChannelRender - a AssetChannel as GET /ngsi-ld/v1/assetChannels shows it
+// assetChannelRender - a AssetChannel as GET /ngsi-ld/ex/v1/assetChannels shows it
 //
 extern CorNode* assetChannelRender(AssetChannel* acP);
 

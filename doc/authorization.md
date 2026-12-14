@@ -801,7 +801,7 @@ other providers'. A token whose claim does not hold `--oidcReadRole` or `--oidcW
 
 The role that reads: `GET`, `HEAD`, `OPTIONS`, and the queries that are POSTs -
 `POST /ngsi-ld/v1/entityOperations/query`, `POST /ngsi-ld/v1/temporal/entityOperations/query` and
-`POST /ngsi-ld/v1/temporal/timepoint/entityOperations/query`. A token with only this role that writes gets a
+`POST /ngsi-ld/ex/v1/temporal/timepoint/entityOperations/query`. A token with only this role that writes gets a
 403 (`a write needs the role 'ngsild-write' (claim 'realm_access.roles')`). Not empty (see
 `--oidcRolesClaim`).
 

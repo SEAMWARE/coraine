@@ -7,10 +7,10 @@
 #
 # The goals of an action Channel, as a resource - Actions phase 2:
 #
-#   POST   /ngsi-ld/v1/channels/{channelId}/goals            send one
-#   GET    /ngsi-ld/v1/channels/{channelId}/goals            those in progress
-#   GET    /ngsi-ld/v1/channels/{channelId}/goals/{goalId}   poll one
-#   DELETE /ngsi-ld/v1/channels/{channelId}/goals/{goalId}   cancel it
+#   POST   /ngsi-ld/ex/v1/channels/{channelId}/goals            send one
+#   GET    /ngsi-ld/ex/v1/channels/{channelId}/goals            those in progress
+#   GET    /ngsi-ld/ex/v1/channels/{channelId}/goals/{goalId}   poll one
+#   DELETE /ngsi-ld/ex/v1/channels/{channelId}/goals/{goalId}   cancel it
 #
 # KZ's decisions: the POST WAITS for the transport's answer, and the Location
 # carries the transport's own goal id - a refused goal is an error, not a 201
@@ -50,7 +50,7 @@ coraineStart --bridges loopback --bridgeConfig $BRIDGE_CONFIG
 
 echo "01. POST a goal to A1 - accepted: 201, Location .../goals/<the transport's goal id>"
 echo "=================================================================================="
-corCurl --url /ngsi-ld/v1/channels/urn:ngsi-ld:Channel:loopback:A1/goals --payload '{ "goalRequest": { "x": 1, "frame-id": "map" } }'
+corCurl --url /ngsi-ld/ex/v1/channels/urn:ngsi-ld:Channel:loopback:A1/goals --payload '{ "goalRequest": { "x": 1, "frame-id": "map" } }'
 attrMemberAwait urn:R:1 navigate feedback urn:goal:1
 echo
 echo
@@ -58,14 +58,14 @@ echo
 
 echo "02. GET the Channel's goals - goal 1, executing, with its request and its latest feedback"
 echo "========================================================================================"
-corCurl --url /ngsi-ld/v1/channels/urn:ngsi-ld:Channel:loopback:A1/goals
+corCurl --url /ngsi-ld/ex/v1/channels/urn:ngsi-ld:Channel:loopback:A1/goals
 echo
 echo
 
 
 echo "03. GET goal 1 - the same, alone"
 echo "================================"
-corCurl --url /ngsi-ld/v1/channels/urn:ngsi-ld:Channel:loopback:A1/goals/1
+corCurl --url /ngsi-ld/ex/v1/channels/urn:ngsi-ld:Channel:loopback:A1/goals/1
 echo
 echo
 
@@ -79,7 +79,7 @@ echo
 
 echo "05. DELETE goal 1 - the cancel is on its way: 202"
 echo "================================================="
-corCurl --url /ngsi-ld/v1/channels/urn:ngsi-ld:Channel:loopback:A1/goals/1 -X DELETE
+corCurl --url /ngsi-ld/ex/v1/channels/urn:ngsi-ld:Channel:loopback:A1/goals/1 -X DELETE
 bridgeGoalEndedAwait loopback A1 1
 echo
 echo
@@ -87,14 +87,14 @@ echo
 
 echo "06. GET goal 1 - it has ended, so it is gone: 404"
 echo "================================================="
-corCurl --url /ngsi-ld/v1/channels/urn:ngsi-ld:Channel:loopback:A1/goals/1
+corCurl --url /ngsi-ld/ex/v1/channels/urn:ngsi-ld:Channel:loopback:A1/goals/1
 echo
 echo
 
 
 echo "07. POST a goal to A2 - the server rejects it: 422, errorCode goalRejected, and nothing is written"
 echo "=================================================================================================="
-corCurl --url /ngsi-ld/v1/channels/urn:ngsi-ld:Channel:loopback:A2/goals --payload '{ "goalRequest": { "x": 2 } }'
+corCurl --url /ngsi-ld/ex/v1/channels/urn:ngsi-ld:Channel:loopback:A2/goals --payload '{ "goalRequest": { "x": 2 } }'
 echo
 corCurl --url /ngsi-ld/v1/entities/urn:R:2
 echo
@@ -103,21 +103,21 @@ echo
 
 echo "08. POST a goal to A3 - it succeeds at once: 201; it is over before a poll, so GET is 404"
 echo "========================================================================================="
-corCurl --url /ngsi-ld/v1/channels/urn:ngsi-ld:Channel:loopback:A3/goals --payload '{ "goalRequest": { "x": 3 } }'
+corCurl --url /ngsi-ld/ex/v1/channels/urn:ngsi-ld:Channel:loopback:A3/goals --payload '{ "goalRequest": { "x": 3 } }'
 bridgeGoalEndedAwait loopback A3 3
 echo
-corCurl --url /ngsi-ld/v1/channels/urn:ngsi-ld:Channel:loopback:A3/goals/3
+corCurl --url /ngsi-ld/ex/v1/channels/urn:ngsi-ld:Channel:loopback:A3/goals/3
 echo
 echo
 
 
 echo "09. Refusals: no goalRequest - 400; a topic Channel - 400; no such Channel - 404"
 echo "================================================================================"
-corCurl --url /ngsi-ld/v1/channels/urn:ngsi-ld:Channel:loopback:A1/goals --payload '{ "endpoint": "http://localhost:9997/notify" }'
+corCurl --url /ngsi-ld/ex/v1/channels/urn:ngsi-ld:Channel:loopback:A1/goals --payload '{ "endpoint": "http://localhost:9997/notify" }'
 echo
-corCurl --url /ngsi-ld/v1/channels/urn:ngsi-ld:Channel:loopback:P1/goals --payload '{ "goalRequest": { "x": 9 } }'
+corCurl --url /ngsi-ld/ex/v1/channels/urn:ngsi-ld:Channel:loopback:P1/goals --payload '{ "goalRequest": { "x": 9 } }'
 echo
-corCurl --url /ngsi-ld/v1/channels/urn:ngsi-ld:Channel:loopback:A9/goals --payload '{ "goalRequest": { "x": 9 } }'
+corCurl --url /ngsi-ld/ex/v1/channels/urn:ngsi-ld:Channel:loopback:A9/goals --payload '{ "goalRequest": { "x": 9 } }'
 echo
 echo
 
@@ -132,7 +132,7 @@ rm -f /tmp/coraine_bridges.json
 ==================================================================================
 HTTP/1.1 201 Created
 Date: REGEX(.*)
-Location: /ngsi-ld/v1/channels/urn:ngsi-ld:Channel:loopback:A1/goals/1
+Location: /ngsi-ld/ex/v1/channels/urn:ngsi-ld:Channel:loopback:A1/goals/1
 Content-Length: 0
 
 
@@ -294,7 +294,7 @@ Content-Length: 115
 =========================================================================================
 HTTP/1.1 201 Created
 Date: REGEX(.*)
-Location: /ngsi-ld/v1/channels/urn:ngsi-ld:Channel:loopback:A3/goals/3
+Location: /ngsi-ld/ex/v1/channels/urn:ngsi-ld:Channel:loopback:A3/goals/3
 Content-Length: 0
 
 

@@ -49,15 +49,15 @@ sleep 1
 
 echo "01. GET /assetChannels/{id} - the id percent-encoded"
 echo "====================================================="
-show '/ngsi-ld/v1/assetChannels/urn%3Angsi-ld%3AAssetChannel%3Aloopback%3Ahttps%3A%2F%2Facme.example%2Fids%2Faas%2Fpress-20'
-show '/ngsi-ld/v1/assetChannels/urn:ngsi-ld:AssetChannel:loopback:https:%2F%2Facme.example%2Fids%2Faas%2Fpress-20'
+show '/ngsi-ld/ex/v1/assetChannels/urn%3Angsi-ld%3AAssetChannel%3Aloopback%3Ahttps%3A%2F%2Facme.example%2Fids%2Faas%2Fpress-20'
+show '/ngsi-ld/ex/v1/assetChannels/urn:ngsi-ld:AssetChannel:loopback:https:%2F%2Facme.example%2Fids%2Faas%2Fpress-20'
 echo
 echo
 
 
 echo "02. GET /assetChannels/{id} - the id as it is"
 echo "=============================================="
-show '/ngsi-ld/v1/assetChannels/urn:ngsi-ld:AssetChannel:loopback:https://acme.example/ids/aas/press-20'
+show '/ngsi-ld/ex/v1/assetChannels/urn:ngsi-ld:AssetChannel:loopback:https://acme.example/ids/aas/press-20'
 echo
 echo
 

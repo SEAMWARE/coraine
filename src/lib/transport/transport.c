@@ -72,7 +72,8 @@ static int              transportCount = 0;
 //
 #define CONN_PREFIX      "urn:ngsi-ld:WebSocket:"
 #define CONN_PREFIX_LEN  22
-#define WS_PATH          "/ngsi-ld/v1/ws"
+#define WS_PATH          "/ngsi-ld/ex/v1/ws"
+#define WS_PATH_OLD      "/ngsi-ld/v1/ws"                    // deprecated in 0.11.0 - the path before ex/
 #define SUBS_PATH        "/ngsi-ld/v1/subscriptions"
 #define CSUBS_PATH       "/ngsi-ld/v1/csourceSubscriptions"
 
@@ -759,7 +760,7 @@ static void hostMessage(int connId, const char* text, int len)
 
 // -----------------------------------------------------------------------------
 //
-// The HTTP upgrade (corRestSetUpgradeHook): GET /ngsi-ld/v1/ws, Upgrade: websocket
+// The HTTP upgrade (corRestSetUpgradeHook): GET /ngsi-ld/ex/v1/ws (or, deprecated, /ngsi-ld/v1/ws), Upgrade: websocket
 //
 static const char* headerLookup(const char* key)
 {
@@ -815,7 +816,7 @@ static void upgradeTake(int fd, const char* extra, int extraLen, CorRestUpgradeC
 
 static CorRestUpgradeTake upgradeHook(const char* protocol, void** ctxP)
 {
-  if (strcmp(corRest.in.urlPath, WS_PATH) != 0)
+  if ((strcmp(corRest.in.urlPath, WS_PATH) != 0) && (strcmp(corRest.in.urlPath, WS_PATH_OLD) != 0))
   {
     corRestProblem(404, "https://uri.etsi.org/ngsi-ld/errors/ResourceNotFound", "Not the upgrade path", "an upgrade is served on " WS_PATH " only");
     return NULL;

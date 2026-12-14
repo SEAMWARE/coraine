@@ -29,7 +29,7 @@ its state. Neither is expressed through the other.
 - **DDS services and actions**: Channels of kind `service` and `action`, in the convention
   [bridge-channels-details.md § 10](bridge-channels-details.md#10-service-execution-a-provisional-convention-quarantined)
   calls provisional until Service Execution exists: the reply in the attribute, goals as instances
-  (`datasetId urn:goal:<id>`), `/ngsi-ld/v1/channels/{id}/goals`, `?ddsSync`.
+  (`datasetId urn:goal:<id>`), `/ngsi-ld/ex/v1/channels/{id}/goals`, `?ddsSync`.
 
 ## 2. Write-back for DataChannels and AssetChannels
 

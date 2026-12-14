@@ -268,7 +268,7 @@ The execution's status follows the source's (AAS: the operation's invocation; OP
 Without `COR_FEATURE_ASSET_CHANNEL_SERVICES` (off as well when `ASSET_CHANNELS` or `SERVICE_EXECUTION` is),
 operation nodes make nothing.
 
-## 5. GET /ngsi-ld/v1/assetChannels
+## 5. GET /ngsi-ld/ex/v1/assetChannels
 
 And `/{id}`, the id `urn:ngsi-ld:AssetChannel:<bridge>:<endpoint>`. The base (§ 2), and: the mapping as the
 file wrote it (`assetEntities`), `attributeLayout`, `modelsIn`, `valuesIn`, `valuesRefused`,

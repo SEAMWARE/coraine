@@ -18,7 +18,7 @@ context source subscriptions - go to the connection that created the subscriptio
 
 ## Connecting
 
-`GET /ngsi-ld/v1/ws` on the broker's HTTP port, with `Upgrade: websocket` (RFC 6455, version 13). The
+`GET /ngsi-ld/ex/v1/ws` on the broker's HTTP port, with `Upgrade: websocket` (RFC 6455, version 13). The
 subprotocol `ngsi-ld.json` may be asked for (`Sec-WebSocket-Protocol`), and is then confirmed; none
 asked for is the same. Both HTTP servers serve it - libmicrohttpd and the built-in one.
 
@@ -35,7 +35,7 @@ id of another run, or of another broker instance on the same store, names no con
 |---|---|
 | no `Sec-WebSocket-Key`, a version other than 13, a subprotocol other than `ngsi-ld.json` | 400 |
 | NGSI-LD headers - `NGSILD-Tenant`, `Link`, `NGSILD-Snapshot` - in the upgrade request | 400 |
-| a path other than `/ngsi-ld/v1/ws` | 404 |
+| a path other than `/ngsi-ld/ex/v1/ws` | 404 |
 
 ## Messages
 

@@ -49,7 +49,7 @@ echo
 
 echo "02. GET /channels - the temperature Channel's address and its channelInfo"
 echo "========================================================================="
-curl -s http://localhost:$CB_PORT/ngsi-ld/v1/channels | python3 -c 'import sys, json
+curl -s http://localhost:$CB_PORT/ngsi-ld/ex/v1/channels | python3 -c 'import sys, json
 for c in json.load(sys.stdin):
   if c.get("channelTarget") == "holding/0": print(c["channelTarget"], json.dumps(c.get("channelInfo")))'
 echo
@@ -58,7 +58,7 @@ echo
 
 echo "03. Channels the bridge refused - the old ?type= syntax, an unknown channelInfo key: dormant, and why"
 echo "====================================================================================================="
-curl -s http://localhost:$CB_PORT/ngsi-ld/v1/channels | python3 -c 'import sys, json
+curl -s http://localhost:$CB_PORT/ngsi-ld/ex/v1/channels | python3 -c 'import sys, json
 for c in sorted(json.load(sys.stdin), key=lambda c: c["channelTarget"]):
   if c["channelTarget"] in ("holding/5?type=float32", "holding/7"): print(c["channelTarget"], c["status"], "-", c.get("statusReason"))'
 echo

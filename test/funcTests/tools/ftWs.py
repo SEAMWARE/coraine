@@ -10,7 +10,7 @@
 # A WebSocket client for the functests (RFC 6455, the standard library only): it opens ONE WebSocket to
 # the broker and keeps it, and an HTTP port drives it:
 #
-#   --broker HOST:PORT   the broker (GET /ngsi-ld/v1/ws, Upgrade: websocket)
+#   --broker HOST:PORT   the broker (GET /ngsi-ld/ex/v1/ws, Upgrade: websocket)
 #   --port N             the control API
 #   --protocol P         Sec-WebSocket-Protocol to ask for (default: none)
 #   --tenant T           NGSILD-Tenant of the upgrade request - the connection's tenant (default: none)
@@ -115,7 +115,7 @@ def connect(broker, protocol, first, tenant):
     host, port = broker.split(":")
     sock = socket.create_connection((host, int(port)))
     key  = base64.b64encode(os.urandom(16)).decode()
-    req  = ("GET /ngsi-ld/v1/ws HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+    req  = ("GET /ngsi-ld/ex/v1/ws HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
             "Sec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\n" % (broker, key))
     if protocol:
         req += "Sec-WebSocket-Protocol: %s\r\n" % protocol

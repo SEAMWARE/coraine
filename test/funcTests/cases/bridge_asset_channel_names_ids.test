@@ -74,7 +74,7 @@ coraineStart --bridges loopback --bridgeConfig /tmp/coraine_bridges.json
 
 --RUN--
 channelSame() {  # the AssetChannel of https://acme.example/ids/same, from the list
-  curl -s "localhost:$CB_PORT/ngsi-ld/v1/assetChannels" | python3 -c 'import sys, json
+  curl -s "localhost:$CB_PORT/ngsi-ld/ex/v1/assetChannels" | python3 -c 'import sys, json
 print(json.dumps([c for c in json.load(sys.stdin) if c["channelTarget"] == "https://acme.example/ids/same"], indent=2, sort_keys=True))'
 }
 

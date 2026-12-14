@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# GET /ngsi-ld/v1/bridges[/{id}] and GET /ngsi-ld/v1/channels[/{id}] - the
+# GET /ngsi-ld/ex/v1/bridges[/{id}] and GET /ngsi-ld/ex/v1/channels[/{id}] - the
 # ContextBridges and Channels, as loaded from the configuration file.
 #
 # The path is the one proposed to ETSI, and so are the terms: they are CORE
@@ -36,42 +36,42 @@ coraineStart --bridges loopback --bridgeConfig $BRIDGE_CONFIG
 
 echo "01. GET /bridges - the loopback bridge, available, its Channels"
 echo "==============================================================="
-corCurl --url /ngsi-ld/v1/bridges
+corCurl --url /ngsi-ld/ex/v1/bridges
 echo
 echo
 
 
 echo "02. GET /bridges/urn:ngsi-ld:ContextBridge:loopback"
 echo "==================================================="
-corCurl --url /ngsi-ld/v1/bridges/urn:ngsi-ld:ContextBridge:loopback
+corCurl --url /ngsi-ld/ex/v1/bridges/urn:ngsi-ld:ContextBridge:loopback
 echo
 echo
 
 
 echo "03. GET /bridges/urn:ngsi-ld:ContextBridge:nope - 404"
 echo "====================================================="
-corCurl --url /ngsi-ld/v1/bridges/urn:ngsi-ld:ContextBridge:nope
+corCurl --url /ngsi-ld/ex/v1/bridges/urn:ngsi-ld:ContextBridge:nope
 echo
 echo
 
 
 echo "04. GET /channels - a topic and an action, each with its entity, attribute and status"
 echo "====================================================================================="
-corCurl --url /ngsi-ld/v1/channels
+corCurl --url /ngsi-ld/ex/v1/channels
 echo
 echo
 
 
 echo "05. GET /channels/urn:ngsi-ld:Channel:loopback:A1 - the action"
 echo "=============================================================="
-corCurl --url /ngsi-ld/v1/channels/urn:ngsi-ld:Channel:loopback:A1
+corCurl --url /ngsi-ld/ex/v1/channels/urn:ngsi-ld:Channel:loopback:A1
 echo
 echo
 
 
 echo "06. GET /channels/urn:ngsi-ld:Channel:loopback:A9 - 404"
 echo "======================================================"
-corCurl --url /ngsi-ld/v1/channels/urn:ngsi-ld:Channel:loopback:A9
+corCurl --url /ngsi-ld/ex/v1/channels/urn:ngsi-ld:Channel:loopback:A9
 echo
 echo
 
@@ -80,7 +80,7 @@ echo "07. GET /channels in tenant t1 (created by an entity) - none: a Channel is
 echo "========================================================================================"
 corCurl --url /ngsi-ld/v1/entities --payload '{ "id": "urn:E:t1", "type": "T" }' -H "NGSILD-Tenant: t1"
 echo
-corCurl --url /ngsi-ld/v1/channels -H "NGSILD-Tenant: t1"
+corCurl --url /ngsi-ld/ex/v1/channels -H "NGSILD-Tenant: t1"
 echo
 echo
 

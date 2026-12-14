@@ -34,7 +34,7 @@ In the build by default; `-DCOR_FEATURE_SSE=OFF` leaves it out (and so does `SUB
 | | WebSocket (`ws.so`, [WebSocket](websocket.md)) | Server-Sent Events |
 |---|---|---|
 | carries | the whole API, both ways | one subscription's notifications, broker to client |
-| the connection | `GET /ngsi-ld/v1/ws`, `Upgrade: websocket` | the `POST` that creates the subscription; its `201` is the stream |
+| the connection | `GET /ngsi-ld/ex/v1/ws`, `Upgrade: websocket` | the `POST` that creates the subscription; its `201` is the stream |
 | subscriptions per connection | any number, made over it | one - the one the `POST` made |
 | the endpoint | `urn:ngsi-ld:self`, or the connection's id `urn:ngsi-ld:WebSocket:<run>-<n>` (both stored as the id) | `urn:ngsi-ld:self` |
 | the subscription lives | as long as the connection (those notifying it) | as long as the stream |

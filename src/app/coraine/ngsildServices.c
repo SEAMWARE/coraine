@@ -265,8 +265,23 @@ CorRestServiceSimplified ngsildCoreServices[] =
   { CorVerbPost,   "/ngsi-ld/ex/v1/notifications/*", SUBS(postExNotification), 0, LdOpNone },
 
   //
-  // ContextBridges and Channels - proposed to ETSI; the path the proposal gives
-  // them. Read-only while every Channel comes from the configuration file.
+  // ContextBridges and Channels - not in the NGSI-LD API (proposed to ETSI): under /ngsi-ld/ex/v1, as everything
+  // not in it. Read-only while every Channel comes from the configuration file.
+  //
+  { CorVerbGet,    "/ngsi-ld/ex/v1/bridges",          getBridges,  0, LdOpNone },
+  { CorVerbGet,    "/ngsi-ld/ex/v1/bridges/*",        getBridge,   0, LdOpNone },
+  { CorVerbGet,    "/ngsi-ld/ex/v1/channels",         getChannels, 0, LdOpNone },
+  { CorVerbPost,   "/ngsi-ld/ex/v1/channels/*/goals",   postChannelGoals,  0, LdOpNone },
+  { CorVerbGet,    "/ngsi-ld/ex/v1/channels/*/goals",   getChannelGoals,   0, LdOpNone },
+  { CorVerbGet,    "/ngsi-ld/ex/v1/channels/*/goals/*", getChannelGoal,    0, LdOpNone },
+  { CorVerbDelete, "/ngsi-ld/ex/v1/channels/*/goals/*", deleteChannelGoal, 0, LdOpNone },
+  { CorVerbGet,    "/ngsi-ld/ex/v1/channels/*",       getChannel,  0, LdOpNone },     // after its goals: a channel id may be a URL
+  { CorVerbGet,    "/ngsi-ld/ex/v1/dataChannels",     DCHN(getDataChannels), 0, LdOpNone },
+  { CorVerbGet,    "/ngsi-ld/ex/v1/dataChannels/*",   DCHN(getDataChannel),  0, LdOpNone },
+  { CorVerbGet,    "/ngsi-ld/ex/v1/assetChannels",    ACHN(getAssetChannels), 0, LdOpNone },
+  { CorVerbGet,    "/ngsi-ld/ex/v1/assetChannels/*",  ACHN(getAssetChannel),  0, LdOpNone },
+
+  // The same under /ngsi-ld/v1 - DEPRECATED in 0.11.0 (the paths before ex/): answered as before for this release
   //
   { CorVerbGet,    "/ngsi-ld/v1/bridges",          getBridges,  0, LdOpNone },
   { CorVerbGet,    "/ngsi-ld/v1/bridges/*",        getBridge,   0, LdOpNone },
@@ -358,9 +373,13 @@ CorRestServiceSimplified ngsildCoreServices[] =
   // The entity as it was at a point in time (NGSI-LD v2.1 - timeAt mandatory): the Core API's retrieve and
   // query on the history. Its parameters but the ones whose answer would be today's: entityMap (its pages
   // read the store), join (the linked entities would be today's).
-  { CorVerbGet,    "/ngsi-ld/v1/temporal/timepoint/entities/*",               getEntityTimepoint,             TIMEPOINT_PARAMS_GET_ENTITY,   LdOpRetrieveEntityTimepoint },
-  { CorVerbGet,    "/ngsi-ld/v1/temporal/timepoint/entities",                 getEntitiesTimepoint,           TIMEPOINT_PARAMS_GET_ENTITIES, LdOpQueryEntityTimepoint },
-  { CorVerbPost,   "/ngsi-ld/v1/temporal/timepoint/entityOperations/query",   postEntityBatchQueryTimepoint,  TIMEPOINT_PARAMS_GET_ENTITIES, LdOpQueryEntityTimepoint, ldQueryBodyCheck },
+  { CorVerbGet,    "/ngsi-ld/ex/v1/temporal/timepoint/entities/*",               getEntityTimepoint,             TIMEPOINT_PARAMS_GET_ENTITY,   LdOpRetrieveEntityTimepoint },
+  { CorVerbGet,    "/ngsi-ld/ex/v1/temporal/timepoint/entities",                 getEntitiesTimepoint,           TIMEPOINT_PARAMS_GET_ENTITIES, LdOpQueryEntityTimepoint },
+  { CorVerbPost,   "/ngsi-ld/ex/v1/temporal/timepoint/entityOperations/query",   postEntityBatchQueryTimepoint,  TIMEPOINT_PARAMS_GET_ENTITIES, LdOpQueryEntityTimepoint, ldQueryBodyCheck },
+  // DEPRECATED in 0.11.0 - the paths before ex/, answered as before for this release
+  { CorVerbGet,    "/ngsi-ld/v1/temporal/timepoint/entities/*",                  getEntityTimepoint,             TIMEPOINT_PARAMS_GET_ENTITY,   LdOpRetrieveEntityTimepoint },
+  { CorVerbGet,    "/ngsi-ld/v1/temporal/timepoint/entities",                    getEntitiesTimepoint,           TIMEPOINT_PARAMS_GET_ENTITIES, LdOpQueryEntityTimepoint },
+  { CorVerbPost,   "/ngsi-ld/v1/temporal/timepoint/entityOperations/query",      postEntityBatchQueryTimepoint,  TIMEPOINT_PARAMS_GET_ENTITIES, LdOpQueryEntityTimepoint, ldQueryBodyCheck },
 #endif
 
   // Temporal Operations (§ 5.6.11-§ 5.6.16, § 5.7.3, § 5.7.4).

@@ -51,8 +51,8 @@ coraineStart --bridges loopback --bridgeConfig $BRIDGE_CONFIG
 
 echo "01. The A1 Channel and the Bridge show their default goal endpoints"
 echo "==================================================================="
-corCurl --url /ngsi-ld/v1/channels/urn:ngsi-ld:Channel:loopback:A1 | grep -A4 '"notification"' | sed "s/$FT_CLIENT_PORT/FT_PORT/"
-corCurl --url /ngsi-ld/v1/bridges | grep -A4 '"notification"' | sed "s/$FT_CLIENT_PORT/FT_PORT/"
+corCurl --url /ngsi-ld/ex/v1/channels/urn:ngsi-ld:Channel:loopback:A1 | grep -A4 '"notification"' | sed "s/$FT_CLIENT_PORT/FT_PORT/"
+corCurl --url /ngsi-ld/ex/v1/bridges | grep -A4 '"notification"' | sed "s/$FT_CLIENT_PORT/FT_PORT/"
 echo
 echo
 

@@ -89,11 +89,11 @@ echo
 echo "06. Upgrades refused: no Sec-WebSocket-Key, version 8, subprotocol other, path /ws, no Upgrade at all"
 echo "====================================================================================================="
 U='-H Upgrade:websocket -H Connection:Upgrade'
-curl -s -o /dev/null -w '%{http_code}\n' $U -H 'Sec-WebSocket-Version: 13' localhost:1026/ngsi-ld/v1/ws
-curl -s -o /dev/null -w '%{http_code}\n' $U -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' -H 'Sec-WebSocket-Version: 8' localhost:1026/ngsi-ld/v1/ws
-curl -s -o /dev/null -w '%{http_code}\n' $U -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Protocol: mqtt' localhost:1026/ngsi-ld/v1/ws
+curl -s -o /dev/null -w '%{http_code}\n' $U -H 'Sec-WebSocket-Version: 13' localhost:1026/ngsi-ld/ex/v1/ws
+curl -s -o /dev/null -w '%{http_code}\n' $U -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' -H 'Sec-WebSocket-Version: 8' localhost:1026/ngsi-ld/ex/v1/ws
+curl -s -o /dev/null -w '%{http_code}\n' $U -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Protocol: mqtt' localhost:1026/ngsi-ld/ex/v1/ws
 curl -s -o /dev/null -w '%{http_code}\n' $U -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' -H 'Sec-WebSocket-Version: 13' localhost:1026/ws
-curl -s -o /dev/null -w '%{http_code}\n' localhost:1026/ngsi-ld/v1/ws
+curl -s -o /dev/null -w '%{http_code}\n' localhost:1026/ngsi-ld/ex/v1/ws
 echo
 echo
 

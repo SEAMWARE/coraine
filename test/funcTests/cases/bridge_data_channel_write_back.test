@@ -63,7 +63,7 @@ coraineStart --bridges loopback --bridgeConfig /tmp/coraine_bridges.json
 LAMP='urn:ngsi-ld:Lamp:hall%2520a-l1'                # the id has hall%20a: in a URL, its '%' is %25
 
 dc() {  # dc <endpoint> - its direction and counters
-  curl -s "localhost:$CB_PORT/ngsi-ld/v1/dataChannels" | python3 -c "
+  curl -s "localhost:$CB_PORT/ngsi-ld/ex/v1/dataChannels" | python3 -c "
 import json, sys
 for d in json.load(sys.stdin):
     if d['channelTarget'] == sys.argv[1]:
@@ -81,7 +81,7 @@ corAwaitBody 10 /ngsi-ld/v1/entities/urn:ngsi-ld:Refuser:r1 '"on"'
 
 echo "01. The DataChannels - L3 and L4 skipped (merge; two placeholders side by side), L1 and L5 write back"
 echo "======================================================================================================"
-curl -s "localhost:$CB_PORT/ngsi-ld/v1/dataChannels" | grep -o '"channelTarget": *"[^"]*"'
+curl -s "localhost:$CB_PORT/ngsi-ld/ex/v1/dataChannels" | grep -o '"channelTarget": *"[^"]*"'
 dc L1
 dc L2
 dc L5

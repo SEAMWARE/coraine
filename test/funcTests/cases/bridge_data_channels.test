@@ -6,7 +6,7 @@
 # Copyright 2026 Seamware
 #
 # DataChannels - a bridge endpoint whose samples are records, each made into entities by the
-# DataChannel's mapping ("dataChannels" in --bridgeConfig, GET /ngsi-ld/v1/dataChannels).
+# DataChannel's mapping ("dataChannels" in --bridgeConfig, GET /ngsi-ld/ex/v1/dataChannels).
 #
 # The loopback bridge emits one record per endpoint at start (emitAtStart):
 #   D1  a full record: a BikeStation (Properties, a Point, a Relationship) and its District
@@ -87,28 +87,28 @@ echo
 
 echo "03. GET /dataChannels - the mappings, the counters, D6 dormant with the bridge's reason"
 echo "======================================================================================"
-corCurl --url /ngsi-ld/v1/dataChannels
+corCurl --url /ngsi-ld/ex/v1/dataChannels
 echo
 echo
 
 
 echo "04. GET /dataChannels/urn:ngsi-ld:DataChannel:loopback:D3"
 echo "=========================================================="
-corCurl --url /ngsi-ld/v1/dataChannels/urn:ngsi-ld:DataChannel:loopback:D3
+corCurl --url /ngsi-ld/ex/v1/dataChannels/urn:ngsi-ld:DataChannel:loopback:D3
 echo
 echo
 
 
 echo "05. GET /dataChannels/urn:ngsi-ld:DataChannel:loopback:D9 - 404"
 echo "==============================================================="
-corCurl --url /ngsi-ld/v1/dataChannels/urn:ngsi-ld:DataChannel:loopback:D9
+corCurl --url /ngsi-ld/ex/v1/dataChannels/urn:ngsi-ld:DataChannel:loopback:D9
 echo
 echo
 
 
 echo "06. GET /channels - a DataChannel is not a Channel: none"
 echo "========================================================"
-corCurl --url /ngsi-ld/v1/channels
+corCurl --url /ngsi-ld/ex/v1/channels
 echo
 echo
 

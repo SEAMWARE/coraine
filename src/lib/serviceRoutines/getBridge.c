@@ -6,7 +6,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// GET /ngsi-ld/v1/bridges/{bridgeId} - one ContextBridge
+// GET /ngsi-ld/ex/v1/bridges/{bridgeId} - one ContextBridge
 //
 #include <stdbool.h>                                  // bool
 #include <string.h>                                   // strcmp

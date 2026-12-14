@@ -12,7 +12,7 @@
 // it becomes a graph of entities, with Relationships where the model has references (doc/asset-channels.md).
 //
 // Not a Channel (one endpoint, one attribute) and not a DataChannel (a record, a few entities): its own
-// cache, its own listing (GET /ngsi-ld/v1/assetChannels) and its own counters. What it shares with both is
+// cache, its own listing (GET /ngsi-ld/ex/v1/assetChannels) and its own counters. What it shares with both is
 // the seam - the bridge carries (endpoint, json, time) and knows nothing about entities. On an
 // AssetChannel's endpoint (its channelTarget: the model's root), the json is a neutral node tree:
 //

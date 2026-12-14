@@ -6,7 +6,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// DELETE /ngsi-ld/v1/channels/{channelId}/goals/{goalId} - cancel a goal
+// DELETE /ngsi-ld/ex/v1/channels/{channelId}/goals/{goalId} - cancel a goal
 //
 // The phase-1 cancel, by the transport's goal id: 202 when the cancel was sent
 // (the goal ends when the transport says so, and its instance with it), 503

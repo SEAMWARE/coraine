@@ -47,7 +47,7 @@ coraineStart --bridges loopback --bridgeConfig /tmp/coraine_bridges.json
 
 --RUN--
 ac() {  # ac - the AssetChannel's counters
-  curl -s "localhost:$CB_PORT/ngsi-ld/v1/assetChannels" | python3 -c "
+  curl -s "localhost:$CB_PORT/ngsi-ld/ex/v1/assetChannels" | python3 -c "
 import json, sys
 for a in json.load(sys.stdin):
     print(a['channelTarget'], 'valuesIn', a['valuesIn'], 'valuesOut', a.get('valuesOut', '-'))"

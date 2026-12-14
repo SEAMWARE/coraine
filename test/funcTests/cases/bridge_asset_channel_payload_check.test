@@ -94,7 +94,7 @@ echo "06. The press: pressure 300, mode manual, unit1 as the model made it; payl
 echo "======================================================================================="
 corCurl --url '/ngsi-ld/v1/entities/urn:ngsi-ld:Press:Press17?options=keyValues'
 echo
-curl -s "localhost:$CB_PORT/ngsi-ld/v1/assetChannels" | python3 -c "import json, sys; print('payloadsRefused:', json.load(sys.stdin)[0]['payloadsRefused'])"
+curl -s "localhost:$CB_PORT/ngsi-ld/ex/v1/assetChannels" | python3 -c "import json, sys; print('payloadsRefused:', json.load(sys.stdin)[0]['payloadsRefused'])"
 echo
 echo
 

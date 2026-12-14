@@ -1290,6 +1290,9 @@ only by a read.
 
 **Broker**
 
+- **The paths before `/ngsi-ld/ex/v1`** - Bridges, Channels and goals, DataChannels, AssetChannels, timepoint and the
+  WebSocket upgrade under `/ngsi-ld/v1`, deprecated in 0.11.0 ([ex-prefix](ex-prefix.md)): the release after it answers
+  them with an error naming the `/ngsi-ld/ex/v1` path.
 - PostGIS as a geo backend.
 - **`--wip` — a gate for what is implemented ahead of the spec.** Not built yet, and
   deliberately: the option has nothing to gate today, and its shape is easier to get
