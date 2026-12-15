@@ -45,6 +45,7 @@ const CoraineFeature coraineFeatures[] =
   { "TRANSPORTS",        COR_FEATURE_TRANSPORTS        },
   { "HA_RUNS",           COR_FEATURE_HA_RUNS           },
   { "SSE",               COR_FEATURE_SSE               },
+  { "NOTIFY_ASYNC",      COR_FEATURE_NOTIFY_ASYNC      },
   { "SERVICE_EXECUTION", COR_FEATURE_SERVICE_EXECUTION },
   { "SNAPSHOT_WRITE",    COR_FEATURE_SNAPSHOT_WRITE    },
   { "SNAPSHOT_SUBSCRIPTIONS", COR_FEATURE_SNAPSHOT_SUBSCRIPTIONS },
