@@ -224,7 +224,7 @@ Legend: `[ ]` no test asserts it, `[~]` partially asserted. Tick as covered.
 ### local-scope (3)
 
 - [ ] **[8.6]** Subscription localOnly=true matches only locally stored Entities — No subscription test sets localOnly=true; no assertion that notifications are generated solely from local changes and not from distributed/remote source data.
-- [ ] **[8.6]** localOnly in RegistrationManagementInfo forces local scope when contacting the registered Source — No behavioral test that a CSR carrying management.localOnly makes the broker send a local scope (e.g. Via/local flag) to the registered source so it does not cascade into its own registry. Only validation of the field's type exists, not the forwarding behavior.
+- [x] **[8.6]** localOnly in RegistrationManagementInfo forces local scope when contacting the registered Source — csource_reg_local_only: CB -> CP1 (localOnly) -> CP2 (exclusive, location); Retrieve Entity and Query Entities on CB answer CP1's own speed only (local=true forwarded), the subscription forwarded to CP1 carries localOnly: true, and without localOnly the location comes along.
 - [x] **[8.6]** ordering parameter requires local scope; otherwise BadRequestData (400) — `orderby_local_scope.test` (Query Entities, batch query, temporal query; GET and POST).
 
 ### multi-attr-datasetId (2)

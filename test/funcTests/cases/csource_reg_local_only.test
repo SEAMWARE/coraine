@@ -1,0 +1,230 @@
+#
+# FILE            csource_reg_local_only.test
+#
+# Copyright 2026 Seamware
+# SPDX-License-Identifier: Apache-2.0
+#
+# management.localOnly in a Context Source Registration (TS 104 175 § 5.2.6.6.6, § 8.6): "when contacting the
+# registered Context Source, a local scope shall be specified" - the source answers with its own data only, not
+# with what its own registrations add. HTTP: local=true on the forwarded request (TS 104 176 § 6.4.11); a
+# forwarded subscription carries localOnly: true instead (the local parameter is not for /subscriptions).
+#
+# CB -> CP1: inclusive, type Vehicle, localOnly. CP1 holds urn:V1 speed and has an exclusive registration for
+# urn:V1 location -> CP2, which holds the location. The ETSI interop TCs IOP_002_04_03 / IOP_003_04_03.
+#
+# REQUIRE_FEATURE: REGISTRATIONS
+# REQUIRE_FEATURE: SUBSCRIPTIONS
+#
+--NAME--
+CSR management.localOnly: every forward to the source asks local scope
+
+--TAGS--
+distops registration localOnly
+
+--INIT--
+corDbDrop
+corDbDrop -role CP1
+corDbDrop -role CP2
+coraineStart -dist
+coraineStart -role CP1 -dist
+coraineStart -role CP2 -dist
+
+--RUN--
+echo "01. CP1: an exclusive registration for urn:V1 location -> CP2; CP2 holds the location, CP1 the speed"
+echo "===================================================================================================="
+corCurl --port $CP1_PORT --url /ngsi-ld/v1/csourceRegistrations --payload '{
+  "id": "urn:CSR:CP1-CP2",
+  "type": "ContextSourceRegistration",
+  "endpoint": "http://localhost:'$CP2_PORT'",
+  "mode": "exclusive",
+  "information": [{"entities": [{"id": "urn:V1", "type": "Vehicle"}], "propertyNames": ["location"]}]
+}' | head -1
+corCurl --port $CP2_PORT --url /ngsi-ld/v1/entities --payload '{
+  "id": "urn:V1",
+  "type": "Vehicle",
+  "location": {"type": "GeoProperty", "value": {"type": "Point", "coordinates": [1, 2]}}
+}' | head -1
+corCurl --port $CP1_PORT --url /ngsi-ld/v1/entities --payload '{
+  "id": "urn:V1",
+  "type": "Vehicle",
+  "speed": {"type": "Property", "value": 55}
+}' | head -1
+echo
+echo
+
+
+echo "02. CB: an inclusive registration for type Vehicle -> CP1, management.localOnly true"
+echo "===================================================================================="
+corCurl --url /ngsi-ld/v1/csourceRegistrations --payload '{
+  "id": "urn:CSR:CB-CP1",
+  "type": "ContextSourceRegistration",
+  "endpoint": "http://localhost:'$CP1_PORT'",
+  "mode": "inclusive",
+  "operations": ["retrieveEntity", "queryEntity", "createSubscription", "retrieveSubscription", "deleteSubscription"],
+  "information": [{"entities": [{"type": "Vehicle"}]}],
+  "management": {"localOnly": true}
+}' | head -1
+echo
+echo
+
+
+echo "03. GET urn:V1 on CP1 - its own speed and CP2's location"
+echo "========================================================"
+corCurl --port $CP1_PORT --url '/ngsi-ld/v1/entities/urn:V1?options=keyValues'
+echo
+echo
+
+
+echo "04. GET urn:V1 on CB - CP1 asked with local=true: the speed only"
+echo "================================================================"
+corCurl --url '/ngsi-ld/v1/entities/urn:V1?options=keyValues'
+echo
+echo
+
+
+echo "05. GET /entities?type=Vehicle on CB - the speed only"
+echo "====================================================="
+corCurl --url '/ngsi-ld/v1/entities?type=Vehicle&options=keyValues'
+echo
+echo
+
+
+echo "06. A subscription on CB for Vehicle: the one forwarded to CP1 has localOnly true"
+echo "================================================================================="
+corCurl --url /ngsi-ld/v1/subscriptions --payload '{
+  "id": "urn:S1",
+  "type": "Subscription",
+  "entities": [{"type": "Vehicle"}],
+  "notification": {"endpoint": {"uri": "http://localhost:9997/notify"}}
+}' | head -1
+corCurl --port $CP1_PORT --url /ngsi-ld/v1/subscriptions | grep -E '^corCurl:|"id"|"localOnly"'
+echo
+echo
+
+
+echo "07. CB's registration without localOnly: GET urn:V1 on CB - speed and location"
+echo "=============================================================================="
+corCurl -X DELETE --url /ngsi-ld/v1/subscriptions/urn:S1 | head -1
+corCurl -X DELETE --url /ngsi-ld/v1/csourceRegistrations/urn:CSR:CB-CP1 | head -1
+corCurl --url /ngsi-ld/v1/csourceRegistrations --payload '{
+  "id": "urn:CSR:CB-CP1",
+  "type": "ContextSourceRegistration",
+  "endpoint": "http://localhost:'$CP1_PORT'",
+  "mode": "inclusive",
+  "information": [{"entities": [{"type": "Vehicle"}]}]
+}' | head -1
+corCurl --url '/ngsi-ld/v1/entities/urn:V1?options=keyValues'
+echo
+echo
+
+
+--EXPECT--
+01. CP1: an exclusive registration for urn:V1 location -> CP2; CP2 holds the location, CP1 the speed
+====================================================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+02. CB: an inclusive registration for type Vehicle -> CP1, management.localOnly true
+====================================================================================
+HTTP/1.1 201 Created
+
+
+03. GET urn:V1 on CP1 - its own speed and CP2's location
+========================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 143
+
+{
+  "id": "urn:V1",
+  "location": {
+    "coordinates": [
+      1,
+      2
+    ],
+    "type": "Point"
+  },
+  "speed": 55,
+  "type": "Vehicle"
+}
+
+
+
+04. GET urn:V1 on CB - CP1 asked with local=true: the speed only
+================================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 57
+
+{
+  "id": "urn:V1",
+  "speed": 55,
+  "type": "Vehicle"
+}
+
+
+
+05. GET /entities?type=Vehicle on CB - the speed only
+=====================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 71
+
+[
+  {
+    "id": "urn:V1",
+    "speed": 55,
+    "type": "Vehicle"
+  }
+]
+
+
+
+06. A subscription on CB for Vehicle: the one forwarded to CP1 has localOnly true
+=================================================================================
+HTTP/1.1 201 Created
+    "id": "urn:S1:1",
+    "localOnly": true,
+
+
+07. CB's registration without localOnly: GET urn:V1 on CB - speed and location
+==============================================================================
+HTTP/1.1 204 No Content
+HTTP/1.1 204 No Content
+HTTP/1.1 201 Created
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 143
+
+{
+  "id": "urn:V1",
+  "location": {
+    "coordinates": [
+      1,
+      2
+    ],
+    "type": "Point"
+  },
+  "speed": 55,
+  "type": "Vehicle"
+}
+
+
+
+--TEARDOWN--
+coraineStop
+coraineStop -role CP1
+coraineStop -role CP2
+corDbDrop
+corDbDrop -role CP1
+corDbDrop -role CP2
