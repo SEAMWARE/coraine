@@ -12,6 +12,509 @@ one per pull request; `tools/changelog.sh` prints the coming release's section w
 
 ---
 
+## 0.11.0 — 2026-12-15
+
+NGSIv2 on coraine: the NGSIv2 API plugin serves Orion's routes, and `tools/migrate/orionExport.py`
+migrates an Orion database - entities, subscriptions with their custom notifications, formats and filters -
+into coraine. Channels, DataChannels, AssetChannels and Bridges are created, changed and deleted over the API,
+under `/ngsi-ld/ex/v1`. Notifications are sent by their own threads, after the write's response. New in
+NGSI-LD: `geoproperty=*`, TemporalProperty, oneshot and split-entity subscriptions. **Upgrading:** the
+resources outside the NGSI-LD API (Bridges, Channels, DataChannels, AssetChannels, timepoint, the WebSocket
+upgrade) move to `/ngsi-ld/ex/v1`; `/ngsi-ld/v1` still answers them, with an `NGSILD-Warning` on every
+response - move clients to `/ngsi-ld/ex/v1`. A tenant's name is letters, digits and `_`, at most 42 characters;
+the history of a tenant with a `_` in its name starts in a new database. An http(s) endpoint with
+`user:password@` is refused - the credentials go in `receiverInfo` as an `Authorization` header. A short name
+with a `.` or a `-`, `?via=` and `options=audit` answer 400. A temporal query orders by `id` only.
+
+### New
+
+- `geoproperty=*`: a geo-query on any GeoProperty of an entity, not one named - an entity matches when one of its
+  GeoProperties does, whatever its name. In `GET /entities`, a query body's and a subscription's `geoQ`, and
+  registration discovery (`location`, `observationSpace` or `operationSpace`); a temporal query answers 400.
+  mongoc asks MongoDB for an `$or` over every GeoProperty the database has had, `near` as circles. Build switch
+  `COR_FEATURE_GEOPROPERTY_ANY` (off: 501). [Geo-queries on any GeoProperty](doc/geo-queries.md).
+- **TemporalProperty** - an Attribute whose value is a time, under one of three keys: `dateTimeValue`, `dateValue`,
+  `timeValue` (core terms). Kept as an int64 of nanoseconds, rendered in UTC as observedAt is; `q` compares it as a
+  time (an unquoted DateTime, Date or Time literal, or a quoted DateTime) and `orderBy` orders by it, on every
+  store, in subscriptions and in temporal queries on every history store. normalized
+  `{"type": "TemporalProperty", "dateTimeValue": ...}`, concise and simplified `{"dateTimeValue": ...}`; showChanges
+  gives `previousDateTimeValue` / `previousDateValue` / `previousTimeValue`; temporalValues `dateTimeValues` / `dateValues` / `timeValues`.
+  Beyond TS 104-175 (agreed in ETSI); `COR_FEATURE_TEMPORAL_PROPERTY`, on by default
+  ([doc](doc/temporal-property.md)).
+- Migrating from Orion (NGSIv2): `tools/migrate/orionExport.py` reads an Orion MongoDB and writes the migration
+  stream `coraine-import` imports - the entities, every name expanded with the user's `@context` (the one the NGSIv2
+  API plugin then serves them with), the ids made URIs by an id rule the data owner picks (`--idRule`, refused when
+  two entities would share one), the service path as scope, NGSIv2 attribute types kept as `valueType` where the
+  NGSIv2 API would not give them back, DateTime as TemporalProperty, `ref*` attributes as Relationships on request,
+  the system timestamps as they were. `--scan` reports what the export needs from the user first (long names,
+  the id rule's collisions, the subscriptions' features); subscriptions and registrations are not migrated yet.
+  ([Migrating a database to coraine](doc/migration.md#reading-an-orion-ngsiv2-database))
+- A subscription notifies as NGSIv2 notifies when its `notification.format` is one of NGSIv2's attrsFormats prefixed
+  `x-ngsiv2-` (`x-ngsiv2-normalized`, `-keyValues`, `-values`, `-simplifiedNormalized`, `-simplifiedKeyValues`),
+  with the NGSIv2 API plugin loaded (`--apiPlugins ngsiv2`): the entities as `GET /v2` gives them, the headers
+  `Ngsiv2-AttrsFormat`, `Fiware-Service` and `Fiware-ServicePath`. The first step of NGSIv2 subscriptions - in the
+  NGSI-LD API, for receivers of NGSIv2 notifications.
+  ([corNgsiV2](https://github.com/SEAMWARE-cor/corNgsiV2#notifications-in-ngsiv2s-formats))
+- NGSIv2's custom notifications on an NGSI-LD Subscription: the endpoint member `x-ngsiv2-httpCustom` (with an
+  `x-ngsiv2-*` format and the NGSIv2 API plugin), a template filled in for each entity notified - `url`, `qs`,
+  `headers`, `method`, `timeout`, and the body: `payload` (a text; `null` for none), `json` or `ngsi` (patched
+  over the entity). Macros `${id}`, `${type}`, `${service}`, `${servicePath}`, `${<attribute>}`. Kept as it was
+  sent: its names are never expanded.
+  ([corNgsiV2](https://github.com/SEAMWARE-cor/corNgsiV2#custom-notifications))
+- NGSIv2's `typePattern` on an NGSI-LD Subscription: the `entities[]` member `x-ngsiv2-typePattern`, a regular
+  expression on the entity type, in place of `type`. It matches the type as the subscription's `jsonldContext` names
+  it, and, like `idPattern`, is not anchored. On-change and periodic subscriptions both honour it; a selector with it
+  is not forwarded to Context Sources. `type` and `x-ngsiv2-typePattern` together are a 400.
+  ([corNgsiV2](https://github.com/SEAMWARE-cor/corNgsiV2#type-patterns))
+- NGSIv2 migration (`tools/migrate/orionExport.py`): `--rename` renames entity types, attribute names and metadata
+  names, from a JSON file keyed as the scan is. A name that is no NGSI-LD name (TS 104 175 5.2.2.3: a letter, then
+  letters, digits, `_` - NGSIv2 allows `temp-in`, `a.b`, ...) must be renamed, or its entities are left out, each
+  name said on stderr. The scan gives every such name `validName` and `renamedTo`; doc/migration.md.
+- The migration readers rename tenants: `--rename`'s `"tenants": {old: new}` (`orionExport.py`, and now
+  `orionldExport.py`). A tenant coraine cannot take and not renamed is left out and said on stderr;
+  `orionExport.py --scan` gives each service's `tenantName` (`valid`, `renamedTo`); `--tenantMax` gives the
+  target's longest tenant name (42 by default).
+- `orionldExport.py --scan`: the tenants of an Orion-LD deployment, each with its entity count and its
+  `tenantName`. See [doc/migration.md](doc/migration.md).
+- The migration readers, `orionExport.py` and `orionldExport.py`, with the core `@context` they use, are installed in
+  `/opt/seamware/tools/migrate/` by the `coraine` .deb and in the container image, beside `coraine-import`. The .deb
+  Recommends `python3`, `python3-pymongo` and `python3-psycopg`; the image holds no Python - the readers run outside
+  it. See [doc/migration.md](doc/migration.md).
+- NGSIv2's `alterationTypes` `entityChange` on an NGSI-LD Subscription: the member `x-ngsiv2-notifyOn`. `"change"`:
+  an update notifies only when it changed an attribute's value, its type or a sub-attribute (`entityChange` with
+  `notifyOnMetadataChange` true); `"valueChange"`: only when it changed a value (`notifyOnMetadataChange` false).
+  `createdAt` and `modifiedAt` are no change; an attribute created or deleted is a value change; with
+  `watchedAttributes` the change must be one of a watched attribute. Creates and deletes are not filtered.
+  Anything but those two strings is a 400. ([corNgsiV2](https://github.com/SEAMWARE-cor/corNgsiV2#which-updates-notify))
+- NGSIv2's `covered` on an NGSI-LD Subscription: the notification member `x-ngsiv2-covered` (boolean). In an NGSIv2
+  format, each attribute of `notification.attributes` the entity has not is in the notification all the same, null
+  (`{"type": "None", "value": null, "metadata": {}}`; keyValues `null`). True needs an `x-ngsiv2-*` format and
+  `notification.attributes`, and refuses `x-ngsiv2-onlyChangedAttrs`; anything but a boolean is a 400.
+  ([corNgsiV2](https://github.com/SEAMWARE-cor/corNgsiV2#covered-attributes))
+- NGSIv2's `onlyChangedAttrs` on an NGSI-LD Subscription: the notification member `x-ngsiv2-onlyChangedAttrs`
+  (boolean). An update's notification carries only the attributes the update wrote, within `notification.attributes`;
+  with `x-ngsiv2-notifyOn`, only those whose change reached its level. Every notification format; a create, a delete
+  and a throttled notification carry the whole entity. Anything but a boolean is a 400.
+  ([corNgsiV2](https://github.com/SEAMWARE-cor/corNgsiV2#only-the-changed-attributes))
+- NGSIv2's `maxFailsLimit` on an NGSI-LD Subscription: the member `x-ngsiv2-maxFailsLimit`. So many failed
+  notifications in a row stop the subscription: `isActive` false and `status` `"stopped"` (not `"paused"`: the broker
+  stopped it), stored, not notified until a PATCH sets `isActive` true. A delivered notification starts the count
+  again; a restart starts it at 0. An integer greater than 0; not with `timeInterval`, not on a Context Source
+  subscription, else a 400. ([corNgsiV2](https://github.com/SEAMWARE-cor/corNgsiV2#stopped-after-failed-notifications))
+- The NGSIv2 reader (`tools/migrate/orionExport.py`) migrates Orion's subscriptions: each becomes an NGSI-LD
+  Subscription that notifies as it did, in NGSIv2's formats - the entity selectors by the id rule (type patterns,
+  no type: `*`), the service path as `scopeQ` (`/`: the entities with no Scope), `q` and `mq` as one NGSI-LD `q`
+  and the geo-query as a `geoQ`, translated as the NGSIv2 API translates them (`tools/migrate/v2Q.py`), the
+  alterationTypes, `onlyChangedAttrs`, `covered`, `maxFailsLimit`, custom notifications, throttling, expiration,
+  status and the counters; its NGSIv2 notifications carry Orion's id (the hex) as `subscriptionId`. A subscription that cannot notify as it did (NGSIv1, JEXL, `exceptAttrs`, a `metadata`
+  list, `oneshot`, MQTT, Kafka) is left out, each with its reason, on stderr and in the scan (`notMigrated`). New
+  option `--contextUrl`, the `@context`'s URL for a subscription with a type pattern.
+  ([migration](doc/migration.md#subscriptions))
+- `coraine-import --apiPlugins`, the broker's option: loads API plugins for what a record needs of them -
+  `ngsiv2` for subscriptions in NGSIv2's formats, which an import without it refuses.
+  ([migration](doc/migration.md#step-by-step))
+- `temporalQ` in a Context Source Registration Subscription: matched against the registration's
+  `observationInterval` or `managementInterval`, as discovery matches it (TS 104 175 § 5.2.12, § 5.10.2.4). On an
+  Entity Subscription `temporalQ` is a 400 (the spec has it for Context Source Registration Subscriptions only).
+- A temporal POST query (`/temporal/entityOperations/query`) and a timepoint POST query
+  (`/temporal/timepoint/entityOperations/query`) of several EntitySelectors: the entities one of the selectors
+  matches, on every history store (`--troe timescale`, `corDB`, `mongoc`). It was a 501.
+- Migration from Orion: a subscription with `exceptAttrs` (`blacklist`) is migrated, as `notification.omit` - every
+  attribute but those; it was left out.
+- Migration from Orion: an MQTT subscription is migrated - the endpoint `mqtt[s]://[user[:passwd]@]host:port/<topic>`,
+  `MQTT-QoS` from its `qos` - and publishes as Orion did, the NGSIv2 notification alone. One with `retain` or a custom
+  MQTT notification is still left out, with its reason.
+- `coraine-import --bridges`: the broker's bridge plugins, loaded for the notification schemes they bring - a
+  subscription that notifies over MQTT needs the MQTT bridge, on the importer as on the broker; it was refused.
+- Service Execution: a Service Registration's `receiverInfo` - `[ { key, value } ]`, headers on every request to its
+  http(s) or cor:// executor (the invocation and the cancel), the executor's credentials (`Authorization`) say. This
+  broker's name; GR CIM-055 has no member for it yet. And `notification.endpoint.receiverInfo` - a registration's
+  notification, an execution's own - headers on the execution's notifications. A header the broker sets
+  (`Service-Execution`, `Content-Type`, `Link`, `NGSILD-Tenant`) or HTTP's own is refused, 400.
+- A Subscription with `"oneshot": true` notifies once, then is paused (`isActive` false, `status` `"paused"`) and
+  stored so, until a PATCH sets `isActive` true - NGSIv2's `status` `"oneshot"`. Of matching updates at the same time,
+  one notifies. The Orion reader migrates such a subscription (`tools/migrate/orionExport.py`) - it left it out.
+  ([API walkthrough](doc/api-walkthrough.md#5-subscribe), [Migration](doc/migration.md#reading-an-orion-ngsiv2-database))
+- A Subscription in an NGSIv2 format chooses the metadata its notifications show with `notification.x-ngsiv2-metadata`
+  (NGSIv2's `notification.metadata`): by name, `*` every one; the builtin ones by name only - `dateCreated`,
+  `dateModified`, `previousValue` (the value before the change) and `actionType` (`append`, `update`, `delete`). The
+  Orion reader migrates a subscription with a `metadata` list (`tools/migrate/orionExport.py`) - it left it out.
+  ([Migration](doc/migration.md#reading-an-orion-ngsiv2-database))
+- Subscriptions with split entities (TS 104-175 § 5.2.12 `splitEntities`, § 10.5): an entity held in parts by
+  the broker and its Context Sources is assembled before a Subscription's `q`, `geoQ` and `scopeQ` decide on
+  it. The subordinate subscriptions on the sources get none of those filters (nor `notification.attributes`,
+  `pick`, `omit`) and notify normalized with `sysAttrs`; each entity a source notifies is merged with the local
+  part and the other sources' parts, filtered, and notified as one of the Subscription's own notifications.
+  A PATCH that changes `splitEntities` recreates the subordinates. The deployment's default is
+  `--subSplitEntities` (default: not split) - separate from a query's, `--noSplitEntities`.
+  ([Command-line options](doc/options.md#--subsplitentities))
+- NGSIv2 API plugin: `contextReferences` in custom notifications (`httpCustom`, `mqttCustom`) - the entities a
+  subscription's template names are read when a notification is built, and its macros see them
+  (`${contextReferences[0].temperature}`). The broker registers its local entity read with corNgsild
+  (`ldNotifyEntityReadSet`), shared with the throttling flush.
+- The NGSIv2 (Orion) migration (`tools/migrate/orionExport.py`) migrates the subscriptions it refused: a
+  `jexlExpression` (`x-ngsiv2-jexlExpression`, evaluated by the NGSIv2 API plugin), JEXL in a custom template's macros,
+  `contextReferences` (a literal id by `--idRule`), `mqttCustom` (`x-ngsiv2-mqttCustom`) and MQTT `retain`
+  (`MQTT-Retain`). Still refused, and said: a JEXL naming an attribute or metadata that `--rename` renames.
+- The notification sender (`--notifyThreads`, default one per CPU; `--notifyInFlight`, `--notifyQueue`; build switch
+  `COR_FEATURE_NOTIFY_ASYNC`): HTTP notifications are sent by threads of their own, each an event loop with many on
+  their way at once - the thread that served the write (with libmicrohttpd one of its I/O threads) no longer waits
+  for receivers, one after the other. A subscription's notifications go out in order, one at a time; those of
+  different subscriptions at once. A full sender makes the write wait, none is dropped. `--notifyThreads 0`: as before.
+- Channel CRUD: `POST /ngsi-ld/ex/v1/channels`, `PATCH` and `DELETE /ngsi-ld/ex/v1/channels/{channelId}`. A Channel
+  created over the API is stored in the database of its tenant and brought up again at every start, beside the
+  Channels of the configuration file (which the API does not change: 409). Its bridge is handed it before it is
+  stored, and a bridge that will not carry it answers 400 with its own reason. A stored Channel whose bridge is not
+  loaded is there, dormant. `COR_FEATURE_CHANNEL_CRUD`
+  ([doc/bridge-channels.md](doc/bridge-channels.md#creating-changing-and-deleting-channels)).
+- DataChannel CRUD: `POST /ngsi-ld/ex/v1/dataChannels`, `PATCH` and `DELETE /ngsi-ld/ex/v1/dataChannels/{id}`, as
+  Channels have it. A DataChannel created over the API is stored in the database of its tenant and brought up again
+  at every start, beside the configuration file's (which the API does not change: 409). The body is what `GET`
+  shows, the mapping in `recordEntities`; its names are expanded with the request's `@context`. The id is made of the
+  bridge and the endpoint, so a `PATCH` changes the mapping, `idEncoding`, `otherColumns`, `channelDirection` and
+  `channelInfo`, not those. `COR_FEATURE_CHANNEL_CRUD`
+  ([doc/bridge-channels.md](doc/bridge-channels.md#creating-changing-and-deleting-datachannels)).
+- AssetChannel CRUD: `POST /ngsi-ld/ex/v1/assetChannels`, `PATCH` and `DELETE /ngsi-ld/ex/v1/assetChannels/{id}`, as
+  Channels and DataChannels have it. An AssetChannel created over the API is stored in the database of its tenant
+  and brought up again at every start, beside the configuration file's (which the API does not change: 409). The
+  body is what `GET` shows, the mapping in `assetEntities`; its rules' entity types are expanded with the request's
+  `@context`. A `PATCH` of the mapping maps the model the AssetChannel keeps before it answers - entities written,
+  Service Registrations synced; what only the old mapping made is left alone. A `DELETE` deletes its Service
+  Registrations at once and leaves its entities. `COR_FEATURE_CHANNEL_CRUD`
+  ([doc/bridge-channels.md](doc/bridge-channels.md#creating-changing-and-deleting-assetchannels)).
+- Bridge CRUD: `POST`, `PATCH` and `DELETE /ngsi-ld/ex/v1/bridges`. A Bridge created over the API is another
+  transport instance of a loaded plugin - a second MQTT server, another OPC UA server - brought up by the
+  plugin's `bridgeAdd` (bridge ABI 17), stored in the default tenant's database and up again at every start. A
+  `PATCH` replaces its `bridgeOptions` (the plugin rebuilds the instance, `bridgeUpdate`, and every channel of
+  the Bridge is handed to it again); a `DELETE` takes its stored Channels, DataChannels and AssetChannels with
+  it. `GET /ngsi-ld/ex/v1/bridges` shows them with their `plugin` and `bridgeOptions`. Build flag
+  `COR_FEATURE_BRIDGE_CRUD` (needs `CHANNEL_CRUD`). The loopback test plugin makes instances.
+- A request on a port the broker serves for a bridge (`httpListen`) says whose port it came on:
+  `BridgeHttpRequest.bridgeName` and `.port` (bridge ABI 17).
+- MQTT: more Bridges over the API (`POST /ngsi-ld/ex/v1/bridges`, `"plugin": "mqtt"`) - each its own connection,
+  to the server of its `bridgeOptions` (the file's `mqtt.server` member) (corMqttBridge, bridge ABI 17).
+  [MQTT bridge §3](doc/mqtt-bridge.md#3-more-bridges---more-servers-more-clients)
+- Modbus: more Bridges over the API (`POST /ngsi-ld/ex/v1/bridges`, `"plugin": "modbus"`) - each a device of its
+  own, the server of its `bridgeOptions` (the file's `modbus.server` member), with its own connection and I/O
+  thread (corModbusBridge, bridge ABI 17). [Modbus bridge §4.1](doc/modbus-bridge.md#41-more-devices---more-bridges)
+- The image tag `testing` (and `testing-debug`) on quay.io/seamware/coraine: it moves to every new merge to `main`,
+  for test setups that pull again after a fix. It is the one moving tag; the immutable `<version>-<date>-<sha>`
+  tags are unchanged, and there is still no `latest`.
+
+### Faster
+
+- NGSIv2 (the `ngsiv2` API plugin) on `corDB` and `ramDB`: the `/v2/entities` reads run on the I/O thread that read
+  them, as `/ngsi-ld/v1/entities` does, no worker - a route of an API plugin declares it (corRest's `onIoThread` route
+  bit). One core, 16 connections: by id 90 000 - 98 000 requests a second (71 000 before), a page of 20 16 200 (13 000).
+- A query's page on `corDB` (`GET /ngsi-ld/v1/entities`, `/v2/entities`) without `sysAttrs`: the store no longer puts back
+  the attribute times it keeps inherited from the entity, which the response then stripped again
+  (`DbQueryFilter.noAttrTimes`). Not with `sysAttrs`, a broker-side `orderBy`, a linked q, a `join`, or with a
+  registration in the tenant. One core, a page of 20: 7 % fewer cycles a request.
+- The image and CI build on the CI base image `2026-12-12-2021eb7` (corLibs#47): libmicrohttpd 1.0.10 with patch 0003 -
+  a connection's pool memory is no longer zeroed after every request, nor on a free or a shrink. Measured (one core,
+  corDB, 16 connections, ABBA): about 700 instructions a request fewer (-0.9 %); cycles a request within the run noise.
+- Append Entity Attributes on MongoDB: one read of the entity, not two - the routine hands the entity it read to the
+  driver's write (`corNgsild.entityReadP`), which merges into it instead of fetching it again.
+- NGSIv2 updates (the NGSIv2 API plugin): Append Entity Attributes, Batch Entity Update and Batch Entity Upsert give
+  an API plugin its word on each entity they read, before writing (`corNgsild.attrsAppendHook`) - an NGSIv2 update
+  needs no read of its own, and `/v2/op/update` runs as one batch: one read and one write of all its entities.
+- corDB: a write validates the geometry of the GeoProperties it changed only, and before the write lock - every
+  GeoProperty of the entity was parsed on every write of it. A one-attribute PATCH (Partial Attribute Update) of an
+  entity with a location: 140 900 → 245 200 a second (corDB, 16 connections, five cores).
+- A graceful stop with `--healthPort` no longer waits out the store and TRoE pingers' sleep (up to a second): they
+  wait on a condition the stop signals. With `--database mongoc` a stop took 0.85-1.25 s, now 0.14-0.5 s - the rest
+  is the mongo C driver's server monitor, which checks for its shutdown every 500 ms (2026-12-15, 8 stops each). The
+  subscription stats flush thread, joined at the stop, waits the same way: a stop on `--database ramDB` takes 6-7 ms.
+
+### Changed behaviour
+
+- A temporal query (`GET /temporal/entities`, `POST /temporal/entityOperations/query`) orders by `id` only:
+  `orderBy` on anything else - `createdAt`, an attribute, a sub-attribute path, a list naming more than `id` -
+  answers 400 BadRequestData, where it used to order by the most recent instance (TS 104 175 clause 11.3.3.4,
+  TS 104 176 table 8.2.3.1-1; ETSI 021_40).
+- A tenant's name is letters, digits and `_` (case-insensitive, as before), at most 42 characters with the
+  default `--dbName` `cor` (63 bytes of a database name, less the `--dbName`, `_r-` and a snapshot's
+  `-_snap_<8 hex>`). Any other name answers 400 BadRequestData, on every request, and fails its records in
+  `coraine-import`; a store's database of such a name, made before, is loaded with a warning in the log, but no
+  request reaches it. TS 104 175 7.8.2: how tenants are created is implementation-specific. See
+  [Multi-tenancy](doc/installation.md#multi-tenancy).
+- The broker refuses to start with a `--dbName` that leaves a tenant fewer than 8 characters, or a
+  `--troeName` longer than 44 characters.
+- The history database of a tenant whose name holds a `_` has a new name (tenant `a_b`: `corh_a_x5fb` in
+  timescale, `corh-a_x5fb` in mongoc). History written before the upgrade stays in the old database, which may
+  hold other tenants' history too, and is not read.
+- A subscription whose `notification.endpoint.receiverInfo` names `Connection`, `Keep-Alive`, `Proxy-Connection`,
+  `TE`, `Trailer` or `Upgrade` is refused with 400 BadRequestData, as `Content-Length`, `Host`, `Transfer-Encoding`
+  and `Date` already were.
+- `?via=` and `options=audit` are refused - 400 InvalidRequest, as any unknown URL parameter or `options` token -
+  instead of accepted and ignored. Neither is NGSI-LD (`Via` is a header, and is answered as before).
+- A notification in one of NGSIv2's formats (`x-ngsiv2-*`) over MQTT is the notification alone, as NGSIv2 publishes
+  it; it was wrapped in the TS 104 243 envelope (`metadata`, `body`). NGSI-LD's formats keep the envelope.
+- The password of an endpoint URI (`mqtt://user:pass@host/topic`, `http://user:pass@host`) is `***` in a response:
+  a subscription's `notification.endpoint.uri`, a context source subscription's, a registration's `endpoint`. The
+  broker keeps the password and uses it.
+- An http(s) endpoint with user information (`http://user:password@host/...`) is refused, 400 BadRequestData, on
+  create and PATCH of a subscription's `notification.endpoint.uri`, a csource subscription's and a registration's
+  `endpoint`, and on a Service Registration's `endpoint` and `notification.endpoint.uri` and a Service Execution's
+  `notification.endpoint.uri`. An http(s) URI has no user information (RFC 9110 4.2.4), and nothing sent it: every notification,
+  forwarded request and service invocation to one failed. The credentials go in `receiverInfo` (a registration: `contextSourceInfo`)
+  as an `Authorization` header. `mqtt://user:password@` is unchanged; an `@` in a path or a query is not user
+  information.
+- A credential header's value (`Authorization`, `Proxy-Authorization`, `Cookie`, `Set-Cookie`, `X-Auth-Token`,
+  `Fiware-Token`, any case) is answered as `***`: a subscription's and a csource subscription's
+  `notification.endpoint.receiverInfo` and `x-ngsiv2-httpCustom.headers`, a registration's `contextSourceInfo`, a
+  Service Registration's `receiverInfo` and a Service Execution's `notification.endpoint.receiverInfo`. Stored and sent
+  as given; it was answered as given. `x-ngsiv2-httpCustom.url`'s password is `***` too, as an endpoint URI's is.
+- NGSIv2 `q` and `mq` (the NGSIv2 API plugin) see an attribute's default instance only, on every store: a value on a
+  `datasetId` instance matches nothing, and an attribute with no default instance is not there. NGSI-LD's `q` is
+  unchanged - any instance.
+- The migration makes an attribute of NGSIv2 type `Relationship` a Relationship (a ListRelationship for an array)
+  when its value names entities of the migration or URIs, as it does for the attributes `--relationships` names;
+  one that names none stays a Property with `valueType` `Relationship`. Before, only `--relationships` made
+  Relationships. The scan counts these attributes with the `ref*` ones.
+- A request that creates an entity through an API plugin's route (NGSIv2's `POST /v2/entities`) creates the tenant
+  `NGSILD-Tenant` names when it does not exist, as `POST /ngsi-ld/v1/entities` does: the broker reads the route's
+  NGSI-LD operation (Create Entity, Batch Create, Batch Upsert), not only the URL.
+- A name (entity type, attribute, sub-attribute) is checked in this order: a URI is a long name and is accepted,
+  whatever its characters (`urn:ex:temp.in`, also in a URL path); else a short name must be a letter, then letters,
+  digits or `_` (TS 104 175 § 5.2.2.3); else 400 BadRequestData. A short name with a `.` or a `-` was tolerated. A term
+  the request's `@context` defines is the user's and is not checked: `"sensor.temp": "https://example.org/sensor.temp"`
+  keeps the dot. A DataChannel record column with such a name is left out, as other invalid names are. The error
+  detail says "name" instead of "attribute name" (it is an entity type too).
+- The notifications of one write to several subscriptions reach their receivers in any order (`--notifyThreads 0`:
+  one after the other, as before); those of one subscription still in order. A
+  subscription's counters (`timesSent`, `lastSuccess`, ...) are counted when the answer is there, after the write's
+  response.
+- What the NGSI-LD API does not have is served under `/ngsi-ld/ex/v1`
+  ([doc/ex-prefix.md](doc/ex-prefix.md)): the Bridges (`/ngsi-ld/ex/v1/bridges`), the Channels and their goals
+  (`/ngsi-ld/ex/v1/channels`), the DataChannels, the AssetChannels, the timepoint resources
+  (`/ngsi-ld/ex/v1/temporal/timepoint/...`) and the WebSocket upgrade (`/ngsi-ld/ex/v1/ws`). A goal's `Location` is
+  under `/ngsi-ld/ex/v1`.
+- **Deprecated**: the same resources under `/ngsi-ld/v1` - still answered, as before, every response with an
+  `NGSILD-Warning: 299 coraine "/ngsi-ld/v1/<resource> is deprecated - use /ngsi-ld/ex/v1/<resource>"`. The release that stops
+  answering them (with an error naming the `/ngsi-ld/ex/v1` path) is not decided yet; it is announced a release
+  ahead.
+- Modbus: a member of the configuration file's `modbus.server` of the wrong type or range, or not a member, is
+  said in the log (it was left out without a word).
+
+### Fixed
+
+- Purge Entities (`DELETE /entities`) refuses a too wide query with 400 BadRequestData: it needs a type, `attrs`,
+  `drop`, `keep`, `q`, a GeoQuery or `local=true` - entity ids, an `idPattern` or a `scopeQ` alone purged every
+  match (TS 104 175 clause 10.2.12.4; ETSI 060_11).
+- Purge Entities with `attrs` purges only the entities that have one of those attributes - `attrs` was ignored.
+- Purge Entities over Context Sources: an error of a source names the entities in error (`entityId`), the ones
+  the request names - it named the registration; a source's own BatchOperationResult is taken over (ETSI
+  D017_02_02).
+- PATCH, PUT and DELETE `/entities/{id}/attrs/{attrId}` with a failing Context Source answer an UpdateResult
+  (`updated`, `notUpdated`), not a BatchOperationResult (TS 104 176 tables 7.5.3.2-7.5.3.4; ETSI D005_02,
+  D006_03, D009_02).
+- PATCH and DELETE `/entities/{id}/attrs/{attrId}` of an attribute held by one exclusive or redirect source that
+  fails answer that source's error - 504 when it did not answer in time, 502 otherwise (TS 104 176 clause
+  6.3.5) - not 404 from the broker's own copy, which never held the attribute; when several sources fail, 207
+  where it used to be 409.
+- PATCH, PUT and DELETE `/entities/{id}` (and of one attribute) served by one exclusive or redirect source that
+  fails answer a ProblemDetails - 504, 502 or 409 - instead of a BatchOperationResult under that status: TS 104
+  176 clause 6.3.5 "the following errors shall be returned", and a BatchOperationResult is the body of a 207.
+- Transient Attributes (TS 104 175 clause 5.2.4): an Attribute instance past its own `expiresAt` was served, matched
+  by `q` and kept forever - only an Entity's `expiresAt` was honoured. It is now left out of every read (GET of the
+  Entity, of the Attribute, queries; per datasetId), not matched by `q`, and removed from storage after the response,
+  as an expired Entity is.
+- `GET /entities/{id}/attrs/{attrId}` (and its `/value`) served the Attributes of an Entity past its `expiresAt`;
+  now 404, as `GET /entities/{id}`.
+- The apt packages carry their own libmicrohttpd 1.0.10 (with the stack's patches, in `/opt/seamware/lib`)
+  on every distribution, instead of the distribution's 1.0.0 (Ubuntu 24.04) or 1.0.1 (Ubuntu 26.04,
+  Debian 13), which predate the HTTP request-smuggling fixes of 1.0.4 and 1.0.5. `coraine-dev` ships its
+  header and `coraine-build` builds against it.
+- `GET /ngsi-ld/v1/services?serviceName=...` (also `entityId`, `executionStatus`) answered 400 "incomplete
+  geo-query": the broker's own URL parameters and NGSI-LD's shared one 64-bit space, and `serviceName`'s bit was the
+  one NGSIv2's `coords` had just been given. The two now have separate spaces: NGSI-LD's parameters, and the broker's
+  own plus every API plugin's. Two more overlaps went with it: `mq` was accepted on NGSI-LD's `GET /entities`, and
+  `includeServices` on `GET /temporal/entities` - both 400 now, as any unknown parameter.
+- The broker refuses to start when an API plugin registers a URL parameter on a bit another table already has (both
+  names are printed), instead of mixing the two parameters up on every request.
+- A subscription's `geoQ` without `geoproperty` notified nothing: its default was the literal IRI
+  `https://uri.etsi.org/ngsi-ld/location`, a name no stored entity has. It is `location`, as for a query.
+- `q` on an Entity's `expiresAt`, or an Attribute's (`q=promo.expiresAt>...`), matched nothing on mongoc, which
+  keeps them as times, as it does `createdAt`; now compared as times, as corDB and ramDB do.
+- An unquoted Date in `q` (`q=expiresAt>2031-01-01`, TS 104 175 § 7.2.3.2's `date`) compared as 1970-01-01 against
+  the timestamps, so every later time matched it. A Date is now its first instant, midnight UTC.
+- A range of times (`q=p.observedAt==2020-05-01..2020-05-06`, DateTimes or Dates) on `createdAt`, `modifiedAt`,
+  `expiresAt` or `observedAt` matched nothing; now the times inside it, ends included, and `!=` those outside.
+- `orderBy=expiresAt` did not order by the Entity's `expiresAt`, as `orderBy=createdAt` orders by its `createdAt`.
+- An attribute named `json` or `vocab` (the name of a value key) was given with its `createdAt` and `modifiedAt`
+  without `options=sysAttrs`.
+- The tests of a feature compiled out (`*_not_in_this_build`, marked `SKIP_FEATURE`) run every night, each on a
+  build without its feature (`test/funcTests/tools/notInThisBuild.sh`, the nightly's `switches` job). No job ran
+  them before: every functest job runs the default build, where they are skipped. The first run found
+  `registrations_not_in_this_build` expecting the "Empty Structure" 400 that an empty registration no longer gets
+  (it gets "Missing Type", on every build).
+- The temporal API answers `format` (or the deprecated `options`) `normalized`, `concise`, `simplified` or
+  `keyValues` with a 400 InvalidRequest: its format "shall be one of temporalValues, aggregatedValues" (TS 104-176
+  § 6.4.3), and those are Entity representations. It ran the Entity representation over the history instead - with
+  `simplified`, each attribute's values without their times, under a `dataset` map of duplicate `@none` keys. No
+  format is still Temporal Normalized; `format` takes precedence over `options`.
+- `POST /entityOperations/query` with several EntitySelectors answers the entities one of them matches; it merged them
+  into one, losing entities (`[{id A1, type T1}, {type T2}]` was A1 alone, a second `idPattern` was dropped). A
+  selector's `id` may be an array, `id` takes precedence over `idPattern`, and `"type": "*"` is any type (it matched
+  nothing). A temporal or timepoint query of several selectors is a 501 for now.
+- `orderBy` on an attribute that is an integer in some entities and a decimal in others sorts by value; the integers
+  came first (30 before 23.5).
+- `q` compares a quoted Date or Time with a TemporalProperty by time, as an unquoted one (and a quoted DateTime) did:
+  `day=="2021-02-28"` and `at<"01:00:00Z"` found no TemporalProperty. A quoted literal still compares as a string
+  with a string-valued Property.
+- `q` with a list of times finds the TemporalProperties: corDB and ramDB matched no list against one, and a list of
+  Times (`at==00:30:00Z,08:00:00Z`) compared as strings only, on every store.
+- corDB with a declared value index (`--dbValueIndexes`) on the attribute: a Time in `q` found no TemporalProperty.
+- Temporal queries on timescale: a quoted DateTime or Date, and a Time, quoted or not, compared as strings only; a
+  list of times found no Date or Time; a DateTime met the Times (`at<2000-01-01` matched them). On mongoc's history:
+  a Time, and a list of quoted Dates or Times, found no TemporalProperty.
+- Service Execution: an `AttributeSelector` path into a JSON value is q's (TS 104 175 clause 7, `ValuePath`): one
+  bracket with the members dotted inside it, `config[mode.night]`, each member `%XX`-decoded (`config[a%2Eb]` is
+  the member `a.b`). It took one bracket per member (`config[mode][night]`), which is no q path.
+- The history stores (`--troe timescale`, `--troe mongoc`) gave tenants whose names differ only outside
+  `a-z 0-9` one database between them: `ab`, `_ab` and `ab_`, or `a_b` and `a__b`, read and wrote each
+  other's history; and PostgreSQL cut a history database name past 63 bytes, so two long tenant names could
+  share one too. Every tenant now has a history database of its own, at most 63 bytes; a name of `a-z 0-9`
+  only, and a snapshot's, keeps its database. See [A tenant's history database
+  name](doc/options.md#a-tenants-history-database-name).
+- A tenant whose name MongoDB cannot hold as a database name (`a.b`, `a/b`, `a b`) made the mongoc store
+  answer 500 on its first creation. Such a name is now a 400 (below).
+- A registration's `contextSourceInfo` naming one of HTTP's connection headers - `Connection`, `Keep-Alive`,
+  `Proxy-Connection`, `Transfer-Encoding`, `TE`, `Trailer`, `Upgrade` - had it sent on every forwarded request:
+  `Connection: close` cost the connection after each request, and `Transfer-Encoding` made the request unreadable
+  to the context source. They are now ignored, as `Content-Length` and `Host` were (TS 104 175 § 9.5.1). The same
+  for the notifications: a subscription's `receiverInfo` stored before this version, and an NGSIv2 subscription's
+  `httpCustom.headers`.
+- An HTTP/1.0 server's response without `Connection: keep-alive` left its connection in the client's pool; the next
+  request to that server went out on it and, when the server had not closed it yet, timed out. Such a connection is
+  now closed after its response (RFC 9112 § 9.3).
+- An idle connection to a server was only closed when another request went to that same server: one never contacted
+  again kept its connections, and their sockets, open for good. Now every connection idle for 60 seconds is closed
+  at the broker's next outgoing request, to any server. See [The client's connections](doc/http-versions.md#today).
+- A notification to a receiver that answers HTTP/1.0 with no `Content-Length` and closes the connection (Python's
+  `http.server`, the ETSI suite's notification mock) counted as failed - the subscription's `notification.status`
+  `failed`, and a context source registration subscription's next notifications held back by the cooldown - although
+  the receiver had answered 200. Such a response ends where the connection does; it is now read to the end. Broken
+  since #717 (HTTP/1.0 connections close after the response), not released.
+- A PATCH of a Subscription or of a Context Source subscription no longer resets its notification counters
+  (`timesSent`, `timesFailed`) to the last stored ones, nor its `lastNotification`, `lastSuccess`, `lastFailure`: the
+  notifications since the last stats flush are carried over, as they were for a change from another broker.
+- POST `/entityOperations/query` and POST `/temporal/entityOperations/query` with `attrs` and `pick` or `omit` in the
+  Query: the 400 names the Query's members (`the Query's 'attrs' cannot be combined with its 'pick' or 'omit'`), not
+  the URL parameters `?attrs=` and `?pick=` the request does not have.
+- A Subscription's `localOnly` is honoured: the subscription is not fanned out to the registered Context Sources
+  (a distributed broker made subordinate subscriptions for it); a PATCH to `true` deletes the subordinates it had.
+- A Subscription with an invalid `csf` is refused (400); it was stored and answered 201 with an error body. `lang`,
+  `localOnly` and `splitEntities` are checked too (a string, booleans).
+- A temporal query with an AND group in its type (`type=(T1;T4)`) was refused as "Query Too Broad" (400); it answers
+  the entities that have all the group's types.
+- A subscription's `notification.pick` and `notification.omit` name attributes: they are stored expanded with the
+  request's `@context` and answered compacted with the `@context` of the GET, as `notification.attributes` is. They
+  were stored and answered as sent. The core `@context` gives their values no `@type: @vocab`, so JSON-LD does not
+  do it; the broker does.
+- `POST /ngsi-ld/v1/services` with a `notification` that has no `endpoint` (`"notification": {}`) crashed the broker;
+  it is a 400.
+- A distributed query with split entities (the default) kept one instance of an attribute that two Context Sources
+  held with different `datasetId`s - every forwarded instance was taken as the default instance. Both are kept.
+- `georel=near` with `geoproperty=*` on MongoDB comes nearest first (each entity at its nearest GeoProperty's
+  distance), and `offset`/`limit` page that order - as on corDB and ramDB. It came in the order the entities were
+  created.
+- The Orion migration (`tools/migrate/orionExport.py`) wrote an NGSIv2 array of one as a Property's value: NGSI-LD
+  gives that back as its element (`["a"]` reads `"a"`), so the attribute read back through NGSIv2 as `Text`. It is a
+  JsonProperty now, its `json` the array, as a value holding an empty array is.
+- The migration gave a ListRelationship the `valueType` `Relationship`, which NGSI-LD does not allow on a
+  ListRelationship. The NGSIv2 API types a ListRelationship `Relationship` by itself (corNgsiV2), so none is written.
+- Orion migration: an NGSIv2 metadata `unitCode` on an attribute NGSI-LD gives no `unitCode` member (a null value, a
+  geo type, `DateTime`, a Relationship - anything but a Property or ListProperty), or whose value is not a string,
+  is exported as the Sub-Attribute `https://uri.fiware.org/ns/v2#unitCode` instead of a `unitCode` member NGSI-LD
+  forbids there; the NGSIv2 API plugin shows it as the metadata `unitCode` again.
+- Service Execution: an AttributeSelector key inside a value (`config[a%2Eb]`) was checked as an attribute name;
+  a value's keys are no names.
+- `test/perf/v2Compare.sh`: wrk's threads each from their own place in the entities (they all shared one, and
+  `create`'s ids collided: about three of four creates over 16 connections were refused, and counted); every write a
+  change, with a value no other write of the run writes (entity k was written the value k again and again, and Orion
+  skips the write of an unchanged value; two threads could write one value to one entity, and the second write
+  notified nobody); the reads, over every protocol, before any write; the subscription cases `subs10` and `subs100`
+  (four receivers a target, the notifications received against expected, the subscriptions with a failed
+  notification); 16 connections by default; Orion only with `-reqMutexPolicy all`.
+- `test/perf/v2Compare.sh`: the notification receivers start for any subscription case (with only `ldSubs10` /
+  `ldSubs100` none started).
+- `geoproperty` without a geo-query (`georel`, `geometry`, `coordinates`) is ignored, as TS 104 176 says, in Query
+  Entities, Purge Entities and Query Context Source Registrations; it was answered 400 "Invalid geo-query".
+- `GET /ngsi-ld/ex/v1/dataChannels` showed no `otherColumns`: a DataChannel that keeps the columns its mapping does
+  not use (`"otherColumns": "property"`, its own or its bridge's) now says so.
+- Two Channel requests at once (`POST`, `PATCH`, `DELETE /ngsi-ld/ex/v1/channels`) could each find an endpoint
+  free and both take it; such requests, Channels' and DataChannels', now wait for one another.
+- An AssetChannel rule whose entity type is an IRI made entity ids with the whole IRI in them
+  (`urn:ngsi-ld:https://example.org/Press:Press17`); the id now has the type's last segment
+  (`urn:ngsi-ld:Press:Press17`). Short type names make the ids they always did.
+- An endpoint a bridge discovers (`endpointDiscoveredIn`) was handed to it with `channelAdd` only: a plugin
+  with `channelTypedAdd` alone was never handed it. It now goes the way every channel does.
+- At startup a plugin that has `channelTypedAdd` but neither `channelAdd` nor `channelAddInfo` was taken for
+  one that carries no channel, and a channel it refused stayed `available`; it is now `dormant`, with the
+  reason.
+- A Channel made over the API (`POST /ngsi-ld/ex/v1/channels`) could lose its first sample: the bridge has it
+  before its entity is pre-populated, and a bridge that samples at once (Modbus polls on the spot) found no entity
+  to write - a change-only transport never sent that value again. Such a sample now pre-populates and is written.
+- A graceful stop writes the subscriptions' delivery counters (`timesSent`, `timesFailed`, `lastNotification`, ...)
+  gathered since the last periodic flush - before, up to `--subStatsFlushInterval` seconds of them (60 by
+  default; all of them with 0) were lost at every stop. The flush thread is joined first, so none runs beside the
+  final flush or after the database is closed.
+- A registration's `management.localOnly` (TS 104 175 § 5.2.6.6.6, § 8.6) is applied: every request forwarded to
+  that Context Source asks local scope (`local=true` on `/entities`, `/types`, `/attributes`, `/entityOperations`,
+  `/temporal/*`, TS 104 176 § 6.4.11; `localOnly: true` in a forwarded subscription), so the source answers with
+  its own data only. It was accepted and stored, but never sent (corNgsild#193).
+- `lang` with a `q=0` range (TS 104 175 § 7.2.7, "not acceptable"): when no range matched, the default language
+  (`@none`, then `en`, then the first key) could be the excluded one - `lang=en;q=0` answered `en`. The default now
+  skips excluded languages (`nl;q=0` also excludes `nl-BE`); only when every language is excluded is one returned all
+  the same, rather than no value (corNgsild#194).
+
+### Documentation
+
+- Building - details says where the `SKIP_FEATURE` tests run.
+- Roadmap: NGSIv2 `/v2/types` with the attribute types and within a Fiware-ServicePath, from a store aggregation.
+- Roadmap: a Kafka bridge - topics read into entities, notifications published to a topic (NGSIv2's Kafka
+  subscriptions included), measured beside cor:// and HTTP for injection first. ([roadmap](doc/roadmap.md))
+- Roadmap: GraphQL (long term) - a GraphQL API as an API plugin, its subscriptions as NGSI-LD Subscriptions; what it
+  covers of NGSIv2's JEXL. ([roadmap](doc/roadmap.md))
+- `doc/authorization.md` § 9: the credentials the broker sends on - kept, not answered.
+- doc/performance.md, "NGSIv2: coraine against Orion": GET `/v2` with the NGSIv2 API plugin on MongoDB and on corDB
+  against Orion 4.3.0, over HTTP and (coraine) over cor:// - `test/perf/v2Compare.sh`, every broker in a container.
+- `doc/performance.md` measured again on the speed work of 2026-12-11: start-up, the per-core throughput of all four
+  builds (every scenario), writes and batching, the three-broker chain, core scaling, what the database costs, the
+  eight-core section with its Orion-LD columns, and NGSIv2 against Orion. One core, `corDB`: a page of 20 entities
+  +62 %, of 100 +75 %, a retrieve +17 % against 2026-12-05. The tables replaced are in the history.
+- `doc/performance.md`, NGSIv2 against Orion: HTTP against cor:// for coraine on MongoDB and on corDB, measured in one
+  run with the faster cor:// encoder (corTree#23, corNgsild#177) - cor:// 1.04-1.39 times HTTP on MongoDB, 1.03-1.06
+  on corDB. The encoder's before-and-after is in the history.
+- doc/roadmap.md: NGSIv2 support as it stands - the plugin serves NGSIv2's routes, writes and `/v2/subscriptions`
+  included; `/v2/types` with the attribute types and a service path is done (no store change); left: `jexlExpression`
+  and Kafka notifications, and what the Orion reader does not migrate yet.
+- doc/performance.md, "NGSIv2 writes: coraine against Orion": PATCH and POST `/attrs`, PUT `.../value`,
+  `/v2/op/update` (update and append) and POST `/v2/entities`, on MongoDB and on corDB, against Orion 4.3.0 with
+  `-reqMutexPolicy all` - `test/perf/v2Compare.sh` with its new write cases.
+- doc/performance.md: no requests-per-second figure over one connection - a single client's rate measures its
+  latency, not the broker's throughput. Those rows, columns and the text built on them are gone; their latencies,
+  CPU and cycle counts stay, and the MongoDB history's one-at-a-time reads are given in milliseconds a read.
+- doc/performance.md, "NGSIv2: coraine against Orion": one report of reads, writes and writes that notify 10 and 100
+  subscriptions, against Orion 4.3.0 with `-reqMutexPolicy all` (and its notification thread pool), on MongoDB and on
+  corDB - requests a second, p50 and p99 for every case, each compared with Orion - and why Orion is slower: its
+  semaphore, two MongoDB requests a read, a journal wait under the semaphore a write, a thread and a connection a
+  notification (`test/perf/v2Costs.sh`). The sections it replaces are in doc/history/performance.md, with the five
+  faults the script had.
+- doc/performance.md: NGSI-LD against NGSIv2 on coraine - what the NGSIv2 layer costs, per request (`v2Compare.sh`'s
+  new `ld*` cases).
+- doc/options.md `--connectionPoolSize`, doc/performance.md: with corDB the worker count is also the number of
+  notifications on their way at once - 32 workers against the default 5, measured: notifications and writes.
+- The `aas` bridge plugin carries several Bridges (bridge ABI 17, corAasBridge#15): it is in the list of plugins
+  that take `POST /ngsi-ld/ex/v1/bridges`; one Bridge per AAS `server.url`, an Operation routed to the Bridge of
+  its server.
+- Performance: what the walks over a write's body cost (PATCH, create, a 5 KB create) and why they are not folded
+  into fewer.
+
+---
+
 ## 0.10.0 — 2026-12-06
 
 corDB keeps its store on disk, always: `--dbDir` defaults to `/var/lib/coraine/db`, and the store in RAM
