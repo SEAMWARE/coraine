@@ -32,8 +32,8 @@ coraineStart
 # 03. An update - the second failure in a row: stopped, isActive false
 # 04. Another update - S1 not notified (timesSent stays 2)
 # 05. PATCH S1's description - still stopped
-# 06. A restart - still stopped (stored); the counters are the stored ones: a shutdown does not write those since the
-#     last stats flush (--subStatsFlushInterval, 60 s)
+# 06. A restart - still stopped (stored); the counters as before the restart: a graceful stop writes those gathered
+#     since the last stats flush (--subStatsFlushInterval, 60 s)
 # 07. PATCH isActive true, the endpoint the ftClient - active; an update notifies
 # 08. S1 back on the dead endpoint: one failure, then (endpoint the ftClient) a success, then one failure - active:
 #     the success started the count again
@@ -113,7 +113,7 @@ echo
 echo
 
 
-echo "06. A restart - still stopped (stored); counters as stored (none flushed yet)"
+echo "06. A restart - still stopped (stored); counters as before the restart (written at the stop)"
 echo "============================================================================="
 coraineStop
 coraineStart
@@ -186,9 +186,9 @@ HTTP/1.1 204 No Content
   status stopped, isActive False, timesSent 2, timesFailed 2
 
 
-06. A restart - still stopped (stored); counters as stored (none flushed yet)
+06. A restart - still stopped (stored); counters as before the restart (written at the stop)
 =============================================================================
-  status stopped, isActive False, timesSent 0, timesFailed 0
+  status stopped, isActive False, timesSent 2, timesFailed 2
 
 
 07. PATCH isActive true, the endpoint the ftClient - active; an update notifies
