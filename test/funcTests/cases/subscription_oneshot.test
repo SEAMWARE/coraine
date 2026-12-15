@@ -30,8 +30,8 @@ coraineStart
 # 02. S1 (oneshot, type T, the ftClient) - active, oneshot true
 # 03. E1 created - S1 notifies once: paused, isActive false
 # 04. Two updates - S1 not notified
-# 05. A restart - still paused (stored); the counters are the stored ones: a shutdown does not write those since the
-#     last stats flush (--subStatsFlushInterval, 60 s)
+# 05. A restart - still paused (stored); the counters as before the restart: a graceful stop writes those gathered
+#     since the last stats flush (--subStatsFlushInterval, 60 s)
 # 06. PATCH isActive true - active; an update notifies once more, paused again
 # 07. Re-armed, six updates of six entities at the same time - ONE notification
 # 08. S2 (oneshot, a dead endpoint) - the failed attempt is the one: paused
@@ -112,7 +112,7 @@ echo
 echo
 
 
-echo "05. A restart - still paused (stored); counters as stored (none flushed yet)"
+echo "05. A restart - still paused (stored); counters as before the restart (written at the stop)"
 echo "============================================================================"
 coraineStop
 coraineStart
@@ -211,9 +211,9 @@ HTTP/1.1 204 No Content
   status paused, isActive False, oneshot True, timesSent 1, timesFailed 0
 
 
-05. A restart - still paused (stored); counters as stored (none flushed yet)
+05. A restart - still paused (stored); counters as before the restart (written at the stop)
 ============================================================================
-  status paused, isActive False, oneshot True, timesSent 0, timesFailed 0
+  status paused, isActive False, oneshot True, timesSent 1, timesFailed 0
 HTTP/1.1 204 No Content
   notifications received: 1
 
@@ -221,17 +221,17 @@ HTTP/1.1 204 No Content
 06. PATCH isActive true - active; an update notifies once more, paused again
 ============================================================================
 HTTP/1.1 204 No Content
-  status active, isActive True, oneshot True, timesSent 0, timesFailed 0
+  status active, isActive True, oneshot True, timesSent 1, timesFailed 0
 HTTP/1.1 204 No Content
   notifications received: 2
-  status paused, isActive False, oneshot True, timesSent 1, timesFailed 0
+  status paused, isActive False, oneshot True, timesSent 2, timesFailed 0
 
 
 07. Re-armed, six updates of six entities at the same time - ONE notification
 =============================================================================
 HTTP/1.1 204 No Content
   notifications received: 3
-  status paused, isActive False, oneshot True, timesSent 2, timesFailed 0
+  status paused, isActive False, oneshot True, timesSent 3, timesFailed 0
 
 
 08. S2 (oneshot, a dead endpoint) - the failed attempt is the one: paused

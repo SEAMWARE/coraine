@@ -12,9 +12,9 @@
 #include <string.h>                                    // strchr, strstr, strcmp, strncmp, strcspn
 #include <unistd.h>                                    // close
 #include <errno.h>                                     // errno, EINTR
-#include <time.h>                                      // clock_gettime, nanosleep
+#include <time.h>                                      // clock_gettime
 #include <poll.h>                                      // poll
-#include <pthread.h>                                   // pthread_create, pthread_join
+#include <pthread.h>                                   // pthread_*
 #include <stdatomic.h>                                 // _Atomic, atomic_*
 #include <sys/socket.h>                                // socket, bind, listen, accept, recv, send, shutdown
 #include <sys/time.h>                                  // struct timeval
@@ -61,6 +61,14 @@ static int               listenFd       = -1;
 static CorRestHook       preDispatchNext = NULL;
 static _Atomic bool      stopping       = false;
 static _Atomic bool      storeLoaded    = false;
+
+//
+// The pingers' wait between two pings: on a condition, not nanosleep - stoppingSet wakes them at once
+// instead of the stop (healthStop joins them) waiting out up to a second
+//
+static pthread_mutex_t   pingMutex      = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t    pingCond;
+static pthread_once_t    pingOnce       = PTHREAD_ONCE_INIT;
 static _Atomic bool      troeLoaded     = false;
 static _Atomic bool      serving        = false;
 static _Atomic int64_t   finished       = 0;
@@ -203,6 +211,38 @@ static int64_t inFlightCount(int64_t* oldestMsP)
 
 // -----------------------------------------------------------------------------
 //
+// pingCondInit - the pingers' condition on the monotonic clock (monotonicUs)
+//
+static void pingCondInit(void)
+{
+  pthread_condattr_t attr;
+
+  pthread_condattr_init(&attr);
+  pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
+  pthread_cond_init(&pingCond, &attr);
+  pthread_condattr_destroy(&attr);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// stoppingSet - the broker stopping: said to /health, and the pingers woken from their wait
+//
+static void stoppingSet(void)
+{
+  pthread_once(&pingOnce, pingCondInit);
+
+  pthread_mutex_lock(&pingMutex);
+  atomic_store(&stopping, true);
+  pthread_cond_broadcast(&pingCond);
+  pthread_mutex_unlock(&pingMutex);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // pingerLoop - a ping a second, bounded by 1 s; only a change of answer is logged
 //
 static void* pingerLoop(void* arg)
@@ -229,12 +269,16 @@ static void* pingerLoop(void* arg)
       wasOk = ok;
     }
 
-    int64_t rest = 1000000 - (monotonicUs() - t0);
-    if (rest > 0)
-    {
-      struct timespec ts = { rest / 1000000, (rest % 1000000) * 1000 };
-      nanosleep(&ts, NULL);
-    }
+    //
+    // The rest of the second, or until the stop
+    //
+    int64_t         until   = t0 + 1000000;
+    struct timespec untilTs = { until / 1000000, (until % 1000000) * 1000 };
+
+    pthread_mutex_lock(&pingMutex);
+    while ((atomic_load(&stopping) == false) && (pthread_cond_timedwait(&pingCond, &pingMutex, &untilTs) != ETIMEDOUT))
+      ;
+    pthread_mutex_unlock(&pingMutex);
   }
 
   return NULL;
@@ -252,6 +296,8 @@ static void pingerStart(Pinger* pP, int (*ping)(int timeoutMs))
 
   if ((ping == NULL) || (atomic_load(&stopping) == true))
     return;
+
+  pthread_once(&pingOnce, pingCondInit);
 
   if (pthread_create(&pP->tid, NULL, pingerLoop, pP) == 0)
     pP->running = true;
@@ -662,7 +708,7 @@ void healthServing(void)
 //
 void healthStopping(void)
 {
-  atomic_store(&stopping, true);
+  stoppingSet();
 }
 
 
@@ -673,7 +719,7 @@ void healthStopping(void)
 //
 void healthStop(void)
 {
-  atomic_store(&stopping, true);
+  stoppingSet();
 
   if (storePinger.running)
     pthread_join(storePinger.tid, NULL);

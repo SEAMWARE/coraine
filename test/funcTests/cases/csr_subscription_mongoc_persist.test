@@ -30,6 +30,7 @@ coraineStart
 # 03. List /subscriptions — E1 only
 # 04. List /csourceSubscriptions — C1 only
 # 05. Restart broker — both reload from mongo, each into its own cache
+#     (C1's failed attempt of step 04 is written at the stop: its counters are there after the restart)
 # 06. List /subscriptions after restart — E1 only (still no C1 leaked)
 # 07. List /csourceSubscriptions after restart — C1 only
 # 08. Retrieve E1 via /subscriptions/{id} — 200
@@ -204,8 +205,8 @@ Content-Length: REGEX(\d+)
       "endpoint": {
         "uri": "http://localhost:1234/C1"
       },
-      "lastFailure": REGEX(".*"),
-      "lastNotification": REGEX(".*"),
+      "lastFailure": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "lastNotification": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
       "status": "failed",
       "timesFailed": 1,
       "timesSent": 1
@@ -274,7 +275,12 @@ Content-Length: REGEX(\d+)
     "notification": {
       "endpoint": {
         "uri": "http://localhost:1234/C1"
-      }
+      },
+      "lastFailure": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "lastNotification": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "status": "failed",
+      "timesFailed": 1,
+      "timesSent": 1
     },
     "status": "active",
     "type": "Subscription"
@@ -348,7 +354,12 @@ Content-Length: REGEX(\d+)
   "notification": {
     "endpoint": {
       "uri": "http://localhost:1234/C1"
-    }
+    },
+    "lastFailure": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+    "lastNotification": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+    "status": "failed",
+    "timesFailed": 1,
+    "timesSent": 1
   },
   "status": "active",
   "type": "Subscription"
