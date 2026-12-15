@@ -7,9 +7,10 @@
 #
 # What the NGSI-LD API does not have is served under /ngsi-ld/ex/v1 (doc/ex-prefix.md): the ContextBridges, the
 # Channels and their goals, the DataChannels, the AssetChannels, the timepoint queries and the WebSocket upgrade.
-# The paths they had under /ngsi-ld/v1 are deprecated in 0.11.0 and still answered, the same as the new ones.
+# The paths they had under /ngsi-ld/v1 are deprecated in 0.11.0 and still answered, the same as the new ones - with
+# an NGSILD-Warning 299 that names the /ngsi-ld/ex/v1 path (the new paths have none).
 #
-# Every route is asked on both paths: the status of each, and whether both bodies are the same.
+# Every route is asked on both paths: the status of each, whether both bodies are the same, and the warnings.
 #
 #   A1 - an action Channel, its goals held in progress until cancelled; P1 - a topic Channel
 #
@@ -37,17 +38,20 @@ both()
   local rest="$1"
   local newCode oldCode
 
-  newCode=$(curl -s -o /tmp/ex_prefix_new -w '%{http_code}' "localhost:$CB_PORT/ngsi-ld/ex/v1/$rest")
-  oldCode=$(curl -s -o /tmp/ex_prefix_old -w '%{http_code}' "localhost:$CB_PORT/ngsi-ld/v1/$rest")
+  newCode=$(curl -s -o /tmp/ex_prefix_new -D /tmp/ex_prefix_new_h -w '%{http_code}' "localhost:$CB_PORT/ngsi-ld/ex/v1/$rest")
+  oldCode=$(curl -s -o /tmp/ex_prefix_old -D /tmp/ex_prefix_old_h -w '%{http_code}' "localhost:$CB_PORT/ngsi-ld/v1/$rest")
 
   if cmp -s /tmp/ex_prefix_new /tmp/ex_prefix_old; then same="same body"; else same="DIFFERENT bodies"; fi
   echo "$rest: ex/v1 $newCode, v1 $oldCode, $same"
+  echo "  ex/v1 warnings: $(grep -ci '^NGSILD-Warning' /tmp/ex_prefix_new_h); v1: $(grep -i '^NGSILD-Warning' /tmp/ex_prefix_old_h | tr -d '\r')"
 }
 
 upgrade()
 {
-  curl -s -o /dev/null -w "$1: %{http_code}\n" --max-time 1 -H 'Connection: Upgrade' -H 'Upgrade: websocket' \
+  curl -s -o /dev/null -D /tmp/ex_prefix_up_h -w "$1: %{http_code}\n" --max-time 1 -H 'Connection: Upgrade' -H 'Upgrade: websocket' \
        -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' "localhost:$CB_PORT$1"
+  local w=$(grep -i '^NGSILD-Warning' /tmp/ex_prefix_up_h | tr -d '\r')
+  echo "  ${w:-no NGSILD-Warning}"
 }
 
 
@@ -65,7 +69,7 @@ echo
 
 echo "02. POST a goal to A1 on the deprecated path - 201, its Location under /ngsi-ld/ex/v1"
 echo "======================================================================================"
-corCurl --url /ngsi-ld/v1/channels/urn:ngsi-ld:Channel:loopback:A1/goals --payload '{ "goalRequest": { "x": 1 } }' | grep -E "^HTTP|^Location"
+corCurl --url /ngsi-ld/v1/channels/urn:ngsi-ld:Channel:loopback:A1/goals --payload '{ "goalRequest": { "x": 1 } }' | grep -E "^HTTP|^Location|^NGSILD-Warning"
 attrMemberAwait urn:R:1 navigate feedback urn:goal:1
 echo
 echo
@@ -81,7 +85,7 @@ echo
 
 echo "04. DELETE goal 1 on the deprecated path - 202"
 echo "=============================================="
-corCurl --url /ngsi-ld/v1/channels/urn:ngsi-ld:Channel:loopback:A1/goals/1 -X DELETE | head -1
+corCurl --url /ngsi-ld/v1/channels/urn:ngsi-ld:Channel:loopback:A1/goals/1 -X DELETE | grep -E "^HTTP|^NGSILD-Warning"
 bridgeGoalEndedAwait loopback A1 1
 echo
 echo
@@ -105,46 +109,60 @@ echo
 
 --TEARDOWN--
 coraineStop
-rm -f /tmp/ex_prefix_new /tmp/ex_prefix_old
+rm -f /tmp/ex_prefix_new /tmp/ex_prefix_old /tmp/ex_prefix_new_h /tmp/ex_prefix_old_h /tmp/ex_prefix_up_h
 corDbDrop
 
 --EXPECT--
 01. GET the Bridges, the Channels, the DataChannels and the AssetChannels - on both paths
 ==========================================================================================
 bridges: ex/v1 200, v1 200, same body
+  ex/v1 warnings: 0; v1: NGSILD-Warning: 299 coraine "/ngsi-ld/v1/bridges is deprecated - use /ngsi-ld/ex/v1/bridges"
 bridges/urn:ngsi-ld:ContextBridge:loopback: ex/v1 200, v1 200, same body
+  ex/v1 warnings: 0; v1: NGSILD-Warning: 299 coraine "/ngsi-ld/v1/bridges is deprecated - use /ngsi-ld/ex/v1/bridges"
 channels: ex/v1 200, v1 200, same body
+  ex/v1 warnings: 0; v1: NGSILD-Warning: 299 coraine "/ngsi-ld/v1/channels is deprecated - use /ngsi-ld/ex/v1/channels"
 channels/urn:ngsi-ld:Channel:loopback:P1: ex/v1 200, v1 200, same body
+  ex/v1 warnings: 0; v1: NGSILD-Warning: 299 coraine "/ngsi-ld/v1/channels is deprecated - use /ngsi-ld/ex/v1/channels"
 dataChannels: ex/v1 200, v1 200, same body
+  ex/v1 warnings: 0; v1: NGSILD-Warning: 299 coraine "/ngsi-ld/v1/dataChannels is deprecated - use /ngsi-ld/ex/v1/dataChannels"
 assetChannels: ex/v1 200, v1 200, same body
+  ex/v1 warnings: 0; v1: NGSILD-Warning: 299 coraine "/ngsi-ld/v1/assetChannels is deprecated - use /ngsi-ld/ex/v1/assetChannels"
 
 
 02. POST a goal to A1 on the deprecated path - 201, its Location under /ngsi-ld/ex/v1
 ======================================================================================
 HTTP/1.1 201 Created
+NGSILD-Warning: 299 coraine "/ngsi-ld/v1/channels is deprecated - use /ngsi-ld/ex/v1/channels"
 Location: /ngsi-ld/ex/v1/channels/urn:ngsi-ld:Channel:loopback:A1/goals/1
 
 
 03. GET A1's goals and goal 1 - on both paths
 =============================================
 channels/urn:ngsi-ld:Channel:loopback:A1/goals: ex/v1 200, v1 200, same body
+  ex/v1 warnings: 0; v1: NGSILD-Warning: 299 coraine "/ngsi-ld/v1/channels is deprecated - use /ngsi-ld/ex/v1/channels"
 channels/urn:ngsi-ld:Channel:loopback:A1/goals/1: ex/v1 200, v1 200, same body
+  ex/v1 warnings: 0; v1: NGSILD-Warning: 299 coraine "/ngsi-ld/v1/channels is deprecated - use /ngsi-ld/ex/v1/channels"
 
 
 04. DELETE goal 1 on the deprecated path - 202
 ==============================================
 HTTP/1.1 202 Accepted
+NGSILD-Warning: 299 coraine "/ngsi-ld/v1/channels is deprecated - use /ngsi-ld/ex/v1/channels"
 
 
 05. A timepoint query (no TRoE here) - on both paths
 ====================================================
 temporal/timepoint/entities?type=T&timeAt=2026-01-01T00:00:00Z: ex/v1 422, v1 422, same body
+  ex/v1 warnings: 0; v1: NGSILD-Warning: 299 coraine "/ngsi-ld/v1/temporal/timepoint is deprecated - use /ngsi-ld/ex/v1/temporal/timepoint"
 
 
 06. The WebSocket upgrade - 101 on both paths, 404 elsewhere
 ============================================================
 /ngsi-ld/ex/v1/ws: 101
+  no NGSILD-Warning
 /ngsi-ld/v1/ws: 101
+  NGSILD-Warning: 299 coraine "/ngsi-ld/v1/ws is deprecated - use /ngsi-ld/ex/v1/ws"
 /ngsi-ld/ex/v1/nows: 404
+  no NGSILD-Warning
 
 
