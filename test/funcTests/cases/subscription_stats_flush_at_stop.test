@@ -1,0 +1,91 @@
+#
+# FILE            subscription_stats_flush_at_stop.test
+#
+# Copyright 2026 Seamware
+# SPDX-License-Identifier: Apache-2.0
+#
+# A graceful stop writes the subscriptions' delivery counters gathered since the last periodic flush: with
+# --subStatsFlushInterval 3600 the timer never fires in the test, and the notifications sent before the stop are
+# counted after the restart all the same. With --subStatsFlushInterval 0 (no timer at all), a subscription of its own.
+#
+# REQUIRE_FEATURE: SUBSCRIPTIONS
+--NAME--
+Subscription stats: a graceful stop writes the counters the periodic flush has not (mongoc)
+
+--TAGS--
+subscription stats persist mongoc
+
+--INIT--
+corDbDrop
+ftClientStart
+coraineStart --subStatsFlushInterval 3600
+
+--RUN--
+
+echo "01. A subscription, two matching entities - two notifications, counted in memory"
+echo "================================================================================"
+corCurl --url /ngsi-ld/v1/subscriptions --payload '{
+  "id": "urn:S1",
+  "type": "Subscription",
+  "entities": [{"type":"Vehicle"}],
+  "notification": {"endpoint": {"uri": "http://localhost:'$FT_CLIENT_PORT'/notify"}}
+}' | head -1
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:V1","type":"Vehicle"}' | head -1
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:V2","type":"Vehicle"}' | head -1
+corAwaitBody 20 /ngsi-ld/v1/subscriptions/urn:S1 '"timesSent": 2'
+echo "2 sent"
+echo
+echo
+
+
+echo "02. Stopped (no periodic flush has run: interval 3600 s), started - timesSent 2"
+echo "==============================================================================="
+coraineStop
+coraineStart --subStatsFlushInterval 0
+corCurl --url /ngsi-ld/v1/subscriptions/urn:S1 | grep -E '^corCurl:|"timesSent"'
+echo
+echo
+
+
+echo "03. --subStatsFlushInterval 0 (no timer): a subscription S2, one notification, stopped, started - timesSent 1"
+echo "=============================================================================================================="
+corCurl --url /ngsi-ld/v1/subscriptions --payload '{
+  "id": "urn:S2",
+  "type": "Subscription",
+  "entities": [{"type":"Car"}],
+  "notification": {"endpoint": {"uri": "http://localhost:'$FT_CLIENT_PORT'/notify"}}
+}' | head -1
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:C1","type":"Car"}' | head -1
+corAwaitBody 20 /ngsi-ld/v1/subscriptions/urn:S2 '"timesSent": 1'
+coraineStop
+coraineStart --subStatsFlushInterval 0
+corCurl --url /ngsi-ld/v1/subscriptions/urn:S2 | grep -E '^corCurl:|"timesSent"'
+echo
+echo
+
+
+--EXPECT--
+01. A subscription, two matching entities - two notifications, counted in memory
+================================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+2 sent
+
+
+02. Stopped (no periodic flush has run: interval 3600 s), started - timesSent 2
+===============================================================================
+    "timesSent": 2
+
+
+03. --subStatsFlushInterval 0 (no timer): a subscription S2, one notification, stopped, started - timesSent 1
+==============================================================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+    "timesSent": 1
+
+
+--TEARDOWN--
+coraineStop
+ftClientStop
+corDbDrop

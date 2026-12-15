@@ -79,7 +79,7 @@
 #include "corNgsild/ldCsrSubNotify.h"              // ldCsrSubPeriodicLoopRegister, ldCsrSubDispatchPending
 #include "corNgsild/ldTenantCaches.h"              // LdTenantCaches, LdTenantCachesFn
 #include "corNgsild/ldCheckSubscription.h"         // ldSubEntityTypeExprsRelease
-#include "corNgsild/ldStatsFlushLoop.h"            // ldStatsFlushLoopStart
+#include "corNgsild/ldStatsFlushLoop.h"            // ldStatsFlushLoopStart, ldStatsFlushLoopStop
 #include "db/subStatsFlushAll.h"             // subStatsFlushAll
 #include "corNgsild/CorNgsild.h"                  // corNgsild, ldCsourceAliasBase
 #include "corNgsild/ldError.h"                     // ldError
@@ -519,6 +519,15 @@ static void shutdownInOrder(void)
   bridgesClose();
 
   ldPeriodicLoopStop();
+
+  //
+  // The subscriptions' delivery counters (timesSent, timesFailed, lastNotification, ...) gathered since the last
+  // periodic flush, written - after everything that sends a notification has stopped, before dbClose. Without it a
+  // graceful stop lost up to --subStatsFlushInterval seconds of them. The flush thread joined first: no flush of its
+  // own runs beside this one, or after dbClose
+  //
+  ldStatsFlushLoopStop();
+  subStatsFlushAll();
 
 #if COR_FEATURE_HEALTH
   healthStop();       // the pingers stopped: they ping with what dbClose frees
