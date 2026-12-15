@@ -57,7 +57,8 @@ jobs:
   # There is deliberately no "latest", which is corLibs' rule for the CI images
   # and is worth more here: an image that moves under a deployment is an outage
   # nobody can bisect. The CI images carried a `latest` from before that rule;
-  # both have been deleted, and nothing here creates another.
+  # both have been deleted, and nothing here creates another. The one moving tag
+  # is `testing` (manifest job, below): named for what it is good for.
   #
   # Not github.run_number either, which Orion-LD's deploy uses: it resets if the
   # workflow is ever recreated, and it says how many times CI has run rather than
@@ -267,6 +268,25 @@ jobs:
           for flavour in "" -debug; do
             docker buildx imagetools create -t "$img$flavour" "$img-amd64$flavour" "$img-arm64$flavour"
             docker buildx imagetools inspect "$img$flavour"
+          done
+
+      #
+      # `testing` (and `testing-debug`): the one MOVING tag - the newest merge to main, for test setups that want
+      # "whatever main is now" (fix, merge, pull again). Deliberately not called `latest`, so that nobody takes it
+      # for a version to deploy. Moved only while this run's commit is still the head of main: two overlapping
+      # runs could otherwise finish out of order and leave `testing` on the older merge - the newer run moves it.
+      #
+      - name: Move testing to this merge
+        run: |
+          img=quay.io/${{ vars.QUAY_NAMESPACE || 'seamware' }}/coraine
+          head=$(git ls-remote "https://github.com/${{ github.repository }}" refs/heads/main | cut -f1)
+          if [ "$head" != "${{ needs.tag.outputs.sha }}" ]; then
+            echo "main is at $head now, not ${{ needs.tag.outputs.sha }}: the newer run moves testing"
+            exit 0
+          fi
+          for flavour in "" -debug; do
+            docker buildx imagetools create -t "$img:testing$flavour" "$img:${{ needs.tag.outputs.value }}$flavour"
+            docker buildx imagetools inspect "$img:testing$flavour"
           done
 
       - name: Say what was published

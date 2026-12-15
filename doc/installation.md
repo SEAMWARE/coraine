@@ -255,6 +255,8 @@ The packages are made by the scripts in `packaging/deb/` (`source.sh`, `build.sh
 See [the docker README](https://github.com/SEAMWARE/coraine/blob/main/docker/README.md).
 Build the image locally with the `Dockerfile` there; published images will land at
 `quay.io/seamware/coraine:<version>-<date>-<sha>` - one immutable tag per merge, never `latest`.
+The one moving tag, `testing` (and `testing-debug`), is the newest merge to `main`, for test setups; not for a
+deployment.
 
 ## Running
 
