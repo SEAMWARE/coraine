@@ -507,6 +507,30 @@ URL-parameter parse, one `@context` resolution and one lock acquisition amortise
 over twenty instead of paid twenty times. (libmicrohttpd: a batch is handed to a
 worker; on the built-in server it is a coroutine - above.)
 
+### What the passes over a request body cost
+
+A write's body is walked more than once before it is stored: parsed, checked for duplicate and empty names,
+expanded, searched for an embedded `@context`, stripped of `createdAt`/`modifiedAt`, its lists reduced, normalized,
+validated, turned into the DB model - nine walks of one tree. The share of all the broker's cycles, per group of
+functions (their own time, `perf record`):
+
+| | PATCH one attribute | create, 5 attributes | create, 50 attributes (~5 KB) |
+|---|---:|---:|---:|
+| requests/s | 78 100 | 49 800 | 13 750 |
+| kernel (the network, mostly `send`) | 48.9 % | 33.6 % | 16.5 % |
+| the JSON parse | 0.9 % | 2.6 % | 4.9 % |
+| the expansion | 1.6 % | 3.8 % | 7.2 % |
+| **every other walk, all it does** | **1.6 %** | **2.7 %** | **5.4 %** |
+| `corTreeLookup`, all callers | 2.3 % | 1.2 % | 2.6 % |
+
+*(2026-12-15, coraine `c4ad2617`, release build (not PGO), libmicrohttpd, `--httpLoops 1`, `corDB` on disk
+(`--dbDir`), the broker on one core (CPU 2), wrk on four others (4 threads, 16 connections), `perf record -F 2999`,
+10 s per case; PATCH and the 5-attribute create are `patchAttr.lua` and `createEntity.lua` on a store of 100.)*
+
+Folding the walks into fewer would save their traversal, not their work: each node is still checked, expanded
+and converted once. That is under 1 % of a PATCH, about 1 % of a create and 2-3 % of a 5 KB entity - not done:
+it would tangle independent checks into one function for that.
+
 ### Clients piling onto one core
 
 Same core, same query, more clients:
