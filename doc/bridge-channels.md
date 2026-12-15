@@ -181,7 +181,8 @@ deleted. The plugin's own Bridge is the file's; the API does not change it (409)
 - **The plugin decides** - it brings the Bridge up (`bridgeAdd`, bridge ABI 17) before it is stored; one that
   will not is a 400 with the plugin's own reason, and nothing is stored. A plugin without `bridgeAdd` carries
   its own Bridge only: 400. Those with it: `mqtt` ([MQTT bridge §3](mqtt-bridge.md#3-more-bridges---more-servers-more-clients)),
-  `opcua` (corOpcuaBridge's README, "More Bridges") and `modbus` ([Modbus bridge §4.1](modbus-bridge.md#41-more-devices---more-bridges)). The alias of a Bridge that is there - the plugin's own included - is 409.
+  `opcua` (corOpcuaBridge's README, "More Bridges"), `modbus` ([Modbus bridge §4.1](modbus-bridge.md#41-more-devices---more-bridges))
+  and `aas` (corAasBridge's README, "More Bridges" - one Bridge per `server.url`: an Operation goes to the Bridge of its server). The alias of a Bridge that is there - the plugin's own included - is 409.
 - **Channels on it** - `bridgeId` names it, as any Bridge (`POST /ngsi-ld/ex/v1/channels`, `dataChannels`,
   `assetChannels`).
 - **A `PATCH`** changes `bridgeOptions`, nothing else (`plugin` or `id`: 400). The plugin rebuilds the

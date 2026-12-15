@@ -709,7 +709,7 @@ Two levels of conflict, and they belong in different places:
 | Conflict | Detected by | Because |
 |---|---|---|
 | Same Bridge **id** | the broker | generic, and identical to every other stored object |
-| Same **transport** — one participant per domain, one client id per MQTT broker | the **plugin** (`bridgeAdd` answers `BRIDGE_BAD_INPUT`) | only the driver knows whether a second instance of *its* transport is legitimate. Some allow it, some cannot. |
+| Same **transport** — one participant per domain, one client id per MQTT broker, one Bridge per AAS server | the **plugin** (`bridgeAdd` answers `BRIDGE_BAD_INPUT`) | only the driver knows whether a second instance of *its* transport is legitimate. Some allow it, some cannot. |
 
 **The orphan case.** A stored Bridge whose plugin is not loaded - posted as `dds`, then a restart without
 `--bridges dds` - does not stop the start: the Bridge is `unavailable`, its `statusReason` says why, and its
