@@ -927,7 +927,7 @@ Legend: `[ ]` no test asserts it, `[~]` partially asserted. Tick as covered.
 - [ ] **[7.2]** temporal: entity without target Temporal Property → non-matching — No test asserts that an entity lacking the queried temporal property (or the timeproperty axis) is non-matching rather than erroring.
 - [ ] **[7.2]** lang filter: multiple langtags no preference — No test uses lang="fr-CH,fr" (comma-separated multiple langtags) to assert a value in either listed language is returned.
 - [ ] **[7.2]** lang filter: wildcard * — No test uses lang=* to return a LanguageProperty in any supported language.
-- [ ] **[7.2]** lang filter: quality-value ranking — No test uses an Accept-Language-style ranked lang filter (e.g. lang="fr-CH,fr;q=0.9,en;q=0.8,*;q=0.5"). (accept_q_weighted covers HTTP Accept q-values, a different feature.)
+- [x] **[7.2]** lang filter: quality-value ranking — langprop_lang_ranges: § 7.2.7 example 4, ordering by q, equal q kept in order, q=0 excluded (also from the default; the only language returned all the same), '*', prefix match, whitespace.
 
 ### query-projection (5)
 
