@@ -33,6 +33,7 @@
 #include "corNgsild/LdScopeExpr.h"                        // ldScopeExprParseStored
 #include "corNgsild/LdRegCache.h"                         // LdRegCache, LdRegCacheItem, LdRegMode
 #include "corNgsild/ldRegCache.h"                         // ldRegCacheMatchForRetrieve
+#include "corNgsild/ldDistOp.h"                           // ldDistOpLocalScopeUrl
 #include "corNgsild/ldStripAtContext.h"                   // ldStripAtContext
 #include "corNgsild/ldApiEntityToDbModel.h"               // ldApiEntityToDbModel
 #include "corNgsild/ldExpiresAtPropagate.h"            // ldExpiresAtPropagate
@@ -444,10 +445,12 @@ static CorNode* forwardSnapshotQueryToCSR(LdRegCacheItem* csr, const char* query
   strcpy(url + baseLen, path);
   strcpy(url + baseLen + pathLen, queryString);
 
+  const char* sendUrl = ldDistOpLocalScopeUrl(csr, url);   // the CSR's management.localOnly (§ 8.6)
+
   CorRestClientRequest  req;
   CorRestClientResponse resp;
 
-  corRestClientRequestInit(&req, CorVerbGet, url, &corRest.kalloc);
+  corRestClientRequestInit(&req, CorVerbGet, sendUrl, &corRest.kalloc);
   corRestClientRequestTimeout(&req, 5000, 10000);
 
   int rc = corRestClientSend(&req, &resp);
