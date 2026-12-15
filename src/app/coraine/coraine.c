@@ -38,6 +38,7 @@
 #include "corRest/corRest.h"                        // corRestPrepare, corRestStart, corRestSetPrettySpaces, corRestSetPreServiceHook, corRestParamExtAdd
 #include "corRest/corRestBackend.h"                  // corRestHttpLoopsSet, corRestConnectionMemorySet
 #include "corRest/corRestStop.h"                     // corRestStop
+#include "corRest/corRestOutHeader.h"                // corRestOutHeaderAdd
 #include "corRest/corRestClient.h"                  // corRestClientInit, corRestClientTlsInsecureSet
 #include "corRest/corRestClientAsync.h"             // corRestClientAsyncInit, corRestClientAsyncStop, corRestClientAsyncOn
 #include "corJsonld/corJsonld.h"                    // corLdConcurrencySet, CORJSONLD_VERSION
@@ -1384,6 +1385,51 @@ static void storePauseMetricValues(bool* pausedP, uint64_t* refusedP)
 
 // -----------------------------------------------------------------------------
 //
+// deprecatedPathWarning - NGSILD-Warning 299 on a resource under its path before /ngsi-ld/ex/v1 (deprecated in 0.11.0)
+//
+// The Bridges, Channels, DataChannels, AssetChannels and timepoint resources are answered under /ngsi-ld/v1 as well
+// (doc/ex-prefix.md); a client using those paths is told so in every response, its refusals included. Matched on
+// the service the request was routed to, not on the URL.
+//
+static void deprecatedPathWarning(void)
+{
+  const char* url = (corRest.serviceP != NULL) ? corRest.serviceP->url : NULL;
+
+  if ((url == NULL) || (strncmp(url, "/ngsi-ld/v1/", sizeof("/ngsi-ld/v1/") - 1) != 0))
+    return;
+
+  const char*        resource    = &url[sizeof("/ngsi-ld/v1/") - 1];
+  static const char* resourceV[] = { "bridges", "channels", "dataChannels", "assetChannels", "temporal/timepoint" };
+
+  for (unsigned int ix = 0; ix < sizeof(resourceV) / sizeof(resourceV[0]); ix++)
+  {
+    int len = strlen(resourceV[ix]);
+
+    if ((strncmp(resource, resourceV[ix], len) != 0) || ((resource[len] != 0) && (resource[len] != '/')))
+      continue;
+
+    // 299 coraine "/ngsi-ld/v1/<resource> is deprecated - use /ngsi-ld/ex/v1/<resource>"
+    char* warning = (char*) corAlloc(&corRest.kalloc, 2 * len + 96);
+
+    if (warning == NULL)
+      return;
+
+    int pos = 0;
+    memcpy(&warning[pos], "299 coraine \"/ngsi-ld/v1/", sizeof("299 coraine \"/ngsi-ld/v1/") - 1);  pos += sizeof("299 coraine \"/ngsi-ld/v1/") - 1;
+    memcpy(&warning[pos], resourceV[ix], len);                                                    pos += len;
+    memcpy(&warning[pos], " is deprecated - use /ngsi-ld/ex/v1/", sizeof(" is deprecated - use /ngsi-ld/ex/v1/") - 1);  pos += sizeof(" is deprecated - use /ngsi-ld/ex/v1/") - 1;
+    memcpy(&warning[pos], resourceV[ix], len);                                                    pos += len;
+    memcpy(&warning[pos], "\"", sizeof("\""));                                                 // with its NUL
+
+    corRestOutHeaderAdd("NGSILD-Warning", warning);
+    return;
+  }
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // brokerPreServiceHook - chain the tenant + metrics pre-service work
 //
 // Tenant hook goes first; on its failure we skip the metric bump — a
@@ -1392,6 +1438,8 @@ static void storePauseMetricValues(bool* pausedP, uint64_t* refusedP)
 //
 static bool brokerPreServiceHook(void)
 {
+  deprecatedPathWarning();   // first: a refusal below carries it too
+
   // Over the memory budget: refused before anything is resolved or downloaded for it (memoryBudget.h)
   if (memoryBudgetAdmit() == false)
     return false;

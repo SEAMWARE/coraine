@@ -16,7 +16,7 @@ followed by `- ` bullets, written as `CHANGELOG.md`'s are:
 
 **The sections**, in the order a release lists them: `New`, `Faster`, `Less memory`, `Changed behaviour`,
 `Fixed`, `Documentation`. A deprecation goes under `Changed behaviour` and names the release that refuses the
-option. Links are written relative to the repository root, as in `CHANGELOG.md`, where the entry ends up.
+option - or, while that is not decided, says so: it is announced a release ahead. Links are written relative to the repository root, as in `CHANGELOG.md`, where the entry ends up.
 
 **What happens to it:** `tools/changelog.sh` prints the coming release's section - `CHANGELOG.md`'s
 unreleased part with these entries added, each in the order it reached main. At a release,

@@ -818,9 +818,12 @@ static CorRestUpgradeTake upgradeHook(const char* protocol, void** ctxP)
 {
   if ((strcmp(corRest.in.urlPath, WS_PATH) != 0) && (strcmp(corRest.in.urlPath, WS_PATH_OLD) != 0))
   {
-    corRestProblem(404, "https://uri.etsi.org/ngsi-ld/errors/ResourceNotFound", "Not the upgrade path", "an upgrade is served on " WS_PATH " only");
+    corRestProblem(404, "https://uri.etsi.org/ngsi-ld/errors/ResourceNotFound", "Not the upgrade path", "an upgrade is served on " WS_PATH " (and, deprecated, " WS_PATH_OLD ")");
     return NULL;
   }
+
+  if (strcmp(corRest.in.urlPath, WS_PATH_OLD) == 0)   // deprecated in 0.11.0: the 101 says so (doc/ex-prefix.md)
+    corRestOutHeaderAdd("NGSILD-Warning", "299 coraine \"" WS_PATH_OLD " is deprecated - use " WS_PATH "\"");
 
   TransportDriver* driverP = NULL;
 

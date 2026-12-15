@@ -30,5 +30,12 @@ A goal's `Location` (201 to `POST .../goals`) is under `/ngsi-ld/ex/v1`.
 
 Up to 0.10.0 the Bridges, the Channels and their goals, the DataChannels, the AssetChannels, the timepoint resources
 and the WebSocket upgrade were under `/ngsi-ld/v1` (`/ngsi-ld/v1/channels`, `/ngsi-ld/v1/ws`, ...). 0.11.0 answers
-those paths too, the same as the `/ngsi-ld/ex/v1` ones; they are deprecated. The release after it answers them with
-an error that names the `/ngsi-ld/ex/v1` path ([Roadmap](roadmap.md#smaller-still-open)).
+those paths too, the same as the `/ngsi-ld/ex/v1` ones; they are deprecated, and every response to one of them - an
+error included, and the WebSocket upgrade's 101 - carries an `NGSILD-Warning` that names the new path:
+
+```text
+NGSILD-Warning: 299 coraine "/ngsi-ld/v1/channels is deprecated - use /ngsi-ld/ex/v1/channels"
+```
+
+Which release stops answering them is not decided; it is announced a release ahead, and from then on they are
+answered with an error that names the `/ngsi-ld/ex/v1` path ([Roadmap](roadmap.md#smaller-still-open)).
