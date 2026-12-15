@@ -10,7 +10,8 @@
 #   - the ranges are tried best q first; equal q keep their order; q=0 is "not acceptable"
 #   - per range: the key with that very tag (case-insensitive), else a key the range is a prefix of
 #     (RFC 4647 basic filtering: "de" matches "de-AT")
-#   - '*', or no range matching: the default (@none > en > first key, see langprop_lang_fallback.test)
+#   - '*', or no range matching: the default (@none > en > first key, see langprop_lang_fallback.test), skipping
+#     the languages a q=0 range excludes (exact or prefix); every language excluded: the first key all the same
 #
 --NAME--
 LanguageProperty lang filter - ranges, quality values, '*', prefix match
@@ -120,6 +121,44 @@ echo
 echo "13. Query Entities ?type=T&lang=fr;q=0.5,nl;q=0.9 - nl for both"
 echo "==============================================================="
 corCurl --url '/ngsi-ld/v1/entities?type=T&lang=fr;q=0.5,nl;q=0.9'
+echo
+echo
+
+
+echo "14. Seed: E3 {nl} (one language only), E4 {nl-BE,de}"
+echo "====================================================="
+payload='{"id":"urn:ngsi-ld:T:E3","type":"T","g":{"type":"LanguageProperty","languageMap":{"nl":"Hallo"}}}'
+corCurl --url /ngsi-ld/v1/entities --payload "$payload" | head -1
+payload='{"id":"urn:ngsi-ld:T:E4","type":"T","g":{"type":"LanguageProperty","languageMap":{"nl-BE":"Hallo","de":"Hallo DE"}}}'
+corCurl --url /ngsi-ld/v1/entities --payload "$payload" | head -1
+echo
+echo
+
+
+echo "15. E1 ?lang=en;q=0 - fr (the default would be en, excluded: the first key not excluded)"
+echo "======================================================================================="
+corCurl --url '/ngsi-ld/v1/entities/urn:ngsi-ld:T:E1?lang=en;q=0' | grep -E '"(lang|value)"'
+echo
+echo
+
+
+echo "16. E4 ?lang=nl;q=0 - de (nl;q=0 excludes nl-BE too: a prefix)"
+echo "==============================================================="
+corCurl --url '/ngsi-ld/v1/entities/urn:ngsi-ld:T:E4?lang=nl;q=0' | grep -E '"(lang|value)"'
+echo
+echo
+
+
+echo "17. E3 ?lang=nl;q=0 - nl all the same (the only language: excluded, but better than no value)"
+echo "============================================================================================="
+corCurl --url '/ngsi-ld/v1/entities/urn:ngsi-ld:T:E3?lang=nl;q=0' | grep -E '"(lang|value)"'
+echo
+echo
+
+
+echo "18. E3 ?lang=nl;q=0,fr - nl (fr absent, nl excluded and the only language)"
+echo "=========================================================================="
+corCurl --url '/ngsi-ld/v1/entities/urn:ngsi-ld:T:E3?lang=nl;q=0,fr' | grep -E '"(lang|value)"'
 echo
 echo
 
@@ -380,6 +419,36 @@ Content-Length: 287
   }
 ]
 
+
+
+14. Seed: E3 {nl} (one language only), E4 {nl-BE,de}
+=====================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+15. E1 ?lang=en;q=0 - fr (the default would be en, excluded: the first key not excluded)
+=======================================================================================
+    "lang": "fr",
+    "value": "Bonjour"
+
+
+16. E4 ?lang=nl;q=0 - de (nl;q=0 excludes nl-BE too: a prefix)
+===============================================================
+    "lang": "de",
+    "value": "Hallo DE"
+
+
+17. E3 ?lang=nl;q=0 - nl all the same (the only language: excluded, but better than no value)
+=============================================================================================
+    "lang": "nl",
+    "value": "Hallo"
+
+
+18. E3 ?lang=nl;q=0,fr - nl (fr absent, nl excluded and the only language)
+==========================================================================
+    "lang": "nl",
+    "value": "Hallo"
 
 
 --TEARDOWN--
