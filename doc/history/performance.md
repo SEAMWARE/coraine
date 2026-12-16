@@ -4,6 +4,27 @@ What was tried for speed and dropped, regressions and how they were found, and t
 of the changes behind today's numbers. The numbers as they are now are in
 [Performance and footprint](../performance.md). Newest first.
 
+## 2026-12-16 - The NGSIv2 comparison measured again: a wrk thread a connection
+
+`test/perf/v2Compare.sh` ran wrk with 4 threads of 4 connections. On the fastest corDB reads (~400 000 a second)
+that gave a p99 of 0.6-2.6 ms over HTTP, against ~80 µs over cor://, and it was wrk's: the same broker with a wrk
+thread a connection, or corRequest over HTTP, answers with a p99 of 71-86 µs
+([The p99 of a load generator](../performance.md#the-p99-of-a-load-generator)). The script runs a thread a connection
+since, and every case of [NGSIv2: coraine against Orion](../performance.md#ngsiv2-coraine-against-orion) was measured
+again, in one run (same images, cores and setup). What the 2026-12-13 run published, and the same point now:
+
+| | 2026-12-13 (4 wrk threads) | 2026-12-16 (a thread a connection) |
+|---|---|---|
+| coraine-corDB `byId`, `byIdKv`, `attr` over HTTP | p50 32 µs, p99 586 - 1 613 µs | p50 39 - 41 µs, p99 77 - 84 µs |
+| coraine-corDB `type`, `q` over HTTP | p99 250 µs, 1 399 µs | p99 189 µs, 824 µs |
+| coraine-mongo `byId` over HTTP | 44 001 req/s, p99 784 µs | 47 466 req/s, p99 719 µs |
+| coraine-corDB `patch` | 157 646 req/s, p99 443 µs | 167 187 req/s, p99 408 µs |
+| coraine-mongo `create`; Orion `create` | 5 861; 556 req/s | 9 928; 810 req/s |
+| Orion `patch` | 794 req/s | 632 req/s |
+
+The `create` rates moved most and are not explained by the client: the NGSI-LD `ldCreate` on coraine-mongo, in the
+same run, is 5 938 a second - as NGSIv2's was on 2026-12-13.
+
 ## 2026-12-16 - q on MongoDB: the $expr for the marked attributes only, dropped
 
 NGSI-LD's `q` on MongoDB was 11 % slower than NGSIv2's ([NGSI-LD against NGSIv2](../performance.md#ngsi-ld-against-ngsiv2-what-the-ngsiv2-layer-costs)),
@@ -16,7 +37,7 @@ on 299 documents of every value shape and attribute type, no difference - and 88
 not-an-array guard or the type exclusions taken out.
 
 Slower. Through the broker (release build, mongoc, 1 000 Rooms, corRequest over HTTP, 16 connections, ABBA of 10 s,
-MongoDB 8.2 and the broker on the same 5 cores):
+MongoDB 9.0.8 and the broker on the same 5 cores):
 
 | `q` | today (pre-filter + `$expr`) | the `$expr` for the marked only |
 |---|---:|---:|

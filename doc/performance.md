@@ -1149,8 +1149,8 @@ one physical core via `taskset` / `--cpuset-cpus`, load generator on the others.
 
 The NGSIv2 API plugin ([corNgsiV2](https://github.com/SEAMWARE-cor/corNgsiV2), `--apiPlugins ngsiv2`) on coraine, on
 MongoDB and on corDB, against Orion: reads, writes, and writes that notify 10 and 100 subscriptions. Measured
-2026-12-13 with `test/perf/v2Compare.sh`, every case in one run, 16 connections; the reads again 2026-12-16, the
-same images and setup, wrk with a thread a connection. Throughput and latency count the same
+2026-12-16 with `test/perf/v2Compare.sh`, every case in one run, 16 connections (the run of 2026-12-13 ran 4 wrk
+threads: [history](history/performance.md#2026-12-16---the-ngsiv2-comparison-measured-again-a-wrk-thread-a-connection)). Throughput and latency count the same
 here: every table gives the requests a second, the p50 and the p99 of each broker, and coraine against Orion for all
 three.
 
@@ -1179,8 +1179,7 @@ three.
 - **Empty stores**, a new MongoDB and new brokers each run, each broker's entity count checked to be 0. **The data**:
   1 000 Rooms (temperature, humidity, name, location), created through NGSIv2 in Orion and through NGSI-LD in coraine.
   Every request answers the same status and body on all brokers, checked first.
-- **The clients**: wrk over HTTP (a thread a connection, each from its own place in the entities - the writes of
-  2026-12-13 ran 4 threads of 4 connections), `corRequest` (load mode, a release build, a thread a connection) over
+- **The clients**: wrk over HTTP (a thread a connection, each from its own place in the entities), `corRequest` (load mode, a release build, a thread a connection) over
   cor://. 10 s a point, the median of three, the brokers interleaved. The reads run first, over
   both protocols, then the writes: a write changes what a read finds. Every write's value is one no other write of
   the run writes, so every write changes its entity - Orion skips the database write of an unchanged value, and an
@@ -1200,41 +1199,41 @@ Requests a second, p50 and p99, over HTTP:
 
 | | Orion req/s | p50 | p99 | coraine-mongo req/s | p50 | p99 | coraine-corDB req/s | p50 | p99 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| `byId` | 2 856 | 5 582 µs | 5 963 µs | 47 715 | 318 µs | 720 µs | 380 059 | 40 µs | 83 µs |
-| `byIdKv` | 2 865 | 5 558 µs | 6 052 µs | 48 341 | 314 µs | 714 µs | 380 907 | 40 µs | 90 µs |
-| `attr` | 2 844 | 5 608 µs | 6 097 µs | 49 089 | 311 µs | 696 µs | 409 900 | 35 µs | 79 µs |
-| `type` | 1 702 | 9 347 µs | 10.3 ms | 21 075 | 724 µs | 1 589 µs | 117 016 | 126 µs | 192 µs |
-| `q` | 734 | 21.7 ms | 22.8 ms | 5 197 | 3 012 µs | 5 901 µs | 27 205 | 711 µs | 802 µs |
+| `byId` | 2 861 | 5 569 µs | 6 022 µs | 47 466 | 321 µs | 719 µs | 375 942 | 40 µs | 84 µs |
+| `byIdKv` | 2 851 | 5 581 µs | 6 141 µs | 47 733 | 318 µs | 719 µs | 385 322 | 39 µs | 77 µs |
+| `attr` | 2 838 | 5 604 µs | 6 237 µs | 48 103 | 316 µs | 713 µs | 390 490 | 41 µs | 78 µs |
+| `type` | 1 682 | 9 441 µs | 10.3 ms | 21 406 | 711 µs | 1 582 µs | 117 332 | 126 µs | 189 µs |
+| `q` | 758 | 21.0 ms | 22.2 ms | 5 308 | 2 982 µs | 5 740 µs | 27 300 | 702 µs | 824 µs |
 
 coraine against Orion: its requests a second as a multiple of Orion's, and Orion's p50 and p99 divided by coraine's
 (how many times shorter coraine's latency is):
 
 | | coraine-mongo req/s × | p50 ÷ | p99 ÷ | coraine-corDB req/s × | p50 ÷ | p99 ÷ |
 |---|---:|---:|---:|---:|---:|---:|
-| `byId` | 16.7 | 17.6 | 8.3 | 133 | 140 | 71.8 |
-| `byIdKv` | 16.9 | 17.7 | 8.5 | 133 | 139 | 67.2 |
-| `attr` | 17.3 | 18.0 | 8.8 | 144 | 160 | 77.2 |
-| `type` | 12.4 | 12.9 | 6.5 | 68.8 | 74.2 | 53.5 |
-| `q` | 7.1 | 7.2 | 3.9 | 37.0 | 30.5 | 28.4 |
+| `byId` | 16.6 | 17.3 | 8.4 | 131 | 139 | 71.7 |
+| `byIdKv` | 16.7 | 17.6 | 8.5 | 135 | 143 | 79.8 |
+| `attr` | 17.0 | 17.7 | 8.7 | 138 | 137 | 80.0 |
+| `type` | 12.7 | 13.3 | 6.5 | 69.8 | 74.9 | 54.3 |
+| `q` | 7.0 | 7.1 | 3.9 | 36.0 | 30.0 | 27.0 |
 
 coraine over cor:// and over HTTP, the same requests in the same run:
 
 | | coraine-mongo HTTP req/s | p50 | p99 | cor:// req/s | p50 | p99 | coraine-corDB HTTP req/s | p50 | p99 | cor:// req/s | p50 | p99 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| `byId` | 47 715 | 318 µs | 720 µs | 63 564 | 246 µs | 465 µs | 380 059 | 40 µs | 83 µs | 419 104 | 35 µs | 78 µs |
-| `byIdKv` | 48 341 | 314 µs | 714 µs | 63 442 | 246 µs | 464 µs | 380 907 | 40 µs | 90 µs | 419 821 | 36 µs | 80 µs |
-| `attr` | 49 089 | 311 µs | 696 µs | 64 700 | 243 µs | 450 µs | 409 900 | 35 µs | 79 µs | 458 877 | 31 µs | 73 µs |
-| `type` | 21 075 | 724 µs | 1 589 µs | 22 717 | 685 µs | 1 354 µs | 117 016 | 126 µs | 192 µs | 122 988 | 122 µs | 247 µs |
-| `q` | 5 197 | 3 012 µs | 5 901 µs | 5 289 | 2 910 µs | 5 824 µs | 27 205 | 711 µs | 802 µs | 28 209 | 528 µs | 1 085 µs |
+| `byId` | 47 466 | 321 µs | 719 µs | 63 720 | 245 µs | 465 µs | 375 942 | 40 µs | 84 µs | 424 732 | 35 µs | 76 µs |
+| `byIdKv` | 47 733 | 318 µs | 719 µs | 62 338 | 251 µs | 470 µs | 385 322 | 39 µs | 77 µs | 427 670 | 35 µs | 78 µs |
+| `attr` | 48 103 | 316 µs | 713 µs | 65 100 | 241 µs | 450 µs | 390 490 | 41 µs | 78 µs | 458 571 | 32 µs | 71 µs |
+| `type` | 21 406 | 711 µs | 1 582 µs | 23 416 | 666 µs | 1 305 µs | 117 332 | 126 µs | 189 µs | 124 952 | 120 µs | 243 µs |
+| `q` | 5 308 | 2 982 µs | 5 740 µs | 5 454 | 2 816 µs | 5 526 µs | 27 300 | 702 µs | 824 µs | 28 360 | 527 µs | 1 072 µs |
 
 - **Orion answers one request at a time** (below, [Why Orion is slower](#why-orion-is-slower)): 16 connections give
   it ~2 850 reads a second by id and a p50 of 5.6 ms - each request waits for the 15 ahead of it. coraine-mongo reads
-  17 times as many, with a p50 of 0.31 ms and a p99 8-9 times shorter; coraine-corDB 133-144 times as many, with a
-  p50 of 35-40 µs and a p99 of 79-90 µs.
+  17 times as many, with a p50 of 0.32 ms and a p99 8-9 times shorter; coraine-corDB 131-138 times as many, with a
+  p50 of 39-41 µs and a p99 of 77-84 µs.
 - **`q` is MongoDB's work on both**: every Room of the type is read to find the 10 that match (1 000 keys and
-  documents examined, on Orion and on coraine-mongo alike). coraine-mongo is 7 times Orion; corDB 37 times.
-- **cor://** on MongoDB: 1.31-1.33 times HTTP by id, its p99 a third shorter; a page 1.08 times, `q` 1.02 (MongoDB's
-  share of the work larger). On corDB 1.04-1.12 times.
+  documents examined, on Orion and on coraine-mongo alike). coraine-mongo is 7 times Orion; corDB 36 times.
+- **cor://** on MongoDB: 1.31-1.35 times HTTP by id, its p99 a third shorter; a page 1.09 times, `q` 1.03 (MongoDB's
+  share of the work larger). On corDB 1.04-1.17 times, the p99 the same.
 
 #### The p99 of a load generator
 
@@ -1268,32 +1267,32 @@ writes; every answer 204 (`create` 201), no other status in any point. Requests 
 
 | | Orion req/s | p50 | p99 | coraine-mongo req/s | p50 | p99 | coraine-corDB req/s | p50 | p99 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| `patch` | 794 | 16.8 ms | 32.0 ms | 10 387 | 1 478 µs | 4 758 µs | 157 646 | 90 µs | 443 µs |
-| `postAttrs` | 652 | 26.8 ms | 32.0 ms | 9 798 | 1 588 µs | 4 518 µs | 130 387 | 115 µs | 477 µs |
-| `putValue` | 661 | 26.0 ms | 32.0 ms | 9 938 | 1 566 µs | 3 790 µs | 160 569 | 90 µs | 423 µs |
-| `opUpdate` | 50.9 | 325 ms | 341 ms | 4 594 | 2 979 µs | 10.6 ms | 56 561 | 250 µs | 1 200 µs |
-| `opAppend` | 69.4 | 244 ms | 320 ms | 4 895 | 2 972 µs | 10.8 ms | 55 866 | 256 µs | 1 029 µs |
-| `create` | 556 | 29.1 ms | 33.6 ms | 5 861 | 2 691 µs | 5 315 µs | 175 780 | 76 µs | 582 µs |
+| `patch` | 632 | 27.8 ms | 32.1 ms | 10 524 | 1 461 µs | 4 744 µs | 167 187 | 86 µs | 408 µs |
+| `postAttrs` | 604 | 30.0 ms | 32.1 ms | 9 851 | 1 585 µs | 3 778 µs | 133 974 | 113 µs | 425 µs |
+| `putValue` | 623 | 28.2 ms | 32.1 ms | 10 106 | 1 550 µs | 3 264 µs | 163 403 | 87 µs | 455 µs |
+| `opUpdate` | 60.7 | 303.9 ms | 320.0 ms | 4 854 | 2 950 µs | 10.5 ms | 60 461 | 234 µs | 1 012 µs |
+| `opAppend` | 63.3 | 300.1 ms | 321.9 ms | 5 173 | 2 821 µs | 10.1 ms | 61 381 | 234 µs | 1 029 µs |
+| `create` | 810 | 20.6 ms | 22.3 ms | 9 928 | 1 566 µs | 4 097 µs | 190 941 | 70 µs | 447 µs |
 
 coraine against Orion, as for the reads:
 
 | | coraine-mongo req/s × | p50 ÷ | p99 ÷ | coraine-corDB req/s × | p50 ÷ | p99 ÷ |
 |---|---:|---:|---:|---:|---:|---:|
-| `patch` | 13.1 | 11.4 | 6.7 | 198 | 186 | 72.3 |
-| `postAttrs` | 15.0 | 16.9 | 7.1 | 200 | 233 | 67.1 |
-| `putValue` | 15.0 | 16.6 | 8.4 | 243 | 289 | 75.7 |
-| `opUpdate` | 90.3 | 109 | 32.4 | 1112 | 1300 | 285 |
-| `opAppend` | 70.5 | 82.1 | 29.5 | 805 | 953 | 311 |
-| `create` | 10.5 | 10.8 | 6.3 | 316 | 383 | 57.8 |
+| `patch` | 16.7 | 19.1 | 6.8 | 265 | 324 | 78.7 |
+| `postAttrs` | 16.3 | 18.9 | 8.5 | 222 | 265 | 75.5 |
+| `putValue` | 16.2 | 18.2 | 9.8 | 262 | 324 | 70.6 |
+| `opUpdate` | 80.0 | 103 | 30.6 | 997 | 1299 | 316 |
+| `opAppend` | 81.8 | 106 | 31.9 | 970 | 1282 | 313 |
+| `create` | 12.3 | 13.1 | 5.4 | 236 | 294 | 49.8 |
 
 An `opUpdate` or `opAppend` request writes 10 entities: entities a second are ten times the request rate.
 
 - **Both write durably** (`w: majority`, above). Orion writes one entity at a time, and waits for MongoDB's journal
-  holding its semaphore: 556-794 single-entity writes a second, a p50 of 17-29 ms. coraine-mongo writes 10-15 times
-  as many, with p50s 11-17 times shorter; coraine-corDB 198-316 times as many, with a p50 of 76-115 µs.
-- **Batches**: Orion runs `/v2/op/update` entity by entity, each with its own read, update and journal wait - 51-69
-  requests a second, 510-690 entities, a p50 of 0.24-0.33 s. coraine-mongo reads the 10 in one request and writes
-  them in one bulk write (NGSI-LD's Batch Entity Update, or Upsert for `append`): 70-90 times Orion; corDB 805-1 112
+  holding its semaphore: 604-810 single-entity writes a second, a p50 of 21-30 ms. coraine-mongo writes 12-17 times
+  as many, with p50s 13-19 times shorter; coraine-corDB 222-265 times as many, with a p50 of 70-113 µs.
+- **Batches**: Orion runs `/v2/op/update` entity by entity, each with its own read, update and journal wait - 61-63
+  requests a second, 610-630 entities, a p50 of 0.30 s. coraine-mongo reads the 10 in one request and writes
+  them in one bulk write (NGSI-LD's Batch Entity Update, or Upsert for `append`): 80-82 times Orion; corDB 970-997
   times.
 
 ### Subscriptions
@@ -1310,21 +1309,21 @@ subscription on any broker recorded a failed notification.
 
 | | target | req/s | p50 | p99 | notifications/s | received of expected (each repeat) |
 |---|---|---:|---:|---:|---:|---:|
-| `subs10` | orion | 620 | 24.8 ms | 53.3 ms | 6 217 | 100.3 % / 100.3 % / 100.4 % |
-| `subs10` | orion-pool | 552 | 29.0 ms | 33.3 ms | 5 538 | 100.3 % / 100.3 % / 100.3 % |
-| `subs10` | coraine-mongo | 6 406 | 2 409 µs | 4 820 µs | 64 088 | 100.0 % / 100.0 % / 100.0 % |
-| `subs10` | coraine-corDB | 9 783 | 1 661 µs | 4 052 µs | 98 818 | 100.0 % / 100.0 % / 100.0 % |
-| `subs100` | orion | 173 | 90.7 ms | 171 ms | 17 360 | 100.9 % / 101.0 % / 100.9 % |
-| `subs100` | orion-pool | 411 | 37.7 ms | 50.9 ms | 41 191 | 100.4 % / 100.4 % / 100.4 % |
-| `subs100` | coraine-mongo | 1 323 | 12.2 ms | 27.4 ms | 132 543 | 100.1 % / 100.1 % / 100.1 % |
-| `subs100` | coraine-corDB | 1 060 | 12.9 ms | 45.4 ms | 106 219 | 100.2 % / 100.2 % / 100.1 % |
+| `subs10` | orion | 653 | 23.0 ms | 46.4 ms | 6 549 | 100.2 % / 100.2 % / 100.2 % |
+| `subs10` | orion-pool | 545 | 29.2 ms | 32.5 ms | 5 518 | 100.3 % / 100.3 % / 100.2 % |
+| `subs10` | coraine-mongo | 6 089 | 2 200 µs | 5 341 µs | 60 949 | 100.0 % / 100.0 % / 100.0 % |
+| `subs10` | coraine-corDB | 10 746 | 1 162 µs | 3 630 µs | 108 534 | 100.0 % / 100.0 % / 100.0 % |
+| `subs100` | orion | 186 | 84.4 ms | 154.4 ms | 18 647 | 100.8 % / 100.9 % / 100.9 % |
+| `subs100` | orion-pool | 439 | 35.8 ms | 51.1 ms | 44 034 | 100.3 % / 100.4 % / 100.4 % |
+| `subs100` | coraine-mongo | 1 417 | 10.5 ms | 25.9 ms | 142 018 | 100.1 % / 100.1 % / 100.1 % |
+| `subs100` | coraine-corDB | 1 163 | 8 257 µs | 54.2 ms | 116 422 | 100.1 % / 100.1 % / 100.1 % |
 
-- **10 subscriptions**: coraine-mongo 6 406 updates a second and 64 100 notifications; coraine-corDB 9 783 and
-  98 800; Orion 620 and 6 200 (552 and 5 500 with its thread pool). coraine-mongo's p50 is 10 times shorter than
-  Orion's, corDB's 15 times.
-- **100 subscriptions**: 100 notifications an update. coraine-mongo sends 133 000 a second (1 323 updates), corDB
-  106 000 (1 060); Orion 17 400 (173) by default, 41 200 (411) with the pool. Orion's default received 100.9-101.0 %
-  here, and 91.6-92.6 % in two of three repeats in each of the two runs before this one, with no failure recorded.
+- **10 subscriptions**: coraine-mongo 6 089 updates a second and 60 900 notifications; coraine-corDB 10 746 and
+  108 500; Orion 653 and 6 500 (545 and 5 500 with its thread pool). coraine-mongo's p50 is 10 times shorter than
+  Orion's, corDB's 20 times.
+- **100 subscriptions**: 100 notifications an update. coraine-mongo sends 142 000 a second (1 417 updates), corDB
+  116 000 (1 163); Orion 18 600 (186) by default, 44 000 (439) with the pool. Orion's default received 100.8-100.9 %
+  here, and 91.6-92.6 % in two of three repeats in each of two runs of 2026-12-13, with no failure recorded.
 - **coraine-corDB is below coraine-mongo at 100 subscriptions: its thread pool.** A notification is sent after the
   response by the thread that served the request - with libmicrohttpd one of its I/O threads - which waits for the
   receiver's answer, one notification after the other. With MongoDB there are 32 such threads; with corDB one per
@@ -1332,7 +1331,8 @@ subscription on any broker recorded a failed notification.
   here: at most 5 notifications on their way, against coraine-mongo's 16. The broker then
   uses 1.4-1.7 of its five cores. More workers send more notifications, and cost a write that notifies nobody:
   coraine-corDB, `--connectionPoolSize` 5 (the default on these five cores) against 32, ABBA, 16 connections, the
-  median of four 10 s points (2026-12-13):
+  median of four 10 s points (2026-12-13; wrk with 4 threads of 4 connections - the p99 of the read by id is wrk's,
+  [The p99 of a load generator](#the-p99-of-a-load-generator)):
 
   | | 5: req/s | p50 | p99 | 32: req/s | p50 | p99 | 32 ÷ 5 |
   |---|---:|---:|---:|---:|---:|---:|---:|
@@ -1345,8 +1345,8 @@ subscription on any broker recorded a failed notification.
   subscription's in order. The default is one thread per CPU the broker may run on - 5 here. NGSI-LD PATCH of one
   attribute (`test/perf/v2Compare.sh`, cases `ldPatch`, `ldSubs10`, `ldSubs100`), the receivers as above, one image
   (`coraine:perf-async-v2`, 2026-12-13) with `--notifyThreads` 0 (no sender: the thread that served the write sends
-  them), 1 and 5; 16 connections, the median of nine 10 s points (six for 5), updates a second and notifications a
-  second:
+  them), 1 and 5; 16 connections (wrk with 4 threads of 4 connections), the median of nine 10 s points (six for 5),
+  updates a second and notifications a second:
 
   | | target | 0: req/s | p99 | notif/s | 1: req/s | p99 | notif/s | 5: req/s | p99 | notif/s | 5 ÷ 0 |
   |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -1377,8 +1377,9 @@ subscription on any broker recorded a failed notification.
   for 100. The writes in a 10 s point are more than those notifications carry: the sender holds the rest
   (`--notifyQueue`, 10 000 a thread); once it is full a write waits for room, and the writes go at the pace of the
   notifications - here 100 a second, each notifying every subscription.
-- **The memory** at the end of the run (`docker stats`): Orion 23 MiB, coraine-mongo 48 MiB, coraine-corDB 3.0 GiB
-  (corDB: the 1 000 Rooms and the ~5.4 million `create` made), MongoDB 1.9 GiB.
+- **The memory** at the end of the run (`docker stats`): Orion 19 MiB (with the pool 16 MiB), coraine-mongo 52 MiB,
+  coraine-corDB 9.3 GiB (corDB: the 1 000 Rooms and the ~14.8 million entities `create` and `ldCreate` made), MongoDB
+  3.2 GiB.
 
 ### Why Orion is slower
 
@@ -1430,32 +1431,35 @@ entity):
 ### NGSI-LD against NGSIv2: what the NGSIv2 layer costs
 
 The same requests through coraine's NGSI-LD API, in the same run as the NGSIv2 ones on the same brokers and data
-(`test/perf/v2Compare.sh`, the `ld*` cases; 2026-12-13, image of coraine `abf601f2`, HTTP, 16 connections, the median of
-three 10 s points). An NGSIv2 request is parsed as NGSIv2, turned into the NGSI-LD tree, run by the same NGSI-LD
+(`test/perf/v2Compare.sh`, the `ld*` cases; 2026-12-16, image of coraine `abf601f2`, HTTP, 16 connections, the median of
+three 10 s points). The `ld*` reads run after the NGSIv2 reads; the `ld*` writes after the NGSIv2 writes and
+subscriptions - on corDB after NGSIv2's `create` made ~5.7 million entities, on MongoDB ~300 000. An NGSIv2 request is parsed as NGSIv2, turned into the NGSI-LD tree, run by the same NGSI-LD
 service routine, and rendered back as NGSIv2. Neither API sends a `Link` header: both expand and compact with the
 same @context. NGSI-LD's requests a second ÷ NGSIv2's:
 
 | | coraine-mongo | coraine-corDB |
 |---|---:|---:|
-| read by id, `keyValues`, one attribute | 0.99 - 1.01 | 0.95 - 1.10 |
-| `type`, `q` | 1.03, 0.89 | 1.06, 1.01 |
-| PATCH `/attrs` | 0.95 | 1.37 (230 141 / 168 554) |
-| POST `/attrs` (two attributes) | 1.02 | 1.52 (194 639 / 128 462) |
-| create | 0.95 | 1.50 (273 913 / 182 874) |
-| batch update, batch upsert (10 entities) | 1.04, 0.96 | 1.10, 1.09 |
-| NGSIv2 PUT `/attrs/temperature/value` - NGSI-LD PATCH `/attrs/temperature` | 0.98 | 0.85 (136 812 / 160 360) |
-| 10, 100 subscriptions (updates a second) | 0.93, 0.96 | 1.19, 1.01 |
+| read by id, `keyValues`, one attribute | 1.02 | 0.98 - 1.04 |
+| `type`, `q` | 1.01, 0.87 | 1.06, 1.06 |
+| PATCH `/attrs` | 0.94 | 1.35 (225 741 / 167 187) |
+| POST `/attrs` (two attributes) | 1.01 | 1.36 (182 496 / 133 974) |
+| create | 0.60 (5 938 / 9 928) | 1.59 (303 560 / 190 941) |
+| batch update, batch upsert (10 entities) | 0.97, 0.93 | 0.88, 0.85 |
+| NGSIv2 PUT `/attrs/temperature/value` - NGSI-LD PATCH `/attrs/temperature` | 0.98 | 0.92 (149 773 / 163 403) |
+| 10, 100 subscriptions (updates a second) | 0.99, 0.92 | 1.00, 1.00 |
 
 - **Reads cost the same** on both APIs, on both stores.
-- **On corDB a single-entity write costs 37 - 52 % more through NGSIv2**, a batch ~10 %, and NGSI-LD's p99 is up to
-  2.3 times lower: the store's work is a few µs, and the NGSIv2 conversion of the request is a large part of it. On
-  MongoDB the journal wait hides it: within 5 %.
-- **NGSI-LD's `q` on MongoDB is 11 % slower** (4 580 against 5 167 a second, repeats within 0.2 %). The NGSI-LD filter
+- **On corDB a single-entity write costs 35 - 59 % more through NGSIv2** (PATCH, POST `/attrs`, create), and NGSI-LD's
+  p99 is up to 2.5 times lower (PATCH 165 µs against 408, create 178 against 447): the store's work is a few µs, and
+  the NGSIv2 conversion of the request is a large part of it. On MongoDB the journal wait hides it: within 6 %.
+  The batches (0.85 - 0.88 on corDB, p99 2.8 - 3.8 ms against 1.0 ms) and MongoDB's create (0.60) ran on the larger
+  store, after NGSIv2's `create`; not an API's cost.
+- **NGSI-LD's `q` on MongoDB is 13 % slower** (4 593 against 5 308 a second). The NGSI-LD filter
   matches a value on any instance of the attribute - a datasetId instance too (clause 7): the pre-filter
   `{ $or: [ <attr>.@none.value > 98, <attr>.@datasetIds: true ] }` and then the `$expr` over the attribute's instances.
   MongoDB evaluates the `$expr` on the documents the pre-filter lets through only - here the 10 that match; the cost is
   the `$or`'s second condition, on every document the type index gives. Measured 2026-12-16 in mongosh, MongoDB
-  8.2, the same 1 000 Rooms, `type=Room&q=temperature>98`, 300 queries a filter, three rounds:
+  9.0.8, the same 1 000 Rooms, `type=Room&q=temperature>98`, 300 queries a filter, three rounds:
 
   | filter | ms a query |
   |---|---:|
@@ -1468,7 +1472,7 @@ same @context. NGSI-LD's requests a second ÷ NGSIv2's:
   condition. (Plain conditions for the attributes without the mark and the `$expr` for the marked ones were tried
   and are slower - [history](history/performance.md#2026-12-16---q-on-mongodb-the-expr-for-the-marked-attributes-only-dropped).)
 - **NGSI-LD's PATCH of one attribute (Partial Attribute Update)** was measured in this run on an image where corDB
-  validated the geometry of every GeoProperty of the entity - here its `location` - on every such write of it: 0.85
+  validated the geometry of every GeoProperty of the entity - here its `location` - on every such write of it: 0.92
   of NGSIv2's PUT. corDB validates the GeoProperties a write changed only, now
   ([below](#a-write-validates-the-geoproperties-it-changed)): 245 186 a second against 140 904.
 
