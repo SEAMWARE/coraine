@@ -185,7 +185,7 @@ bool getCsourceRegistrations(void)
   if (!hasType && !hasAttrs && !hasPick && !hasQ && !hasCsf && !hasId && !hasIdPattern && !hasGeo)
   {
     ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Too Wide Query",
-            "at least one of 'type', 'attrs', 'pick' (an Attribute name), 'q', 'csf', 'id', 'idPattern' or the geo-query quadruple is required");
+            "at least one of 'type', 'attrs', 'pick', 'q', 'csf', 'id', 'idPattern' or the geo-query quadruple is required");
     return true;
   }
 
