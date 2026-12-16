@@ -1,0 +1,135 @@
+#
+# FILE            csource_reg_discovery_pick_members.test
+#
+# Copyright 2026 Seamware
+# SPDX-License-Identifier: Apache-2.0
+#
+# Query Context Source Registrations with pick: the Entity members in pick (id, type, scope - TS 104 176 9.2.3.1) are
+# no Attribute names, and only Attribute names are matched against a RegistrationInfo's Properties and Relationships
+# (TS 104 175 12.3.3.4) - a RegistrationInfo with none listed matches any. pick=id filtered out every registration
+# that lists Attributes (ETSI 037_12_01/03).
+#
+# R1: Building, propertyNames name + subCategory, relationshipNames locatedAt. R2: Building, no Attributes listed.
+#
+# REQUIRE_FEATURE: REGISTRATIONS
+#
+--NAME--
+CSR discovery: pick's Entity members (id, type, scope) are not matched as Attribute names
+
+--TAGS--
+registration discovery pick
+
+--INIT--
+corDbDrop
+coraineStart
+
+--RUN--
+echo "01. Two Building registrations: R1 lists name, subCategory, locatedAt; R2 lists no Attributes"
+echo "============================================================================================="
+corCurl --url /ngsi-ld/v1/csourceRegistrations --payload '{
+  "id": "urn:R1",
+  "type": "ContextSourceRegistration",
+  "endpoint": "http://localhost:9997",
+  "information": [{"entities": [{"type": "Building"}], "propertyNames": ["name", "subCategory"], "relationshipNames": ["locatedAt"]}]
+}' | head -1
+corCurl --url /ngsi-ld/v1/csourceRegistrations --payload '{
+  "id": "urn:R2",
+  "type": "ContextSourceRegistration",
+  "endpoint": "http://localhost:9998",
+  "information": [{"entities": [{"type": "Building"}]}]
+}' | head -1
+echo
+echo
+
+
+echo "02. type=Building&pick=id - both"
+echo "================================"
+corCurl --url '/ngsi-ld/v1/csourceRegistrations?type=Building&pick=id' | grep -E '^HTTP|"id": "urn:R'
+echo
+echo
+
+
+echo "03. type=Building&pick=id,type - both"
+echo "====================================="
+corCurl --url '/ngsi-ld/v1/csourceRegistrations?type=Building&pick=id,type' | grep -E '^HTTP|"id": "urn:R'
+echo
+echo
+
+
+echo "04. type=Building&pick=id,name - both: R1 lists name, R2 lists no Attributes"
+echo "============================================================================="
+corCurl --url '/ngsi-ld/v1/csourceRegistrations?type=Building&pick=id,name' | grep -E '^HTTP|"id": "urn:R'
+echo
+echo
+
+
+echo "05. type=Building&pick=id,color - R2 only: the Attribute name still filters, R1 lists no color"
+echo "=============================================================================================="
+corCurl --url '/ngsi-ld/v1/csourceRegistrations?type=Building&pick=id,color' | grep -E '^HTTP|"id": "urn:R'
+echo
+echo
+
+
+echo "06. pick=id alone - no type, no Attribute name: 400 Too Wide Query"
+echo "=================================================================="
+corCurl --url '/ngsi-ld/v1/csourceRegistrations?pick=id' | grep -E '^HTTP|"title"'
+echo
+echo
+
+
+echo "07. attrs=name&pick=id - 400, attrs and pick are mutually exclusive"
+echo "==================================================================="
+corCurl --url '/ngsi-ld/v1/csourceRegistrations?attrs=name&pick=id' | grep -E '^HTTP|"title"'
+echo
+echo
+
+
+--EXPECT--
+01. Two Building registrations: R1 lists name, subCategory, locatedAt; R2 lists no Attributes
+=============================================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+02. type=Building&pick=id - both
+================================
+HTTP/1.1 200 OK
+    "id": "urn:R1",
+    "id": "urn:R2",
+
+
+03. type=Building&pick=id,type - both
+=====================================
+HTTP/1.1 200 OK
+    "id": "urn:R1",
+    "id": "urn:R2",
+
+
+04. type=Building&pick=id,name - both: R1 lists name, R2 lists no Attributes
+=============================================================================
+HTTP/1.1 200 OK
+    "id": "urn:R1",
+    "id": "urn:R2",
+
+
+05. type=Building&pick=id,color - R2 only: the Attribute name still filters, R1 lists no color
+==============================================================================================
+HTTP/1.1 200 OK
+    "id": "urn:R2",
+
+
+06. pick=id alone - no type, no Attribute name: 400 Too Wide Query
+==================================================================
+HTTP/1.1 400 Bad Request
+  "title": "Too Wide Query",
+
+
+07. attrs=name&pick=id - 400, attrs and pick are mutually exclusive
+===================================================================
+HTTP/1.1 400 Bad Request
+  "title": "Invalid request",
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop
