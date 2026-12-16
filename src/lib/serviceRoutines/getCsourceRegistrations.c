@@ -106,16 +106,54 @@ static bool paramSupported(const char* key)
 
 
 
+// -----------------------------------------------------------------------------
+//
+// pickAttrNames - the Attribute names of `pick`: its Entity members (id, type, scope - TS 104 176 9.2.3.1) left out.
+// Only Attribute names are matched against a RegistrationInfo's Properties and Relationships (TS 104 175 12.3.3.4):
+// pick=id names no Attribute and filters no registration out. NULL when pick names no Attribute.
+//
+static char** pickAttrNames(void)
+{
+  if (corNgsild.pickV == NULL)
+    return NULL;
+
+  int n = 0;
+  while (corNgsild.pickV[n] != NULL)
+    ++n;
+
+  char** namesV = (char**) corAlloc(&corRest.kalloc, (n + 1) * sizeof(char*));
+  int    names  = 0;
+
+  if (namesV == NULL)
+    return NULL;
+
+  for (int ix = 0; ix < n; ix++)
+  {
+    const char* name = corNgsild.pickV[ix];
+
+    if ((strcmp(name, "id") == 0) || (strcmp(name, "type") == 0) || (strcmp(name, "scope") == 0))
+      continue;
+
+    namesV[names++] = corNgsild.pickV[ix];
+  }
+  namesV[names] = NULL;
+
+  return (names == 0) ? NULL : namesV;
+}
+
+
+
 bool getCsourceRegistrations(void)
 {
-  bool hasAttrs = (corNgsild.attrsV != NULL && corNgsild.attrsV[0] != NULL);
-  bool hasPick  = (corNgsild.pickV  != NULL && corNgsild.pickV[0]  != NULL);
-  bool hasQ     = (corNgsild.q      != NULL && corNgsild.q[0]      != 0);
-  bool hasCsf   = (corNgsild.csf    != NULL && corNgsild.csf[0]    != 0);
+  char** pickNamesV = pickAttrNames();
+  bool   hasAttrs   = (corNgsild.attrsV != NULL && corNgsild.attrsV[0] != NULL);
+  bool   hasPick    = (pickNamesV != NULL);
+  bool   hasQ       = (corNgsild.q      != NULL && corNgsild.q[0]      != 0);
+  bool   hasCsf     = (corNgsild.csf    != NULL && corNgsild.csf[0]    != 0);
 
   // § 6.8.3.2 Table 6.8.3.2-1: `attrs` is a deprecated synonym for
-  // `pick + q`. Accept either, but never both at once.
-  if (hasAttrs && hasPick)
+  // `pick + q`. Accept either, but never both at once - a pick of Entity members only too.
+  if (hasAttrs && (corNgsild.pickV != NULL) && (corNgsild.pickV[0] != NULL))
   {
     ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Conflicting Query",
             "'attrs' and 'pick' are mutually exclusive ('attrs' is deprecated; use 'pick')");
@@ -135,7 +173,8 @@ bool getCsourceRegistrations(void)
     }
   }
 
-  // § 5.10.2.4: at least one of type / attrs / pick / q / geoQ. id and
+  // § 5.10.2.4: at least one of type / attrs / pick / q / geoQ - pick's Attribute names: a pick of Entity members
+  // only (pick=id) is no list of Attribute names (TS 104 175 12.3.3.4). id and
   // idPattern are also accepted — they bound the candidate set at least
   // as tightly as type (id is an explicit URI list, idPattern is a regex
   // applied to EntityInfo.id) and ETSI 037_10_01 exercises ?id=A,B alone.
@@ -146,7 +185,7 @@ bool getCsourceRegistrations(void)
   if (!hasType && !hasAttrs && !hasPick && !hasQ && !hasCsf && !hasId && !hasIdPattern && !hasGeo)
   {
     ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Too Wide Query",
-            "at least one of 'type', 'attrs', 'pick', 'q', 'csf', 'id', 'idPattern' or the geo-query quadruple is required");
+            "at least one of 'type', 'attrs', 'pick' (an Attribute name), 'q', 'csf', 'id', 'idPattern' or the geo-query quadruple is required");
     return true;
   }
 
@@ -174,7 +213,7 @@ bool getCsourceRegistrations(void)
                             ? corNgsild.idV : NULL;
 
     // attrs wins when supplied (deprecated but honoured); otherwise pick.
-    char** attrsFilter = hasAttrs ? corNgsild.attrsV : (hasPick ? corNgsild.pickV : NULL);
+    char** attrsFilter = hasAttrs ? corNgsild.attrsV : pickNamesV;
 
     LdRegCacheItem** matchV = NULL;
     int matchN = ldRegCacheMatchForDiscovery(cacheP, corNgsild.typeV,
@@ -317,7 +356,7 @@ bool getCsourceRegistrations(void)
         haveIdRegex = true;
     }
 
-    char** attrsFilterRsp = hasAttrs ? corNgsild.attrsV : (hasPick ? corNgsild.pickV : NULL);
+    char** attrsFilterRsp = hasAttrs ? corNgsild.attrsV : pickNamesV;
     char** idFilterV      = (corNgsild.idV != NULL && corNgsild.idV[0] != NULL)
                             ? corNgsild.idV : NULL;
 
