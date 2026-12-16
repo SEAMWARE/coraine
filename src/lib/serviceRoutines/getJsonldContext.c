@@ -26,7 +26,7 @@
 #include "corRest/CorRestState.h"                        // corRest
 #include "corRest/corRestOutHeader.h"                    // corRestOutHeaderAdd
 #include "corJson/CorJson.h"                           // CorJson
-#include "corTree/corTreeBuilder.h"                    // corTreeObject, corTreeString, corTreeInteger, corTreeChildAdd
+#include "corTree/corTreeBuilder.h"                    // corTreeObject, corTreeArray, corTreeString, corTreeChildAdd
 #include "corJson/corJsonCreate.h"                     // corJsonCreate
 #include "corJson/corJsonParse.h"                      // corJsonParse
 #include "corTree/corTreeLookup.h"                     // corTreeLookup
@@ -98,6 +98,66 @@ extern CorLdContextCache* corLdCacheGet(void);
 
 // -----------------------------------------------------------------------------
 //
+// contextUrl - the URL of a stored @context, as details=true says it and ?core= puts it first in the array:
+//   - Cached:  the URL the broker downloaded it from (contextP->url)
+//   - Hosted / ImplicitlyCreated: the URL where the broker serves it - from --httpEndpoint when set, else a
+//     server-relative path
+//
+static const char* contextUrl(CorLdContext* contextP, const char* localId)
+{
+  if (contextP->url != NULL)
+    return contextP->url;
+
+  const char* prefix    = "/ngsi-ld/v1/jsonldContexts/";
+  const char* base      = (ldBrokerHttpEndpoint != NULL) ? ldBrokerHttpEndpoint : "";
+  int         baseLen   = strlen(base);
+  int         prefixLen = sizeof("/ngsi-ld/v1/jsonldContexts/") - 1;
+  int         idLen     = strlen(localId);
+  char*       buf       = (char*) corAlloc(&corRest.kalloc, baseLen + prefixLen + idLen + 1);
+
+  if (buf == NULL)
+    return NULL;
+
+  memcpy(buf, base, baseLen);
+  memcpy(buf + baseLen, prefix, prefixLen);
+  memcpy(buf + baseLen + prefixLen, localId, idLen);
+  buf[baseLen + prefixLen + idLen] = 0;
+
+  return buf;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// coreUrl - the location of the core @context of NGSI-LD <major.minor>: https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v<core>.jsonld
+//
+// The version asked, also when it is not the broker's core: the array is the client's to use. A core URL of another
+// version in an @context is recognised as core and its mappings skipped (corJsonld), so the array expands as the
+// user @context and the broker's own core.
+//
+static char* coreUrl(const char* core)
+{
+  const char* prefix    = "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v";
+  int         prefixLen = sizeof("https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v") - 1;
+  int         coreLen   = strlen(core);
+  int         suffixLen = sizeof(".jsonld") - 1;
+  char*       buf       = (char*) corAlloc(&corRest.kalloc, prefixLen + coreLen + suffixLen + 1);
+
+  if (buf == NULL)
+    return NULL;
+
+  memcpy(buf, prefix, prefixLen);
+  memcpy(buf + prefixLen, core, coreLen);
+  memcpy(buf + prefixLen + coreLen, ".jsonld", suffixLen + 1);
+
+  return buf;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // getJsonldContext -
 //
 bool getJsonldContext(void)
@@ -107,6 +167,13 @@ bool getJsonldContext(void)
   if (contextId == NULL || contextId[0] == '\0')
   {
     ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Missing URL Component", "context id is missing");
+    return true;
+  }
+
+  // TS 104 175 13.4.4: details and core both present - BadRequest (details=false too: "present")
+  if (corNgsild.detailsSet && (corNgsild.core != NULL))
+  {
+    ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid request", "'details' and 'core' cannot be combined");
     return true;
   }
 
@@ -149,24 +216,39 @@ bool getJsonldContext(void)
   //     context. Built from --httpEndpoint when set, otherwise as a
   //     server-relative path (the test fixtures only require a non-empty
   //     string).
+  const char* localId = (contextP->id != NULL) ? contextP->id : contextId;
+
+  // TS 104 175 13.4.4: ?core=<major.minor> - an @context that is an array of two reference URLs: the original location
+  // of the requested user @context and the location of the core @context. For every kind, Cached too (this rule comes
+  // before the one that refuses a Cached context's body).
+  if (corNgsild.core != NULL)
+  {
+    const char* userUrl = contextUrl(contextP, localId);
+    char*       core    = coreUrl(corNgsild.core);
+
+    if ((userUrl == NULL) || (core == NULL))
+    {
+      ldError(500, LD_ERROR_INTERNAL_ERROR, "Out of memory", "allocating the @context array");
+      return true;
+    }
+
+    CorNode* bodyP  = corTreeObject(corRest.kallocP, NULL);
+    CorNode* arrayP = corTreeArray(corRest.kallocP, "@context");
+
+    corTreeChildAdd(arrayP, corTreeString(corRest.kallocP, NULL, (char*) userUrl));
+    corTreeChildAdd(arrayP, corTreeString(corRest.kallocP, NULL, core));
+    corTreeChildAdd(bodyP, arrayP);
+
+    // Not an NGSI-LD document: no render hook (compaction, sysAttrs), served as a JSON Object, as the body is
+    corNgsild.rawResponse      = true;
+    corRest.out.responseTree   = bodyP;
+    corRest.out.httpStatusCode = 200;
+    return true;
+  }
+
   if (corNgsild.details)
   {
-    const char* localId = (contextP->id != NULL) ? contextP->id : contextId;
-    const char* urlOut  = contextP->url;
-    if (urlOut == NULL)
-    {
-      const char* prefix = "/ngsi-ld/v1/jsonldContexts/";
-      const char* base   = (ldBrokerHttpEndpoint != NULL) ? ldBrokerHttpEndpoint : "";
-      int   baseLen      = strlen(base);
-      int   prefixLen    = strlen(prefix);
-      int   idLen        = strlen(localId);
-      char* buf          = (char*) corAlloc(&corRest.kalloc, baseLen + prefixLen + idLen + 1);
-      memcpy(buf, base, baseLen);
-      memcpy(buf + baseLen, prefix, prefixLen);
-      memcpy(buf + baseLen + prefixLen, localId, idLen);
-      buf[baseLen + prefixLen + idLen] = 0;
-      urlOut = buf;
-    }
+    const char* urlOut = contextUrl(contextP, localId);
 
     CorNode* meta = corTreeObject(corRest.kallocP, NULL);
     corTreeChildAdd(meta, corTreeString(corRest.kallocP, "URL", (char*) urlOut));
