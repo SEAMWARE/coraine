@@ -7,7 +7,7 @@ StatefulSet. Every option used here is described in [Installation & Administrati
 ## The image
 
 `quay.io/seamware/coraine:<version>-<date>-<commit>` - one immutable tag per merge to `main`, for
-example `0.10.0` (a release) or `0.10.0-post-<date>-<commit>` (a merge after 0.10.0). There is no `latest` tag: name the tag you tested. (`testing` moves to every new merge to `main`; it is for test setups, not for a deployment.) The images are
+example `0.11.0` (a release) or `0.11.0-post-<date>-<commit>` (a merge after 0.11.0). There is no `latest` tag: name the tag you tested. (`testing` moves to every new merge to `main`; it is for test setups, not for a deployment.) The images are
 multi-arch (linux/amd64 and linux/arm64): the same tag pulls the image for the node's architecture;
 `<tag>-amd64` and `<tag>-arm64` pin one. The arm64 image is built without the DDS bridge.
 
@@ -155,7 +155,7 @@ spec:
     spec:
       containers:
         - name: coraine
-          image: quay.io/seamware/coraine:0.10.0
+          image: quay.io/seamware/coraine:0.11.0
           args:
             - --database
             - mongoc
@@ -224,7 +224,7 @@ spec:
       terminationGracePeriodSeconds: 120
       containers:
         - name: coraine
-          image: quay.io/seamware/coraine:0.10.0
+          image: quay.io/seamware/coraine:0.11.0
           args:
             - --database
             - corDB

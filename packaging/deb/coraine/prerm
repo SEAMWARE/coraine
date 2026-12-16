@@ -3,7 +3,13 @@
 # coraine prerm - stop the broker when the package goes (SIGTERM: a clean stop, corDB loses nothing).
 # Not on an upgrade: postinst restarts it with the new binary.
 #
+# The migration readers in /opt/seamware/tools/migrate leave Python's byte code there when they run
+# (__pycache__, not the package's): removed here, on a remove and an upgrade alike, else a remove
+# leaves the directory behind.
+#
 set -e
+
+rm -rf /opt/seamware/tools/migrate/__pycache__
 
 if [ -d /run/systemd/system ] && [ "$1" = remove ]; then
   deb-systemd-invoke stop coraine.service > /dev/null || true

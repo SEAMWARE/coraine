@@ -102,7 +102,7 @@ exit code: 1
 
 02. --bridges nosuch: refused - the name and the path - the usage, exit 1, nothing imported
 ===========================================================================================
-bridge plugin 'nosuch' (/opt/seamware/plugins/bridge/nosuch.so): not found
+bridge plugin 'nosuch' (REGEX(.*/plugins)/bridge/nosuch.so): not found
 usage lines: 1
 subscriptions: 
 exit code: 1
@@ -110,7 +110,7 @@ exit code: 1
 
 03. CORAINE_BRIDGES=nosuch, no option: the environment's, refused the same
 ==========================================================================
-bridge plugin 'nosuch' (/opt/seamware/plugins/bridge/nosuch.so): not found
+bridge plugin 'nosuch' (REGEX(.*/plugins)/bridge/nosuch.so): not found
 usage lines: 1
 subscriptions: 
 exit code: 1
