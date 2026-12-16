@@ -4,6 +4,32 @@ What was tried for speed and dropped, regressions and how they were found, and t
 of the changes behind today's numbers. The numbers as they are now are in
 [Performance and footprint](../performance.md). Newest first.
 
+## 2026-12-16 - q on MongoDB: the $expr for the marked attributes only, dropped
+
+NGSI-LD's `q` on MongoDB was 11 % slower than NGSIv2's ([NGSI-LD against NGSIv2](../performance.md#ngsi-ld-against-ngsiv2-what-the-ngsiv2-layer-costs)),
+put down to the `$expr` over every instance. Tried: a positive term as
+`{ $or: [ <plain conditions on <attr>.@none.value, with the $expr's type checks>, { <attr>.@datasetIds: true, $expr: ... } ] }`
+- an attribute without the mark decided by the plain conditions, the `$expr` for the marked ones only. The plain
+conditions select exactly what the `$expr` selects of an unmarked attribute: checked in mongosh, 243 terms and paths
+(`==`, `<`, `<=`, `>`, `>=`, `~=`, ranges, value lists; strings, numbers, booleans; a sub-attribute, a member leaf)
+on 299 documents of every value shape and attribute type, no difference - and 88 and 163 differences with the
+not-an-array guard or the type exclusions taken out.
+
+Slower. Through the broker (release build, mongoc, 1 000 Rooms, corRequest over HTTP, 16 connections, ABBA of 10 s,
+MongoDB 8.2 and the broker on the same 5 cores):
+
+| `q` | today (pre-filter + `$expr`) | the `$expr` for the marked only |
+|---|---:|---:|
+| `temperature>98` | 4 386 - 4 411 req/s, p99 7.2 - 7.4 ms | 986 - 1 007 req/s, p99 29.1 - 29.8 ms |
+| `temperature==50` | 4 420 - 4 498 req/s, p99 7.1 - 7.3 ms | 1 025 - 1 029 req/s, p99 28.5 - 29.7 ms |
+
+MongoDB evaluates a `$or` branch's `$expr` before the branch's mark condition: the `$expr` ran on every document the
+type index gives, where today it runs on the ones the pre-filter lets through. In mongosh (ms a query, the same data):
+the filter tried 2.38 - 2.49; the mark tested inside the `$expr` first 1.41 - 1.48; the pre-filter's `$or` with the
+exact plain conditions and a top-level `$expr` that is true at once for an unmarked attribute 1.18 - 1.20; today's
+0.91 - 0.93. Today's pre-filter already confines the `$expr` to the documents it lets through; the 11 % is its
+mark condition.
+
 ## 2026-12-13 - NGSIv2 against Orion measured again: five faults in the script, one in the doc
 
 The NGSIv2 comparison (`test/perf/v2Compare.sh`) was measured again on 2026-12-13 for one report of reads, writes and

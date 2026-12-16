@@ -35,7 +35,9 @@
 #   type     entities?type=Room                      (20 entities, the default limit)
 #   q        entities?type=Room&q=temperature>98     (1 % of the entities, up to 20)
 #
-# Over HTTP the client is wrk; then the same requests to the two coraine brokers over cor:// (corRequest's load mode).
+# Over HTTP the client is wrk, one thread a connection; then the same requests to the two coraine brokers over cor://
+# (corRequest's load mode, a thread a connection too). wrk with several connections on a thread adds its own tail:
+# p99 1.6-2.6 ms on reads the broker answers with a p99 of 71-86 us (performance.md, "The p99 of a load generator").
 # coraine with --httpLoops PERF_BROKER_CORES: the cor:// listener runs that many loops (by default one a CPU, at most 4),
 # as many threads as libmicrohttpd's workers on the same cores - HTTP and cor:// with the same threads.
 # Each request is checked once on every broker first - status and body size - and the bodies are kept in the work
@@ -450,7 +452,7 @@ measure() {   # measure <protocol> <target> <case> <conns> - "req/s p50 p99 erro
   then
     local script="$WORK/get.lua"
     [[ $WRITES == *" $c "* ]] && script="$WORK/$c.lua"
-    out=$(taskset -c "$otherCpus" wrk -t"$((conns < 4 ? conns : 4))" -c"$conns" -d"$DURATION" -s "$script" "http://localhost:${HTTP_PORT[$t]}${PATHS[$c]}" -- "$RANDOM$RANDOM")
+    out=$(taskset -c "$otherCpus" wrk -t"$conns" -c"$conns" -d"$DURATION" -s "$script" "http://localhost:${HTTP_PORT[$t]}${PATHS[$c]}" -- "$RANDOM$RANDOM")
     rps=$(echo "$out" | awk '/Requests\/sec/ {print $2}')
     read -r p50 _ p99 < <(echo "$out" | awk '/^PCTL/ {print $2, $3, $4}')
     err=$(echo "$out" | awk '/Non-2xx/ {print $NF}')
