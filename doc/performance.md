@@ -3162,11 +3162,19 @@ Instructions per request in the broker (`perf stat -e instructions:u,instruction
 
 ### The stack's patches to mongo-c-driver 2.5.7
 
-The image, the CI and the `.deb` packages that bundle the driver build it with four patches
+The image, the CI and the `.deb` packages that bundle the driver build it with five patches
 (corLibs' `tools/mongoc/patches/2.5.7`, each saying what it changes and keeps): `0001` a command's retry state
 made at its first retry, `0002` retryReads / retryWrites read from the URI once per client, `0003` a reply's
-error fields found in one pass, `0004` an implicit session without the transaction state it cannot use.
-(`0005` only marks the changed files.)
+error fields found in one pass, `0004` an implicit session without the transaction state it cannot use, `0005` a
+cancel of the server monitor's awaitable hello wakes its poll at once. (`0006` only marks the changed files.)
+
+`0005` is about stopping, not requests: the server monitor polls for the awaitable hello in 500 ms slices and saw a
+cancel only between them, so `mongoc_client_pool_destroy()` - every broker stop on `mongoc` - waited 0-500 ms for
+the next slice. With `0005` the cancel shuts the monitor's socket down and the poll returns at once. Broker stop
+(SIGTERM to exit, `--database mongoc`, MongoDB 9.0 replica set on the same host, a random 1-2 s after the broker
+was ready; 10 stops each, 2026-12-16): 23-447 ms, mean 250 ms, without `0005`; 7-8 ms with it.
+
+The request counts below are for `0001` - `0004`; `0005` touches no request path.
 
 Instructions per request in the broker, user space (`perf stat -e instructions:u`, 5 s of `wrk -t8 -c50`, 100
 entities, broker on one core, MongoDB 8.2.12, the same release build of coraine; the mean of 2-4 broker starts,
@@ -3179,7 +3187,7 @@ each patch on top of the ones before it, 2026-10-29 20:20-21:05):
 | `PATCH` of `speed` | 180 126 | 178 182 | 172 468 | 164 799 | 162 970 | -17 156 (-9.5 %) |
 | create | 141 034 | 141 371 | 139 315 | 137 983 | 137 068 | -3 966 (-2.8 %) |
 
-All four patches below 2.2.2's own count (the section above): a retrieve 84 552 against 89 763, a `PATCH`
+`0001` - `0004` together below 2.2.2's own count (the section above): a retrieve 84 552 against 89 763, a `PATCH`
 162 970 against 175 445.
 
 Requests/s, `perfRun.sh mongoc`, broker on one physical core, AMD Ryzen 9 8940HX; 2026-10-29 21:12-22:18, ABBA
