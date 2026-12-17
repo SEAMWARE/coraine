@@ -50,6 +50,16 @@
 #      PERF_RECEIVER_DELAY (none; ms each receiver waits before it answers - each answer holds one of its PERF_RECEIVER_THREADS
 #      HTTP threads, so give it as many as the notifications it should hold at once) CORAINE_ARGS (none; more options for both
 #      coraine brokers, e.g. "--notifyThreads 0")
+#      PERF_SLOW_RATIO (1.4) PERF_SLOW_SYNC_MS (none) PERF_SLOW_TRIES (3) PERF_SLOW_PAUSE (20): MongoDB's journal has a
+#      fast and a slow mode (performance.md, "MongoDB's journal: a fast and a slow mode"; on the reference machine a sync
+#      of coraine-mongo's single-entity writes 0.66-0.74 ms or ~1.2-1.3 ms, and every durable write waits for one). Each
+#      write point on a MongoDB target shows its time a sync (MongoDB's serverStatus: the sync time over the syncs of the
+#      point). A sync's time depends on what is written - a batch's fast mode is ~0.8 ms, a write at a subscription
+#      case's lower rate ~0.5 - so each case has its own fastest on each target: its first point is measured twice, with
+#      the pause between. A point slower than PERF_SLOW_RATIO times its case's fastest (or than PERF_SLOW_SYNC_MS ms,
+#      when set) is discarded and measured again after PERF_SLOW_PAUSE s of idle (which ends the mode), at most
+#      PERF_SLOW_TRIES tries - the last kept, marked SLOW JOURNAL. At the end every kept point is checked against its
+#      case's fastest of the whole run; any over the ratio is listed.
 #      MONGO_PORT (27031) MONGO_IMAGE (quay.io/seamware/mongo-rs:2026-12-04-393fb58, MongoDB 9.0 as a one-member
 #      replica set) ORION_IMAGE (telefonicaiot/fiware-orion:4.3.0)
 #      CORAINE_IMAGE (coraine:perf-v2) CORREQUEST (corTools/obj/release/corRequest)
@@ -125,6 +135,12 @@ RECEIVER=${RECEIVER:-$SCRIPTDIR/../../../corLibs/bin/corTestClient}
 RECEIVER_DELAY=${PERF_RECEIVER_DELAY:-}         # ms each receiver waits before it answers - a slow receiver; empty: none
 RECEIVER_THREADS=${PERF_RECEIVER_THREADS:-}     # each receiver's HTTP threads (a delay holds one); empty: its default
 CORAINE_ARGS=${CORAINE_ARGS:-}                  # more options for both coraine brokers (word-split)
+SLOW_RATIO=${PERF_SLOW_RATIO:-1.4}               # a write point whose journal sync took this times the target's fastest: the slow mode
+SLOW_SYNC_MS=${PERF_SLOW_SYNC_MS:-}              # or longer than this many ms (empty: the ratio)
+declare -A SYNC_MIN=()                           # per MongoDB target and case: the fastest time a journal sync of its points
+KEPT=()                                          # "target/case ms line" of every MongoDB write point kept, checked again at the end
+SLOW_TRIES=${PERF_SLOW_TRIES:-3}                 # the tries of a point before a slow-mode one is kept (marked)
+SLOW_PAUSE=${PERF_SLOW_PAUSE:-20}                # the seconds of idle before a try again
 declare -A COR_PORT=([coraine-mongo]=$((PORT + 11)) [coraine-corDB]=$((PORT + 12)))
 TARGETS=${PERF_TARGETS:-orion orion-pool coraine-mongo coraine-corDB}
 
@@ -465,6 +481,10 @@ measure() {   # measure <protocol> <target> <case> <conns> - "req/s p50 p99 erro
   echo "${rps:-?} ${p50:-?} ${p99:-?} ${err:-0} ${total:-0}"
 }
 
+journalSyncs() {   # journalSyncs - MongoDB's journal sync operations and their total time in us so far
+  mongosh --port "$MONGO_PORT" --quiet --eval 'const l = db.adminCommand({ serverStatus: 1 }).wiredTiger.log; print(l["log sync operations"] + " " + l["log sync time duration (usecs)"])'
+}
+
 #
 # The subscription cases: the receivers (one a target), the subscriptions made and removed per case
 #
@@ -589,20 +609,48 @@ do
       do
         for t in $ctargets
         do
-          if [[ $SUBS == *" $c "* ]]
-          then
-            n0=$(rcvCount "$t")
-            read -r rps p50 p99 err total < <(measure "$p" "$t" "$c" "$conns")
-            n1=$(rcvCount "$t")
-            n2=$(drained "$t")
-            expected=$((total * SUBS_N[$c]))
-            printf "%-5s %-14s %-7s %5s %12s %10s %10s notif/s %s received %s of %s (%s %%)%s\n" "$p" "$t" "$c" "$conns" "$rps" "${p50%us}" "${p99%us}" \
-                   "$(( (n1 - n0) / ${DURATION%s} ))" "$((n2 - n0))" "$expected" "$(( expected > 0 ? (n2 - n0) * 100 / expected : 0 ))" \
-                   "$([ "$err" != 0 ] && echo " errors $err")"
-          else
-            read -r rps p50 p99 err total < <(measure "$p" "$t" "$c" "$conns")
-            printf "%-5s %-14s %-7s %5s %12s %10s %10s %s\n" "$p" "$t" "$c" "$conns" "$rps" "${p50%us}" "${p99%us}" "$([ "$err" != 0 ] && echo "errors $err")"
-          fi
+          for ((try = 1; ; try++))
+          do
+            journal=""
+            [ "$t" != coraine-corDB ] && [ "$pass" = writes ] && read -r s0 u0 < <(journalSyncs)
+            if [[ $SUBS == *" $c "* ]]
+            then
+              n0=$(rcvCount "$t")
+              read -r rps p50 p99 err total < <(measure "$p" "$t" "$c" "$conns")
+              n1=$(rcvCount "$t")
+              n2=$(drained "$t")
+              expected=$((total * SUBS_N[$c]))
+              line=$(printf "%-5s %-14s %-7s %5s %12s %10s %10s notif/s %s received %s of %s (%s %%)%s" "$p" "$t" "$c" "$conns" "$rps" "${p50%us}" "${p99%us}" \
+                     "$(( (n1 - n0) / ${DURATION%s} ))" "$((n2 - n0))" "$expected" "$(( expected > 0 ? (n2 - n0) * 100 / expected : 0 ))" \
+                     "$([ "$err" != 0 ] && echo " errors $err")")
+            else
+              read -r rps p50 p99 err total < <(measure "$p" "$t" "$c" "$conns")
+              line=$(printf "%-5s %-14s %-7s %5s %12s %10s %10s%s" "$p" "$t" "$c" "$conns" "$rps" "${p50%us}" "${p99%us}" "$([ "$err" != 0 ] && echo " errors $err")")
+            fi
+            if [ "$t" != coraine-corDB ] && [ "$pass" = writes ]
+            then
+              read -r s1 u1 < <(journalSyncs)
+              journal=$(awk -v n=$((s1 - s0)) -v u=$((u1 - u0)) 'BEGIN { printf "%.3f", (n > 0 ? u / n / 1000 : 0) }')
+              first=0; [ -z "${SYNC_MIN[$t/$c]:-}" ] && first=1
+              [ "$first" = 1 ] || awk -v j="$journal" -v m="${SYNC_MIN[$t/$c]}" 'BEGIN { exit !(j < m) }' && SYNC_MIN[$t/$c]=$journal
+              limit=${SLOW_SYNC_MS:-$(awk -v m="${SYNC_MIN[$t/$c]}" -v r="$SLOW_RATIO" 'BEGIN { printf "%.3f", m * r }')}
+              if [ "$first" = 1 ] || awk -v j="$journal" -v m="$limit" 'BEGIN { exit !(j > m) }'
+              then
+                if [ "$try" -lt "$SLOW_TRIES" ]
+                then
+                  why="over $limit ms - the slow mode"; [ "$first" = 1 ] && why="the case's first point on the target, measured twice"
+                  echo "#     discarded: $line journal $journal ms a sync ($why); ${SLOW_PAUSE} s idle, then again"
+                  sleep "$SLOW_PAUSE"
+                  continue
+                fi
+                [ "$first" = 1 ] || line="$line SLOW JOURNAL"
+              fi
+              line="$line journal $journal ms a sync"
+              KEPT+=("$t/$c $journal $line")
+            fi
+            echo "$line"
+            break
+          done
         done
       done
       if [[ $SUBS == *" $c "* ]]
@@ -614,5 +662,12 @@ do
 done
 
 done
+for k in "${KEPT[@]}"
+do
+  read -r tc j line <<< "$k"
+  limit=${SLOW_SYNC_MS:-$(awk -v m="${SYNC_MIN[$tc]}" -v r="$SLOW_RATIO" 'BEGIN { printf "%.3f", m * r }')}
+  awk -v j="$j" -v m="$limit" 'BEGIN { exit !(j > m) }' && echo "# SLOW JOURNAL against the run's fastest ($tc ${SYNC_MIN[$tc]} ms, limit $limit): $line"
+done
+for tc in "${!SYNC_MIN[@]}"; do echo "# $tc: the fastest journal sync of its points ${SYNC_MIN[$tc]} ms"; done
 for t in $TARGETS mongo; do echo "$t memory: $(docker stats --no-stream --format '{{.MemUsage}}' "v2cmp-$t")"; done
 echo "bodies: $WORK"
