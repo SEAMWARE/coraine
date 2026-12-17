@@ -67,25 +67,26 @@ has the method, every scenario and every run):
 | coraine behind APISIX + `ngsild-pep` | 34 174 | 34 185 | 28 546 |
 | coraine behind APISIX + OPA (today's chain) | 2 890 | 2 069 | 2 780 |
 
-**CPU a request** - today's chain spends 210 µs in APISIX and 320-500 µs in OPA on each request; the
-decision in the broker costs about 0.8 µs.
+**CPU a request** - today's chain spends 211 µs in APISIX and 320-480 µs in OPA on each request; the
+decision in the broker costs about 1 µs.
 
 **Footprint** - the provider side in containers as the chart's examples deploy it (data-space-connector
 10.10.3, with Scorpio as the NGSI-LD data service), against one coraine (the broker, `--auth fdsc`,
-`/policy`, durable store), with the same 10 000 entities:
+`/policy`, durable store), with the same 10 000 entities (2026-12-17, `test/perf/footprint/footprint.sh` -
+[performance.md](performance.md#the-connectors-provider-side-and-coraine---memory-start-store)):
 
 | | today's provider side | coraine |
 |---|---:|---:|
 | processes | 9 | 1 |
-| memory, idle | 1 170 MiB | 31 MiB |
-| memory, 10 000 entities | 2 141 MiB | 67 MiB |
-| of it, the data service (Scorpio, PostGIS) | 349 / 1 323 MiB | |
-| of it, the request path's security (APISIX, OPA, odrl-pap) | 76 / 74 MiB | |
-| of it, what coraine stands for (the two above) | 425 / 1 397 MiB | 31 / 67 MiB |
-| the store on disk | 126 MiB | 8 MiB |
-| until the broker answers | 4.2 s | 0.54 s |
+| memory, idle | 1 298 MiB | 12 MiB |
+| memory, 10 000 entities | 2 271 MiB | 48 MiB |
+| of it, the data service (Scorpio, PostGIS) | 411 / 1 377 MiB | |
+| of it, the request path's security (APISIX, OPA, odrl-pap) | 77 / 80 MiB | |
+| of it, what coraine stands for (the two above) | 488 / 1 457 MiB | 12 / 48 MiB |
+| the store on disk | 128 MiB | 13 MiB |
+| until the broker answers | 4.8 s | 0.54 s |
 
-The TIL, the CCS, VCVerifier and their PostgreSQL (745 MiB idle) have no counterpart yet; those rows would move
+The TIL, the CCS, VCVerifier and their PostgreSQL (810 MiB idle) have no counterpart yet; those rows would move
 with them. Since 10.11.0 the CCS (365 MiB idle) is disabled by default and VCVerifier serves its API. The
 provider's Keycloak and DID Helper were not measured, on either side.
 
@@ -96,7 +97,7 @@ not measured here; it adds processes and memory.
 **Fewer moving parts** - one process where a data service and its protection are five today (the broker, its
 database, APISIX, OPA, odrl-pap): fewer images to patch, fewer ports to secure, one log.
 
-**Where it fits that today's does not** - 31 MiB idle and a start in half a second make a provider side
+**Where it fits that today's does not** - 12 MiB idle and a start in half a second make a provider side
 possible on an edge gateway or a small board, beside the devices whose data it serves.
 
 ## Where it stands next to the Eclipse Dataspace Connector

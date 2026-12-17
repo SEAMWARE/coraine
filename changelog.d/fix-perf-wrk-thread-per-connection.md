@@ -8,3 +8,12 @@
 - NGSI-LD's `q` on MongoDB against NGSIv2's: the cost is the pre-filter's datasetId mark condition, not the `$expr`
   (which runs on the documents the pre-filter lets through only). The roadmap item "without the `$expr` for the
   common case" is removed: tried, and slower (doc/history/performance.md).
+- `test/perf/v2Compare.sh` discards a MongoDB write point that ran in the journal's slow mode (each point's time a
+  sync from MongoDB, against the target's fastest) and measures it again; performance.md explains the two modes and
+  what the slow one costs a long load (nothing measurable over an hour).
+- Every figure of doc/performance.md that a script on `main` reproduces measured again on 0.11.0+dev (2026-12-16/17):
+  every scenario on the four builds, core scaling, forwarding, the database's cost and the mongod sweep, authorization
+  in the broker or a gateway, the provider-side footprint, Service Execution, split entities, the NGSIv2 comparison on
+  an image of today's code; the
+  copies in README.md, cor-protocol.md, cor-protocol-details.md and cor-data-space-connector.md with them. What moved:
+  doc/history/performance.md.

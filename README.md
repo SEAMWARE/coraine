@@ -190,17 +190,18 @@ physical core and the load generator kept off it.
 
 | Build | Disk added | RAM idle | RAM · 100 k entities | Start-up | req/s per core | entities/s per core |
 |-------|-----------:|---------:|---------------------:|---------:|---------------:|--------------------:|
-| `corHttp` + `corDB` | **4.8 MiB** | 17 MiB | 354 MiB | **6.7 ms** | **14 029** | **280 580** |
-| `corHttp` + `mongoc` | 11.6 MiB | 24 MiB | 45 MiB *+ mongod* | 13.5 ms | 6 800 | 136 000 |
-| libmicrohttpd + `corDB` | 12.6 MiB | **13 MiB** | 358 MiB | 8.2 ms | 13 991 | 279 820 |
-| libmicrohttpd + `mongoc` | 19.3 MiB | 20 MiB | 68 MiB *+ mongod* | 15.4 ms | 7 151 | 143 020 |
+| `corHttp` + `corDB` | **4.8 MiB** | 17 MiB | 354 MiB | **6.7 ms** | 23 238 | 464 760 |
+| `corHttp` + `mongoc` | 11.6 MiB | 24 MiB | 45 MiB *+ mongod* | 13.5 ms | 8 508 | 170 160 |
+| libmicrohttpd + `corDB` | 12.6 MiB | **13 MiB** | 358 MiB | 8.2 ms | **23 589** | **471 780** |
+| libmicrohttpd + `mongoc` | 19.3 MiB | 20 MiB | 68 MiB *+ mongod* | 15.4 ms | 9 116 | 182 320 |
 
 <sub>AMD Ryzen 9 8940HX laptop, 16 physical cores, Ubuntu 26.04, release build,
 `COR_FEATURE_ICU_COLLATION=OFF`. `GET /entities?type=Vehicle&limit=20`, 20
 entities per response. **Disk added** counts only what a bare `ubuntu:26.04`
 does not already carry (2026-10-21). `mongod` adds 1.02–1.15 GiB resident and cores of its
-own; `corDB` adds nothing. Start-up and rates: all four 2026-12-04/05 (`main`, PGO release, `corDB` on
-disk with `--dbDir`, MongoDB 9.0 on the host network), the RAM columns 2026-09-16. Measured **natively** - in a container see below.</sub>
+own; `corDB` adds nothing. Rates: all four 2026-12-16/17 (0.11.0+dev, PGO release, `corDB` on disk with
+`--dbDir`, MongoDB 9.0 on the host network, the median of three runs -
+[every scenario](doc/performance.md#every-scenario-2026-12-17)); start-up 2026-12-04/05, the RAM columns 2026-09-16. Measured **natively** - in a container see below.</sub>
 
 Six things worth taking from that table:
 
