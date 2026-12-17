@@ -412,31 +412,33 @@ whose record bodies are cor trees ([corDB's persistence](https://github.com/SEAM
 Not yet: packed numeric arrays and timestamps as integers (§ 4.9, § 4.10). Functests: `cor_forwarding_chain`, `cor_api_direct`, the two of § 5.3;
 the whole suite runs with every request over cor:// as well (`COR_TRANSPORT=cor`, `doc/testing.md`).
 
-**Three brokers chained** (`test/perf/corChain.sh`): `corDB` brokers A -> B -> C, A and B each
+**Three brokers chained** (`test/perf/corChain.sh`): `ramDB` brokers A -> B -> C, A and B each
 registered with the next, a GET on A - every request crosses both hops twice. Each broker on two
-cores, the built-in server, the release build with PGO (as the Docker image), deep idle states, two
-runs each (2026-11-19, `main` `ae9645b4`):
+cores, the built-in server, the release build with PGO (as the Docker image), deep idle states, wrk a thread a
+connection, one round each (2026-12-17, coraine `41325a93`, 0.11.0+dev; the same chain with libmicrohttpd as the
+HTTP server: [performance.md](performance.md#requests-that-wait)):
 
 | Entity | Mode | 1 conn req/s | p50 | 16 conns req/s | p50 | p99 |
 |---|---|---|---|---|---|---|
-| 4 attributes | http | 10,137-10,296 | 92 us | 40,718-40,934 | 368-372 us | 1.44-2.19 ms |
-| 4 attributes | cor (hops) | 13,593-13,794 | 69 us | 76,319-76,453 | 208 us | 415-429 us |
-| 4 attributes | **cor-all** | **13,465-13,842** | **67-70 us** | **86,930-90,067** | **174-181 us** | **242-253 us** |
-| 20 attributes | http | 5,013-5,581 | 157-215 us | 24,720-25,376 | 616-630 us | 1.27-1.30 ms |
-| 20 attributes | cor (hops) | 7,442-7,847 | 118-120 us | 35,200-40,809 | 377-430 us | 0.90-1.90 ms |
-| 20 attributes | **cor-all** | **6,660-6,800** | **154 us** | **46,813-48,306** | **329-340 us** | **424-446 us** |
+| 4 attributes | http | 7,863 | 124 us | 56,509 | 271 us | 2.45 ms |
+| 4 attributes | cor (hops) | 10,724 | 91 us | 84,401 | 194 us | 337 us |
+| 4 attributes | **cor-all** | **11,312** | **87 us** | **100,010** | **159 us** | **216 us** |
+| 20 attributes | http | 5,630 | 179 us | 37,842 | 402 us | 2.86 ms |
+| 20 attributes | cor (hops) | 7,526 | 135 us | 49,448 | 310 us | 746 us |
+| 20 attributes | **cor-all** | **7,711** | **131 us** | **61,585** | **251 us** | **343 us** |
 
 - **http** - every hop HTTP and JSON; the client is wrk
 - **cor (hops)** - the two forwarding hops cor://, the client still wrk over HTTP
 - **cor-all** - nothing but cor://: the client is `corRequest` in its load mode
 
-**One broker, no forwarding** - what the transport itself costs, a GET on corDB (release build, no
-PGO, 2026-10-01):
+**One broker, no forwarding** - what the transport itself costs, a GET of a 4-attribute entity on corDB on disk, the
+broker on 4 cores, the clients on 8 others, wrk a thread a connection; the built-in server, PGO release; two runs
+(2026-12-17, coraine `41325a93`):
 
-| | 1 conn req/s | p99 | 16 conns req/s | p99 |
-|---|---|---|---|---|
-| HTTP (wrk) | ~41,000 | ~33 us | ~142,000 | 4-9 ms |
-| cor:// (corRequest) | 43,400 | 31 us | 145,300 | 209 us |
+| | 1 conn req/s | p50 | p99 | 16 conns req/s | p50 | p99 |
+|---|---|---|---|---|---|---|
+| HTTP (wrk) | 42,514-42,974 | 22 us | 26 us | 307,390-309,044 | 50 us | 57-58 us |
+| cor:// (corRequest) | 45,704-45,989 | 21 us | 25 us | 339,290-340,800 | 35 us | 75-76 us |
 
 Sizes on the wire: the generic codec gives 84 % of minimised JSON, with the NGSI-LD callbacks 71 %,
 over 660 JSON documents of the ETSI suite and coraine's tests - payloads with compact names and

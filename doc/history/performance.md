@@ -4,6 +4,161 @@ What was tried for speed and dropped, regressions and how they were found, and t
 of the changes behind today's numbers. The numbers as they are now are in
 [Performance and footprint](../performance.md). Newest first.
 
+## 2026-12-17 - Every documented current figure measured again, one night
+
+All the figures of [performance.md](../performance.md) that a script on `main` reproduces, measured again in one night
+(2026-12-16 21:45 - 2026-12-17 05:37, coraine `41325a93`, 0.11.0+dev, the libraries' `main`, PGO release, idle
+states deep, Chrome closed; the logs kept outside the repository). What moved, against the figures they replaced:
+
+- **Every `perfRun.sh` scenario** without notifications 2 - 17 % above 2026-12-12 on all four builds, merge on corDB
+  21 - 31 %. The notifying PATCHes changed path (the notification sender, 2026-12-14): libmicrohttpd +56 - 91 % on
+  corDB, the built-in server -14 - 17 %; on one core the two now notify at the same rate. The mongod core sweep and
+  the cores of deployment: the same shape, 2 - 7 % higher rates.
+- **Core scaling** 5.5 -> 5.8 times one core's rate on eight.
+- **Forwarding** (corChain, now wrk a thread a connection): the built-in server's HTTP chain 43 113 -> 56 509 a second
+  (small entity), p99 0.88 -> 2.45 ms at 16 callers; cor:// end to end 89 257 -> 100 010, p99 244 -> 216 µs.
+  cor-protocol-details.md § 6 had 2026-11-19's figures (corDB, two runs); now tonight's (ramDB, as the script runs).
+- **One broker, HTTP against cor://** (cor-protocol-details.md § 6): HTTP's p99 under load was "4-9 ms" (2026-10-01,
+  wrk with several connections on a thread) - 57-58 µs with a wrk thread a connection; HTTP 308 000 a second, cor://
+  340 000.
+- **Security in the broker or a gateway** (2026-12-05 -> today): the broker's own decision 2.4 -> 1.0 µs on a retrieve;
+  APISIX alone 26-27 -> 24-25 µs a request; ngsild-pep +2-3.5 -> +5 µs over APISIX; OPA's chain about 2 800 -> 3 100
+  requests a second at most.
+- **The provider-side footprint**: coraine 8 -> 12 MiB idle, 45 -> 48 MiB with 10 000 entities; the connector's
+  provider side 1 161 -> 1 298 MiB idle (VCVerifier 10 -> 30, PostGIS 47 -> 96, the CCS 306 -> 365).
+- **Service Execution** (2026-12-05/06 -> today): one broker 59 900 -> 71 000 services and 43 100 -> 52 700 actions a
+  second per core on corDB; two brokers over cor:// 18 740 -> 24 380 services, 12 180 -> 14 110 actions.
+- **Split entities** (2026-12-11, release without PGO -> PGO): no split 20 400 -> 32 500 notifications a second, split
+  11 500 -> 15 900; 39 -> 32 µs more a notification.
+- **The NGSIv2 comparison** on an image of today's code (it was 2026-12-13's, `abf601f2`, without the notification
+  sender), 2026-12-17 06:14-07:17, every MongoDB point in the journal's fast mode (the slow-mode check of
+  `v2Compare.sh`): reads within 0 - 3 % on MongoDB, corDB's page of 20 117 332 -> 102 474 a second; the subscriptions
+  up - corDB 10 730 -> 17 241 updates a second at 10 subscriptions, 1 146 -> 2 931 at 100; NGSI-LD's create on
+  MongoDB 0.91 of NGSIv2's (0.60 on 2026-12-16 was the two medians in different journal modes; the same image's
+  fast points alone gave 1.01).
+
+**NGSIv2 subscriptions before the notification sender** - performance.md's text on the image of 2026-12-13
+(`abf601f2`), replaced by the run of 2026-12-17 on 0.11.0+dev, where corDB sends the most (subs10 coraine-mongo
+6 573 -> 7 934 updates a second, corDB 10 730 -> 17 241; subs100 1 488 -> 2 319 and 1 146 -> 2 931):
+
+- **coraine-corDB is below coraine-mongo at 100 subscriptions: its thread pool.** A notification is sent after the
+  response by the thread that served the request - with libmicrohttpd one of its I/O threads - which waits for the
+  receiver's answer, one notification after the other. With MongoDB there are 32 such threads; with corDB one per
+  CPU the broker may run on (`--connectionPoolSize` 0 - a store that never waits needs no more for its requests), 5
+  here: at most 5 notifications on their way, against coraine-mongo's 16. The broker then
+  uses 1.4-1.7 of its five cores. More workers send more notifications, and cost a write that notifies nobody:
+  coraine-corDB, `--connectionPoolSize` 5 (the default on these five cores) against 32, ABBA, 16 connections, the
+  median of four 10 s points (2026-12-13; wrk with 4 threads of 4 connections - the p99 of the read by id is wrk's,
+  [The p99 of a load generator](#the-p99-of-a-load-generator)):
+
+  | | 5: req/s | p50 | p99 | 32: req/s | p50 | p99 | 32 ÷ 5 |
+  |---|---:|---:|---:|---:|---:|---:|---:|
+  | read by id | 368 611 | 37 µs | 1 381 µs | 380 887 | 32 µs | 2 554 µs | 1.03 |
+  | PATCH, no subscription | 166 875 | 86 µs | 339 µs | 114 334 | 126 µs | 431 µs | 0.69 |
+  | PATCH, 10 subscriptions | 9 250 | 1 848 µs | 3 535 µs | 13 132 | 980 µs | 2 774 µs | 1.42 |
+  | PATCH, 100 subscriptions | 1 083 | 14.3 ms | 32.1 ms | 1 514 | 8.5 ms | 27.4 ms | 1.40 |
+
+Not measured again: start-up (its script is not in the repository), the eight-core shared machine (needs an
+Orion-LD 1.15.0-next build), and the A/B comparisons - of an old build or library they can only be measured on
+today's side; of a switch of today's build, not this night (authorization's sweep, the 1 and 10 million entity
+stores, the type index, `--troeSync`, PGO against release, the container, MongoDB 9.0 against 8.2, ...).
+
+The 2026-12-12 table "Every scenario" replaced (coraine `f120306c`, the last two columns against 2026-12-05):
+
+| One core | libmicrohttpd, `corDB` | `corHttp`, `corDB` | libmicrohttpd, `mongoc` | `corHttp`, `mongoc` | libmicrohttpd, `corDB`: vs 12-05 | libmicrohttpd, `mongoc`: vs 12-05 |
+|---|---:|---:|---:|---:|---:|---:|
+| query, 1 entity | 95 978 | 87 913 | 20 421 | 17 512 | +19.7 % | +5.4 % |
+| query, 20 entities | 22 619 | 22 696 | 8 782 | 8 053 | +61.7 % | +22.8 % |
+| query, 100 entities | 5 398 | 5 451 | 1 973 | 1 983 | +75.5 % | +26.2 % |
+| query, 20 entities, 200 connections | 22 617 | 22 503 | 8 803 | 7 438 | +63.3 % | +22.0 % |
+| retrieve | 109 168 | 101 291 | 24 234 | 19 708 | +16.7 % | +5.7 % |
+| PATCH, 50 connections | 98 434 | 89 690 | 13 561 | 12 234 | +1.5 % | -1.6 % |
+| create | 57 147 | 55 061 | 22 507 | 18 335 | +0.8 % | -2.8 % |
+| merge | 72 205 | 71 125 | 16 245 | 14 611 | +0.1 % | -0.2 % |
+| delete | 118 245 | 111 715 | 19 720 | 16 399 | -1.0 % | +0.5 % |
+| batch update (20) | 10 469 | 12 127 | 5 492 | 5 042 | +5.4 % | +152.3 % |
+| batch create (20) | 6 038 | 7 107 | 6 724 | 6 422 | +0.1 % | +3.4 % |
+| batch delete (20) | 23 910 | 32 036 | 8 363 | 8 311 | +2.1 % | +0.3 % |
+| PATCH, 1 subscriber | 22 297 | 43 144 | 8 343 | 8 220 | +5.1 % | +2.0 % |
+| PATCH, ~210 subscriptions | 20 729 | 37 613 | 7 962 | 7 891 | +3.9 % | +2.2 % |
+| PATCH, 10 subscribers (10 notifications a PATCH) | 3 047 | 6 919 | 3 484 | 3 329 | +4.7 % | +5.6 % |
+
+Its conditions:
+
+| | |
+|---|---|
+| Source | coraine `f120306c` - `main` `20cc36cc` with `perf/no-attr-times` and `feat/v2-on-io-thread` - and the libraries on the branches of their open PRs (corBase#24, corAlloc#10, corHash#6, corTree#22, corJson#19, corRest#79 + #80, corJsonld#36, corDB#65 + #66) |
+| Builds | `make pgo PGO_RESTORE_DEBUG=0` + `make install_pgo`, once with libmicrohttpd and once with `COR_HTTP_SERVER=builtin`, each trained by `pgoTrain.sh` |
+| Machine | AMD Ryzen 9 8940HX, governor `powersave`, idle states **deep**; no browser running |
+| Load | `perfRun.sh`, `PERF_BROKER_CORES=1` (the broker on CPU 0), 5 s x 3 per scenario, `PERF_RARE_ENTITIES=100 PERF_BIG_ENTITIES=1000` (those scenarios not reported); `--httpLoops 1` on `corHttp` |
+| Store | `corDB` on disk (`--dbDir`, the default `--dbSync`, emptied before every run, in a directory the desktop's file indexer skips); `mongoc` against MongoDB 9.0.8 (`mongo:9.0`) in a container on the host network, `--cpuset-cpus 1-7`, `PERF_RESERVED_CORES=7`, the load generator on CPUs 8-15 |
+| Runs | 2026-12-12 00:35-02:11 libmicrohttpd (`corDB`, then `mongoc`), 07:00-08:33 `corHttp` (the same); each run waited for the load average to drop below 1.5 |
+
+## 2026-12-16 - The NGSIv2 comparison measured again: a wrk thread a connection
+
+`test/perf/v2Compare.sh` ran wrk with 4 threads of 4 connections. On the fastest corDB reads (~400 000 a second)
+that gave a p99 of 0.6-2.6 ms over HTTP, against ~80 µs over cor://, and it was wrk's: the same broker with a wrk
+thread a connection, or corRequest over HTTP, answers with a p99 of 71-86 µs
+([The p99 of a load generator](../performance.md#the-p99-of-a-load-generator)). The script runs a thread a connection
+since, and every case of [NGSIv2: coraine against Orion](../performance.md#ngsiv2-coraine-against-orion) was measured
+again, in one run (same images, cores and setup). What the 2026-12-13 run published, and the same point now:
+
+| | 2026-12-13 (4 wrk threads) | 2026-12-16 (a thread a connection) |
+|---|---|---|
+| coraine-corDB `byId`, `byIdKv`, `attr` over HTTP | p50 32 µs, p99 586 - 1 613 µs | p50 39 - 41 µs, p99 77 - 84 µs |
+| coraine-corDB `type`, `q` over HTTP | p99 250 µs, 1 399 µs | p99 189 µs, 824 µs |
+| coraine-mongo `byId` over HTTP | 44 001 req/s, p99 784 µs | 47 466 req/s, p99 719 µs |
+| coraine-corDB `patch` | 157 646 req/s, p99 443 µs | 167 187 req/s, p99 408 µs |
+| coraine-mongo `create`; Orion `create` | 5 861; 556 req/s | 9 928; 810 req/s |
+| Orion `patch` | 794 req/s | 632 req/s |
+
+The `create` rates moved most, and not because of the client: MongoDB's journal has a fast and a slow mode
+(a sync 0.65 - 0.69 ms or 1.22 ms) and a 10 s point runs in either - NGSIv2's `create` was in the slow mode on
+2026-12-13 and in the fast one here, NGSI-LD's `ldCreate` (5 938) in the slow one. See
+[the journal's two modes](../performance.md#mongodbs-journal-a-fast-and-a-slow-mode).
+
+## 2026-12-16 - MongoDB's journal: the slow mode over an hour
+
+Measured to see what the slow mode costs a long load: NGSI-LD PATCH of one attribute on 1 000 Rooms, coraine-mongo
+(`coraine:perf-v2`) on a one-member replica set (`mongo-rs` 9.0.8, `w: majority`), broker and `mongod` on cores 0-4,
+wrk 16 threads 16 connections on the rest, 343 points of 10 s back to back, CPU idle `deep`.
+
+| | points | PATCH a second | time a journal sync |
+|---|---:|---:|---:|
+| fast mode | 343 (100 %) | 10 327 mean | 0.657 - 0.741 ms, p50 0.681 |
+| slow mode | 0 | - | - |
+
+Before it, in short runs: the slow mode at a fresh `mongod`'s first point (2 of 3 starts on cores 0-4, 0 of 2 on
+cores 1-5) and right after a corDB `create` burst (2 of 3). Ruled out as causes: WiredTiger checkpoints, eviction by
+application threads, flow control, CPU and NVMe temperatures, CPU clocks, the kernel's write-back, CPU idle states, a
+busy CPU 0 (dm-crypt's writer thread). Not found: below the filesystem (the QLC SSD, dm-crypt).
+
+## 2026-12-16 - q on MongoDB: the $expr for the marked attributes only, dropped
+
+NGSI-LD's `q` on MongoDB was 11 % slower than NGSIv2's ([NGSI-LD against NGSIv2](../performance.md#ngsi-ld-against-ngsiv2-what-the-ngsiv2-layer-costs)),
+put down to the `$expr` over every instance. Tried: a positive term as
+`{ $or: [ <plain conditions on <attr>.@none.value, with the $expr's type checks>, { <attr>.@datasetIds: true, $expr: ... } ] }`
+- an attribute without the mark decided by the plain conditions, the `$expr` for the marked ones only. The plain
+conditions select exactly what the `$expr` selects of an unmarked attribute: checked in mongosh, 243 terms and paths
+(`==`, `<`, `<=`, `>`, `>=`, `~=`, ranges, value lists; strings, numbers, booleans; a sub-attribute, a member leaf)
+on 299 documents of every value shape and attribute type, no difference - and 88 and 163 differences with the
+not-an-array guard or the type exclusions taken out.
+
+Slower. Through the broker (release build, mongoc, 1 000 Rooms, corRequest over HTTP, 16 connections, ABBA of 10 s,
+MongoDB 9.0.8 and the broker on the same 5 cores):
+
+| `q` | today (pre-filter + `$expr`) | the `$expr` for the marked only |
+|---|---:|---:|
+| `temperature>98` | 4 386 - 4 411 req/s, p99 7.2 - 7.4 ms | 986 - 1 007 req/s, p99 29.1 - 29.8 ms |
+| `temperature==50` | 4 420 - 4 498 req/s, p99 7.1 - 7.3 ms | 1 025 - 1 029 req/s, p99 28.5 - 29.7 ms |
+
+MongoDB evaluates a `$or` branch's `$expr` before the branch's mark condition: the `$expr` ran on every document the
+type index gives, where today it runs on the ones the pre-filter lets through. In mongosh (ms a query, the same data):
+the filter tried 2.38 - 2.49; the mark tested inside the `$expr` first 1.41 - 1.48; the pre-filter's `$or` with the
+exact plain conditions and a top-level `$expr` that is true at once for an unmarked attribute 1.18 - 1.20; today's
+0.91 - 0.93. Today's pre-filter already confines the `$expr` to the documents it lets through; the 11 % is its
+mark condition.
+
 ## 2026-12-13 - NGSIv2 against Orion measured again: five faults in the script, one in the doc
 
 The NGSIv2 comparison (`test/perf/v2Compare.sh`) was measured again on 2026-12-13 for one report of reads, writes and
@@ -57,7 +212,7 @@ coraine, on MongoDB and on corDB, against Orion. Measured 2026-12-12 with `test/
     at a time;
   - `orion-nomutex`: the same, `-reqMutexPolicy none`;
   - `coraine-mongo`, `coraine-corDB`: the release image (`make docker`: `-O2`, PGO), coraine `f120306c` with the
-    libraries of its open PRs (the conditions in [Every scenario, 2026-12-12](#every-scenario-2026-12-12)), with the plugin
+    libraries of its open PRs (the conditions of the 2026-12-12 table "Every scenario", in [the entry of 2026-12-17](#2026-12-17---every-documented-current-figure-measured-again-one-night)), with the plugin
     compiled in its builder stage (`test/perf/v2Compare.Dockerfile`, corNgsiV2 `50170fa`: the `/v2/entities` routes on the I/O thread).
 - **MongoDB** 9.0.8, a container of its own pinned to the same five cores, started for the run: one server for the
   Orions and coraine-mongo, each in a database of its own. corDB is inside its broker.
@@ -272,7 +427,7 @@ Two attempts that gave nothing, measured and dropped:
 ## 2026-12-12 - the speed work of 2026-12-11: every throughput section measured again
 
 Every throughput section measured again on the speed work of 2026-12-11 (coraine `f120306c` - `main` `20cc36cc` with `perf/no-attr-times` and `feat/v2-on-io-thread` - and the libraries on the branches of their open PRs (corBase#24, corAlloc#10, corHash#6, corTree#22, corJson#19, corRest#79 + #80, corJsonld#36, corDB#65 + #66); the
-conditions in [Every scenario, 2026-12-12](../performance.md#every-scenario-2026-12-12)). The tables they
+conditions of the 2026-12-12 table "Every scenario", in [the entry of 2026-12-17](#2026-12-17---every-documented-current-figure-measured-again-one-night)). The tables they
 replaced, as they stood:
 
 ### The introduction before

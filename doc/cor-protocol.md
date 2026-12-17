@@ -54,19 +54,19 @@ written in it.
 
 ## Key numbers
 
-Three `corDB` brokers chained A -> B -> C, a GET on A, 16 connections; each broker on two cores,
-built-in server, release build with PGO, deep idle states, two runs (2026-11-19,
+Three `ramDB` brokers chained A -> B -> C, a GET on A, 16 connections; each broker on two cores,
+built-in server, release build with PGO, deep idle states, wrk a thread a connection, one round (2026-12-17,
 [details § 6](cor-protocol-details.md#6-what-is-built-and-what-it-measures)):
 
 | Entity | Mode | req/s | p99 |
 |---|---|---:|---:|
-| 4 attributes | HTTP all the way | 40,718-40,934 | 1.44-2.19 ms |
-| 4 attributes | cor:// between the brokers, HTTP client | 76,319-76,453 | 415-429 us |
-| 4 attributes | cor:// all the way | 86,930-90,067 | 242-253 us |
-| 20 attributes | HTTP all the way | 24,720-25,376 | 1.27-1.30 ms |
-| 20 attributes | cor:// between the brokers, HTTP client | 35,200-40,809 | 0.90-1.90 ms |
-| 20 attributes | cor:// all the way | 46,813-48,306 | 424-446 us |
+| 4 attributes | HTTP all the way | 56,509 | 2.45 ms |
+| 4 attributes | cor:// between the brokers, HTTP client | 84,401 | 337 us |
+| 4 attributes | cor:// all the way | 100,010 | 216 us |
+| 20 attributes | HTTP all the way | 37,842 | 2.86 ms |
+| 20 attributes | cor:// between the brokers, HTTP client | 49,448 | 746 us |
+| 20 attributes | cor:// all the way | 61,585 | 343 us |
 
-One broker, no forwarding: cor:// and HTTP are at parity on throughput (~145,000 against ~142,000
-req/s with 16 connections), the p99 under load 209 us against 4-9 ms. On the wire, with the NGSI-LD
+One broker, no forwarding (corDB on disk, 4 cores): cor:// serves 10 % more than HTTP with 16 connections
+(~340,000 against ~308,000 req/s), p99 75 us against 57 us. On the wire, with the NGSI-LD
 callbacks, 71 % of minimised JSON over 660 test payloads.

@@ -8,7 +8,8 @@
 #
 # C holds the entities; A and B each register the next broker - over cor:// or http:// - so every
 # request measured is client -> A -> B -> C -> B -> A -> client. ramDB (corDB in RAM), no history, each broker on
-# its own two cores, wrk on 8-15. Run both modes back to back and compare:
+# its own two cores, wrk on 8-15, a thread a connection (with several on a thread wrk adds a p99 tail of its own -
+# doc/performance.md, "The p99 of a load generator"). Run both modes back to back and compare:
 #
 #   CORAINE_BIN=BUILD_RELEASE/src/app/coraine/coraine SEAMWARE_PLUGIN_DIR=<release plugins> ./corChain.sh http
 #   ... ./corChain.sh cor
@@ -46,7 +47,7 @@ for e in E1 E20; do
   curl -s $U | head -c 60 > /dev/null
   taskset -c 8-15 wrk -t1 -c1 -d2s $U > /dev/null 2>&1
   r1=$(taskset -c 8-15 wrk -t1 -c1  -d8s --latency $U | awk '/Requests\/sec/{rps=$2} /^ +50%/{p50=$2} /^ +99%/{p99=$2} END{print rps, p50, p99}')
-  r16=$(taskset -c 8-15 wrk -t4 -c16 -d8s --latency $U | awk '/Requests\/sec/{rps=$2} /^ +50%/{p50=$2} /^ +99%/{p99=$2} END{print rps, p50, p99}')
+  r16=$(taskset -c 8-15 wrk -t16 -c16 -d8s --latency $U | awk '/Requests\/sec/{rps=$2} /^ +50%/{p50=$2} /^ +99%/{p99=$2} END{print rps, p50, p99}')
   set -- $r1; a1=$1; a2=$2; a3=$3; set -- $r16
   printf "%-7s urn:%-4s  c1: %8s req/s  p50 %-9s p99 %-9s |  c16: %8s req/s  p50 %-9s p99 %s\n" $MODE $e $a1 $a2 $a3 $1 $2 $3
 done
