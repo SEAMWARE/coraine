@@ -70,7 +70,8 @@ jobs:
         run: ./bootstrap.sh
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@v3
+        id: init
+        uses: github/codeql-action/init@v4
         with:
           languages: c-cpp
           build-mode: manual
@@ -84,7 +85,22 @@ jobs:
           make di COR_HTTP_SERVER=both
 
       - name: Analyze
-        uses: github/codeql-action/analyze@v3
+        uses: github/codeql-action/analyze@v4
         with:
           category: /language:c-cpp
           checkout_path: stack/coraine
+
+      #
+      # A build CodeQL did not trace is analysed as nothing, and nothing has no alerts: a green run would prove
+      # nothing. The database's source archive holds every file the extractor saw - coraine's .c files must be
+      # in it, or the run fails.
+      #
+      - name: What CodeQL analysed - coraine's C files, or a failure
+        run: |
+          db="${RUNNER_TEMP}/codeql_databases/cpp"
+          ls "$db" > /dev/null || { echo "::error::no CodeQL database at $db"; exit 1; }
+          inRepo=$(find stack/coraine/src -name '*.c' | wc -l)
+          seen=$(python3 -c 'import sys, zipfile; print(sum(1 for n in zipfile.ZipFile(sys.argv[1]).namelist() if "/stack/coraine/src/" in n and n.endswith(".c")))' "$db/src.zip")
+          echo "coraine C files: $inRepo in the repository, $seen extracted by CodeQL"
+          "${{ steps.init.outputs.codeql-path }}" database print-baseline "$db" 2>/dev/null || true
+          [ "$seen" -gt 0 ] || { echo "::error::CodeQL extracted none of coraine's C files - the analysis saw nothing"; exit 1; }
