@@ -12,6 +12,99 @@ one per pull request; `tools/changelog.sh` prints the coming release's section w
 
 ---
 
+## 0.11.1 — 2026-12-19
+
+A security release: upgrade from 0.11.0 and earlier. GHSA-jrw5-v9fr-pfx6 (critical) - an SQL injection through a
+temporal query's q with `--troe timescale`, and buffer overflows from long q paths with `--database mongoc` and
+`--troe timescale` (see Fixed). It also carries the fixes of CodeQL's first analysis of the code.
+
+**Upgrading:** a page of an EntityMap is now filled to `limit` (TS 104-175 § 7.4.2.4), and an entity that no longer
+matches is removed from the map - `NGSILD-Results-Count` can go down while paging (see Changed behaviour). The auth
+plugins refuse RSA keys under 2048 bits. A retrieve through a loop of exclusive or redirect registrations answers
+508 Loop Detected, not 404 (see Fixed).
+
+### New
+
+- Serve `@context` with `core` (TS 104 175 § 13.4): `GET /ngsi-ld/v1/jsonldContexts/{id}?core=<major.minor>` answers
+  `{"@context": [<URL>, <core URL>]}` - the URL of the `@context` asked for (Hosted: where the broker serves it;
+  Cached: where it was downloaded from, its body itself still refused) and the core `@context` URL of that version. A
+  `core` not in the form major.minor, or given with `details`, answers 400 BadRequestData. The core is named as asked:
+  a core `@context` of another version in an `@context` is recognised and skipped, so the array expands with the
+  broker's own core.
+
+### Faster
+
+- Stopping a broker on `mongoc`: 7-8 ms, from 23-447 ms (mean 250 ms). The image, the CI and the `.deb` packages build
+  the MongoDB C driver 2.5.7 with a fifth patch of ours (corLibs#48, CI base image `2026-12-16-785ab35`): a cancel of
+  the server monitor's awaitable hello wakes its poll at once, where it waited for the next 500 ms slice - every
+  `mongoc_client_pool_destroy()` paid it.
+
+### Changed behaviour
+
+- The auth plugins (fdsc.so, oidc.so) no longer use an RSA key under 2048 bits from the provider's JWK Set (RFC 7518 § 3.3: "A key of size 2048 bits or larger MUST be used"). A token signed by one is a 401, and the broker logs a warning naming the key's kid and size. A 2048-bit or larger RSA key and EC P-256 keys work as before.
+- A page of an EntityMap is filled to `limit` (TS 104-175 § 7.4.2.4): an entity that is gone, or no
+  longer matches the query, is removed from the map and the page takes the map's next entities in its
+  place. Before, it was only left out of the page, which was then shorter than `limit`.
+  `NGSILD-Results-Count` is the number of entities the map still holds, and the next page starts at
+  `offset` + the entities on this one. An entity whose Context Source does not answer stays in the map.
+
+### Fixed
+
+- Query Context Source Registrations with `pick`: the Entity members it names (`id`, `type`, `scope`) are no longer
+  matched as Attribute names. `pick=id` dropped every registration whose RegistrationInfo lists Attributes, and
+  `pick=id` alone passed as a list of Attribute names; it is now a too-wide query (400 BadRequestData), as with no
+  filter at all (TS 104 175 § 12.3.3.4, TS 104 176 § 9.2.3.1).
+- `orderBy` with `collation=...-u-kf-upper` now sorts uppercase first (`ITEM2 Item2 item2`), and `-u-kf-lower` compares the case before the other third-level differences, as ICU does - on Query Entities, Query Temporal Evolution and snapshots, in the build without ICU (ETSI 021_29_03).
+- `collation=sv` puts þ between t and T (`thorn þorn Thorn Þorn`, CLDR `&t<<<þ`); it sorted after T.
+- A fatal error (`COR_X`) now always ends the broker. It could carry on when the log mutex could not be taken, and the
+  compiler did not know a fatal error ends its path (corLog: `corLogOutExit`, declared noreturn).
+- Text built piece by piece with `snprintf` (the health report, plugin lists, forwarded query strings, the log-trim
+  line, the OIDC identity cache and more) can no longer run past its buffer once a piece is cut: it uses corBase's
+  bounded `corStrAppendf`.
+- A distributed temporal query over an EntityMap no longer cuts an entity id longer than 8 KB in the forwarded
+  request.
+- The bridge configuration file is opened once, without a separate `access()` check before it.
+- Security (GHSA-jrw5-v9fr-pfx6, critical): with `--troe timescale`, a `'` in a member name of a q value path
+  (`attr[member]`) ended the SQL literal it was written into - SQL injection through the temporal query. Every
+  member name is now an SQL literal of its own.
+- Security (GHSA-jrw5-v9fr-pfx6): with `--database mongoc`, a q attribute path longer than about 2 KB overflowed a
+  stack buffer and crashed the broker; with `--troe timescale`, the same for about 1 KB, and a `georel=near`
+  distance such as `1e308` overflowed a heap buffer. Every path and clause is now sized from the request - no
+  length limit.
+- With `--database mongoc`, a `"` in a q path name broke the generated `$expr` (wrong results): the names are
+  JSON-escaped.
+- Long q names and values were cut to fixed lengths in the TRoE SQL (wrong results), and the MongoDB plugin cut a
+  key with dots longer than about 340 characters: both are now whole.
+- With split entities, an EntityMap listed `"@none"` for every entity a Context Source holds, as if the
+  broker held a part of each one. `"@none"` is an entity held locally (TS 104-175 § 5.2.6.5.5): the
+  candidates of the sources are now looked up locally by id, and only those found get `"@none"`.
+- A retrieve of an entity held by an exclusive or redirect registration that loops back to the broker answers
+  508 Loop Detected (TS 104-176 § 6.3, TS 104-175 § 9.7), on `GET /entities/{id}` and
+  `GET /temporal/entities/{id}`. It answered 404: the broker that found itself in `Via` answered from its own,
+  empty store, and that 404 went back along the loop.
+
+### Documentation
+
+- The p99 of the fastest corDB reads over HTTP (1.6 - 2.6 ms at a p50 of ~30 µs, "not explained yet") was wrk's: the
+  NGSIv2 benchmark (`test/perf/v2Compare.sh`) ran four connections on each wrk thread. With one thread a connection,
+  or with corRequest over HTTP, the same broker answers with a p99 of 71 - 86 µs, as over cor://. The script runs a
+  wrk thread a connection now, and every NGSIv2 case (reads, writes, subscriptions, NGSI-LD against NGSIv2) is
+  measured again in one run; `test/perf/corChain.sh` runs a thread a connection too.
+- NGSI-LD's `q` on MongoDB against NGSIv2's: the cost is the pre-filter's datasetId mark condition, not the `$expr`
+  (which runs on the documents the pre-filter lets through only). The roadmap item "without the `$expr` for the
+  common case" is removed: tried, and slower (doc/history/performance.md).
+- `test/perf/v2Compare.sh` discards a MongoDB write point that ran in the journal's slow mode (each point's time a
+  sync from MongoDB, against the target's fastest) and measures it again; performance.md explains the two modes and
+  what the slow one costs a long load (nothing measurable over an hour).
+- Every figure of doc/performance.md that a script on `main` reproduces measured again on 0.11.0+dev (2026-12-16/17):
+  every scenario on the four builds, core scaling, forwarding, the database's cost and the mongod sweep, authorization
+  in the broker or a gateway, the provider-side footprint, Service Execution, split entities, the NGSIv2 comparison on
+  an image of today's code; the
+  copies in README.md, cor-protocol.md, cor-protocol-details.md and cor-data-space-connector.md with them. What moved:
+  doc/history/performance.md.
+
+---
+
 ## 0.11.0 — 2026-12-15
 
 NGSIv2 on coraine: the NGSIv2 API plugin serves Orion's routes, and `tools/migrate/orionExport.py`
