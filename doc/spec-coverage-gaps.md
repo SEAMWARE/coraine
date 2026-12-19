@@ -892,6 +892,7 @@ Legend: `[ ]` no test asserts it, `[~]` partially asserted. Tick as covered.
 - [ ] **[7.6]** Distance sort limited to GeoProperties; non-GeoProperty attributes ranked after GeoProperties — No test verifies that under distance sort, non-GeoProperty entities are ranked after GeoProperty-holding ones.
 - [ ] **[7.6]** collation parameter selects case-insensitive ordering (und-u-ks-identic) — No test uses the collation parameter (und-u-ks-identic) for case-insensitive ordering.
 - [x] **[7.6]** collation parameter selects locale-specific ordering (de-u-co-phonebk) — orderby_collation_own: de-u-co-phonebk puts Müller before muffin, de after it; sv, und-u-kn too.
+- [x] **[7.6]** collation parameter selects the case order (und-u-kf-upper) — orderby_collation_case_first: uppercase first (ITEM2 Item2 item2), kf-lower, kf-false, with -u-kn, Swedish þ; Query Entities and Query Temporal Evolution (ETSI 021_29_03).
 
 ### pagination (7)
 

@@ -216,7 +216,7 @@ Snapshot writes, `mongoc` and the rest are not compiled in.
 > costs **three libraries and 39.2 MiB** — `libicudata` alone is 31.6 MiB, six
 > times the whole broker, for a collation table. The ICU-free build orders strings
 > by corBase's own `corCollate` - the root order for the Latin letters, and the
-> `sv`, `de-u-co-phonebk` and `-u-kn` collations, the same order as ICU's
+> `sv`, `de-u-co-phonebk`, `-u-kn` and `-u-kf` collations, the same order as ICU's
 > ([Building - details](building-details.md)). A comparison costs 10.1 ns,
 > ICU's 10.7 ns (2026-11-23, this laptop, short names).
 ## RAM

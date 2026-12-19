@@ -1,0 +1,196 @@
+#
+# FILE            orderby_collation_case_first.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# TS 104-175 § 7.6.2.1: `collation` (RFC 6067) selects the string order; the -u-kf key (ICU's caseFirst) decides
+# where the case is compared. Default build - no ICU: corBase's corCollate.
+#
+#   none, kf-false   lowercase before uppercase, among the other third-level variants: item2 Item2 ITEM2
+#   kf-upper         the case first, uppercase before lowercase: ITEM2 Item2 item2 (ETSI 021_29_03)
+#   kf-lower         the case first, lowercase before uppercase - for these names the same as none
+#   sv               CLDR &t<<<þ: þ between t and T - thorn þorn Thorn Þorn
+#   sv-u-kf-upper    the case first, on top of that: Thorn Þorn thorn þorn
+#
+# Every expected order is ICU 78's (ucol_open + ucol_strcollUTF8 over the same names), not the broker's.
+# Query Entities, Query Temporal Evolution and snapshots all sort in ldOrderSort; steps 09-10 are the temporal
+# path of ETSI 021_29_03.
+#
+--NAME--
+collation -u-kf (caseFirst) and Swedish þ, without ICU, current state and temporal (§ 7.6.2.1, ETSI 021_29_03)
+
+--TAGS--
+orderBy collation query temporal
+
+--INIT--
+corDbDrop
+corTroeInit
+coraineStart --troe timescale
+
+--RUN--
+
+ordered()
+{
+  echo "collation=${1:-(none)}: $(curl -s -G "http://localhost:$CB_PORT/ngsi-ld/v1/entities" --data-urlencode "type=T" --data-urlencode "orderBy=name" \
+    --data-urlencode "local=true" ${1:+--data-urlencode "collation=$1"} --data-urlencode "options=keyValues" | jq -r '.[].name' | paste -sd ' ')"
+}
+
+temporalOrdered()
+{
+  local ids="urn:ngsi-ld:V:x-item10,urn:ngsi-ld:V:x-Item2,urn:ngsi-ld:V:x-item2,urn:ngsi-ld:V:x-item9,urn:ngsi-ld:V:x-ITEM2"
+  local out
+  out=$(curl -s -G "http://localhost:$CB_PORT/ngsi-ld/v1/temporal/entities" --data-urlencode "id=$ids" --data-urlencode "type=V" --data-urlencode "local=true" \
+    --data-urlencode "timerel=after" --data-urlencode "timeAt=2000-01-01T00:00:00Z" --data-urlencode "timeproperty=modifiedAt" \
+    --data-urlencode "orderBy=id" ${1:+--data-urlencode "collation=$1"})
+  echo "collation=${1:-(none)}: $(echo "$out" | jq -r 'if type == "array" then [.[].id | sub("^urn:ngsi-ld:V:x-"; "")] | join(" ") else tostring end')"
+}
+
+echo "01. Seed 11 entities of type T, named in different cases, and 5 of type V, the ids of ETSI 021_29"
+echo "=================================================================================================="
+n=0
+for name in apple Apple ITEM2 Item2 item2 item9 item10 thorn Thorn þorn Þorn; do
+  n=$((n + 1))
+  corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:ngsi-ld:C'$n'","type":"T","name":{"type":"Property","value":"'$name'"}}' | head -1
+done
+for id in item10 Item2 item2 item9 ITEM2; do
+  corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:ngsi-ld:V:x-'$id'","type":"V","speed":{"type":"Property","value":1}}' | head -1
+done
+echo
+echo
+
+
+echo "02. none: lowercase first - item2 Item2 ITEM2, thorn Thorn þorn Þorn"
+echo "====================================================================="
+ordered ""
+echo
+echo
+
+
+echo "03. und-u-kf-upper: uppercase first - Apple apple, ITEM2 Item2 item2, Thorn thorn Þorn þorn"
+echo "============================================================================================="
+ordered "und-u-kf-upper"
+echo
+echo
+
+
+echo "04. und-u-kf-lower: lowercase first - as none for these names"
+echo "============================================================="
+ordered "und-u-kf-lower"
+echo
+echo
+
+
+echo "05. und-u-kf-false: case-first off - as none"
+echo "============================================"
+ordered "und-u-kf-false"
+echo
+echo
+
+
+echo "06. und-u-kn-kf-upper: numeric and uppercase first - item10 after item9"
+echo "======================================================================="
+ordered "und-u-kn-kf-upper"
+echo
+echo
+
+
+echo "07. sv: þ between t and T (CLDR &t<<<þ) - thorn þorn Thorn Þorn"
+echo "================================================================"
+ordered "sv"
+echo
+echo
+
+
+echo "08. sv-u-kf-upper: the case first - Thorn Þorn thorn þorn"
+echo "=========================================================="
+ordered "sv-u-kf-upper"
+echo
+echo
+
+
+echo "09. GET /temporal/entities?orderBy=id, no collation: item10 item2 Item2 ITEM2 item9"
+echo "===================================================================================="
+temporalOrdered ""
+echo
+echo
+
+
+echo "10. GET /temporal/entities?orderBy=id&collation=und-u-kf-upper: item10 ITEM2 Item2 item2 item9 (ETSI 021_29_03)"
+echo "================================================================================================================"
+temporalOrdered "und-u-kf-upper"
+echo
+echo
+
+
+--EXPECT--
+01. Seed 11 entities of type T, named in different cases, and 5 of type V, the ids of ETSI 021_29
+==================================================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+02. none: lowercase first - item2 Item2 ITEM2, thorn Thorn þorn Þorn
+=====================================================================
+collation=(none): apple Apple item10 item2 Item2 ITEM2 item9 thorn Thorn þorn Þorn
+
+
+03. und-u-kf-upper: uppercase first - Apple apple, ITEM2 Item2 item2, Thorn thorn Þorn þorn
+=============================================================================================
+collation=und-u-kf-upper: Apple apple item10 ITEM2 Item2 item2 item9 Thorn thorn Þorn þorn
+
+
+04. und-u-kf-lower: lowercase first - as none for these names
+=============================================================
+collation=und-u-kf-lower: apple Apple item10 item2 Item2 ITEM2 item9 thorn Thorn þorn Þorn
+
+
+05. und-u-kf-false: case-first off - as none
+============================================
+collation=und-u-kf-false: apple Apple item10 item2 Item2 ITEM2 item9 thorn Thorn þorn Þorn
+
+
+06. und-u-kn-kf-upper: numeric and uppercase first - item10 after item9
+=======================================================================
+collation=und-u-kn-kf-upper: Apple apple ITEM2 Item2 item2 item9 item10 Thorn thorn Þorn þorn
+
+
+07. sv: þ between t and T (CLDR &t<<<þ) - thorn þorn Thorn Þorn
+================================================================
+collation=sv: apple Apple item10 item2 Item2 ITEM2 item9 thorn þorn Thorn Þorn
+
+
+08. sv-u-kf-upper: the case first - Thorn Þorn thorn þorn
+==========================================================
+collation=sv-u-kf-upper: Apple apple item10 ITEM2 Item2 item2 item9 Thorn Þorn thorn þorn
+
+
+09. GET /temporal/entities?orderBy=id, no collation: item10 item2 Item2 ITEM2 item9
+====================================================================================
+collation=(none): item10 item2 Item2 ITEM2 item9
+
+
+10. GET /temporal/entities?orderBy=id&collation=und-u-kf-upper: item10 ITEM2 Item2 item2 item9 (ETSI 021_29_03)
+================================================================================================================
+collation=und-u-kf-upper: item10 ITEM2 Item2 item2 item9
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop
+corTroeDrop
