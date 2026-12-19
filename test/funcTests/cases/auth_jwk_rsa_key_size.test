@@ -1,0 +1,108 @@
+#
+# FILE            auth_jwk_rsa_key_size.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# An RSA key under 2048 bits in the provider's JWK Set is not used: RFC 7518 § 3.3, "A key of size 2048 bits or
+# larger MUST be used with these algorithms". A token it signed is a 401, as a token of a key the set lacks; the
+# 2048-bit and the P-256 keys of the same set work; the log says which key was left out, and why.
+# The JWK Set is read by corRest (corRestJwk.c) for both auth plugins - oidc here, fdsc the same.
+#
+# REQUIRE_FEATURE: AUTH_OIDC
+#
+--NAME--
+Auth - an RSA key under 2048 bits in the JWK Set is not used (RFC 7518 § 3.3): its tokens are a 401
+
+--TAGS--
+auth oidc
+
+--INIT--
+corDbDrop
+ftAuthInit
+ftAuthKey weak RS256 1024
+ftAuthKey strong RS256 2048
+ftAuthKey ec ES256
+ftAuthJwks weak strong ec
+ftVerifierStart
+coraineStart --auth oidc --oidcDiscovery $FT_VERIFIER_URL/services/data-service/.well-known/openid-configuration --oidcIssuer $FT_VERIFIER_URL
+
+--RUN--
+
+#
+# 01. A token of the 2048-bit RSA key: taken (404 - no such entity, past the auth)
+# 02. A token of the P-256 key: taken
+# 03. A token of the 1024-bit RSA key: 401
+# 04. The log: the 1024-bit key left out, with its kid and size
+#
+status() { corCurl "$@" | head -1; }
+
+ISS=$FT_VERIFIER_URL
+ROLES='{"realm_access": {"roles": ["ngsild-write"]}}'
+
+waitKeys()
+{
+  local s
+  for i in $(seq 1 50); do
+    s=$(status --url /ngsi-ld/v1/entities/urn:E1 -H "Authorization: Bearer $(ftAuthToken strong --iss $ISS --claims "$ROLES")")
+    case "$s" in *503*) sleep 0.1 ;; *) break ;; esac
+  done
+  echo "$s"
+}
+
+echo "01. A token of the 2048-bit RSA key: taken (404 - no such entity, past the auth)"
+echo "================================================================================"
+waitKeys
+echo
+echo
+
+
+echo "02. A token of the P-256 key: taken"
+echo "==================================="
+status --url /ngsi-ld/v1/entities/urn:E1 -H "Authorization: Bearer $(ftAuthToken ec --iss $ISS --claims "$ROLES")"
+echo
+echo
+
+
+echo "03. A token of the 1024-bit RSA key: 401"
+echo "========================================"
+status --url /ngsi-ld/v1/entities/urn:E1 -H "Authorization: Bearer $(ftAuthToken weak --iss $ISS --claims "$ROLES")"
+echo
+echo
+
+
+echo "04. The log: the 1024-bit key left out, with its kid and size"
+echo "============================================================="
+grep -o "JWK 'weak': an RSA key of 1024 bits - under 2048 (RFC 7518 § 3.3), not used" /tmp/coraine.CB.log | head -1
+grep -c "JWK 'strong'\|JWK 'ec'" /tmp/coraine.CB.log
+echo
+echo
+
+
+--EXPECT--
+01. A token of the 2048-bit RSA key: taken (404 - no such entity, past the auth)
+================================================================================
+HTTP/1.1 404 Not Found
+
+
+02. A token of the P-256 key: taken
+===================================
+HTTP/1.1 404 Not Found
+
+
+03. A token of the 1024-bit RSA key: 401
+========================================
+HTTP/1.1 401 Unauthorized
+
+
+04. The log: the 1024-bit key left out, with its kid and size
+=============================================================
+JWK 'weak': an RSA key of 1024 bits - under 2048 (RFC 7518 § 3.3), not used
+0
+
+
+--TEARDOWN--
+coraineStop
+ftVerifierStop
+corDbDrop

@@ -1723,7 +1723,7 @@ ftModbusStop() {
 # ftAuth - keys, JWK Sets and tokens for the auth plugin tests (tools/ftJwt.py), in FT_AUTH_DIR
 #
 #   ftAuthInit                    an empty FT_AUTH_DIR
-#   ftAuthKey <name> [ES256]      a key pair, its JWK kid = <name>
+#   ftAuthKey <name> [alg] [bits] a key pair, its JWK kid = <name>; alg RS256 (default) or ES256, bits of an RSA key (2048)
 #   ftAuthJwks <name>...          FT_AUTH_DIR/jwks.json - the JWK Set of those keys (replaced whole)
 #   ftAuthToken <name> [opts]     a token signed by <name>, on stdout (ftJwt.py sign's options; RS256 / ES256 from the key)
 #
@@ -1739,7 +1739,7 @@ ftAuthInit() {
 }
 
 ftAuthKey() {
-  ftJwt key --out "$FT_AUTH_DIR" --name "$1" --alg "${2:-RS256}"
+  ftJwt key --out "$FT_AUTH_DIR" --name "$1" --alg "${2:-RS256}" --bits "${3:-2048}"
   echo "${2:-RS256}" > "$FT_AUTH_DIR/$1.alg"
 }
 

@@ -381,8 +381,9 @@ A source of keys and a source of policies are required; without either the broke
 `bearer_only` (no `X-Access-Token`, no exception for a CORS preflight). The token holds when:
 
 - it is a compact JWS whose `alg` is **RS256 or ES256** - VCVerifier's two - and whose signature verifies
-  with the key of its `kid` in the verifier's JWK Set (RSA, or EC P-256). `alg: none`, or an `alg` that is
-  not its key's, is refused;
+  with the key of its `kid` in the verifier's JWK Set (RSA of at least 2048 bits, or EC P-256). `alg: none`, or
+  an `alg` that is not its key's, is refused; an RSA key under 2048 bits (RFC 7518 § 3.3) is not used - its
+  tokens are a 401, and the log names the key (`W: JWK '<kid>': an RSA key of 1024 bits - under 2048 ...`);
 - `iss` is the issuer;
 - `exp` has not passed by more than the leeway, nor `nbf` (when present) is still ahead by more than it;
 - `aud` holds the audience, when one is configured.
@@ -651,7 +652,7 @@ off with `COR_FEATURE_AUTH` off). The broker is the same with it or without it: 
 `oidc.so` is built.
 
 **The token** - `Authorization: Bearer`, a JWT the provider signed with RS256 or ES256, checked against its
-JWK Set; `iss` must be `--oidcIssuer`, `exp` and `nbf` hold within `--oidcLeeway`, `aud` holds
+JWK Set (RSA keys of at least 2048 bits, EC P-256 - the same rules as fdsc.so's); `iss` must be `--oidcIssuer`, `exp` and `nbf` hold within `--oidcLeeway`, `aud` holds
 `--oidcAudience` when it is given. No token, or one that does not hold: **401**, with `WWW-Authenticate:
 Bearer` (and `error="invalid_token"` for one that does not hold). A token is checked once; the requests that
 send it again find it in a cache - only its `exp` and `nbf` are checked again.

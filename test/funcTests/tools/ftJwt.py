@@ -61,7 +61,7 @@ def ecdsaRaw(der):
 def cmdKey(a):
     pem = os.path.join(a.out, a.name + ".pem")
     if a.alg == "RS256":
-        openssl("genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048", "-out", pem)
+        openssl("genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:%d" % a.bits, "-out", pem)
         modulus = openssl("rsa", "-in", pem, "-noout", "-modulus").decode().strip().split("=", 1)[1]
         jwk = {"kty": "RSA", "kid": a.name, "n": b64u(bytes.fromhex(modulus)), "e": b64u((65537).to_bytes(3, "big"))}
     else:
@@ -110,6 +110,7 @@ def main():
     k.add_argument("--out", required=True)
     k.add_argument("--name", required=True)
     k.add_argument("--alg", default="RS256", choices=["RS256", "ES256"])
+    k.add_argument("--bits", type=int, default=2048)   # RS256 only - a smaller key, for the tests of its refusal
 
     j = sub.add_parser("jwks")
     j.add_argument("--out", required=True)
