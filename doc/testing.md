@@ -200,6 +200,19 @@ so they flush through the broker's gcov runtime) **and** the mongoc/timescale
 plugin `.so`s.
 
 
+## Static analysis
+
+GitHub CodeQL analyses the broker's C (`.github/workflows/codeql.yml`), with the `security-extended` queries:
+buffer overflows, format strings, use after free, integer overflow in allocation sizes, injection and the rest
+of that class. It runs on every pull request that touches `src/`, `CMakeLists.txt` or the `makefile`, and on
+every merge to main. The build it traces is `make di COR_HTTP_SERVER=both`, so both HTTP servers' code is in
+it. The Cor-Libs are built before the analysis starts and are analysed in their own repositories.
+
+The findings are code-scanning alerts: the repository's Security tab, and annotations on the pull request
+that introduces one. A finding is fixed, or dismissed in the Security tab with the reason it does not apply.
+
+The compiler is the first line: every target builds with `-Wall -Werror -Wundef`.
+
 ## Sanitizers
 
 The functional suite with every Cor-Lib and the broker built with

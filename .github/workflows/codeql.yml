@@ -1,0 +1,90 @@
+#
+# Static analysis: GitHub CodeQL over coraine's C, with the security-extended queries (buffer overflows,
+# format strings, use after free, integer overflow in sizes, injection, ...). The results are code-scanning
+# alerts - the Security tab, and annotations on the pull request that adds one.
+#
+# What gets analysed is what CodeQL sees compiled between its init and analyze steps. The dependency stack
+# (corLibs/bootstrap.sh) is built BEFORE init, so only coraine's own sources are traced: an alert in a library
+# would point at a file this repository does not have. The libraries are analysed in their own repositories.
+#
+# When: every pull request that touches the C sources or the build, every merge to main (the baseline a pull
+# request's alerts are compared with), and by hand. Not a required check - a finding is read and fixed, or
+# dismissed with its reason in the Security tab.
+#
+name: CodeQL
+
+on:
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'CMakeLists.txt'
+      - 'makefile'
+      - '.github/workflows/codeql.yml'
+  push:
+    branches: [ main ]
+    paths:
+      - 'src/**'
+      - 'CMakeLists.txt'
+      - 'makefile'
+      - '.github/workflows/codeql.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+permissions:
+  contents: read
+  security-events: write                             # to upload the results
+
+jobs:
+  analyze:
+    name: CodeQL (C)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    #
+    # The same base image as ci.yml: the compilers and the two dependencies no distribution packages
+    #
+    container:
+      image: quay.io/seamware/coraine-ci:2026-12-16-785ab35
+
+    steps:
+      - name: Check out coraine
+        uses: actions/checkout@v4
+        with:
+          path: stack/coraine
+
+      - name: Check out corLibs
+        uses: actions/checkout@v4
+        with:
+          repository: SEAMWARE-cor/corLibs
+          path: stack/corLibs
+
+      - name: Clone and build the dependency stack - before CodeQL traces anything
+        working-directory: stack/corLibs
+        run: ./bootstrap.sh
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v3
+        with:
+          languages: c-cpp
+          build-mode: manual
+          queries: security-extended
+          source-root: stack/coraine
+
+      - name: Build coraine - what CodeQL analyses
+        working-directory: stack/coraine
+        run: |
+          mkdir -p /opt/seamware/plugins /opt/seamware/etc
+          make di COR_HTTP_SERVER=both
+
+      - name: Analyze
+        uses: github/codeql-action/analyze@v3
+        with:
+          category: /language:c-cpp
+          checkout_path: stack/coraine
