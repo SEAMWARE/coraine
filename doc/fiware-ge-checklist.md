@@ -208,7 +208,7 @@ presentation it wants drawing properly.
 | Requirement | State | Note |
 |-------------|-------|------|
 | All FIWARE **MUST** requirements fulfilled | ⚠️ | the gaps above, plus the two process requirements below |
-| OpenSSF Best Practices badge displayed **and passing** | ⚠️ | Not registered — that needs an account. The repository side is now in place: `SECURITY.md` with a vulnerability-reporting process, GitHub private vulnerability reporting **enabled**, secret scanning **enabled**, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `CHANGELOG.md`, issue and pull-request templates, tests run automatically, and a documented release process |
+| OpenSSF Best Practices badge displayed **and passing** | ⚠️ | Not registered yet — that needs an account. The repository side is in place: `SECURITY.md` with a vulnerability-reporting process, GitHub private vulnerability reporting **enabled**, secret scanning **enabled**, static analysis (CodeQL, `security-extended`, on every pull request and on `main`; its first findings fixed), `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `CHANGELOG.md`, issue and pull-request templates, tests run automatically, and a documented release process. Static analysis of the Cor-Libs is a roadmap item |
 | Demonstrated real need, with adoption statistics presented to the TSC | ⛔ | needs users, not commits |
 | Stack Overflow tag registered | ⛔ | creating a tag needs reputation the maintainers do not have; support is documented as GitHub issues |
 | Public instance on FIWARE infrastructure (where suitable) | ⛔ | Foundation, and optional |
@@ -228,7 +228,8 @@ than technical:
   intent of the rule — that nobody lands their own work unreviewed — is met.
   What the rule cannot be read to require, on the evidence of how it has been
   applied to mature GEs in this chapter, is two salaried humans; that has not
-  been the standard in practice.
+  been the standard in practice: Orion-LD, a mature GE of this chapter, had one
+  maintainer for most of its life, who opened and merged its pull requests.
 - **"Before merging an open Pull Request CI status MUST be green."** CI runs on
   every pull request (functests against both `corDB` and `mongoc`, sharded by
   time) and a nightly adds valgrind, the ETSI conformance suite, coverage and
@@ -267,27 +268,8 @@ than technical:
    done, so this is filling in a questionnaire whose answers are already true.
 3. **The architecture diagram, drawn** — the ASCII one above is the substance;
    the TSC deck deserves a real figure.
-4. **corDB persistence** — the only *code* left on this list, and the one that
-   matters most: see below.
-5. **How third-party approval should be evidenced** — a question for the TSC, not
+4. **How third-party approval should be evidenced** — a question for the TSC, not
    a code change.
-
-## The one that is not paperwork
-
-Everything above is a form, a badge or a figure. One item is engineering, and it
-is the item a reviewer will press on:
-
-> For a stateful component, the state **MUST** be persistable between
-> instantiations, additional manual set-up **MUST** not be required.
-
-`--database mongoc` satisfies this today, so the requirement is met and the
-checklist is honest. But the configuration coraine is *interesting* for — one
-process, no servers, 4.8 MiB — is the one that loses its data on restart, and
-that is the configuration the zero-dependency requirement rewards. Until corDB
-persists, the two requirements pull in opposite directions and we have to pick
-which one to lead with.
-
-Design and staging: [the roadmap, § 15](roadmap.md#15-persistence-one-log-and-history-as-a-retention-policy-on-it).
 
 Everything else on the ⛔ lines is an application to the FIWARE Foundation or a
 consequence of one.
