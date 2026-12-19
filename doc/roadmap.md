@@ -198,6 +198,10 @@ Nothing at the moment - the next release ships what is under [Available now](#av
 The following specific features are proposed to be addressed in the medium term,
 typically within the subsequent release(s) generated in the next **9 months**:
 
+-   **Static analysis of the Cor-Libs** - CodeQL analyses coraine's own C only; the Cor-Libs it links (the
+    NGSI-LD parsers in corNgsild, corRest's HTTP and JWK code, corDB, corJson, ...) have no static analysis.
+    Open: a CodeQL workflow in each library repository, or one analysis that extracts the libraries with
+    coraine's build.
 -   **Short option names that are short** - 79 options have a short name that is the long one with one dash
     (`--noSplitEntities` / `-noSplitEntities`): 33 of the broker's, 13 of oidc's, 13 of fdsc's, 9 of mongoc's,
     11 of timescale's, and corDB's own to check. A short name is there to be short, not self-explanatory:
