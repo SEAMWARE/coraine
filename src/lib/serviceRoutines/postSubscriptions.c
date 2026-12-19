@@ -294,8 +294,14 @@ bool postSubscriptions(void)
         return true;
       }
     }
-    else if (reqCtxP != NULL && reqCtxP->url != NULL && !reqCtxP->isArray)
+    else if (reqCtxP != NULL && reqCtxP->url != NULL)
     {
+      //
+      // The request's @context has a URL of its own: the Link the client named (an @context inline in the
+      // body has none). That URL is the @context applicable, whatever its document holds - an array of
+      // contexts is still that one URL. Leaving out the documents holding an array made jsonldContext the
+      // core context, and the notifications lost the client's terms.
+      //
       jcUrl = reqCtxP->url;
     }
     // An @context body that's an array of a single string URL is

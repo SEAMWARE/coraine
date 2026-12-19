@@ -44,7 +44,8 @@
 #include "corAlloc/corAlloc.h"                       // corAlloc
 
 #include "corJsonld/corLdInit.h"                     // corLdCoreContext
-#include "corJsonld/corLdCompactTree.h"                // corLdCompactTree
+#include "corJsonld/corLdCompactTree.h"                // corLdCompactTree, corLdCompactTreeWith
+#include "corJsonld/corLdDownload.h"                   // corLdContextFromUrl
 
 #include "corNgsild/corNgsild.h"                       // ldError, LD_ERROR_*, corNgsild
 #include "corNgsild/LdSubCache.h"                     // LdSubCache, LdSubCacheItem
@@ -247,12 +248,18 @@ static bool exNotificationForward(LdSubCache* subCacheP, LdSubCacheItem* itemP, 
   }
 
   //
-  // parseHook expanded the keys against the request's @context. Compact
-  // them back so the subscriber sees short names — same shape any local
-  // sub notification would carry. Core context handles default-vocab
-  // stripping (Vehicle, speed, …) without needing the parent's user ctx.
+  // parseHook expanded the keys against the request's @context. Compact them back with the parent
+  // subscription's jsonldContext (§ 10.5.2.4: "The @context to be used for sending Notifications related to
+  // this Subscription shall be the one specified in the jsonldContext field"), as a local notification of
+  // it is (ldSubscriptionNotify) - the core context alone leaves the user's terms expanded. The Link below
+  // names the same context.
   //
-  corLdCompactTree(bodyTree, &corRest.kalloc);
+  CorLdContext* notifCtxP = (itemP->contextUrl != NULL) ? corLdContextFromUrl(itemP->contextUrl, &corRest.kalloc) : NULL;
+
+  if (notifCtxP != NULL)
+    corLdCompactTreeWith(bodyTree, notifCtxP, &corRest.kalloc);
+  else
+    corLdCompactTree(bodyTree, &corRest.kalloc);
 
   //
   // Render the (modified) body and POST to the original subscriber.
