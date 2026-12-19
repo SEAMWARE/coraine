@@ -1,0 +1,253 @@
+#
+# FILE            distsub_notification_user_context.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# A notification relayed from a Context Source (§ 10.5.2.4) is compacted with the parent subscription's
+# jsonldContext, as a local notification is: "The @context to be used for sending Notifications related to
+# this Subscription shall be the one specified in the jsonldContext field". The client names its @context
+# with a Link to a document whose @context is an array (its vocabulary and the core context, as ETSI's
+# compound context is):
+#   * the subscription's jsonldContext is that URL (it was the core context: the documents holding an
+#     array were left out);
+#   * the subordinate subscription on the Context Source gets the same URL (it got the array's one
+#     non-core element);
+#   * the relayed notification says "Vehicle" and "speed", with a Link to that URL (it came with the
+#     expanded IRIs, compacted with the core context only).
+#
+# REQUIRE_FEATURE: REGISTRATIONS SUBSCRIPTIONS
+#
+--NAME--
+DistSub - a relayed notification is compacted with the subscription's jsonldContext
+
+--TAGS--
+distops subscription distsub notification context
+
+--INIT--
+corDbDrop
+corDbDrop -role CP1
+contextServerStart
+ftClientStart
+coraineStart -dist
+coraineStart -role CP1 -dist
+
+contextServerPush /jsonldContexts/vocab '{
+  "@context": {
+    "Vehicle": "https://example.org/vocab/Vehicle",
+    "speed":   "https://example.org/vocab/speed"
+  }
+}'
+
+contextServerPush /jsonldContexts/compound '{
+  "@context": [
+    "http://localhost:7080/jsonldContexts/vocab",
+    "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld"
+  ]
+}'
+
+--RUN--
+
+#
+# 01  On CB, with the compound Link: a registration for type Vehicle -> CP1
+# 02  On CB, with the compound Link: subscription urn:S1 for type Vehicle -> ftClient /s1
+# 03  GET urn:S1 on CB: jsonldContext is the compound URL
+# 04  GET /subscriptions on CP1: urn:S1:1, jsonldContext the compound URL
+# 05  On CP1, with the compound Link: create urn:V1, a Vehicle with speed 40
+# 06  ftClientDump: one notification, subscriptionId urn:S1, "Vehicle" and "speed", Link the compound URL
+#
+
+LINK='Link: <http://localhost:7080/jsonldContexts/compound>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"'
+
+echo "01. On CB, with the compound Link: register urn:CSR:Vehicle, type Vehicle -> CP1"
+echo "================================================================================"
+payload='{
+  "id": "urn:CSR:Vehicle",
+  "type": "ContextSourceRegistration",
+  "endpoint": "http://localhost:'$CP1_PORT'",
+  "mode": "inclusive",
+  "operations": ["retrieveEntity", "queryEntity", "createSubscription", "deleteSubscription"],
+  "information": [ { "entities": [ { "type": "Vehicle" } ] } ]
+}'
+corCurl --url /ngsi-ld/v1/csourceRegistrations --payload "$payload" -H "$LINK"
+echo
+echo
+
+
+echo "02. On CB, with the compound Link: subscription urn:S1 for type Vehicle -> ftClient /s1"
+echo "======================================================================================"
+payload='{
+  "id": "urn:S1",
+  "type": "Subscription",
+  "entities": [ { "type": "Vehicle" } ],
+  "notification": { "endpoint": { "uri": "http://localhost:'$FT_CLIENT_PORT'/s1" } }
+}'
+corCurl --url /ngsi-ld/v1/subscriptions --payload "$payload" -H "$LINK"
+echo
+echo
+
+
+echo "03. GET urn:S1 on CB: jsonldContext is the compound URL"
+echo "======================================================="
+corCurl --url /ngsi-ld/v1/subscriptions/urn:S1 -H "$LINK"
+echo
+echo
+
+
+echo "04. GET /subscriptions on CP1: urn:S1:1, jsonldContext the compound URL"
+echo "======================================================================="
+corCurl --port $CP1_PORT --url /ngsi-ld/v1/subscriptions -H "$LINK"
+echo
+echo
+
+
+echo "05. On CP1, with the compound Link: create urn:V1, a Vehicle with speed 40"
+echo "=========================================================================="
+corCurl --port $CP1_PORT --url /ngsi-ld/v1/entities --payload '{"id":"urn:V1","type":"Vehicle","speed":{"type":"Property","value":40}}' -H "$LINK"
+echo
+echo
+
+
+echo "06. ftClientDump: one notification of urn:S1 with Vehicle and speed, Link the compound URL"
+echo "=========================================================================================="
+ftClientDump
+echo
+echo
+
+
+--EXPECT--
+01. On CB, with the compound Link: register urn:CSR:Vehicle, type Vehicle -> CP1
+================================================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/csourceRegistrations/urn:CSR:Vehicle
+Content-Length: 0
+
+
+
+
+02. On CB, with the compound Link: subscription urn:S1 for type Vehicle -> ftClient /s1
+======================================================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/subscriptions/urn:S1
+Content-Length: 0
+
+
+
+
+03. GET urn:S1 on CB: jsonldContext is the compound URL
+=======================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <http://localhost:7080/jsonldContexts/compound>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 362
+
+{
+  "entities": [
+    {
+      "type": "Vehicle"
+    }
+  ],
+  "id": "urn:S1",
+  "jsonldContext": "http://localhost:7080/jsonldContexts/compound",
+  "notification": {
+    "endpoint": {
+      "uri": "http://localhost:7701/s1"
+    }
+  },
+  "notificationTrigger": [
+    "attributeCreated",
+    "attributeUpdated"
+  ],
+  "status": "active",
+  "type": "Subscription"
+}
+
+
+
+04. GET /subscriptions on CP1: urn:S1:1, jsonldContext the compound URL
+=======================================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <http://localhost:7080/jsonldContexts/compound>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 440
+
+[
+  {
+    "entities": [
+      {
+        "type": "Vehicle"
+      }
+    ],
+    "id": "urn:S1:1",
+    "jsonldContext": "http://localhost:7080/jsonldContexts/compound",
+    "notification": {
+      "endpoint": {
+        "uri": "http://localhost:1026/ngsi-ld/ex/v1/notifications/urn:S1"
+      }
+    },
+    "notificationTrigger": [
+      "attributeCreated",
+      "attributeUpdated"
+    ],
+    "status": "active",
+    "type": "Subscription"
+  }
+]
+
+
+
+05. On CP1, with the compound Link: create urn:V1, a Vehicle with speed 40
+==========================================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/entities/urn:V1
+Content-Length: 0
+
+
+
+
+06. ftClientDump: one notification of urn:S1 with Vehicle and speed, Link the compound URL
+==========================================================================================
+[
+  {
+    "body": {
+      "data": [
+        {
+          "id": "urn:V1",
+          "speed": {
+            "type": "Property",
+            "value": 40
+          },
+          "type": "Vehicle"
+        }
+      ],
+      "id": "REGEX(urn:ngsi-ld:Notification:.*)",
+      "notifiedAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "subscriptionId": "urn:S1",
+      "type": "Notification"
+    },
+    "headers": {
+      "Content-Length": "REGEX(\d+)",
+      "Content-Type": "application/json",
+      "Host": "localhost:7701",
+      "Link": "<http://localhost:7080/jsonldContexts/compound>; rel=\"http://www.w3.org/ns/json-ld#context\"; type=\"application/ld+json\"",
+      "User-Agent": "REGEX(Coraine/.*)"
+    },
+    "url": "/s1",
+    "verb": "POST"
+  }
+]
+
+
+--TEARDOWN--
+coraineStop
+coraineStop -role CP1
+ftClientStop
+contextServerStop
+corDbDrop
+corDbDrop -role CP1
