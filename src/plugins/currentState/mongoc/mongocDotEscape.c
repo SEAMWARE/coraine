@@ -31,14 +31,15 @@ const char* mongocEscapeDotsInKey(const char* key)
     return key;
 
   //
-  // Three bytes for a dot: a key of n bytes needs 3n + 1 at the most. Short keys - nearly all - in the thread's own
+  // Three bytes for a dot: a key of n bytes needs 3n + 1 at the most - 3n + 4 is asked for, so that both buffers stop
+  // the same way: a character is written while 4 bytes are left (a dot's 3 and the NUL). Short keys - nearly all - in the thread's own
   // buffer; a longer one in the request's allocator, or, outside a request, in a buffer of the thread's that grows.
   // Never cut: a cut key names another field - a wrong attribute written, a wrong path queried.
   //
   static __thread char  buf[1024];
   static __thread char* bigP    = NULL;
   static __thread int   bigSize = 0;
-  int                   need    = 3 * (int) strlen(key) + 1;
+  int                   need    = 3 * (int) strlen(key) + 4;
   char*                 outP    = buf;
 
   if (need > (int) sizeof(buf))
@@ -63,9 +64,9 @@ const char* mongocEscapeDotsInKey(const char* key)
   }
 
   char* out    = outP;
-  char* outEnd = (outP == buf) ? buf + sizeof(buf) - 4 : outP + need;
+  char* outEnd = outP + ((outP == buf) ? (int) sizeof(buf) : need) - 4;   // the last place a character may start
 
-  for (const char* p = key; (*p != '\0') && (out < outEnd); ++p)
+  for (const char* p = key; (*p != '\0') && (out <= outEnd); ++p)
   {
     if (*p == '.')
     {
