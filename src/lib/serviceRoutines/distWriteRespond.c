@@ -128,3 +128,15 @@ void entityWriteRespond(const char* entityId, bool anySucceeded, CorNode* errors
   corRest.out.responseTree   = respBodyP;
   corRest.out.httpStatusCode = 207;
 }
+
+
+
+// CODEQL CANARY - a deliberate overrunning sprintf, to prove the analysis reports it; reverted in the next commit
+#include <stdio.h>
+int codeqlCanary(int n);
+int codeqlCanary(int n)
+{
+  char buf[4];
+  sprintf(buf, "%d", n);
+  return buf[0];
+}
