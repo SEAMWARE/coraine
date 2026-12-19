@@ -20,7 +20,8 @@
 //
 // mongocEscapeDotsInKey - replace '.' with fullwidth period U+FF0E (3 bytes: EF BC 8E)
 //
-// Returns the original key if no dots, or a thread-local static buffer.
+// Returns the original key if no dots, else the escaped key - whole, however long - valid until the next call in the
+// thread (or until the end of the request).
 //
 extern const char* mongocEscapeDotsInKey(const char* key);
 

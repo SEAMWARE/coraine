@@ -7,9 +7,12 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 #include <stdbool.h>                                     // bool
-#include <string.h>                                      // strchr
+#include <stdlib.h>                                      // realloc
+#include <string.h>                                      // strchr, strlen
 
+#include "corAlloc/corAlloc.h"                           // corAlloc
 #include "corAlloc/corAllocStrdup.h"                     // corAllocStrdup
+#include "corRest/CorRestState.h"                        // corRest
 
 #include "currentState/mongoc/mongocDotEscape.h"         // Own interface
 
@@ -19,18 +22,50 @@
 //
 // mongocEscapeDotsInKey - replace '.' with fullwidth period U+FF0E (3 bytes: EF BC 8E)
 //
-// Returns the original key if no dots, or a thread-local static buffer.
+// Returns the original key if no dots, else the escaped key - whole, however long - valid until the next call in the
+// thread (or until the end of the request).
 //
 const char* mongocEscapeDotsInKey(const char* key)
 {
   if (key == NULL || strchr(key, '.') == NULL)
     return key;
 
-  static __thread char buf[1024];
-  char*       out    = buf;
-  char*       outEnd = buf + sizeof(buf) - 4;
+  //
+  // Three bytes for a dot: a key of n bytes needs 3n + 1 at the most. Short keys - nearly all - in the thread's own
+  // buffer; a longer one in the request's allocator, or, outside a request, in a buffer of the thread's that grows.
+  // Never cut: a cut key names another field - a wrong attribute written, a wrong path queried.
+  //
+  static __thread char  buf[1024];
+  static __thread char* bigP    = NULL;
+  static __thread int   bigSize = 0;
+  int                   need    = 3 * (int) strlen(key) + 1;
+  char*                 outP    = buf;
 
-  for (const char* p = key; *p != '\0' && out < outEnd; ++p)
+  if (need > (int) sizeof(buf))
+  {
+    outP = (corRest.kallocP != NULL) ? (char*) corAlloc(corRest.kallocP, need) : NULL;
+
+    if (outP == NULL)
+    {
+      if (need > bigSize)
+      {
+        char* newP = (char*) realloc(bigP, need);
+
+        if (newP != NULL)
+        {
+          bigP    = newP;
+          bigSize = need;
+        }
+      }
+
+      outP = (need <= bigSize) ? bigP : buf;          // no memory at all: the short buffer, the key cut - as it always was
+    }
+  }
+
+  char* out    = outP;
+  char* outEnd = (outP == buf) ? buf + sizeof(buf) - 4 : outP + need;
+
+  for (const char* p = key; (*p != '\0') && (out < outEnd); ++p)
   {
     if (*p == '.')
     {
@@ -45,7 +80,7 @@ const char* mongocEscapeDotsInKey(const char* key)
   }
 
   *out = '\0';
-  return buf;
+  return outP;
 }
 
 

@@ -15,6 +15,7 @@
 #include <stdlib.h>                                   // strtod
 
 #include "corAlloc/corAlloc.h"                       // corAlloc
+#include "corAlloc/corAllocPrintf.h"                 // corAllocPrintf
 
 #include "corNgsild/LdQ.h"                             // LdQNode
 #include "corNgsild/ldTemporalValue.h"                  // ldTemporalValueParse, LdTemporalTime
@@ -93,6 +94,9 @@ static char* sqlLit(const char* s, CorAlloc* allocP)
 {
   int   sz  = (int) strlen(s) * 2 + 4;             // every char a quote: 2 each; the quotes around; the NUL
   char* buf = (char*) corAlloc(allocP, sz);
+
+  if (buf == NULL)
+    return NULL;
 
   buf[0] = '\'';
   escapeSqlLit(s, buf + 1, sz - 1);
@@ -198,15 +202,11 @@ static char* timeTermSql(LdQTerm* tP, CorAlloc* allocP)
   if ((tP->op != LdQGreater) && (tP->op != LdQGreaterEq) && (tP->op != LdQLess) && (tP->op != LdQLessEq))
     return NULL;
 
-  char*       buf = (char*) corAlloc(allocP, 1200);
   const char* op  = opSqlSymbol(tP->op);
   bool        instant;
 
   if (tP->valueType == LdQDateTime)
-  {
-    snprintf(buf, 1200, "(v_datetime %s %s AND " NOT_TIME_FORM ")", op, isoLit(tP->value.ns, allocP));
-    return buf;
-  }
+    return corAllocPrintf(allocP, "(v_datetime %s %s AND " NOT_TIME_FORM ")", op, isoLit(tP->value.ns, allocP));
 
   if (tP->valueType != LdQString)
     return NULL;
@@ -216,11 +216,12 @@ static char* timeTermSql(LdQTerm* tP, CorAlloc* allocP)
   if (t == NULL)
     return NULL;
 
-  char esc[512];
+  const char* lit = sqlLit(tP->value.s, allocP);
 
-  escapeSqlLit(tP->value.s, esc, sizeof(esc));
-  snprintf(buf, 1200, "(v_text %s '%s' OR (v_datetime %s %s AND %s))", op, esc, op, t, instant ? NOT_TIME_FORM : TIME_FORM);
-  return buf;
+  if (lit == NULL)
+    return NULL;
+
+  return corAllocPrintf(allocP, "(v_text %s %s OR (v_datetime %s %s AND %s))", op, lit, op, t, instant ? NOT_TIME_FORM : TIME_FORM);
 }
 
 
@@ -531,31 +532,28 @@ static char* patternSql(LdQTerm* tP, const char* path, CorAlloc* allocP)
 //    a[x.y]    → v_compound -> 'x' -> 'y'              (into the attr's value)
 //    a.b[x.y]  → sub_attrs -> 'b' -> 'value' -> 'x' -> 'y'
 //
-// Written with #> and a path array so a member name never has to be escaped
-// into the operator chain. Returns the number of chars written, or -1 if the
-// path does not fit.
+// Written with #> and a text[] of SQL literals - ARRAY['b','value','x'] - each member name through sqlLit: a
+// member name is opaque (§ 4.9) and any text, a "'" included; written as it is, a "'" ended the literal and what
+// followed it was SQL. Allocated at its size, as long as the path; NULL: no room in the allocator.
 //
-static int jsonbPath(LdQTerm* tP, char* dst, int max)
+static char* jsonbPath(LdQTerm* tP, CorAlloc* allocP)
 {
-  int  n    = 0;
-  bool sub  = (tP->subPathN > 0);
-
-  n += snprintf(dst + n, max - n, "%s #> '{", sub ? "sub_attrs" : "v_compound");
+  bool  sub  = (tP->subPathN > 0);
+  char* path = corAllocPrintf(allocP, "(%s #> ARRAY[", sub ? "sub_attrs" : "v_compound");
+  int   segN = 0;
 
   // Sub-attribute segments, then "value" to step from the NGSI-LD node into
   // what it holds. A value path continues from there.
-  for (int i = 0; i < tP->subPathN; i++)
-    n += snprintf(dst + n, max - n, "%s\"%s\"", (i > 0) ? "," : "", tP->subPathV[i]);
+  for (int i = 0; (i < tP->subPathN) && (path != NULL); i++)
+    path = corAllocPrintf(allocP, "%s%s%s", path, (segN++ > 0) ? "," : "", sqlLit(tP->subPathV[i], allocP));
 
-  if (sub)
-    n += snprintf(dst + n, max - n, ",\"value\"");
+  if (sub && (path != NULL))
+    path = corAllocPrintf(allocP, "%s,'value'", path);
 
-  for (int i = 0; i < tP->valuePathN; i++)
-    n += snprintf(dst + n, max - n, "%s\"%s\"", (i > 0 || sub) ? "," : "", tP->valuePathV[i]);
+  for (int i = 0; (i < tP->valuePathN) && (path != NULL); i++)
+    path = corAllocPrintf(allocP, "%s%s%s", path, (sub || (i > 0)) ? "," : "", sqlLit(tP->valuePathV[i], allocP));
 
-  n += snprintf(dst + n, max - n, "}'");
-
-  return (n >= max) ? -1 : n;
+  return (path != NULL) ? corAllocPrintf(allocP, "%s]::text[])", path) : NULL;
 }
 
 
@@ -589,9 +587,11 @@ static int jsonbPath(LdQTerm* tP, char* dst, int max)
 
 static const char* termToSql(LdQTerm* tP, int mode, TroeServedFunc servedF, void* servedData, CorAlloc* allocP)
 {
-  bool row = (mode == MODE_ROW);
-  char attrEsc[1024];
-  escapeSqlLit(tP->attr, attrEsc, sizeof(attrEsc));
+  bool  row     = (mode == MODE_ROW);
+  char* attrLit = sqlLit(tP->attr, allocP);           // '<attr>' - the whole name, a "'" doubled
+
+  if (attrLit == NULL)
+    return NULL;
 
   bool        deep  = (tP->subPathN > 0) || (tP->valuePathN > 0);
   const char* extra = NULL;
@@ -658,10 +658,10 @@ static const char* termToSql(LdQTerm* tP, int mode, TroeServedFunc servedF, void
       if ((eq = equalSql(tP, NULL, true, allocP)) == NULL)
         return NULL;
 
-      int   sz  = (int) strlen(attrEsc) + (int) strlen(extra) + (int) strlen(eq) + 128;
+      int   sz  = (int) strlen(attrLit) + (int) strlen(extra) + (int) strlen(eq) + 128;
       char* buf = (char*) corAlloc(allocP, sz);
 
-      snprintf(buf, sz, "entity_id IN (SELECT entity_id FROM troe_attrs WHERE attr_name = '%s'%s AND %s/*W*/)", attrEsc, extra, eq);
+      snprintf(buf, sz, "entity_id IN (SELECT entity_id FROM troe_attrs WHERE attr_name = %s%s AND %s/*W*/)", attrLit, extra, eq);
       return buf;
     }
   }
@@ -679,37 +679,37 @@ static const char* termToSql(LdQTerm* tP, int mode, TroeServedFunc servedF, void
   // Existence / non-existence check (no operator).
   if ((tP->op == LdQExists || tP->op == LdQNotExists) && tP->valueType == LdQNoValue)
   {
-    char  pathBuf[1024] = { 0 };
+    const char* pathBuf = "";
     if (deep && !observedAtPath)
     {
-      if (jsonbPath(tP, pathBuf, sizeof(pathBuf)) < 0)
+      if ((pathBuf = jsonbPath(tP, allocP)) == NULL)
         return NULL;
     }
 
-    int   sz  = (int) strlen(attrEsc) + (int) strlen(pathBuf) + 192;
+    int   sz  = (int) strlen(attrLit) + (int) strlen(pathBuf) + 192;
     char* buf = (char*) corAlloc(allocP, sz);
 
     if (row)
     {
       const char* exists = observedAtPath ? "observed_at IS NOT NULL" : (deep ? pathBuf : "TRUE");
 
-      snprintf(buf, sz, "(attr_name <> '%s' OR %s(%s%s))", attrEsc, (tP->op == LdQNotExists) ? "NOT " : "",
+      snprintf(buf, sz, "(attr_name <> %s OR %s(%s%s))", attrLit, (tP->op == LdQNotExists) ? "NOT " : "",
                exists, (deep && !observedAtPath) ? " IS NOT NULL" : "");
     }
     else if (observedAtPath)
       snprintf(buf, sz,
-               "%sEXISTS (SELECT 1 FROM troe_attrs WHERE entity_id = $1 AND attr_name = '%s'"
+               "%sEXISTS (SELECT 1 FROM troe_attrs WHERE entity_id = $1 AND attr_name = %s"
                " AND observed_at IS NOT NULL/*W*/)",
-               (tP->op == LdQNotExists) ? "NOT " : "", attrEsc);
+               (tP->op == LdQNotExists) ? "NOT " : "", attrLit);
     else if (deep)
       snprintf(buf, sz,
-               "%sEXISTS (SELECT 1 FROM troe_attrs WHERE entity_id = $1 AND attr_name = '%s'"
+               "%sEXISTS (SELECT 1 FROM troe_attrs WHERE entity_id = $1 AND attr_name = %s"
                " AND %s IS NOT NULL/*W*/)",
-               (tP->op == LdQNotExists) ? "NOT " : "", attrEsc, pathBuf);
+               (tP->op == LdQNotExists) ? "NOT " : "", attrLit, pathBuf);
     else
       snprintf(buf, sz,
-               "%sEXISTS (SELECT 1 FROM troe_attrs WHERE entity_id = $1 AND attr_name = '%s'/*W*/)",
-               (tP->op == LdQNotExists) ? "NOT " : "", attrEsc);
+               "%sEXISTS (SELECT 1 FROM troe_attrs WHERE entity_id = $1 AND attr_name = %s/*W*/)",
+               (tP->op == LdQNotExists) ? "NOT " : "", attrLit);
     return buf;
   }
 
@@ -720,15 +720,13 @@ static const char* termToSql(LdQTerm* tP, int mode, TroeServedFunc servedF, void
   //
   if ((observedAtPath == false) && ((tP->op == LdQEqual) || (tP->op == LdQUnequal) || (tP->op == LdQPattern) || (tP->op == LdQNotPattern)))
   {
-    char        pathBuf[1024];
     const char* path = NULL;
     const char* c    = NULL;
 
     if (deep)
     {
-      if (jsonbPath(tP, pathBuf, sizeof(pathBuf)) < 0)
+      if ((path = jsonbPath(tP, allocP)) == NULL)
         return NULL;
-      path = pathBuf;
     }
 
     if ((tP->op == LdQPattern) || (tP->op == LdQNotPattern))
@@ -737,6 +735,9 @@ static const char* termToSql(LdQTerm* tP, int mode, TroeServedFunc servedF, void
         return NULL;
 
       c = patternSql(tP, path, allocP);
+
+      if (c == NULL)
+        return NULL;
 
       if (deep == false)                                 // a Relationship's object answers == and != only (§ 7.2.3.3)
       {
@@ -769,13 +770,13 @@ static const char* termToSql(LdQTerm* tP, int mode, TroeServedFunc servedF, void
       }
     }
 
-    int   sz  = (int) strlen(attrEsc) + (int) strlen(c) + 192;
+    int   sz  = (int) strlen(attrLit) + (int) strlen(c) + 192;
     char* buf = (char*) corAlloc(allocP, sz);
 
     if (row)
-      snprintf(buf, sz, "(attr_name <> '%s' OR %s)", attrEsc, c);
+      snprintf(buf, sz, "(attr_name <> %s OR %s)", attrLit, c);
     else
-      snprintf(buf, sz, "EXISTS (SELECT 1 FROM troe_attrs WHERE entity_id = $1 AND attr_name = '%s' AND %s/*W*/)", attrEsc, c);
+      snprintf(buf, sz, "EXISTS (SELECT 1 FROM troe_attrs WHERE entity_id = $1 AND attr_name = %s AND %s/*W*/)", attrLit, c);
     return buf;
   }
 
@@ -788,17 +789,16 @@ static const char* termToSql(LdQTerm* tP, int mode, TroeServedFunc servedF, void
   // to make the comparison mean what it says and to keep a cast from erroring
   // on a row where that member happens to hold something else.
   //
-  char lhs[1200];
-  char guard[1200];
-
-  guard[0] = 0;
+  const char* lhs   = NULL;
+  const char* guard = "";
 
   if (observedAtPath)
-    snprintf(lhs, sizeof(lhs), "observed_at");
+    lhs = "observed_at";
   else if (deep)
   {
-    char pathBuf[1024];
-    if (jsonbPath(tP, pathBuf, sizeof(pathBuf)) < 0)
+    const char* pathBuf = jsonbPath(tP, allocP);
+
+    if (pathBuf == NULL)
       return NULL;
 
     const char* jType = NULL;
@@ -820,38 +820,41 @@ static const char* termToSql(LdQTerm* tP, int mode, TroeServedFunc servedF, void
     {
       // The list decides its own type; jsonb_typeof is applied per item type
       // in the list branch, which needs the raw text either way.
-      snprintf(lhs, sizeof(lhs), "(%s #>> '{}')", pathBuf);
+      lhs = corAllocPrintf(allocP, "(%s #>> '{}')", pathBuf);
       (void) jType;
     }
     else
     {
-      snprintf(guard, sizeof(guard), "jsonb_typeof(%s) = '%s' AND ", pathBuf, jType);
-      snprintf(lhs, sizeof(lhs), "(%s #>> '{}')%s", pathBuf, cast);
+      guard = corAllocPrintf(allocP, "jsonb_typeof(%s) = '%s' AND ", pathBuf, jType);
+      lhs   = corAllocPrintf(allocP, "(%s #>> '{}')%s", pathBuf, cast);
     }
+
+    if ((lhs == NULL) || (guard == NULL))
+      return NULL;
   }
   else
   {
     switch (tP->valueType)
     {
       case LdQNumber:
-      case LdQRange:      snprintf(lhs, sizeof(lhs), "v_number");   break;
-      case LdQString:     snprintf(lhs, sizeof(lhs), "v_text");     break;
-      case LdQBool:       snprintf(lhs, sizeof(lhs), "v_bool");     break;
+      case LdQRange:      lhs = "v_number";   break;
+      case LdQString:     lhs = "v_text";     break;
+      case LdQBool:       lhs = "v_bool";     break;
       case LdQDateTime:
-      case LdQDateRange:  snprintf(lhs, sizeof(lhs), "v_datetime"); break;
-      case LdQValueList:  snprintf(lhs, sizeof(lhs), "%s", "");     break;   // set in the list branch
+      case LdQDateRange:  lhs = "v_datetime"; break;
+      case LdQValueList:  lhs = "";           break;   // set in the list branch
       default:            return NULL;
     }
   }
 
   //
-  // Right-hand side + operator.
+  // Right-hand side + operator. Every piece at its size; every client string an SQL literal (sqlLit), whole.
   //
-  char        cond[8192];
+  char*       cond     = NULL;
   const char* timeCond = ((deep == false) && (observedAtPath == false)) ? timeTermSql(tP, allocP) : NULL;
 
   if (timeCond != NULL)
-    snprintf(cond, sizeof(cond), "%s", timeCond);
+    cond = (char*) timeCond;
   else if ((tP->valueType == LdQRange) || (tP->valueType == LdQDateRange))
   {
     // § 4.9: a range is only meaningful for equality and its negation.
@@ -861,15 +864,16 @@ static const char* termToSql(LdQTerm* tP, int mode, TroeServedFunc servedF, void
     const char* neg = (tP->op == LdQUnequal) ? "NOT " : "";
 
     if (tP->valueType == LdQRange)
-      snprintf(cond, sizeof(cond), "%s%s BETWEEN %.17g AND %.17g",
-               neg, lhs, tP->value.numRange.lo, tP->value.numRange.hi);
+      cond = corAllocPrintf(allocP, "%s%s BETWEEN %.17g AND %.17g", neg, lhs, tP->value.numRange.lo, tP->value.numRange.hi);
     else
     {
-      char lo[256], hi[256];
-      escapeSqlLit(tP->value.dateRange.lo, lo, sizeof(lo));
-      escapeSqlLit(tP->value.dateRange.hi, hi, sizeof(hi));
-      snprintf(cond, sizeof(cond), "%s%s BETWEEN '%s'::timestamptz AND '%s'::timestamptz",
-               neg, lhs, lo, hi);
+      const char* lo = sqlLit(tP->value.dateRange.lo, allocP);
+      const char* hi = sqlLit(tP->value.dateRange.hi, allocP);
+
+      if ((lo == NULL) || (hi == NULL))
+        return NULL;
+
+      cond = corAllocPrintf(allocP, "%s%s BETWEEN %s::timestamptz AND %s::timestamptz", neg, lhs, lo, hi);
     }
   }
   else if (tP->valueType == LdQValueList)
@@ -909,31 +913,37 @@ static const char* termToSql(LdQTerm* tP, int mode, TroeServedFunc servedF, void
       default:          return NULL;
     }
 
-    int p = snprintf(cond, sizeof(cond), "%s%s IN (",
-                     (tP->op == LdQUnequal) ? "NOT " : "", col);
+    char* items = (char*) "";
 
-    for (int i = 0; i < tP->value.list.count; i++)
+    for (int i = 0; (i < tP->value.list.count) && (items != NULL); i++)
     {
-      char esc[256];
-      escapeSqlLit(tP->value.list.values[i], esc, sizeof(esc));
+      const char* v = tP->value.list.values[i];
 
-      if (quot)
-        p += snprintf(cond + p, sizeof(cond) - p, "%s'%s'%s", (i > 0) ? "," : "", esc,
-                      (listType == LdQDateTime) ? "::timestamptz" : "");
-      else
-        p += snprintf(cond + p, sizeof(cond) - p, "%s%s", (i > 0) ? "," : "", esc);
+      if (quot)                                          // a string, a DateTime: an SQL literal
+      {
+        const char* lit = sqlLit(v, allocP);
 
-      if (p >= (int) sizeof(cond) - 4)
-        return NULL;
+        items = (lit == NULL) ? NULL :
+                corAllocPrintf(allocP, "%s%s%s%s", items, (i > 0) ? "," : "", lit, (listType == LdQDateTime) ? "::timestamptz" : "");
+      }
+      else                                               // a number, a Boolean: checked by the parser - as it is
+        items = corAllocPrintf(allocP, "%s%s%s", items, (i > 0) ? "," : "", v);
     }
-    snprintf(cond + p, sizeof(cond) - p, ")");
+
+    if (items == NULL)
+      return NULL;
+
+    cond = corAllocPrintf(allocP, "%s%s IN (%s)", (tP->op == LdQUnequal) ? "NOT " : "", col, items);
   }
   else if ((tP->op == LdQPattern) || (tP->op == LdQNotPattern))
   {
     // ~= is a POSIX regular expression, which is postgres' own ~ operator.
-    char esc[512];
-    escapeSqlLit(tP->value.s, esc, sizeof(esc));
-    snprintf(cond, sizeof(cond), "%s %s '%s'", lhs, (tP->op == LdQPattern) ? "~" : "!~", esc);
+    const char* re = sqlLit(tP->value.s, allocP);
+
+    if (re == NULL)
+      return NULL;
+
+    cond = corAllocPrintf(allocP, "%s %s %s", lhs, (tP->op == LdQPattern) ? "~" : "!~", re);
   }
   else
   {
@@ -941,7 +951,8 @@ static const char* termToSql(LdQTerm* tP, int mode, TroeServedFunc servedF, void
     if (opSym == NULL)
       return NULL;
 
-    char lit[512];
+    char        lit[128];
+    const char* litP = lit;
 
     switch (tP->valueType)
     {
@@ -949,12 +960,9 @@ static const char* termToSql(LdQTerm* tP, int mode, TroeServedFunc servedF, void
       case LdQBool:     snprintf(lit, sizeof(lit), "%s", tP->value.b ? "TRUE" : "FALSE"); break;
 
       case LdQString:
-      {
-        char esc[256];
-        escapeSqlLit(tP->value.s, esc, sizeof(esc));
-        snprintf(lit, sizeof(lit), "'%s'", esc);
+        if ((litP = sqlLit(tP->value.s, allocP)) == NULL)
+          return NULL;
         break;
-      }
 
       case LdQDateTime:
       {
@@ -974,23 +982,26 @@ static const char* termToSql(LdQTerm* tP, int mode, TroeServedFunc servedF, void
       default: return NULL;
     }
 
-    snprintf(cond, sizeof(cond), "%s %s %s", lhs, opSym, lit);
+    cond = corAllocPrintf(allocP, "%s %s %s", lhs, opSym, litP);
   }
 
-  if ((deep == false) && (observedAtPath == false))      // a Relationship's object answers == and != only (§ 7.2.3.3)
-    snprintf(guard, sizeof(guard), "attr_kind NOT IN (2, 7) AND ");   // a candidate is a superset: q checks it
+  if (cond == NULL)
+    return NULL;
 
-  int   sz  = (int) strlen(attrEsc) + (int) strlen(guard) + (int) strlen(cond) + ((extra != NULL)? (int) strlen(extra) : 0) + 128;
+  if ((deep == false) && (observedAtPath == false))      // a Relationship's object answers == and != only (§ 7.2.3.3)
+    guard = "attr_kind NOT IN (2, 7) AND ";             // a candidate is a superset: q checks it
+
+  int   sz  = (int) strlen(attrLit) + (int) strlen(guard) + (int) strlen(cond) + ((extra != NULL)? (int) strlen(extra) : 0) + 128;
   char* buf = (char*) corAlloc(allocP, sz);
 
   if (mode == MODE_CANDIDATES)
-    snprintf(buf, sz, "entity_id IN (SELECT entity_id FROM troe_attrs WHERE attr_name = '%s'%s AND %s/*W*/)", attrEsc, extra, cond);
+    snprintf(buf, sz, "entity_id IN (SELECT entity_id FROM troe_attrs WHERE attr_name = %s%s AND %s/*W*/)", attrLit, extra, cond);
   else if (row)
-    snprintf(buf, sz, "(attr_name <> '%s' OR (%s%s))", attrEsc, guard, cond);
+    snprintf(buf, sz, "(attr_name <> %s OR (%s%s))", attrLit, guard, cond);
   else
     snprintf(buf, sz,
-             "EXISTS (SELECT 1 FROM troe_attrs WHERE entity_id = $1 AND attr_name = '%s' AND %s%s/*W*/)",
-             attrEsc, guard, cond);
+             "EXISTS (SELECT 1 FROM troe_attrs WHERE entity_id = $1 AND attr_name = %s AND %s%s/*W*/)",
+             attrLit, guard, cond);
   return buf;
 }
 
