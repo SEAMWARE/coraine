@@ -1,0 +1,128 @@
+#
+# FILE            csource-reg-distops-loop-retrieve-508.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# TS 104-176 § 6.3: "In the case of an exclusive or redirect registration, where all of the data is held outside of
+# the Context Broker and held in a single registered source, the following errors shall be returned: [...] 508 Loop
+# Detected - if the single registered source and tenant is registered to redirect back on to the Context Broker."
+# (TS 104-175 § 9.7: "a new loop has been detected. A suitable error shall be returned".)
+#
+# Two brokers, each with a redirect registration for urn:Car:7 pointing at the other, and nobody holds Car:7. A
+# retrieve on either goes CB -> CP1 -> CB (or the other way round); the broker that finds itself in Via cannot
+# forward and does not hold the entity: 508, and the 508 travels back - the client of either broker gets 508, not
+# the 404 of the loop's last hop.
+#
+# REQUIRE_FEATURE: REGISTRATIONS
+#
+--NAME--
+DistOps - a loop of redirect registrations answers a retrieve with 508 (TS 104-176 § 6.3)
+
+--TAGS--
+distops registration
+
+--INIT--
+corDbDrop
+corDbDrop -role CP1
+coraineStart -dist
+coraineStart -role CP1 -dist
+
+--RUN--
+
+CB="http://localhost:${CB_PORT}"
+CP1="http://localhost:${CP1_PORT}"
+
+#
+# status <port> <url> - the status line and the problem's type
+#
+status()
+{
+  corCurl --port $1 --url "$2" | tr -d '\r' | python3 -c '
+import sys, json
+text = sys.stdin.read()
+head, _, body = text.partition("\n\n")
+print(head.split("\n")[0])
+try:
+  print("type: %s" % json.loads(body).get("type"))
+except Exception:
+  pass'
+}
+
+
+echo "01. CB redirects urn:Car:7 to CP1, CP1 redirects it back to CB; nobody holds it"
+echo "==============================================================================="
+corCurl --url /ngsi-ld/v1/csourceRegistrations --payload '{"id":"urn:CSR:R1","type":"ContextSourceRegistration","endpoint":"'"$CP1"'","mode":"redirect","operations":["redirectionOps"],"information":[{"entities":[{"id":"urn:Car:7","type":"Car"}]}]}' | head -1
+corCurl --port $CP1_PORT --url /ngsi-ld/v1/csourceRegistrations --payload '{"id":"urn:CSR:R2","type":"ContextSourceRegistration","endpoint":"'"$CB"'","mode":"redirect","operations":["redirectionOps"],"information":[{"entities":[{"id":"urn:Car:7","type":"Car"}]}]}' | head -1
+echo
+echo
+
+
+echo "02. GET urn:Car:7 on CB - 508"
+echo "============================="
+status $CB_PORT /ngsi-ld/v1/entities/urn:Car:7
+echo
+echo
+
+
+echo "03. GET urn:Car:7 on CP1 - 508"
+echo "=============================="
+status $CP1_PORT /ngsi-ld/v1/entities/urn:Car:7
+echo
+echo
+
+
+echo "04. Control: urn:Car:8, registered nowhere - 404"
+echo "================================================"
+status $CB_PORT /ngsi-ld/v1/entities/urn:Car:8
+echo
+echo
+
+
+echo "05. CP1's registration gone, CP1 holds urn:Car:7 - the redirect reaches it from CB: 200, no loop"
+echo "================================================================================================"
+corCurl --port $CP1_PORT --url /ngsi-ld/v1/csourceRegistrations/urn:CSR:R2 -X DELETE | head -1
+corCurl --port $CP1_PORT --url /ngsi-ld/v1/entities --payload '{"id":"urn:Car:7","type":"Car","speed":{"type":"Property","value":7}}' | head -1
+status $CB_PORT /ngsi-ld/v1/entities/urn:Car:7
+echo
+echo
+
+
+--TEARDOWN--
+coraineStop
+coraineStop -role CP1
+
+--EXPECT--
+01. CB redirects urn:Car:7 to CP1, CP1 redirects it back to CB; nobody holds it
+===============================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+02. GET urn:Car:7 on CB - 508
+=============================
+HTTP/1.1 508 Loop Detected
+type: https://uri.etsi.org/ngsi-ld/errors/LoopDetected
+
+
+03. GET urn:Car:7 on CP1 - 508
+==============================
+HTTP/1.1 508 Loop Detected
+type: https://uri.etsi.org/ngsi-ld/errors/LoopDetected
+
+
+04. Control: urn:Car:8, registered nowhere - 404
+================================================
+HTTP/1.1 404 Not Found
+type: https://uri.etsi.org/ngsi-ld/errors/ResourceNotFound
+
+
+05. CP1's registration gone, CP1 holds urn:Car:7 - the redirect reaches it from CB: 200, no loop
+================================================================================================
+HTTP/1.1 204 No Content
+HTTP/1.1 201 Created
+HTTP/1.1 200 OK
+type: Car
+
+

@@ -591,9 +591,18 @@ CorNode* distributedRetrieveOne(const char* entityId, char** typeV, LdTypeExpr* 
 
   // Loop detection per § 5.7.5 — our own Via alias already inbound → serve
   // locally, suppress forwards.
+  //
+  // TS 104-176 § 6.3: where an exclusive or redirect registration holds the data, "508 Loop Detected - if the
+  // single registered source and tenant is registered to redirect back on to the Context Broker" (TS 104-175
+  // § 9.7). Such a registration matching here, on a request that already went through this broker, is that
+  // loop: what the local store does not have is a 508, not a 404 (loopBlocked508, the post-response hook).
+  //
   const char* ownAlias = ldCsourceAliasForTenant(tP->name, &corRest.kalloc);
   if (ldDistOpLoopDetected(ownAlias))
   {
+    if ((exclN > 0) || (redirN > 0))
+      corNgsild.loopBlocked508 = true;
+
     ldRegCacheMatchRelease(exclV,  exclN);  exclV  = NULL; exclN  = 0;
     ldRegCacheMatchRelease(redirV, redirN); redirV = NULL; redirN = 0;
     ldRegCacheMatchRelease(inclV,  inclN);  inclV  = NULL; inclN  = 0;
@@ -661,7 +670,12 @@ CorNode* distributedRetrieveOne(const char* entityId, char** typeV, LdTypeExpr* 
     {
       LdRegCacheItem* csr = groups[g][i];
       if (csr->endpoint == NULL) continue;
-      if (ldDistOpCsrWouldLoop(csr, ownAlias)) continue;
+      if (ldDistOpCsrWouldLoop(csr, ownAlias))
+      {
+        if (g < 2)                                  // exclusive / redirect: the data is out of reach through a loop (§ 6.3)
+          corNgsild.loopBlocked508 = true;
+        continue;
+      }
       if ((skipRegId != NULL) && (csr->regId != NULL) && (strcmp(csr->regId, skipRegId) == 0)) continue;
 
       // § 10.4.2.4: with an EntityMap in use, "only the retrieved Entity Map" says which registrations match
@@ -744,6 +758,13 @@ CorNode* distributedRetrieveOne(const char* entityId, char** typeV, LdTypeExpr* 
       bool singleSource = (g == 0) || ((g == 1) && (itemCount == 1) && (destP == NULL));
 
       if (upCode == 404 && singleSource) continue;  // 404 = no data → final 404 (not abnormal)
+
+      // The single source found the loop (508): so did this request - the final 404 is a 508, as there (§ 6.3)
+      if ((upCode == 508) && singleSource)
+      {
+        corNgsild.loopBlocked508 = true;
+        continue;
+      }
       if (upCode < 200 || upCode >= 300)
       {
         if (singleSource)

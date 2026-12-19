@@ -497,6 +497,11 @@ bool getEntityTemporal(void)
                                                   &corRest.kalloc);
   if (ldDistOpLoopDetected(ownAlias))
   {
+    // An exclusive or redirect registration here, on a request that already went through this broker: the loop
+    // of TS 104-176 § 6.3 - what the local store does not have is a 508, not a 404 (as getEntity)
+    if ((exclN > 0) || (redirN > 0))
+      corNgsild.loopBlocked508 = true;
+
     ldRegCacheMatchRelease(exclV,  exclN);  exclV  = NULL; exclN  = 0;
     ldRegCacheMatchRelease(redirV, redirN); redirV = NULL; redirN = 0;
     ldRegCacheMatchRelease(inclV,  inclN);  inclV  = NULL; inclN  = 0;
@@ -584,7 +589,12 @@ bool getEntityTemporal(void)
       {
         LdRegCacheItem* csr = groups[g][i];
         if (csr->endpoint == NULL || !ldRegOpSupported(csr, LdOpRetrieveTemporal)) continue;
-        if (ldDistOpCsrWouldLoop(csr, ownAlias)) continue;
+        if (ldDistOpCsrWouldLoop(csr, ownAlias))
+        {
+          if (g < 2)                                // exclusive / redirect: out of reach through a loop (§ 6.3)
+            corNgsild.loopBlocked508 = true;
+          continue;
+        }
 
         for (LdRegInfo* riP = csr->infoV; riP != NULL; riP = riP->next)
         {
@@ -694,6 +704,10 @@ bool getEntityTemporal(void)
       for (int i = 0; i < itemCount; i++)
       {
         int code = results[i].statusCode;
+
+        if ((code == 508) && (itemGroup[i] < 2))    // an exclusive / redirect source found the loop: so did this request
+          corNgsild.loopBlocked508 = true;
+
         if (code < 200 || code >= 300) continue;
 
         CorNode* upP = results[i].responseTree;
