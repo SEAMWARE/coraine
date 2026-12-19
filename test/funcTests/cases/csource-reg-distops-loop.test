@@ -28,11 +28,11 @@ coraineStart -role CP1 --csourceAlias cp1-alias -dist
 # 01. Seed CP1 with entity urn:V1
 # 02. Register CB->CP1 exclusive on urn:V1
 # 03. Plain GET V1 on CB -> forwarded to CP1, 200
-# 04. GET V1 on CB with Via: 1.1 cb-alias -> 502 loop detected
+# 04. GET V1 on CB with Via: 1.1 cb-alias -> 508 loop detected (TS 104-176 § 6.3)
 # 05. GET V1 on CB with Via: 1.1 unrelated-alias -> 200 (no loop)
 # 06. Register CP1->CB exclusive on urn:Loop:1
 # 07. Register CB->CP1 exclusive on urn:Loop:1
-# 08. GET urn:Loop:1 on CB -> two-hop loop, 502
+# 08. GET urn:Loop:1 on CB -> two-hop loop, 508
 # 09. Tenant scoping: incoming Via cb-alias:tA -> no loop, forward proceeds
 #
 
@@ -83,8 +83,8 @@ echo
 echo
 
 
-echo "04. GET V1 on CB with Via: 1.1 cb-alias -> loop skipped, local 404"
-echo "=================================================================="
+echo "04. GET V1 on CB with Via: 1.1 cb-alias -> loop, the exclusive source out of reach: 508"
+echo "======================================================================================="
 corCurl --url /ngsi-ld/v1/entities/urn:V1 -H "Via: 1.1 cb-alias"
 echo
 echo
@@ -147,8 +147,8 @@ echo
 echo
 
 
-echo "08. GET urn:Loop:1 on CB -> two-hop loop, inner broker returns 404"
-echo "==================================================================="
+echo "08. GET urn:Loop:1 on CB -> two-hop loop of exclusive registrations: 508"
+echo "========================================================================"
 corCurl --url /ngsi-ld/v1/entities/urn:Loop:1
 echo
 echo
@@ -203,18 +203,18 @@ Content-Length: 100
 
 
 
-04. GET V1 on CB with Via: 1.1 cb-alias -> loop skipped, local 404
-==================================================================
-HTTP/1.1 404 Not Found
+04. GET V1 on CB with Via: 1.1 cb-alias -> loop, the exclusive source out of reach: 508
+=======================================================================================
+HTTP/1.1 508 Loop Detected
 Date: REGEX(.*)
 Content-Type: application/json
 Content-Length: REGEX(\d+)
 
 {
-  "detail": "entity 'urn:V1' not found",
-  "status": 404,
-  "title": "Entity not found",
-  "type": "https://uri.etsi.org/ngsi-ld/errors/ResourceNotFound"
+  "detail": "distributed operation loop detected: the data is held by an exclusive/redirect registration that resolves back to this broker",
+  "status": 508,
+  "title": "Loop Detected",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/LoopDetected"
 }
 
 
@@ -258,18 +258,19 @@ Content-Length: 0
 
 
 
-08. GET urn:Loop:1 on CB -> two-hop loop, inner broker returns 404
-===================================================================
-HTTP/1.1 404 Not Found
+08. GET urn:Loop:1 on CB -> two-hop loop of exclusive registrations: 508
+========================================================================
+HTTP/1.1 508 Loop Detected
 Date: REGEX(.*)
 Content-Type: application/json
+NGSILD-Warning: 299 localhost:1027 "An error response was received from the registration endpoint"
 Content-Length: REGEX(\d+)
 
 {
-  "detail": "entity 'urn:Loop:1' not found",
-  "status": 404,
-  "title": "Entity not found",
-  "type": "https://uri.etsi.org/ngsi-ld/errors/ResourceNotFound"
+  "detail": "distributed operation loop detected: the data is held by an exclusive/redirect registration that resolves back to this broker",
+  "status": 508,
+  "title": "Loop Detected",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/LoopDetected"
 }
 
 

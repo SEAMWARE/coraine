@@ -33,7 +33,7 @@ coraineStart --csourceAlias cb-alias --apiPlugins admin -dist
 # matches, so the CSR is not skipped: the broker forwards to itself and only the reactive
 # check (ldDistOpLoopDetected) catches it, on arrival. Right answer, wasted work.
 #
-# The client sees 404 either way, so the oracle is ngsild_entity_retrieve_total: the
+# The client sees 508 either way (TS 104-176 § 6.3), so the oracle is ngsild_entity_retrieve_total: the
 # forwarded request is a second GET /entities/*, so it counts a second retrieve. One
 # client GET must move the counter by exactly ONE.
 #
@@ -62,7 +62,7 @@ echo
 # runs post-response, on the thread that answered step 01, while the shell has
 # already moved on to step 02. Until it lands, csr->csourceAlias is NULL, the
 # proactive skip cannot fire, and the broker forwards to itself - caught by the
-# reactive Via check, so the client still sees the 404 of step 03, but the
+# reactive Via check, so the client still sees the 508 of step 03, but the
 # counter in step 04 reads 2 instead of 1. That counter is the whole point of
 # this test, so the probe has to be given time to land first.
 #
@@ -79,8 +79,8 @@ echo
 echo
 
 
-echo "03. GET urn:V1 on t1 -> the CSR is skipped -> 404"
-echo "================================================="
+echo "03. GET urn:V1 on t1 -> the CSR is skipped, the exclusive data out of reach -> 508"
+echo "=================================================================================="
 corCurl --url /ngsi-ld/v1/entities/urn:V1 -H "NGSILD-Tenant: t1"
 echo
 echo
@@ -145,19 +145,19 @@ Content-Length: 0
 ngsild_entity_retrieve_total 0
 
 
-03. GET urn:V1 on t1 -> the CSR is skipped -> 404
-=================================================
-HTTP/1.1 404 Not Found
+03. GET urn:V1 on t1 -> the CSR is skipped, the exclusive data out of reach -> 508
+==================================================================================
+HTTP/1.1 508 Loop Detected
 Date: REGEX(.*)
 Content-Type: application/json
 NGSILD-Tenant: t1
-Content-Length: 158
+Content-Length: 251
 
 {
-  "detail": "entity 'urn:V1' not found",
-  "status": 404,
-  "title": "Entity not found",
-  "type": "https://uri.etsi.org/ngsi-ld/errors/ResourceNotFound"
+  "detail": "distributed operation loop detected: the data is held by an exclusive/redirect registration that resolves back to this broker",
+  "status": 508,
+  "title": "Loop Detected",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/LoopDetected"
 }
 
 
