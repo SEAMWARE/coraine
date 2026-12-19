@@ -20,6 +20,8 @@
 #include <sys/time.h>                                  // struct timeval
 #include <netinet/in.h>                                // sockaddr_in, sockaddr_in6, in6addr_any
 
+#include "corBase/corStrAppendf.h"                       // corStrAppendf
+
 #include "corLog/corLog.h"                             // COR_I, COR_W
 #include "corRest/CorRestState.h"                      // corRestP
 #include "corRest/corRestHooks.h"                      // CorRestHook, corRestSetPreDispatchHook, corRestPreDispatchHookGet
@@ -345,14 +347,14 @@ static int storeRender(char* buf, int size, const char* plugin, Pinger* pP, bool
     int64_t lastMs = atomic_load(&pP->lastMs);
 
     if (lastMs == 0)
-      n += snprintf(&buf[n], size - n, ",\"lastPingAgoMs\":null,\"pingLatencyUs\":null");
+      corStrAppendf(buf, size, &n, ",\"lastPingAgoMs\":null,\"pingLatencyUs\":null");
     else
-      n += snprintf(&buf[n], size - n, ",\"lastPingAgoMs\":%lld,\"pingLatencyUs\":%lld",
+      corStrAppendf(buf, size, &n, ",\"lastPingAgoMs\":%lld,\"pingLatencyUs\":%lld",
                     (long long) (nowMs - lastMs), (long long) atomic_load(&pP->latencyUs));
   }
 
   if (n < size)
-    n += snprintf(&buf[n], size - n, "}");
+    corStrAppendf(buf, size, &n, "}");
 
   return n;
 }
@@ -440,33 +442,35 @@ static int reportRender(char* buf, int size, bool* liveP, bool* readyP)
 
     uint64_t nowNs = (uint64_t) now.tv_sec * 1000000000ULL + (uint64_t) now.tv_nsec;
 
-    n += snprintf(&buf[n], size - n, ",\"paused\":{\"forS\":%llu,\"reason\":\"%s\",\"refused\":%llu}",
+    corStrAppendf(buf, size, &n, ",\"paused\":{\"forS\":%llu,\"reason\":\"%s\",\"refused\":%llu}",
                   (unsigned long long) ((nowNs > pausedSinceNs) ? (nowNs - pausedSinceNs) / 1000000000ULL : 0),
                   pauseReason, (unsigned long long) pauseRefused);
   }
-  if (n < size) n += snprintf(&buf[n], size - n, ",\"troe\":");
+  if (n < size) corStrAppendf(buf, size, &n, ",\"troe\":");
   if (n < size) n += storeRender(&buf[n], size - n, troe.alias, &troePinger, tLoaded, nowMs);
 
   if ((n < size) && tLoaded && (troe.historyStatus != NULL) && (n > 0))
   {
     n -= 1;   // into the troe object: its closing brace
-    n += snprintf(&buf[n], size - n, ",\"history\":{\"recording\":%s,\"notRecordingForMs\":%lld,\"heldBytes\":%lld,\"lostRows\":%lld}}",
+    corStrAppendf(buf, size, &n, ",\"history\":{\"recording\":%s,\"notRecordingForMs\":%lld,\"heldBytes\":%lld,\"lostRows\":%lld}}",
                   history.recording ? "true" : "false", (long long) history.downForMs,
                   (long long) history.heldBytes, (long long) history.lostRows);
   }
 
   if (n < size)
-    n += snprintf(&buf[n], size - n,
+    corStrAppendf(buf, size, &n,
                   ",\"memory\":{\"budget\":%llu,\"used\":%llu,\"resident\":%llu,\"level\":\"%s\",\"refused\":%llu}",
                   (unsigned long long) memBudget, (unsigned long long) memUsed, (unsigned long long) memResident,
                   levelName[level], (unsigned long long) memRefused);
 
   if (n < size)
-    n += snprintf(&buf[n], size - n, ",\"requests\":{\"inFlight\":%lld,\"total\":%lld,\"lastFinishedAgoMs\":",
+    corStrAppendf(buf, size, &n, ",\"requests\":{\"inFlight\":%lld,\"total\":%lld,\"lastFinishedAgoMs\":",
                   (long long) inFlight, (long long) fin);
 
-  if (n < size)
-    n += (lastFin != 0) ? snprintf(&buf[n], size - n, "%lld}}", (long long) (nowMs - lastFin)) : snprintf(&buf[n], size - n, "null}}");
+  if (lastFin != 0)
+    corStrAppendf(buf, size, &n, "%lld}}", (long long) (nowMs - lastFin));
+  else
+    corStrAppendf(buf, size, &n, "null}}");
 
   return (n < size) ? n : size - 1;
 }

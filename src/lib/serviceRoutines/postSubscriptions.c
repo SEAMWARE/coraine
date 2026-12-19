@@ -12,6 +12,8 @@
 #include <stdio.h>                                   // snprintf
 #include <time.h>                                    // time
 
+#include "corBase/corStrAppendf.h"                       // corStrAppendf
+
 #include "corRest/CorRestState.h"                      // corRest
 #include "corRest/corRestOutHeader.h"                  // corRestOutHeaderAdd
 #include "corTree/corTreeLookup.h"                   // corTreeLookup
@@ -337,10 +339,10 @@ bool postSubscriptions(void)
           // The body we persist is the wrapper {"@context": <orig>} so
           // GET /jsonldContexts/{id} returns a self-contained document.
           int p = 0;
-          p += snprintf(bodyBuf + p, bodyLen - p, "{\"@context\":");
+          corStrAppendf(bodyBuf, bodyLen, &p, "{\"@context\":");
           corJsonFastRender(corNgsild.userContextBody, bodyBuf + p);
           p += strlen(bodyBuf + p);
-          p += snprintf(bodyBuf + p, bodyLen - p, "}");
+          corStrAppendf(bodyBuf, bodyLen, &p, "}");
           implicitP->body = bodyBuf;
           implicitP->id   = implicitId;
           implicitP->kind = CorLdKindImplicit;

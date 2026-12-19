@@ -13,6 +13,8 @@
 #include <unistd.h>                                   // access
 #include <dlfcn.h>                                    // dlopen, dlsym, dlclose, RTLD_NOLOAD
 
+#include "corBase/corStrAppendf.h"                       // corStrAppendf
+
 #include "corPlugin/corPlugin.h"                        // corPluginOpen, corPluginRefused, corPluginCloseAll, corPluginResolve, corPluginBaseDir, corPluginArgUpdate
 #include "corArgs/corArgs.h"                          // corArgsAdd, corArgsStatus, CorArg, CORARGS_SEPARATOR, CORARGS_END
 #include "corArgs/corArgsInit.h"                      // corArgInfoV
@@ -393,7 +395,7 @@ const char* pluginsFound(const char* kind, char sep, char* buf, int bufSize)
   int  len          = 0;
 
   for (int n = 0; (n < names) && (len < bufSize); n++)
-    len += snprintf(&buf[len], bufSize - len, "%s%s", (n > 0) ? sepString : "", nameV[n]);
+    corStrAppendf(buf, bufSize, &len, "%s%s", (n > 0) ? sepString : "", nameV[n]);
 
   return buf;
 }

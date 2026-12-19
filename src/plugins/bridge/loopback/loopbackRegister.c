@@ -28,6 +28,8 @@
 #include <stdint.h>                                   // uint64_t, int64_t
 #include <time.h>                                     // clock_gettime
 
+#include "corBase/corStrAppendf.h"                       // corStrAppendf
+
 #include "corLog/corLog.h"                            // COR_E
 
 #include "corBridge/BridgeDriver.h"                   // BridgeDriver, BridgeRegisterFunc
@@ -1743,7 +1745,7 @@ static char* loopbackInstanceShow(const char* alias)
       if (liP->endpointV[ix] == NULL)
         continue;
 
-      len  += snprintf(&out[len], size - len, "%s\"%s\"", (first == true) ? "" : ",", liP->endpointV[ix]);
+      corStrAppendf(out, size, &len, "%s\"%s\"", (first == true) ? "" : ",", liP->endpointV[ix]);
       first = false;
     }
 
@@ -1851,7 +1853,7 @@ static int loopbackHttpHandle(const BridgeHttpRequest* reqP, char** bodyP, const
 #if BRIDGE_ABI_VERSION >= 17
   if (brokerP->abiVersion >= 17)                      // whose port (ABI 17)
   {
-    len += snprintf(&(*bodyP)[len], 1024 - len, ",\"bridge\":\"%s\",\"port\":%u", (reqP->bridgeName != NULL) ? reqP->bridgeName : "", reqP->port);
+    corStrAppendf(*bodyP, 1024, &len, ",\"bridge\":\"%s\",\"port\":%u", (reqP->bridgeName != NULL) ? reqP->bridgeName : "", reqP->port);
     if (len > 1020)
       len = 1020;
   }
