@@ -2576,19 +2576,66 @@ static void entityMapSourceFallback(LdDistOpBatchItem* items, LdDistOpBatchResul
 
 // -----------------------------------------------------------------------------
 //
-// srcMapAddLocalToRemote - "@none" as one more source of every candidate a Context Source holds
+// srcMapAddLocalToRemote - "@none" as one more source of every candidate a Context Source holds that
+// the local store holds too
 //
 // Split mode, an EntityMap being created: the local candidates were asked for by type, and the local
-// part of a split entity need not carry the queried type (a multi-type entity's parts). The pages
-// look for it locally too - a retrieve of an id the local store does not have finds nothing.
+// part of a split entity need not carry the queried type (a multi-type entity's parts). The candidates
+// the sources hold are looked up locally by id alone, ids only, a thousand at a time, and those found
+// get "@none". Only those: "@none" in a map is an entity held locally (TS 104-175 § 5.2.6.5.5), and it
+// is what GET /entityMaps/{id} shows - a remote entity the broker does not hold has its registrations
+// alone.
 //
 static void srcMapAddLocalToRemote(CorNode* srcMap)
 {
   if (srcMap == NULL)
     return;
 
+  int n = 0;
   for (CorNode* arrP = srcMap->value.head; arrP != NULL; arrP = arrP->next)
-    srcMapAdd(srcMap, arrP->name, "@none");
+    n++;
+
+  if (n == 0)
+    return;
+
+  char** idV = (char**) corAlloc(&corRest.kalloc, sizeof(char*) * (1000 + 1));
+
+  for (CorNode* arrP = srcMap->value.head; arrP != NULL; )
+  {
+    int idN = 0;
+
+    for (; (arrP != NULL) && (idN < 1000); arrP = arrP->next)
+    {
+      bool local = false;
+
+      for (CorNode* s = arrP->value.head; s != NULL; s = s->next)
+      {
+        if ((s->type == CorString) && (strcmp(s->value.s, "@none") == 0))
+        {
+          local = true;
+          break;
+        }
+      }
+
+      if (local == false)
+        idV[idN++] = arrP->name;
+    }
+
+    if (idN == 0)
+      continue;
+
+    idV[idN] = NULL;
+
+    DbQueryFilter filter = {0};
+    CorNode*      heldP  = NULL;
+
+    filter.idV      = idV;
+    filter.unpaged  = true;
+    filter.idsOnly  = true;
+
+    timepointEntityQuery((Tenant*) corNgsild.tenantP, &filter, &heldP);
+    srcMapStampLocalFrom(srcMap, heldP);
+  }
 }
 
 
