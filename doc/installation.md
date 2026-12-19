@@ -1669,9 +1669,9 @@ An EntityMap (TS 104-175 § 9.6) freezes the **set** of entities a query matches
 query's order, each with the sources that hold it - and a paginated query is served from it: a page
 is a slice of the frozen ids, each entity fetched from where the map says it lives. It freezes the
 set, not the values. Every page applies the query's filters (`type`, `q`, `scopeQ`, the GeoQuery)
-again, and an entity that no longer matches is left out: `limit=20` with 3 that no longer match is a
-page of 17, and the next page still starts 20 further on (see below). An entity created after the map
-is not in it.
+again. An entity that is gone, or no longer matches, is removed from the map, and the page takes the
+map's next entities in its place: `limit=20` with 3 that no longer match is still a page of 20 (see
+below). An entity created after the map is not in it.
 
 **Automatic EntityMaps.** A `GET /ngsi-ld/v1/entities` whose first page (`offset` 0) has more after it
 gets a map without asking for one, as `--autoEntityMaps` says:
@@ -1722,13 +1722,18 @@ or parameters related to pagination". So a followed link is a complete query by 
 sends a selecting parameter with a different value than the map's query, or one that query did not
 have, is 400 `BadRequestData` naming the parameter; one that leaves a selecting parameter out is served
 by the map's query. The request header `NGSILD-EntityMap` and `?entityMap=<id>` naming different maps
-is 400. `NGSILD-Results-Count` (`count=true`) on a page of a map is the size of the frozen set.
+is 400. `NGSILD-Results-Count` (`count=true`) on a page of a map is the number of entities the map
+holds, after the page has removed those that no longer match.
 
-An entity that no longer matches is left out of its page, and stays in the map. § 9.6 says such
-entities "shall be removed from the Entity Map"; the pages are the same either way, except that a
-removal would shift every later position, and the next page, at `offset` + `limit`, would skip as many
-entities as were removed. So the positions of the frozen set never move, a page can be shorter than
-`limit`, and `NGSILD-Results-Count` stays the size of the frozen set.
+TS 104-175 § 7.4.2.4: "Entities not or no longer fitting the query shall be removed from the Entity map
+during pagination. Pages shall always be filled to the maximum, as long as Entities are available." A
+page takes the map's entities from its `offset` on, and each one that is gone or no longer matches is
+removed from the map and replaced by the next, until the page has `limit` entities or the map ends; only
+the last page is shorter. A removal moves every later entity up one position, so the next page starts at
+`offset` + the entities on this one, and a page gone back to (`prev`) may hold other entities than it
+did. An entity whose Context Source does not answer (an error, a timeout, its registration gone) is not
+known to be gone: it is left out of the page but stays in the map, and the next page starts after it -
+it is on the pages again once the source answers.
 
 A map lives 5 minutes, or what `entityMapLifetime` (an ISO 8601 duration, `PT1H`) says on the request
 that asked for it (`entityMap=true`, `createEntityMap` in a POST query's `Query`, `/entityMaps`); a

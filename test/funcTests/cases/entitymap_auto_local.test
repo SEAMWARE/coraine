@@ -10,9 +10,9 @@
 # A query whose first page has more after it freezes its SET of matching entities in an
 # EntityMap of the broker's own, and every page is a slice of that set (TS 104-175 § 7.4.2.4,
 # § 9.6). The set is frozen, the values are not: each page applies the query's filters again,
-# and an entity that no longer matches is dropped - the page is then SHORTER than limit, and the
-# next one still starts limit further on (decided in ETSI). An entity created after the first
-# page is not in the set and never appears.
+# and an entity that no longer matches is removed from the map, its place on the page taken by the
+# map's next entity (§ 7.4.2.4: "Pages shall always be filled to the maximum"). An entity created
+# after the first page is not in the set and never appears.
 #
 # The answer is 200 - the map is a by-product of paginating a query (KZ, 2026-10-08) - and it
 # carries NGSILD-EntityMap; every link names the map and nothing a server could re-query from.
@@ -120,16 +120,16 @@ echo
 echo
 
 
-echo "05. Page 2 (the next link of page 1): V5 dropped - a page of ONE, the next one still at offset 4"
-echo "================================================================================================"
+echo "05. Page 2 (the next link of page 1): V5 removed from the map, V6 V7 fill the page - the last one; V8 not in the set"
+echo "===================================================================================================================="
 page "$P1NEXT"
 echo
 echo
 
 
-echo "06. Page 3: V7 - the last page, no next; V8 is not in the set"
-echo "============================================================="
-page "$NEXT"
+echo "06. Page 2 again: V6 V7 - the map holds 4 now"
+echo "============================================="
+page "$P1NEXT"
 echo
 echo
 
@@ -203,26 +203,24 @@ HTTP/1.1 201 Created
 HTTP/1.1 204 No Content
 
 
-05. Page 2 (the next link of page 1): V5 dropped - a page of ONE, the next one still at offset 4
-================================================================================================
+05. Page 2 (the next link of page 1): V5 removed from the map, V6 V7 fill the page - the last one; V8 not in the set
+====================================================================================================================
 HTTP/1.1 200 OK
 NGSILD-EntityMap: /ngsi-ld/v1/entityMaps/urn:ngsi-ld:EntityMap:MAPID
-NGSILD-Results-Count: 5
+NGSILD-Results-Count: 4
   rel=first /ngsi-ld/v1/entities?entityMap=urn:ngsi-ld:EntityMap:MAPID&type=Vehicle&q=speed%3E20&count=true&options=keyValues&limit=2&offset=0
   rel=prev  /ngsi-ld/v1/entities?entityMap=urn:ngsi-ld:EntityMap:MAPID&type=Vehicle&q=speed%3E20&count=true&options=keyValues&limit=2&offset=0
-  rel=next  /ngsi-ld/v1/entities?entityMap=urn:ngsi-ld:EntityMap:MAPID&type=Vehicle&q=speed%3E20&count=true&options=keyValues&limit=2&offset=4
-  rel=last  /ngsi-ld/v1/entities?entityMap=urn:ngsi-ld:EntityMap:MAPID&type=Vehicle&q=speed%3E20&count=true&options=keyValues&limit=2&offset=4
-ids: urn:V6
+ids: urn:V6 urn:V7
 
 
-06. Page 3: V7 - the last page, no next; V8 is not in the set
-=============================================================
+06. Page 2 again: V6 V7 - the map holds 4 now
+=============================================
 HTTP/1.1 200 OK
 NGSILD-EntityMap: /ngsi-ld/v1/entityMaps/urn:ngsi-ld:EntityMap:MAPID
-NGSILD-Results-Count: 5
+NGSILD-Results-Count: 4
   rel=first /ngsi-ld/v1/entities?entityMap=urn:ngsi-ld:EntityMap:MAPID&type=Vehicle&q=speed%3E20&count=true&options=keyValues&limit=2&offset=0
-  rel=prev  /ngsi-ld/v1/entities?entityMap=urn:ngsi-ld:EntityMap:MAPID&type=Vehicle&q=speed%3E20&count=true&options=keyValues&limit=2&offset=2
-ids: urn:V7
+  rel=prev  /ngsi-ld/v1/entities?entityMap=urn:ngsi-ld:EntityMap:MAPID&type=Vehicle&q=speed%3E20&count=true&options=keyValues&limit=2&offset=0
+ids: urn:V6 urn:V7
 
 
 07. The walk named one map, and the broker holds one

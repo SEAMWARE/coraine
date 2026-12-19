@@ -138,8 +138,8 @@ Recently built, and documented where it lives:
     ([Running the broker](installation.md#running-the-broker-foreground-or-daemon-and-where-the-log-goes)).
 -   **EntityMaps the broker creates itself** - a distributed query, and a local query paginated past its
     first page, freezes its set of matching entities on the first page and serves the pages from it
-    (the links carry the map's id); an entity that no longer matches is left out of its page
-    ([EntityMaps](installation.md#entitymaps)).
+    (the links carry the map's id); an entity that no longer matches is removed from the map and the
+    page filled from the map's next entities ([EntityMaps](installation.md#entitymaps)).
 -   **The EntityMap of a temporal query** - `GET`, `HEAD` and `POST /ngsi-ld/v1/temporal/entityMaps` (TS 104-176
     § 11.3): the entities a temporal query selects, with the maps of the Context Sources that support
     `createEntityMapQueryTemporal`; Query Temporal makes one (`entityMap=true`) and pages one
