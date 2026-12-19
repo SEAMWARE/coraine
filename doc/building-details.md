@@ -94,14 +94,17 @@ other path.
 
 `corCollate` is the root order (§ 7.6.2.1) for ASCII, Latin-1 and Latin
 Extended-A, three levels (letter, accent, case), and `collation=` with the
-tailorings `sv` and `de-u-co-phonebk` and the numeric key `-u-kn` - what the
-ETSI test suite asks for. It was checked against ICU 78 pair by pair: 41.7
+tailorings `sv` and `de-u-co-phonebk`, the numeric key `-u-kn` and the case-first
+key `-u-kf` (`upper`, `lower`, `false`) - what the ETSI test suite asks for. It was checked against ICU 78 pair by pair: 41.7
 million pairs over every letter of those ranges, in the five collations, give
-the same order at all three levels. What ICU has and it has not: the other
+the same order at all three levels; and 96 096 pairs of mixed-case words (`item2`
+`Item2` `ITEM2`, `thorn` `þorn` `Thorn`) over 17 tags, `-u-kf` and `sv` among them,
+give ICU 78's order too (2026-12-19). What ICU has and it has not: the other
 locales' tailorings (any other tag is the root order), the other `-u-` keys,
 and the order of other scripts - a Greek or Cyrillic letter sorts after the
-Latin ones, by code point. `orderby_collation_own.test` and
-`orderby_collation_locale.test` run on both builds.
+Latin ones, by code point. `orderby_collation_own.test`,
+`orderby_collation_case_first.test` and `orderby_collation_locale.test` run on
+both builds.
 
 `-DCOR_FEATURE_SUBSCRIPTIONS=OFF` drops the subscription CRUD, the
 distributed-subscription notification receiver, the subscription code in both DB
@@ -399,7 +402,7 @@ Temporal refuses `entityMap` and `splitEntities` (400). Size: 11,392 bytes.
 
 Off by default. On: `orderBy` on strings by ICU's collator - root (§ 7.6.2.1), and `collation=` for every
 locale ICU knows. Off: corBase's `corCollate` - the root order for ASCII, Latin-1 and Latin Extended-A, and
-`collation=` `sv`, `de-u-co-phonebk` and `-u-kn`; any other tag is the root order, and other scripts sort
+`collation=` `sv`, `de-u-co-phonebk`, `-u-kn` and `-u-kf`; any other tag is the root order, and other scripts sort
 after Latin by code point. Size, on: **+39.2 MiB**, three libraries (`libicudata` 31.6 MiB). Needs
 `libicu-dev` to build.
 

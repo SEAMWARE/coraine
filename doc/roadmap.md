@@ -29,7 +29,7 @@ Recently built, and documented where it lives:
 -   **Geo-queries on any GeoProperty** - `geoproperty=*`: an entity matches when one of its GeoProperties does,
     whatever its name; in queries, subscriptions and registration discovery ([Geo-queries on any GeoProperty](geo-queries.md)).
 -   **String collation without ICU** - `orderBy` on strings in the root order, and `collation=` `sv`,
-    `de-u-co-phonebk`, `-u-kn`, with no libicu (39.2 MiB) ([Building - details](building-details.md)).
+    `de-u-co-phonebk`, `-u-kn`, `-u-kf`, with no libicu (39.2 MiB) ([Building - details](building-details.md)).
 -   **An NGSI-LD plugin for APISIX** - `ngsild-pep`
     ([corApisixNgsild](https://github.com/SEAMWARE/corApisixNgsild)): `fdsc.so`'s own decision in the
     gateway the FIWARE Data Space Connector already uses, in front of any NGSI-LD broker; on the 64 cases
