@@ -88,25 +88,35 @@ static char* rebuildQueryString(void)
   }
 
   char* buf = (char*) corAlloc(&corRest.kalloc, total);
-  buf[0] = '\0';
+  int   pos = 0;
 
-  bool first = true;
   for (int i = 0; i < corRest.in.uriParamCount; i++)
   {
     const char* k = corRest.in.uriParamV[i].key;
     const char* v = corRest.in.uriParamV[i].value;
     if (k == NULL) continue;
 
-    if (!first) strcat(buf, "&");
-    strcat(buf, k);
-    strcat(buf, "=");
+    int kLen = strlen(k);
+
+    if (pos > 0) buf[pos++] = '&';
+    memcpy(&buf[pos], k, kLen);
+    pos += kLen;
+    buf[pos++] = '=';
+
     //
     // Re-encoded: corRest handed us the DECODED value, and a raw '&' in it
     // would start a new parameter at the receiver.
     //
-    if (v != NULL) strcat(buf, corRestUrlValueEncode(v, &corRest.kalloc));
-    first = false;
+    if (v != NULL)
+    {
+      const char* enc    = corRestUrlValueEncode(v, &corRest.kalloc);
+      int         encLen = strlen(enc);
+
+      memcpy(&buf[pos], enc, encLen);
+      pos += encLen;
+    }
   }
+  buf[pos] = 0;
 
   return buf;
 }

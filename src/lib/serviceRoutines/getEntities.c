@@ -14,6 +14,7 @@
 #include <string.h>                                  // strcmp, strlen, strcpy, memset
 
 #include "corBase/corUriPasswordMask.h"              // corUriPasswordMask
+#include "corBase/corStrAppendf.h"                       // corStrAppendf
 #include "corLog/corLog.h"                           // COR_T
 #include "corAlloc/corAlloc.h"                       // corAlloc
 #include "corTree/CorNode.h"                         // CorNode
@@ -1812,7 +1813,7 @@ static MapSource* mapSourcesFetch(LdEntityMapEntry** sliceV, int sliceN, const c
 
   types[0] = 0;
   for (int t = 0; typeV[t] != NULL; t++)
-    tPos += snprintf(types + tPos, typesLen - tPos, "%s%s", (t > 0) ? "," : "", corRestUrlValueEncode(typeV[t], &corRest.kalloc));
+    corStrAppendf(types, typesLen, &tPos, "%s%s", (t > 0) ? "," : "", corRestUrlValueEncode(typeV[t], &corRest.kalloc));
 
   //
   // The requests: per source, its entities of the slice in map order, 100 ids or ~8 KiB of them each
@@ -1868,7 +1869,7 @@ static MapSource* mapSourcesFetch(LdEntityMapEntry** sliceV, int sliceN, const c
           urlSize = bigSize;
         }
 
-        pos += snprintf(url + pos, urlSize - pos, "%s%s", (ids > 0) ? "," : "", id);
+        corStrAppendf(url, urlSize, &pos, "%s%s", (ids > 0) ? "," : "", id);
         ids++;
       }
 
@@ -3688,13 +3689,13 @@ static bool queryEntities(PagePosition* posP)
 
               if (given & LD_PARAM_LIMIT)
               {
-                urlLen += snprintf(url + urlLen, urlSize - urlLen, "%climit=%d", sep, corNgsild.limit);
+                corStrAppendf(url, urlSize, &urlLen, "%climit=%d", sep, corNgsild.limit);
                 sep     = '&';
               }
 
               if (given & LD_PARAM_OFFSET)
               {
-                urlLen += snprintf(url + urlLen, urlSize - urlLen, "%coffset=%d", sep, corNgsild.offset);
+                corStrAppendf(url, urlSize, &urlLen, "%coffset=%d", sep, corNgsild.offset);
                 sep     = '&';
               }
 

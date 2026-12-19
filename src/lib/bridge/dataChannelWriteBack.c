@@ -12,6 +12,8 @@
 #include <string.h>                                   // strcmp, strlen, strchr, strncmp, memcpy
 #include <pthread.h>                                  // pthread_mutex_*
 
+#include "corBase/corStrAppendf.h"                       // corStrAppendf
+
 #include "corHash/corHash.h"                          // CorHashTable, corHashTableCreate, corHashItemAdd, corHashItemLookup
 
 #include "db/Tenant.h"                                // Tenant
@@ -375,7 +377,7 @@ static bool jsonString(char* out, int size, int* atP, const char* s)
       out[at++] = c;
     }
     else if (c < 0x20)
-      at += snprintf(&out[at], size - at, "\\u%04x", c);
+      corStrAppendf(out, size, &at, "\\u%04x", c);
     else
       out[at++] = c;
   }

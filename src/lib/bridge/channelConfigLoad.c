@@ -725,7 +725,7 @@ static void defaultEntityLoad(const char* alias, CorNode* nodeP, Tenant* tenantP
   {
     size_t i = 0;
 
-    for (; (alias[i] != 0) && (i < sizeof(derivedType) - 1); i++)
+    for (; (i < sizeof(derivedType) - 1) && (alias[i] != 0); i++)
       derivedType[i] = toupper((unsigned char) alias[i]);
     derivedType[i] = 0;
 
@@ -769,7 +769,15 @@ int channelConfigLoad(const char* path, bool explicitly, Tenant* tenantP)
   if (path == NULL)
     path = channelConfigDefault();
 
-  if (access(path, R_OK) != 0)
+  //
+  // fopen and not corFileRead: corFileRead takes a base and a relative path, and
+  // given an empty base it does not resolve a plain relative path. And fopen alone,
+  // no access() before it: one answer about the file, with no window between the
+  // check and the open.
+  //
+  FILE* fP = fopen(path, "r");
+
+  if (fP == NULL)
   {
     //
     // Asked for by name and not there: that is a mistake being made now, and
@@ -782,18 +790,6 @@ int channelConfigLoad(const char* path, bool explicitly, Tenant* tenantP)
     COR_T(CtBridge, "no bridge configuration at '%s' - no Channels from file", path);
     return 0;
   }
-
-  //
-  // fopen and not corFileRead: corFileRead takes a base and a relative path, and
-  // given an empty base it does not resolve a plain relative path - so
-  // --bridgeConfig etc/dds.json failed with "cannot read", one line after
-  // access() had just said it was readable. Two answers about one file is worse
-  // than either answer alone.
-  //
-  FILE* fP = fopen(path, "r");
-
-  if (fP == NULL)
-    COR_X(1, "cannot read the bridge configuration '%s'", path);
 
   fseek(fP, 0, SEEK_END);
   long fileSize = ftell(fP);

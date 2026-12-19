@@ -21,6 +21,8 @@
 #include <stdlib.h>                                  // free
 #include <string.h>                                  // strcmp, strlen, strcpy
 
+#include "corBase/corStrAppendf.h"                       // corStrAppendf
+
 #include "corRest/CorRestState.h"                      // corRest
 #include "corRest/corRestUrlValueEncode.h"             // corRestUrlValueEncode
 #include "corJsonld/corLdInit.h"                       // corLdCoreContext
@@ -109,11 +111,11 @@ bool deleteEntityTemporalAttr(void)
   char* fwdQs = (char*) corAlloc(&corRest.kalloc, fwdQsSize);
   int   qpos  = 0;
   if (datasetIdEnc != NULL)
-    qpos += snprintf(fwdQs + qpos, fwdQsSize - qpos, "datasetId=%s", datasetIdEnc);
+    corStrAppendf(fwdQs, fwdQsSize, &qpos, "datasetId=%s", datasetIdEnc);
   if (corNgsild.deleteAll)
   {
     if (qpos > 0) fwdQs[qpos++] = '&';
-    qpos += snprintf(fwdQs + qpos, fwdQsSize - qpos, "deleteAll=true");
+    corStrAppendf(fwdQs, fwdQsSize, &qpos, "deleteAll=true");
   }
   fwdQs[qpos] = 0;
 
