@@ -49,6 +49,7 @@
 #include <zlib.h>                                      // gzopen, gzwrite, gzclose
 
 #include "corBase/corSizeText.h"                       // corSizeText
+#include "corBase/corStrAppendf.h"                       // corStrAppendf
 #include "corLog/corLog.h"                             // COR_I_ALWAYS, COR_W, COR_E, COR_V
 #include "corLog/corLogGlobals.h"                      // corLogFd, corLogMutex
 
@@ -1027,7 +1028,7 @@ static void trimSay(LogTrimLast* rP, int at)
   for (int tIx = 0; tIx < (int) sizeof(LOG_TRIM_TYPES) - 1; tIx++)
   {
     if (rP->dropped[tIx] > 0)
-      len += snprintf(&dropped[len], sizeof(dropped) - len, "%s%c %lld", (len == 0)? "" : ", ", LOG_TRIM_TYPES[tIx], rP->dropped[tIx]);
+      corStrAppendf(dropped, sizeof(dropped), &len, "%s%c %lld", (len == 0)? "" : ", ", LOG_TRIM_TYPES[tIx], rP->dropped[tIx]);
   }
 
   if (rP->file[0] != 0)

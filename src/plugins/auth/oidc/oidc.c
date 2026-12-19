@@ -38,6 +38,7 @@
 #include "corJson/corJsonCreate.h"                   // corJsonCreate
 #include "corJson/corJsonParse.h"                    // corJsonParse
 #include "corBase/corUriPasswordMask.h"               // corUriPasswordMask
+#include "corBase/corStrAppendf.h"                       // corStrAppendf
 #include "corLog/corLog.h"                           // COR_I, COR_W
 #include "corNgsild/LdOp.h"                          // LdOpBatchQuery, LdOpQueryTemporal, LdOpQueryEntityTimepoint
 #include "corTree/CorNode.h"                         // CorNode
@@ -779,7 +780,7 @@ static char* oidcIdentitySave(void* identity)
   s = idP->tenantBuf;
   for (int i = 0; i < idP->tenants; i++)
   {
-    n += snprintf(&text[n], size - n, "\n%s", s);
+    corStrAppendf(text, size, &n, "\n%s", s);
     s += strlen(s) + 1;
   }
 

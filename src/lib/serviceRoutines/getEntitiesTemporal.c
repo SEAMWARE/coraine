@@ -31,6 +31,8 @@
 #include <string.h>                                  // strcmp, memset, strlen, strcpy
 #include <pthread.h>                                 // pthread_rwlock_rdlock
 
+#include "corBase/corStrAppendf.h"                       // corStrAppendf
+
 #include "corRest/CorRestState.h"                      // corRest
 #include "corRest/corRestOutHeader.h"                  // corRestOutHeaderAdd
 #include "corRest/corRestUrlValueEncode.h"             // corRestUrlValueEncode
@@ -1215,7 +1217,13 @@ static bool temporalMapPage(LdEntityMap* mapP, Tenant* tenantP, TroeQueryFilter*
           if ((n > 0) && (pos + len + 2 > idsSize))
             break;                                     // the next request takes it
 
-          pos += snprintf(ids + pos, idsSize - pos, "%s%s", (n > 0) ? "," : "", sliceV[i]->entityId);
+          if (len + 2 > idsSize)                        // one id longer than the whole budget: a list of its own size
+          {
+            idsSize = len + 2;
+            ids     = (char*) corAlloc(&corRest.kalloc, idsSize);
+          }
+
+          corStrAppendf(ids, idsSize, &pos, "%s%s", (n > 0) ? "," : "", sliceV[i]->entityId);
           n++;
         }
 

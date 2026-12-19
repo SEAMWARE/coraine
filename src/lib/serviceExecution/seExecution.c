@@ -14,6 +14,7 @@
 #include <time.h>                                     // clock_gettime
 
 #include "corBase/corUriPasswordMask.h"               // corUriPasswordMask
+#include "corBase/corStrAppendf.h"                       // corStrAppendf
 #include "corLog/corLog.h"                            // COR_T, COR_W
 #include "corAlloc/corAlloc.h"                        // corAlloc, corAllocStrdup
 #include "corTree/CorNode.h"                          // CorNode
@@ -621,7 +622,7 @@ static CorNode* serviceFind(Tenant* tenantP, const char* entityId, CorNode* enti
 
     ids[0] = 0;
     for (int ix = 0; (ix < idN) && (idsLen < (int) sizeof(ids) - 1); ix++)
-      idsLen += snprintf(&ids[idsLen], sizeof(ids) - idsLen, "%s'%s'", (ix == 0) ? "" : ", ", idV[ix]);
+      corStrAppendf(ids, sizeof(ids), &idsLen, "%s'%s'", (ix == 0) ? "" : ", ", idV[ix]);
 
     *statusP = 409;
     snprintf(why, whySize, "the service '%s' of entity '%s' is offered by %d Service Registrations: %s - a service name is unique within an entity",
