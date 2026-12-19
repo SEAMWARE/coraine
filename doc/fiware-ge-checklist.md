@@ -208,7 +208,7 @@ presentation it wants drawing properly.
 | Requirement | State | Note |
 |-------------|-------|------|
 | All FIWARE **MUST** requirements fulfilled | ⚠️ | the gaps above, plus the two process requirements below |
-| OpenSSF Best Practices badge displayed **and passing** | ⚠️ | Not registered yet — that needs an account. The repository side is in place: `SECURITY.md` with a vulnerability-reporting process, GitHub private vulnerability reporting **enabled**, secret scanning **enabled**, static analysis (CodeQL, `security-extended`, on every pull request and on `main`; its first findings fixed), `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `CHANGELOG.md`, issue and pull-request templates, tests run automatically, and a documented release process. Static analysis of the Cor-Libs is a roadmap item |
+| OpenSSF Best Practices badge displayed **and passing** | ✅ | **Passing** (2026-12-19): [bestpractices.dev project 18383](https://www.bestpractices.dev/projects/18383), the badge at the top of the README. Behind it: `SECURITY.md` with a vulnerability-reporting process, GitHub private vulnerability reporting and secret scanning **enabled**, static analysis (CodeQL, `security-extended`, on every pull request and on `main`; no open alerts), `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `CHANGELOG.md`, issue and pull-request templates, tests run automatically, and a documented release process. Static analysis of the Cor-Libs is a roadmap item |
 | Demonstrated real need, with adoption statistics presented to the TSC | ⛔ | needs users, not commits |
 | Stack Overflow tag registered | ⛔ | creating a tag needs reputation the maintainers do not have; support is documented as GitHub issues |
 | Public instance on FIWARE infrastructure (where suitable) | ⛔ | Foundation, and optional |
@@ -264,11 +264,9 @@ than technical:
 
 1. **Read the Docs analytics** — needs a Google Analytics property, created under
    an account and shared with the Foundation. Nothing in the repository blocks it.
-2. **OpenSSF Best Practices registration** — needs a login. The repository side is
-   done, so this is filling in a questionnaire whose answers are already true.
-3. **The architecture diagram, drawn** — the ASCII one above is the substance;
+2. **The architecture diagram, drawn** — the ASCII one above is the substance;
    the TSC deck deserves a real figure.
-4. **How third-party approval should be evidenced** — a question for the TSC, not
+3. **How third-party approval should be evidenced** — a question for the TSC, not
    a code change.
 
 Everything else on the ⛔ lines is an application to the FIWARE Foundation or a

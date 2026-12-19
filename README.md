@@ -10,6 +10,7 @@
 [![CI badge](https://github.com/SEAMWARE/coraine/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/SEAMWARE/coraine/actions/workflows/ci.yml)
 [![Nightly badge](https://github.com/SEAMWARE/coraine/actions/workflows/nightly.yml/badge.svg?branch=main)](https://github.com/SEAMWARE/coraine/actions/workflows/nightly.yml)
 [![Documentation badge](https://img.shields.io/readthedocs/coraine.svg)](https://coraine.readthedocs.io/en/latest/?badge=latest)
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/18383/badge)](https://www.bestpractices.dev/projects/18383)
 ![Status](https://fiware.github.io/catalogue/badges/statuses/status-incubating.svg)
 
 A lightweight **NGSI-LD Context Broker** written in C, **fully implementing ETSI GS
