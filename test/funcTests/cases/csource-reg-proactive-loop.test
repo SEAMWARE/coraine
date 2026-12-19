@@ -76,6 +76,16 @@ echo
 echo
 
 
+#
+# The § 5.15 sourceIdentity probe that teaches this CSR its alias is DEFERRED: it runs post-response, on the
+# thread that answered the registration, while the shell has already moved on. Until it lands, the CSR has no
+# alias, the proactive skip cannot fire, and the broker forwards to itself - caught by the reactive Via check:
+# the client still sees the 508, but with an NGSILD-Warning of the error the forward got back. So the probe is
+# given time to land first, as in csource-reg-proactive-loop-tenant. corValgrindSleep is a no-op unless
+# corTest was given --vt.
+#
+corValgrindSleep "${COR_VALGRIND_PROBE_SETTLE:-1.5}"
+
 echo "05. GET urn:V1 on CB → proactive skip of self-pointing exclusive CSR → 508"
 echo "=========================================================================="
 # Without the probe, this would dispatch to CB (ourselves), which the
@@ -103,6 +113,9 @@ corCurl --url /ngsi-ld/v1/csourceRegistrations --payload "$payload"
 echo
 echo
 
+
+# The probe of step 06's registration, as above
+corValgrindSleep "${COR_VALGRIND_PROBE_SETTLE:-1.5}"
 
 echo "07. GET urn:V2 on CB with Via: 1.1 cp1-alias → proactive skip of an exclusive CSR → 508"
 echo "======================================================================================="
