@@ -32,10 +32,10 @@ coraineStart -role CP1 --csourceAlias cp1-alias -dist
 # Test cases:
 #   01-03  GET /info/sourceIdentity on CB and CP1 — verify the probe target
 #   04     Register self-pointing CSR on CB (endpoint = CB itself)
-#   05     GET through that CSR → proactive skip → local 404 (no round-trip)
+#   05     GET through that CSR → proactive skip → 508 (no round-trip; TS 104-176 § 6.3)
 #   06     Register CB→CP1 CSR (probe learns "cp1-alias")
 #   07     GET on CB with Via: 1.1 cp1-alias already present →
-#          proactive skip of the CB→CP1 CSR, local 404
+#          proactive skip of the CB→CP1 CSR, 508
 #   08     GET on CB without the Via → proactive check passes, forward
 #          proceeds, CP1 serves the entity
 #
@@ -76,8 +76,8 @@ echo
 echo
 
 
-echo "05. GET urn:V1 on CB → proactive skip of self-pointing CSR → 404"
-echo "================================================================"
+echo "05. GET urn:V1 on CB → proactive skip of self-pointing exclusive CSR → 508"
+echo "=========================================================================="
 # Without the probe, this would dispatch to CB (ourselves), which the
 # reactive Via-loop check would then catch on the forwarded request —
 # but the forward round-trip would have happened. With the probe, the
@@ -104,8 +104,8 @@ echo
 echo
 
 
-echo "07. GET urn:V2 on CB with Via: 1.1 cp1-alias → proactive skip → 404"
-echo "==================================================================="
+echo "07. GET urn:V2 on CB with Via: 1.1 cp1-alias → proactive skip of an exclusive CSR → 508"
+echo "======================================================================================="
 # The probe learned that urn:CSR:CBtoCP1 points at cp1-alias. The
 # incoming Via already has cp1-alias, so forwarding would loop.
 corCurl --url /ngsi-ld/v1/entities/urn:V2 -H "Via: 1.1 cp1-alias"
@@ -206,18 +206,18 @@ Content-Length: 0
 
 
 
-05. GET urn:V1 on CB → proactive skip of self-pointing CSR → 404
-================================================================
-HTTP/1.1 404 Not Found
+05. GET urn:V1 on CB → proactive skip of self-pointing exclusive CSR → 508
+==========================================================================
+HTTP/1.1 508 Loop Detected
 Date: REGEX(.*)
 Content-Type: application/json
-Content-Length: 158
+Content-Length: 251
 
 {
-  "detail": "entity 'urn:V1' not found",
-  "status": 404,
-  "title": "Entity not found",
-  "type": "https://uri.etsi.org/ngsi-ld/errors/ResourceNotFound"
+  "detail": "distributed operation loop detected: the data is held by an exclusive/redirect registration that resolves back to this broker",
+  "status": 508,
+  "title": "Loop Detected",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/LoopDetected"
 }
 
 
@@ -239,18 +239,18 @@ Content-Length: 0
 
 
 
-07. GET urn:V2 on CB with Via: 1.1 cp1-alias → proactive skip → 404
-===================================================================
-HTTP/1.1 404 Not Found
+07. GET urn:V2 on CB with Via: 1.1 cp1-alias → proactive skip of an exclusive CSR → 508
+=======================================================================================
+HTTP/1.1 508 Loop Detected
 Date: REGEX(.*)
 Content-Type: application/json
-Content-Length: 158
+Content-Length: 251
 
 {
-  "detail": "entity 'urn:V2' not found",
-  "status": 404,
-  "title": "Entity not found",
-  "type": "https://uri.etsi.org/ngsi-ld/errors/ResourceNotFound"
+  "detail": "distributed operation loop detected: the data is held by an exclusive/redirect registration that resolves back to this broker",
+  "status": 508,
+  "title": "Loop Detected",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/LoopDetected"
 }
 
 
