@@ -13,6 +13,8 @@
 #include <string.h>                                  // strlen, strcmp
 
 #include "corAlloc/corAlloc.h"                           // corAlloc
+#include "corAlloc/corAllocStrdup.h"                     // corAllocStrdup
+#include "corAlloc/corAllocPrintf.h"                     // corAllocPrintf
 #include "corLog/corLog.h"                               // COR_E
 #include "corTree/CorNode.h"                         // CorNode
 #include "corTree/corTreeBuilder.h"                  // corTreeArray, corTreeChildAdd, corTreeFloat, corTreeChildRemove
@@ -196,22 +198,52 @@ static void bsonAppendScopeFilter(bson_t* filterP, LdScopeExpr* scopeExpr)
 
 // -----------------------------------------------------------------------------
 //
-// jsonStrEscape - escape a string for embedding inside a JSON string literal
+// jsonEsc - s escaped for a JSON string literal, whole, in the request's allocator; NULL: no room
 //
-static void jsonStrEscape(char* dst, int dstSize, const char* src)
+// EVERY client-given text that goes into the JSON of a $expr goes through here - the q value AND the field paths
+// (attribute names, sub-attribute names, value-path members): a '"' left as it is ends the JSON string and what
+// follows it is JSON of the client's - a $expr of the client's.
+//
+static char* jsonEsc(const char* src)
 {
+  if (src == NULL)
+    return NULL;
+
+  char* dst = (char*) corAlloc(corRest.kallocP, 6 * strlen(src) + 1);   // "\u001f": six for one, at the most
+
+  if (dst == NULL)
+    return NULL;
+
   int j = 0;
-  for (int i = 0; (src[i] != 0) && (j < dstSize - 7); i++)
+  for (int i = 0; src[i] != 0; i++)
   {
     unsigned char c = (unsigned char) src[i];
     if      (c == '"' || c == '\\') { dst[j++] = '\\'; dst[j++] = c;   }
     else if (c == '\n')             { dst[j++] = '\\'; dst[j++] = 'n'; }
     else if (c == '\r')             { dst[j++] = '\\'; dst[j++] = 'r'; }
     else if (c == '\t')             { dst[j++] = '\\'; dst[j++] = 't'; }
-    else if (c < 0x20)              { j += snprintf(dst + j, dstSize - j, "\\u%04x", c); }
+    else if (c < 0x20)              { snprintf(&dst[j], 7, "\\u%04x", c); j += 6; }
     else                             dst[j++] = c;
   }
   dst[j] = 0;
+
+  return dst;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// pathSegAppend - path + "." + seg, the dots of seg escaped, in the request's allocator; NULL in, NULL out
+//
+// A field path is as long as the client's q made it: no fixed buffer.
+//
+static char* pathSegAppend(const char* path, const char* seg)
+{
+  if (path == NULL)
+    return NULL;
+
+  return corAllocPrintf(corRest.kallocP, "%s.%s", path, mongocEscapeDotsInKey(seg));
 }
 
 
@@ -232,45 +264,53 @@ static void jsonStrEscape(char* dst, int dstSize, const char* src)
 //
 static void bsonAppendLangWildcard(bson_t* docP, const char* instPath, const char* langPath, LdQTerm* term)
 {
-  char pred[4096];   // per-element positive predicate over "$$kv.v"
-  bool pattern = (term->op == LdQPattern) || (term->op == LdQNotPattern);
+  CorAlloc* kaP     = corRest.kallocP;
+  char*     pred    = NULL;   // per-element positive predicate over "$$kv.v"
+  bool      pattern = (term->op == LdQPattern) || (term->op == LdQNotPattern);
 
   if ((term->valueType == LdQString) || (term->valueType == LdQNoValue))
   {
-    char esc[1024];
-    jsonStrEscape(esc, sizeof(esc), term->value.s);
+    char* esc = jsonEsc(term->value.s);
+
+    if (esc == NULL)
+      return;
+
     if (pattern)
-      snprintf(pred, sizeof(pred),
+      pred = corAllocPrintf(kaP,
         "{\"$or\":["
           "{\"$and\":[{\"$eq\":[{\"$type\":\"$$kv.v\"},\"string\"]},{\"$regexMatch\":{\"input\":\"$$kv.v\",\"regex\":\"%s\"}}]},"
           "{\"$and\":[{\"$isArray\":\"$$kv.v\"},{\"$anyElementTrue\":{\"$map\":{\"input\":\"$$kv.v\",\"as\":\"e\",\"in\":{\"$and\":[{\"$eq\":[{\"$type\":\"$$e\"},\"string\"]},{\"$regexMatch\":{\"input\":\"$$e\",\"regex\":\"%s\"}}]}}}}]}"
         "]}", esc, esc);
     else
-      snprintf(pred, sizeof(pred),
+      pred = corAllocPrintf(kaP,
         "{\"$or\":[{\"$eq\":[\"$$kv.v\",\"%s\"]},{\"$and\":[{\"$isArray\":\"$$kv.v\"},{\"$in\":[\"%s\",\"$$kv.v\"]}]}]}", esc, esc);
   }
   else if (term->valueType == LdQNumber)
   {
     char num[64];
     snprintf(num, sizeof(num), "%.17g", term->value.n);
-    snprintf(pred, sizeof(pred),
+    pred = corAllocPrintf(kaP,
       "{\"$or\":[{\"$eq\":[\"$$kv.v\",%s]},{\"$and\":[{\"$isArray\":\"$$kv.v\"},{\"$in\":[%s,\"$$kv.v\"]}]}]}", num, num);
   }
   else if (term->valueType == LdQBool)
   {
     const char* b = term->value.b ? "true" : "false";
-    snprintf(pred, sizeof(pred),
+    pred = corAllocPrintf(kaP,
       "{\"$or\":[{\"$eq\":[\"$$kv.v\",%s]},{\"$and\":[{\"$isArray\":\"$$kv.v\"},{\"$in\":[%s,\"$$kv.v\"]}]}]}", b, b);
   }
   else
     return;   // unsupported value type for a "[*]" term
 
-  bool negative = (term->op == LdQUnequal) || (term->op == LdQNotPattern);
+  bool  negative  = (term->op == LdQUnequal) || (term->op == LdQNotPattern);
+  char* langPathJ = jsonEsc(langPath);
+  char* instPathJ = jsonEsc(instPath);
 
-  char any[8192];
-  snprintf(any, sizeof(any),
+  if ((pred == NULL) || (langPathJ == NULL) || (instPathJ == NULL))
+    return;
+
+  char* any = corAllocPrintf(kaP,
     "{\"$anyElementTrue\":{\"$map\":{\"input\":{\"$objectToArray\":\"$%s\"},\"as\":\"kv\",\"in\":%s}}}",
-    langPath, pred);
+    langPathJ, pred);
 
   //
   // Only a LanguageProperty has a languageMap to look into (API call 2026-11-10) - for the negative
@@ -279,10 +319,12 @@ static void bsonAppendLangWildcard(bson_t* docP, const char* instPath, const cha
   // $objectToArray - of a missing field it gives null, and $anyElementTrue of null fails the whole
   // query (a 500 for every "[*]" query over a type where one Entity lacked the Attribute).
   //
-  char cond[10500];
-  snprintf(cond, sizeof(cond), negative ? "{\"$and\":[{\"$eq\":[\"$%s.type\",\"LanguageProperty\"]},{\"$not\":[%s]}]}"
-                                        : "{\"$and\":[{\"$eq\":[\"$%s.type\",\"LanguageProperty\"]},%s]}",
-           instPath, any);
+  char* cond = (any == NULL) ? NULL :
+               negative     ? corAllocPrintf(kaP, "{\"$and\":[{\"$eq\":[\"$%s.type\",\"LanguageProperty\"]},{\"$not\":[%s]}]}", instPathJ, any)
+                            : corAllocPrintf(kaP, "{\"$and\":[{\"$eq\":[\"$%s.type\",\"LanguageProperty\"]},%s]}", instPathJ, any);
+
+  if (cond == NULL)
+    return;
 
   bson_error_t error;
   bson_t*      condP = bson_new_from_json((const uint8_t*) cond, -1, &error);
@@ -323,19 +365,20 @@ static void bsonAppendInstancePrefilter(bson_t* docP, const char* attrPath, LdQT
   if ((term->op == LdQUnequal) || (term->op == LdQNotPattern) || (term->valueType == LdQDateRange))
     return;
 
-  char path[2048];
-  int  pos = snprintf(path, sizeof(path), "%s.@none", attrPath);
+  char* path = corAllocPrintf(corRest.kallocP, "%s.@none", attrPath);
 
   for (int i = 0; i < term->subPathN; i++)
-    pos += snprintf(path + pos, sizeof(path) - pos, ".%s", mongocEscapeDotsInKey(term->subPathV[i]));
+    path = pathSegAppend(path, term->subPathV[i]);
 
   if (term->memberLeaf == false)                     // valueType, objectType, unitCode: the member is the value
-    pos += snprintf(path + pos, sizeof(path) - pos, ".value");
+    path = pathSegAppend(path, "value");
 
   for (int i = 0; i < term->valuePathN; i++)
-    pos += snprintf(path + pos, sizeof(path) - pos, ".%s", mongocEscapeDotsInKey(term->valuePathV[i]));
+    path = pathSegAppend(path, term->valuePathV[i]);
 
-  if (pos >= (int) sizeof(path))
+  char* dsPath = corAllocPrintf(corRest.kallocP, "%s.@datasetIds", attrPath);
+
+  if ((path == NULL) || (dsPath == NULL))
     return;
 
   const char* relOp = NULL;
@@ -420,9 +463,8 @@ static void bsonAppendInstancePrefilter(bson_t* docP, const char* attrPath, LdQT
 
   bson_append_document_end(&orArray, &orElem);
 
-  snprintf(path, sizeof(path), "%s.@datasetIds", attrPath);
   bson_append_document_begin(&orArray, "1", 1, &orElem);
-  bson_append_bool(&orElem, path, -1, true);
+  bson_append_bool(&orElem, dsPath, -1, true);
   bson_append_document_end(&orArray, &orElem);
 
   bson_append_array_end(&andElem, &orArray);
@@ -463,14 +505,14 @@ static bool bsonAppendMultiInstanceTerm(bson_t* docP, const char* attrPath, LdQT
   // (the DB model renames every value key to "value" whatever the Attribute
   // type, so this one spelling covers a Relationship's object too).
   //
-  char vexpr[1024];
-  int  vp = snprintf(vexpr, sizeof(vexpr), "$$kv.v");
+  CorAlloc* kaP   = corRest.kallocP;
+  char*     vpath = corAllocStrdup(kaP, "$$kv.v");
 
   for (int i = 0; i < term->subPathN; i++)
-    vp += snprintf(vexpr + vp, sizeof(vexpr) - vp, ".%s", mongocEscapeDotsInKey(term->subPathV[i]));
+    vpath = pathSegAppend(vpath, term->subPathV[i]);
 
   if (term->memberLeaf == false)                     // valueType, objectType, unitCode: the member is the value
-    vp += snprintf(vexpr + vp, sizeof(vexpr) - vp, ".value");
+    vpath = pathSegAppend(vpath, "value");
 
   //
   // § 7.2.3.3: "If the target element corresponds to a Relationship or
@@ -482,22 +524,29 @@ static bool bsonAppendMultiInstanceTerm(bson_t* docP, const char* attrPath, LdQT
   // a URI and a URI has no order - `r>"mid"` was matching on the alphabetical
   // accident that "urn:x:14" sorts after "mid".
   //
-  char notRel[256];
-  snprintf(notRel, sizeof(notRel),
-    "{\"$not\":[{\"$in\":[\"$$kv.v.type\",[\"Relationship\",\"ListRelationship\"]]}]},");
+  const char* notRel = "{\"$not\":[{\"$in\":[\"$$kv.v.type\",[\"Relationship\",\"ListRelationship\"]]}]},";
 
   for (int i = 0; i < term->valuePathN; i++)
   {
     if (strcmp(term->valuePathV[i], "*") == 0)
       return false;                                  // "[*]" keeps its own handling
-    vp += snprintf(vexpr + vp, sizeof(vexpr) - vp, ".%s", mongocEscapeDotsInKey(term->valuePathV[i]));
+    vpath = pathSegAppend(vpath, term->valuePathV[i]);
   }
+
+  //
+  // In the JSON of the $expr the paths are JSON-escaped: each is made of client-given names, a '"' in one included
+  //
+  char* vexpr     = jsonEsc(vpath);
+  char* attrPathJ = jsonEsc(attrPath);
+
+  if ((vexpr == NULL) || (attrPathJ == NULL))
+    return false;
 
   //
   // The per-instance POSITIVE predicate. Negative operators reuse it and negate
   // the whole $anyElementTrue, so this only ever builds the positive form.
   //
-  char        pred[8192];
+  char*       pred    = NULL;
   bool        pattern = (term->op == LdQPattern) || (term->op == LdQNotPattern);
   const char* relOp   = NULL;
 
@@ -512,11 +561,10 @@ static bool bsonAppendMultiInstanceTerm(bson_t* docP, const char* attrPath, LdQT
 
   if (term->valueType == LdQString)
   {
-    if (term->value.s == NULL)
-      return false;
+    char* esc = jsonEsc(term->value.s);
 
-    char esc[1024];
-    jsonStrEscape(esc, sizeof(esc), term->value.s);
+    if (esc == NULL)
+      return false;
 
     if (pattern)
       //
@@ -532,7 +580,7 @@ static bool bsonAppendMultiInstanceTerm(bson_t* docP, const char* attrPath, LdQT
       // rather than compared, which is what keeps `!~=` - the negation of this
       // whole predicate - from reporting a NUMERIC array as "does not match".
       //
-      snprintf(pred, sizeof(pred),
+      pred = corAllocPrintf(kaP,
         "{\"$and\":[%s{\"$or\":["
           "{\"$and\":[{\"$eq\":[{\"$type\":\"%s\"},\"string\"]},"
                      "{\"$regexMatch\":{\"input\":\"%s\",\"regex\":\"%s\"}}]},"
@@ -545,11 +593,11 @@ static bool bsonAppendMultiInstanceTerm(bson_t* docP, const char* attrPath, LdQT
     else if (relOp != NULL)
       // Guard the type: Mongo orders ACROSS BSON types, so an unguarded $gt
       // would let a number satisfy a string comparison.
-      snprintf(pred, sizeof(pred),
+      pred = corAllocPrintf(kaP,
         "{\"$and\":[%s{\"$eq\":[{\"$type\":\"%s\"},\"string\"]},{\"%s\":[\"%s\",\"%s\"]}]}",
         notRel, vexpr, relOp, vexpr, esc);
     else
-      snprintf(pred, sizeof(pred),
+      pred = corAllocPrintf(kaP,
         "{\"$or\":[{\"$eq\":[\"%s\",\"%s\"]},{\"$and\":[{\"$isArray\":\"%s\"},{\"$in\":[\"%s\",\"%s\"]}]}]}",
         vexpr, esc, vexpr, esc, vexpr);
   }
@@ -567,11 +615,11 @@ static bool bsonAppendMultiInstanceTerm(bson_t* docP, const char* attrPath, LdQT
     const char* notTime = "{\"$ne\":[\"$$kv.v.type\",\"TemporalProperty\"]},";
 
     if (relOp != NULL)
-      snprintf(pred, sizeof(pred),
+      pred = corAllocPrintf(kaP,
         "{\"$and\":[%s%s{\"$in\":[{\"$type\":\"%s\"},[\"double\",\"int\",\"long\",\"decimal\"]]},{\"%s\":[\"%s\",%s]}]}",
         notRel, notTime, vexpr, relOp, vexpr, num);
     else
-      snprintf(pred, sizeof(pred),
+      pred = corAllocPrintf(kaP,
         "{\"$and\":[%s{\"$or\":[{\"$eq\":[\"%s\",%s]},{\"$and\":[{\"$isArray\":\"%s\"},{\"$in\":[%s,\"%s\"]}]}]}]}",
         notTime, vexpr, num, vexpr, num, vexpr);
   }
@@ -581,7 +629,7 @@ static bool bsonAppendMultiInstanceTerm(bson_t* docP, const char* attrPath, LdQT
       return false;
 
     const char* b = term->value.b ? "true" : "false";
-    snprintf(pred, sizeof(pred),
+    pred = corAllocPrintf(kaP,
       "{\"$or\":[{\"$eq\":[\"%s\",%s]},{\"$and\":[{\"$isArray\":\"%s\"},{\"$in\":[%s,\"%s\"]}]}]}",
       vexpr, b, vexpr, b, vexpr);
   }
@@ -593,7 +641,7 @@ static bool bsonAppendMultiInstanceTerm(bson_t* docP, const char* attrPath, LdQT
     // a string. No instance matches, as with a single unquoted DateTime and as in the in-broker
     // matcher; observedAt / createdAt / modifiedAt took their own path above.
     //
-    snprintf(pred, sizeof(pred), "{\"$eq\":[1,0]}");
+    pred = corAllocStrdup(kaP, "{\"$eq\":[1,0]}");
   }
   else if (term->valueType == LdQRange)
   {
@@ -605,22 +653,23 @@ static bool bsonAppendMultiInstanceTerm(bson_t* docP, const char* attrPath, LdQT
     //
     char lo[64];
     char hi[64];
-    char elem[3456];   // three vexpr (1024 each) + two bounds (64 each) + ~150 literal
-    char arr[2432];    // two vexpr + two bounds + ~200 literal
 
     snprintf(lo, sizeof(lo), "%.17g", term->value.numRange.lo);
     snprintf(hi, sizeof(hi), "%.17g", term->value.numRange.hi);
 
-    snprintf(elem, sizeof(elem),
+    char* elem = corAllocPrintf(kaP,
       "{\"$and\":[{\"$in\":[{\"$type\":\"%s\"},[\"double\",\"int\",\"long\",\"decimal\"]]},{\"$gte\":[\"%s\",%s]},{\"$lte\":[\"%s\",%s]}]}",
       vexpr, vexpr, lo, vexpr, hi);
-    snprintf(arr, sizeof(arr),
+    char* arr = corAllocPrintf(kaP,
       "{\"$and\":[{\"$isArray\":\"%s\"},{\"$anyElementTrue\":{\"$map\":{\"input\":\"%s\",\"as\":\"e\",\"in\":"
       "{\"$and\":[{\"$in\":[{\"$type\":\"$$e\"},[\"double\",\"int\",\"long\",\"decimal\"]]},{\"$gte\":[\"$$e\",%s]},{\"$lte\":[\"$$e\",%s]}]}}}}]}",
       vexpr, vexpr, lo, hi);
 
     // ... and no TemporalProperty: its time is an int64, and no number (§ 7.2.3.3)
-    snprintf(pred, sizeof(pred), "{\"$and\":[%s{\"$ne\":[\"$$kv.v.type\",\"TemporalProperty\"]},{\"$or\":[%s,%s]}]}", notRel, elem, arr);
+    if ((elem == NULL) || (arr == NULL))
+      return false;
+
+    pred = corAllocPrintf(kaP, "{\"$and\":[%s{\"$ne\":[\"$$kv.v.type\",\"TemporalProperty\"]},{\"$or\":[%s,%s]}]}", notRel, elem, arr);
   }
   else if (term->valueType == LdQValueList)
   {
@@ -630,11 +679,12 @@ static bool bsonAppendMultiInstanceTerm(bson_t* docP, const char* attrPath, LdQT
     // Items keep their own type (LdQValue). A list too long for the buffer keeps the old path rather
     // than a truncated filter.
     //
-    int pp = snprintf(pred, sizeof(pred), "{\"$or\":[");
+    char* items = corAllocStrdup(kaP, "");
 
-    for (int i = 0; i < term->value.list.count; i++)
+    for (int i = 0; (i < term->value.list.count) && (items != NULL); i++)
     {
-      char         lit[1024];
+      char         lit[64];
+      const char*  litP     = lit;
       LdQValueType itemType = term->value.list.itemTypeV[i];
       const char*  v        = term->value.list.values[i];
 
@@ -646,40 +696,44 @@ static bool bsonAppendMultiInstanceTerm(bson_t* docP, const char* attrPath, LdQT
         snprintf(lit, sizeof(lit), "{\"$numberLong\":\"%lld\"}", (long long) ldIsoToNanoseconds(v));
       else
       {
-        char esc[1000];
-        jsonStrEscape(esc, sizeof(esc), v);
-        snprintf(lit, sizeof(lit), "\"%s\"", esc);
+        char* esc = jsonEsc(v);
+
+        if ((esc == NULL) || ((litP = corAllocPrintf(kaP, "\"%s\"", esc)) == NULL))
+          return false;
       }
 
       if (itemType == LdQNumber)   // a number is no TemporalProperty's time, an int64 too (§ 7.2.3.3)
-        pp += snprintf(pred + pp, sizeof(pred) - pp,
-          "%s{\"$and\":[{\"$ne\":[\"$$kv.v.type\",\"TemporalProperty\"]},{\"$or\":[{\"$eq\":[\"%s\",%s]},{\"$and\":[{\"$isArray\":\"%s\"},{\"$in\":[%s,\"%s\"]}]}]}]}",
-          (i == 0) ? "" : ",", vexpr, lit, vexpr, lit, vexpr);
+        items = corAllocPrintf(kaP,
+          "%s%s{\"$and\":[{\"$ne\":[\"$$kv.v.type\",\"TemporalProperty\"]},{\"$or\":[{\"$eq\":[\"%s\",%s]},{\"$and\":[{\"$isArray\":\"%s\"},{\"$in\":[%s,\"%s\"]}]}]}]}",
+          items, (i == 0) ? "" : ",", vexpr, litP, vexpr, litP, vexpr);
       else
-        pp += snprintf(pred + pp, sizeof(pred) - pp,
-          "%s{\"$eq\":[\"%s\",%s]},{\"$and\":[{\"$isArray\":\"%s\"},{\"$in\":[%s,\"%s\"]}]}",
-          (i == 0) ? "" : ",", vexpr, lit, vexpr, lit, vexpr);
-
-      if (pp >= (int) sizeof(pred) - 4)
-        return false;
+        items = corAllocPrintf(kaP,
+          "%s%s{\"$eq\":[\"%s\",%s]},{\"$and\":[{\"$isArray\":\"%s\"},{\"$in\":[%s,\"%s\"]}]}",
+          items, (i == 0) ? "" : ",", vexpr, litP, vexpr, litP, vexpr);
     }
 
-    snprintf(pred + pp, sizeof(pred) - pp, "]}");
+    pred = (items != NULL) ? corAllocPrintf(kaP, "{\"$or\":[%s]}", items) : NULL;
   }
   else
     return false;
 
   bool negative = (term->op == LdQUnequal) || (term->op == LdQNotPattern);
 
-  char any[16384];
-  snprintf(any, sizeof(any),
+  if (pred == NULL)                                  // the allocator could not give that much: the plain path
+    return false;
+
+  char* any = corAllocPrintf(kaP,
     "{\"$and\":["
       "{\"$eq\":[{\"$type\":\"$%s\"},\"object\"]},"
       "{\"$anyElementTrue\":{\"$map\":{\"input\":{\"$objectToArray\":\"$%s\"},\"as\":\"kv\",\"in\":%s}}}"
     "]}",
-    attrPath, attrPath, pred);
+    attrPathJ, attrPathJ, pred);
 
-  char cond[32768];   // `any` (16K) + presence (2.5K) + strGuard (6K) + wrapper
+  char* cond = NULL;
+
+  if (any == NULL)
+    return false;
+
   if (negative)
   {
     //
@@ -699,11 +753,10 @@ static bool bsonAppendMultiInstanceTerm(bson_t* docP, const char* attrPath, LdQT
     // value and value-path included - to resolve in at least one instance. At
     // depth 0 it costs nothing: a stored Attribute always has its value.
     //
-    char presence[2560];   // attrPath + vexpr (1024 each) + ~110 literal
-    snprintf(presence, sizeof(presence),
+    char* presence = corAllocPrintf(kaP,
       "{\"$anyElementTrue\":{\"$map\":{\"input\":{\"$objectToArray\":\"$%s\"},\"as\":\"kv\","
       "\"in\":{\"$ne\":[{\"$type\":\"%s\"},\"missing\"]}}}}",
-      attrPath, vexpr);
+      attrPathJ, vexpr);
 
     //
     // notPattern needs one guard MORE, and it has to sit OUTSIDE the negation.
@@ -720,8 +773,7 @@ static bool bsonAppendMultiInstanceTerm(bson_t* docP, const char* attrPath, LdQT
     // the regex is negated: a numeric Property is not "a value that does not
     // match /alp/", it is a value the operator cannot be applied to.
     //
-    char strGuard[6144];   // attrPath + FOUR vexpr (1024 each) + ~300 literal
-    strGuard[0] = 0;
+    char* strGuard = (char*) "";
     if (pattern)
       //
       // ...and it has to be a string that the operator may be applied to at all:
@@ -731,7 +783,7 @@ static bool bsonAppendMultiInstanceTerm(bson_t* docP, const char* attrPath, LdQT
       // positive predicate is false for an excluded target, and negating false
       // is a match.
       //
-      snprintf(strGuard, sizeof(strGuard),
+      strGuard = corAllocPrintf(kaP,
         "{\"$anyElementTrue\":{\"$map\":{\"input\":{\"$objectToArray\":\"$%s\"},\"as\":\"kv\","
         "\"in\":{\"$and\":["
           "{\"$or\":[{\"$eq\":[{\"$type\":\"%s\"},\"string\"]},"
@@ -739,14 +791,20 @@ static bool bsonAppendMultiInstanceTerm(bson_t* docP, const char* attrPath, LdQT
                                 "{\"$anyElementTrue\":{\"$map\":{\"input\":\"%s\",\"as\":\"e\","
                                   "\"in\":{\"$eq\":[{\"$type\":\"$$e\"},\"string\"]}}}}]}]},"
           "{\"$not\":[{\"$in\":[\"$$kv.v.type\",[\"Relationship\",\"ListRelationship\"]]}]}]}}}},",
-        attrPath, vexpr, vexpr, vexpr);
+        attrPathJ, vexpr, vexpr, vexpr);
 
-    snprintf(cond, sizeof(cond),
+    if ((presence == NULL) || (strGuard == NULL))
+      return false;
+
+    cond = corAllocPrintf(kaP,
       "{\"$and\":[{\"$eq\":[{\"$type\":\"$%s\"},\"object\"]},%s,%s{\"$not\":[%s]}]}",
-      attrPath, presence, strGuard, any);
+      attrPathJ, presence, strGuard, any);
   }
   else
-    snprintf(cond, sizeof(cond), "%s", any);
+    cond = any;
+
+  if (cond == NULL)
+    return false;
 
   bson_error_t error;
   bson_t*      condP = bson_new_from_json((const uint8_t*) cond, -1, &error);
@@ -875,8 +933,8 @@ static void bsonAppendQTermOne(bson_t* docP, LdQTerm* term)
   //   attr.@none.value                      plain term
   //   attr.@none.sub1[...].value            § 4.9 attrPath — sub-attrs are
   //                                         flat objects inside the instance
-  // mongocEscapeDotsInKey returns a shared thread-local buffer — copy each
-  // segment into `path` before the next call.
+  // Every path is as long as the client's q made it - in the request's allocator, no fixed buffer. A path that
+  // goes into the JSON of a $expr is JSON-escaped there (jsonEsc); a path that is a BSON key needs nothing.
   //
   //
   // The timestamps — createdAt / modifiedAt / observedAt / expiresAt — are special:
@@ -902,14 +960,16 @@ static void bsonAppendQTermOne(bson_t* docP, LdQTerm* term)
 
     if (isTimestamp)
     {
-      char tsPath[1024];
-      int  tp = snprintf(tsPath, sizeof(tsPath), "%s", mongocEscapeDotsInKey(term->attr));
+      char* tsPath = corAllocStrdup(corRest.kallocP, mongocEscapeDotsInKey(term->attr));
       if (term->subPathN > 0)
       {
-        tp += snprintf(tsPath + tp, sizeof(tsPath) - tp, ".@none");
+        tsPath = pathSegAppend(tsPath, "@none");
         for (int i = 0; i < term->subPathN; i++)
-          tp += snprintf(tsPath + tp, sizeof(tsPath) - tp, ".%s", mongocEscapeDotsInKey(term->subPathV[i]));
+          tsPath = pathSegAppend(tsPath, term->subPathV[i]);
       }
+
+      if (tsPath == NULL)
+        return;
 
       //
       // A createdAt / modifiedAt that is not there is the entity's createdAt (System timestamps,
@@ -923,12 +983,13 @@ static void bsonAppendQTermOne(bson_t* docP, LdQTerm* term)
 
       if ((inherits == true) && (strcmp(leaf, "observedAt") != 0) && (strcmp(leaf, "expiresAt") != 0))
       {
-        char objPath[1024];
-        int  op = snprintf(objPath, sizeof(objPath), "%s", tsPath);
+        char* objPath = corAllocStrdup(corRest.kallocP, tsPath);   // the leaf's object: the path without its last segment
 
-        while ((op > 0) && (objPath[op - 1] != '.'))   // the leaf's object: the path without its last segment
-          op--;
-        objPath[(op > 0)? op - 1 : 0] = 0;
+        if (objPath == NULL)
+          return;
+
+        char* lastDot = strrchr(objPath, '.');           // a segment's own dots are escaped: the last '.' is a separator
+        *((lastDot != NULL) ? lastDot : objPath) = 0;
 
         bson_t andArray, andElem, orArray, orElem;
 
@@ -970,16 +1031,18 @@ static void bsonAppendQTermOne(bson_t* docP, LdQTerm* term)
     }
   }
 
-  char path[1024];
-  int  pos      = snprintf(path, sizeof(path), "%s", mongocEscapeDotsInKey(term->attr));
-  bool atNone   = (term->subPathN > 0) || (term->defaultInstance == true);   // the path is in the default instance already
-                                                                           // (NGSIv2, defaultInstance: it is the attribute)
+  char* path     = corAllocStrdup(corRest.kallocP, mongocEscapeDotsInKey(term->attr));
+  bool  atNone   = (term->subPathN > 0) || (term->defaultInstance == true);   // the path is in the default instance already
+                                                                            // (NGSIv2, defaultInstance: it is the attribute)
   if (atNone)
   {
-    pos += snprintf(path + pos, sizeof(path) - pos, ".@none");
+    path = pathSegAppend(path, "@none");
     for (int i = 0; i < term->subPathN; i++)
-      pos += snprintf(path + pos, sizeof(path) - pos, ".%s", mongocEscapeDotsInKey(term->subPathV[i]));
+      path = pathSegAppend(path, term->subPathV[i]);
   }
+
+  if (path == NULL)
+    return;
 
   //
   // Existence check — the path so far names the attribute (or final
@@ -1002,18 +1065,22 @@ static void bsonAppendQTermOne(bson_t* docP, LdQTerm* term)
   // value-lists; what it declines ("[*]") drops through unchanged.
   //
   {
-    char attrPath[1024];
-    snprintf(attrPath, sizeof(attrPath), "%s", mongocEscapeDotsInKey(term->attr));
+    const char* attrPath = corAllocStrdup(corRest.kallocP, mongocEscapeDotsInKey(term->attr));   // a copy: the escape's buffer is shared
+
+    if (attrPath == NULL)
+      return;
 
     if ((term->defaultInstance == false) && (bsonAppendMultiInstanceTerm(docP, attrPath, term) == true))
       return;
   }
 
-  char instPath[1024 + 8];                           // path + ".@none": the instance object - its "type" says LanguageProperty or not
-  snprintf(instPath, sizeof(instPath), "%s%s", path, atNone ? "" : ".@none");
+  char* instPath = atNone ? path : pathSegAppend(path, "@none");   // the instance object - its "type" says LanguageProperty or not
 
   if (term->memberLeaf == false)                     // valueType, objectType, unitCode: the member is the value
-    pos += snprintf(path + pos, sizeof(path) - pos, "%s.value", atNone ? "" : ".@none");
+    path = pathSegAppend(instPath, "value");
+
+  if ((path == NULL) || (instPath == NULL))
+    return;
 
   //
   // § 7.2.3.4 item 5 — "[*]" (no natural language specified): match ANY key of
@@ -1029,13 +1096,20 @@ static void bsonAppendQTermOne(bson_t* docP, LdQTerm* term)
   {
     if ((term->op == LdQExists) || (term->op == LdQNotExists))
     {
-      char cond[2400];
-      snprintf(cond, sizeof(cond),
-        "{\"$and\":[{\"$eq\":[\"$%s.type\",\"LanguageProperty\"]},{\"$eq\":[{\"$type\":\"$%s\"},\"object\"]}]}",
-        instPath, path);
+      char* instPathJ = jsonEsc(instPath);
+      char* pathJ     = jsonEsc(path);
 
-      char expr[2500];
-      snprintf(expr, sizeof(expr), (term->op == LdQExists) ? "%s" : "{\"$not\":[%s]}", cond);
+      if ((instPathJ == NULL) || (pathJ == NULL))
+        return;
+
+      char* cond = corAllocPrintf(corRest.kallocP,
+        "{\"$and\":[{\"$eq\":[\"$%s.type\",\"LanguageProperty\"]},{\"$eq\":[{\"$type\":\"$%s\"},\"object\"]}]}",
+        instPathJ, pathJ);
+      char* expr = (cond == NULL)              ? NULL :
+                   (term->op == LdQExists)     ? cond : corAllocPrintf(corRest.kallocP, "{\"$not\":[%s]}", cond);
+
+      if (expr == NULL)
+        return;
 
       bson_error_t error;
       bson_t*      exprP = bson_new_from_json((const uint8_t*) expr, -1, &error);
@@ -1059,7 +1133,10 @@ static void bsonAppendQTermOne(bson_t* docP, LdQTerm* term)
   // § 4.9 "[...]" — descend INTO the value: opaque member names.
   //
   for (int i = 0; i < term->valuePathN; i++)
-    pos += snprintf(path + pos, sizeof(path) - pos, ".%s", mongocEscapeDotsInKey(term->valuePathV[i]));
+    path = pathSegAppend(path, term->valuePathV[i]);
+
+  if (path == NULL)
+    return;
 
   if (term->op == LdQExists || term->op == LdQNotExists)
   {
@@ -1179,8 +1256,10 @@ static void bsonAppendQTermOne(bson_t* docP, LdQTerm* term)
     // time of day, nanoseconds since midnight): an instant (a DateTime, a Date) compares with no time of day, and a
     // time of day (LdQTerm::timeOfDay, from an unquoted Time) with nothing but one.
     //
-    char formPath[1024 + 16];
-    snprintf(formPath, sizeof(formPath), "%s.@form", instPath);
+    char* formPath = pathSegAppend(instPath, "@form");
+
+    if (formPath == NULL)
+      return;
 
     if (term->op == LdQUnequal)
     {
@@ -1989,8 +2068,10 @@ static void bsonAppendGeoFilter(bson_t* filterP, DbQueryFilter* f, Tenant* tenan
   (void) tenantP;
 #endif
 
-  char fieldPath[1024];
-  snprintf(fieldPath, sizeof(fieldPath), "%s.@none.value", mongocEscapeDotsInKey(f->geoproperty));
+  char* fieldPath = corAllocPrintf(corRest.kallocP, "%s.@none.value", mongocEscapeDotsInKey(f->geoproperty));   // the whole name, however long
+
+  if (fieldPath == NULL)                            // over the allocator's 256 KiB: a field no Entity has (no Attribute is "@none")
+    fieldPath = (char*) "@none.value";
 
   bsonAppendGeoClause(filterP, fieldPath, f, &geometry);
 
@@ -2376,8 +2457,10 @@ int mongocEntityQuery(Tenant* tenantP, DbQueryFilter* filterP, CorNode** arrayPP
   {
     if (useGeoNearForCount)
     {
-      char fieldPath[1024];
-      snprintf(fieldPath, sizeof(fieldPath), "%s.@none.value", mongocEscapeDotsInKey(filterP->geoproperty));
+      char* fieldPath = corAllocPrintf(corRest.kallocP, "%s.@none.value", mongocEscapeDotsInKey(filterP->geoproperty));   // the whole name, however long
+
+      if (fieldPath == NULL)                            // over the allocator's 256 KiB: a field no Entity has (no Attribute is "@none")
+        fieldPath = (char*) "@none.value";
 
       bson_t pipeline;
       bson_init(&pipeline);
@@ -2527,8 +2610,10 @@ int mongocEntityQuery(Tenant* tenantP, DbQueryFilter* filterP, CorNode** arrayPP
     const char* nearGeomType = useDistSort ? "Point"                  : filterP->geometry;
     const char* nearCoords   = useDistSort ? filterP->distFrom        : filterP->coordinates;
 
-    char fieldPath[1024];
-    snprintf(fieldPath, sizeof(fieldPath), "%s.@none.value", mongocEscapeDotsInKey(nearGeoprop));
+    char* fieldPath = corAllocPrintf(corRest.kallocP, "%s.@none.value", mongocEscapeDotsInKey(nearGeoprop));   // the whole name, however long
+
+    if (fieldPath == NULL)                            // over the allocator's 256 KiB: a field no Entity has (no Attribute is "@none")
+      fieldPath = (char*) "@none.value";
 
     bson_t pipeline;
     bson_init(&pipeline);

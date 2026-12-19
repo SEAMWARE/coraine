@@ -1,0 +1,93 @@
+#
+# FILE            troe_timescale_geo_near_huge_distance.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+--NAME--
+Temporal georel=near with maxDistance and minDistance 1e308 - the SQL is built whole, the query answers
+
+--TAGS--
+troe temporal geo
+
+--INIT--
+corDbDrop
+corTroeInit
+coraineStart --troe timescale --troeSync
+
+--RUN--
+
+#
+# 01. urn:M at Madrid
+# 02. near;maxDistance==1e308;minDistance==1e307 around Madrid - urn:M is nearer than minDistance: none
+# 03. near;maxDistance==1e308 around Madrid - urn:M
+# 04. The broker is still there
+#
+out=$(mktemp)
+
+echo "01. urn:M at Madrid"
+echo "==================="
+payload='{
+  "id":"urn:M",
+  "type":"Vehicle",
+  "location":{"type":"GeoProperty","value":{"type":"Point","coordinates":[-3.7038, 40.4168]},"observedAt":"2026-04-28T09:00:00Z"}
+}'
+corCurl --url /ngsi-ld/v1/entities --payload "$payload" | head -1
+echo
+echo
+
+
+echo "02. near;maxDistance==1e308;minDistance==1e307 - none"
+echo "====================================================="
+curl -s -w '\n%{http_code}\n' 'http://localhost:'$CB_PORT'/ngsi-ld/v1/temporal/entities?type=Vehicle&timerel=after&timeAt=2026-01-01T00:00:00Z&georel=near;maxDistance==1e308;minDistance==1e307&geometry=Point&coordinates=%5B-3.7038,40.4168%5D' > $out
+tail -1 $out
+head -n -1 $out | jq -c '[.[].id]'
+echo
+echo
+
+
+echo "03. near;maxDistance==1e308 - urn:M"
+echo "==================================="
+curl -s -w '\n%{http_code}\n' 'http://localhost:'$CB_PORT'/ngsi-ld/v1/temporal/entities?type=Vehicle&timerel=after&timeAt=2026-01-01T00:00:00Z&georel=near;maxDistance==1e308&geometry=Point&coordinates=%5B-3.7038,40.4168%5D' > $out
+tail -1 $out
+head -n -1 $out | jq -c '[.[].id]'
+echo
+echo
+
+
+echo "04. The broker is still there"
+echo "============================="
+corCurl --url /ngsi-ld/v1/entities/urn:M | head -1
+echo
+echo
+
+\rm -f $out
+
+--EXPECT--
+01. urn:M at Madrid
+===================
+HTTP/1.1 201 Created
+
+
+02. near;maxDistance==1e308;minDistance==1e307 - none
+=====================================================
+200
+[]
+
+
+03. near;maxDistance==1e308 - urn:M
+===================================
+200
+["urn:M"]
+
+
+04. The broker is still there
+=============================
+HTTP/1.1 200 OK
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop
+corTroeDrop
