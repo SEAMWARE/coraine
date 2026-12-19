@@ -155,7 +155,7 @@ spec:
     spec:
       containers:
         - name: coraine
-          image: quay.io/seamware/coraine:0.11.0
+          image: quay.io/seamware/coraine:0.11.1
           args:
             - --database
             - mongoc
@@ -224,7 +224,7 @@ spec:
       terminationGracePeriodSeconds: 120
       containers:
         - name: coraine
-          image: quay.io/seamware/coraine:0.11.0
+          image: quay.io/seamware/coraine:0.11.1
           args:
             - --database
             - corDB
