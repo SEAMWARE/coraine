@@ -8,7 +8,9 @@
 # A page of an EntityMap fetches its entities ONE request per source: the local ones in one call to the
 # store, and those of each Context Source the map recorded in one GET /entities?type=..&id=a,b,c to
 # that source - all sources in parallel - not one GET /entities/{id} per entity. The answers go back
-# in the map's order; an entity a source no longer has is not on the page.
+# in the map's order; an entity a source no longer has is not on the page: it is removed from the map
+# and the page takes the map's next entity in its place (TS 104-175 § 7.4.2.4: "Pages shall always be
+# filled to the maximum") - one more request, to the source of that one.
 #
 # Counted on the sources: their GET /entities and GET /entities/{id} requests (/admin/metrics,
 # ngsild_entity_query_total and ngsild_entity_retrieve_total) before and after each page.
@@ -98,8 +100,8 @@ echo
 echo
 
 
-echo "05. A2 is deleted on CP1 - the same page: A2 is not on it, the others in the map's order"
-echo "========================================================================================"
+echo "05. A2 is deleted on CP1 - the same page: A2 is not on it, B4 fills it (one more query, to CP2)"
+echo "==============================================================================================="
 corCurl --port $CP1_PORT --url /ngsi-ld/v1/entities/urn:A2 -X DELETE | head -1
 C1=$(counters $CP1_PORT); C2=$(counters $CP2_PORT)
 echo "page: $(corCurl --url "/ngsi-ld/v1/entities?entityMap=$MAP_ID&limit=10&offset=3&options=keyValues" | ids)"
@@ -159,12 +161,12 @@ CP1: 1 entity queries, 0 entity retrieves
 CP2: 1 entity queries, 0 entity retrieves
 
 
-05. A2 is deleted on CP1 - the same page: A2 is not on it, the others in the map's order
-========================================================================================
+05. A2 is deleted on CP1 - the same page: A2 is not on it, B4 fills it (one more query, to CP2)
+===============================================================================================
 HTTP/1.1 204 No Content
-page: urn:L4 urn:A1 urn:A3 urn:A4 urn:A5 urn:A6 urn:B1 urn:B2 urn:B3
+page: urn:L4 urn:A1 urn:A3 urn:A4 urn:A5 urn:A6 urn:B1 urn:B2 urn:B3 urn:B4
 CP1: 1 entity queries, 0 entity retrieves
-CP2: 1 entity queries, 0 entity retrieves
+CP2: 2 entity queries, 0 entity retrieves
 
 
 06. A page of local entities only: no request to any source

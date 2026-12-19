@@ -1,0 +1,171 @@
+#
+# FILE            entitymap_page_unanswered_source.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# TS 104-175 § 7.4.2.4: "Entities not or no longer fitting the query shall be removed from the Entity map
+# during pagination. Pages shall always be filled to the maximum, as long as Entities are available."
+#
+# A page of an EntityMap takes the map's next entities in place of those it cannot show - but only an
+# entity KNOWN to be gone, or to no longer match, leaves the map. An entity whose Context Source does not
+# answer is not known to be gone: it is not on the page, it stays in the map, and the next page starts
+# after it. When the source answers again, its entities are back on the pages.
+#
+# REQUIRE_FEATURE: REGISTRATIONS
+#
+--NAME--
+A page of an EntityMap filled to the maximum; an unanswering source's entities stay in the map
+
+--TAGS--
+entity entitymap entityMap pagination query distop
+
+--INIT--
+corDbDrop
+corDbDrop -role CP1
+corDbDrop -role CP2
+coraineStart --noSplitEntities -dist
+coraineStart -role CP1 --noSplitEntities
+coraineStart -role CP2 --noSplitEntities
+
+--RUN--
+
+CP1="http://localhost:${CP1_PORT}"
+CP2="http://localhost:${CP2_PORT}"
+
+#
+# page <url> - the page's NGSILD-Results-Count, its next link's offset, and its entity ids
+#
+page()
+{
+  corCurl --url "$1" | tr -d '\r' | python3 -c '
+import sys, json, re
+text = sys.stdin.read()
+head, _, body = text.partition("\n\n")
+count = re.search(r"(?im)^NGSILD-Results-Count: *(\S+)", head)
+nxt   = re.search(r"<[^>]*[?&]offset=(\d+)[^>]*>;rel=\"next\"", head)
+print("count: %s" % (count.group(1) if count else "(none)"))
+print("next:  %s" % (("offset=" + nxt.group(1)) if nxt else "(none)"))
+try:
+  print("ids:   %s" % " ".join([e["id"] for e in json.loads(body)]))
+except Exception:
+  print("body:  %s" % body.strip())
+'
+}
+
+
+echo "01. Vehicles: L1, L2 on the broker, A1..A3 on CP1, B1..B3 on CP2"
+echo "================================================================="
+for i in 1 2;   do corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:L'$i'","type":"Vehicle","n":{"type":"Property","value":'$i'}}' | head -1; done
+for i in 1 2 3; do corCurl --port $CP1_PORT --url /ngsi-ld/v1/entities --payload '{"id":"urn:A'$i'","type":"Vehicle","n":{"type":"Property","value":'$i'}}' | head -1; done
+for i in 1 2 3; do corCurl --port $CP2_PORT --url /ngsi-ld/v1/entities --payload '{"id":"urn:B'$i'","type":"Vehicle","n":{"type":"Property","value":'$i'}}' | head -1; done
+echo
+echo
+
+
+echo "02. Two inclusive registrations, CP1 and CP2, for Vehicle"
+echo "========================================================="
+corCurl --url /ngsi-ld/v1/csourceRegistrations --payload '{"id":"urn:CSR:R1","type":"ContextSourceRegistration","endpoint":"'"$CP1"'","mode":"inclusive","operations":["queryEntity","retrieveEntity"],"information":[{"entities":[{"type":"Vehicle"}]}]}' | head -1
+corCurl --url /ngsi-ld/v1/csourceRegistrations --payload '{"id":"urn:CSR:R2","type":"ContextSourceRegistration","endpoint":"'"$CP2"'","mode":"inclusive","operations":["queryEntity","retrieveEntity"],"information":[{"entities":[{"type":"Vehicle"}]}]}' | head -1
+echo
+echo
+
+
+echo "03. The map: type=Vehicle, entityMap=true - 8 entities, in the map's order"
+echo "=========================================================================="
+MAP_ID=$(corCurl --url "/ngsi-ld/v1/entities?type=Vehicle&entityMap=true&limit=2" | tr -d '\r' | grep -i '^NGSILD-EntityMap:' | sed -E 's|.*entityMaps/([^[:space:]]*).*|\1|')
+page "/ngsi-ld/v1/entities?entityMap=$MAP_ID&count=true&limit=8&options=keyValues"
+echo
+echo
+
+
+echo "04. CP1 stops - a page of 4: A1..A3 not on it, B1 B2 fill it; the map still holds 8, the next page after A3"
+echo "============================================================================================================"
+coraineStop -role CP1
+page "/ngsi-ld/v1/entities?entityMap=$MAP_ID&count=true&limit=4&options=keyValues"
+echo
+echo
+
+
+echo "05. B1 is deleted on CP2 - the same page: B1 removed from the map (7), B3 fills it; the last page"
+echo "================================================================================================="
+corCurl --port $CP2_PORT --url /ngsi-ld/v1/entities/urn:B1 -X DELETE | head -1
+page "/ngsi-ld/v1/entities?entityMap=$MAP_ID&count=true&limit=4&options=keyValues"
+echo
+echo
+
+
+echo "06. The map itself: A1..A3 still in it, B1 not"
+echo "=============================================="
+corCurl --url "/ngsi-ld/v1/entityMaps/$MAP_ID" | tr -d '\r' | sed -n '/^{/,$p' | python3 -c 'import sys, json; print("entries: %s" % " ".join(json.load(sys.stdin)["entityMap"].keys()))'
+echo
+echo
+
+
+echo "07. CP1 is back - the whole map: A1..A3 on the page again"
+echo "========================================================="
+coraineStart -role CP1 --noSplitEntities
+page "/ngsi-ld/v1/entities?entityMap=$MAP_ID&count=true&limit=8&options=keyValues"
+echo
+echo
+
+
+--TEARDOWN--
+coraineStop
+coraineStop -role CP1
+coraineStop -role CP2
+
+--EXPECT--
+01. Vehicles: L1, L2 on the broker, A1..A3 on CP1, B1..B3 on CP2
+=================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+02. Two inclusive registrations, CP1 and CP2, for Vehicle
+=========================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+03. The map: type=Vehicle, entityMap=true - 8 entities, in the map's order
+==========================================================================
+count: 8
+next:  (none)
+ids:   urn:L1 urn:L2 urn:A1 urn:A2 urn:A3 urn:B1 urn:B2 urn:B3
+
+
+04. CP1 stops - a page of 4: A1..A3 not on it, B1 B2 fill it; the map still holds 8, the next page after A3
+============================================================================================================
+count: 8
+next:  offset=7
+ids:   urn:L1 urn:L2 urn:B1 urn:B2
+
+
+05. B1 is deleted on CP2 - the same page: B1 removed from the map (7), B3 fills it; the last page
+=================================================================================================
+HTTP/1.1 204 No Content
+count: 7
+next:  (none)
+ids:   urn:L1 urn:L2 urn:B2 urn:B3
+
+
+06. The map itself: A1..A3 still in it, B1 not
+==============================================
+entries: urn:A1 urn:A2 urn:A3 urn:B2 urn:B3 urn:L1 urn:L2
+
+
+07. CP1 is back - the whole map: A1..A3 on the page again
+=========================================================
+count: 7
+next:  (none)
+ids:   urn:L1 urn:L2 urn:A1 urn:A2 urn:A3 urn:B2 urn:B3
+
+

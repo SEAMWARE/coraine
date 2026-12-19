@@ -99,7 +99,7 @@ echo
 
 echo "11. Reuse OMITTING params — bound q re-applied live, V2 now drops, only V3"
 echo "=========================================================================="
-echo "    Map still has 2 entries (count=2), but the live re-filter strips V2."
+echo "    V2 no longer matches: the live re-filter removes it from the map (§ 7.4.2.4) - count=1."
 corCurl --url "/ngsi-ld/v1/entities?entityMap=$MAP_ID&count=true"
 echo
 echo
@@ -259,12 +259,12 @@ Date: REGEX(.*)
 
 11. Reuse OMITTING params — bound q re-applied live, V2 now drops, only V3
 ==========================================================================
-    Map still has 2 entries (count=2), but the live re-filter strips V2.
+    V2 no longer matches: the live re-filter removes it from the map (§ 7.4.2.4) - count=1.
 HTTP/1.1 200 OK
 Date: REGEX(.*)
 Content-Type: application/json
 REGEX(NGSILD\-EntityMap:\ /ngsi\-ld/v1/entityMaps/urn:ngsi\-ld:EntityMap:[0-9a-f]+)
-NGSILD-Results-Count: 2
+NGSILD-Results-Count: 1
 Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
 Content-Length: 120
 

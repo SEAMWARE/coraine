@@ -202,6 +202,63 @@ static bool selectorsMatch(CorNode* entityP)
 
 
 
+// resultFilterMatch - does one assembled entity pass the request's filters (applyResultFilters' test)
+//
+static bool resultFilterMatch(CorNode* entityP)
+{
+  bool keep = true;
+
+  //
+  // The client's ids and idPattern: a source asked for a part of its registration (an idPattern of
+  // its own, see ForwardUnit) answers with what that part covers
+  //
+  if (((corNgsild.idV != NULL && corNgsild.idV[0] != NULL) || (corNgsild.idPattern != NULL && corNgsild.idPattern[0] != 0)))
+  {
+    CorNode* idP = corTreeLookup(entityP, "id");
+    if ((idP == NULL) || (idP->type != CorString) || (clientIdMatch(idP->value.s) == false))
+      keep = false;
+  }
+
+  if (keep && corNgsild.typeExpr != NULL)
+  {
+    CorNode* typeP = corTreeLookup(entityP, "type");
+    if (!ldEntityMatchType(typeP, corNgsild.typeExpr))
+      keep = false;
+  }
+
+  if (keep && (corNgsild.selectorCount > 0) && (selectorsMatch(entityP) == false))
+    keep = false;
+
+  if (keep && corNgsild.qExpr != NULL)
+  {
+    if (!ldEntityMatchQEx(entityP, corNgsild.qExpr, linkedFetcher, (Tenant*) corNgsild.tenantP))
+      keep = false;
+  }
+
+  if (keep && corNgsild.scopeExpr != NULL)
+  {
+    CorNode* scopeP = corTreeLookup(entityP, "scope");
+    if (!ldEntityMatchScope(scopeP, corNgsild.scopeExpr))
+      keep = false;
+  }
+
+  if (keep && corNgsild.geoRel != NULL && db.geoMatchFunc != NULL)
+  {
+    if (!db.geoMatchFunc(entityP, corNgsild.geoRel, corNgsild.geometry,
+                         corNgsild.coordinates,
+                         corNgsild.geoproperty ? corNgsild.geoproperty : "location"))
+      keep = false;
+  }
+
+  return keep;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// applyResultFilters - the entities of arrayP that do not pass the request's filters, out of it
+//
 static void applyResultFilters(CorNode* arrayP)
 {
   if (arrayP == NULL || arrayP->type != CorArray)
@@ -211,51 +268,8 @@ static void applyResultFilters(CorNode* arrayP)
   while (entityP != NULL)
   {
     CorNode* nextP = entityP->next;
-    bool    keep  = true;
 
-    //
-    // The client's ids and idPattern: a source asked for a part of its registration (an idPattern of
-    // its own, see ForwardUnit) answers with what that part covers
-    //
-    if (((corNgsild.idV != NULL && corNgsild.idV[0] != NULL) || (corNgsild.idPattern != NULL && corNgsild.idPattern[0] != 0)))
-    {
-      CorNode* idP = corTreeLookup(entityP, "id");
-      if ((idP == NULL) || (idP->type != CorString) || (clientIdMatch(idP->value.s) == false))
-        keep = false;
-    }
-
-    if (keep && corNgsild.typeExpr != NULL)
-    {
-      CorNode* typeP = corTreeLookup(entityP, "type");
-      if (!ldEntityMatchType(typeP, corNgsild.typeExpr))
-        keep = false;
-    }
-
-    if (keep && (corNgsild.selectorCount > 0) && (selectorsMatch(entityP) == false))
-      keep = false;
-
-    if (keep && corNgsild.qExpr != NULL)
-    {
-      if (!ldEntityMatchQEx(entityP, corNgsild.qExpr, linkedFetcher, (Tenant*) corNgsild.tenantP))
-        keep = false;
-    }
-
-    if (keep && corNgsild.scopeExpr != NULL)
-    {
-      CorNode* scopeP = corTreeLookup(entityP, "scope");
-      if (!ldEntityMatchScope(scopeP, corNgsild.scopeExpr))
-        keep = false;
-    }
-
-    if (keep && corNgsild.geoRel != NULL && db.geoMatchFunc != NULL)
-    {
-      if (!db.geoMatchFunc(entityP, corNgsild.geoRel, corNgsild.geometry,
-                           corNgsild.coordinates,
-                           corNgsild.geoproperty ? corNgsild.geoproperty : "location"))
-        keep = false;
-    }
-
-    if (!keep)
+    if (resultFilterMatch(entityP) == false)
       corTreeChildRemove(arrayP, entityP);
 
     entityP = nextP;
@@ -1696,6 +1710,7 @@ typedef struct MapSource
   LdRegCacheItem*  csr;        // pinned while the page is built; NULL: the registration is gone
   CorNode*         arrayP;     // the entities it answered with, storage shape
   CorHashTable*    idHashP;    // ... by id
+  bool             failed;     // not every request to it was answered (2xx): an entity missing from its answer may still be there
 } MapSource;
 
 
@@ -1781,6 +1796,8 @@ static MapSource* mapSourcesFetch(LdEntityMapEntry** sliceV, int sliceN, const c
     srcV[ix].csr = ldRegCacheItemLookup(rcP, srcV[ix].regId);
     if (srcV[ix].csr != NULL)
       ldRegCacheItemPin(srcV[ix].csr);
+    else
+      srcV[ix].failed = true;    // the registration is gone: nothing is known of its entities
   }
   ldRegCacheUnlock(rcP);
 
@@ -1884,7 +1901,10 @@ static MapSource* mapSourcesFetch(LdEntityMapEntry** sliceV, int sliceN, const c
       CorNode* treeP = resultV[it].responseTree;
 
       if ((resultV[it].statusCode < 200) || (resultV[it].statusCode >= 300) || (treeP == NULL) || (treeP->type != CorArray))
+      {
+        srcV[ownerV[it]].failed = true;
         continue;
+      }
 
       // The context that travels with the answer (its json-ld#context Link), else the one it was asked in, else core
       CorLdContext* respCtxP = (resultV[it].responseContextUrl != NULL) ? corLdContextFromUrl(resultV[it].responseContextUrl, &corRest.kalloc) : NULL;
@@ -1949,7 +1969,11 @@ static void mapSourcesUnpin(MapSource* srcV, int srcN)
 // NULL where no place has it any more. What a page of the map is made of (entityMapServe), and what the
 // candidates of a new map are checked with (mapCandidatesMatch).
 //
-static CorNode** mapSliceAssemble(LdEntityMap* mapP, LdEntityMapEntry** sliceV, int sliceN, const char* ownAlias)
+// unsureV (NULL: not wanted): unsureV[i] is true when a place the map records for sliceV[i] did not answer -
+// a Context Source that failed, or whose registration is gone. mergedV[i] is then what the others had (or
+// NULL), and does not say the entity is gone or no longer matches: a page leaves it out, it stays in the map.
+//
+static CorNode** mapSliceAssemble(LdEntityMap* mapP, LdEntityMapEntry** sliceV, int sliceN, const char* ownAlias, bool* unsureV)
 {
   Tenant*   tP      = (Tenant*) corNgsild.tenantP;
   CorNode** mergedV = (CorNode**) corAlloc(&corRest.kalloc, sizeof(CorNode*) * (sliceN + 1));
@@ -2039,9 +2063,13 @@ static CorNode** mapSliceAssemble(LdEntityMap* mapP, LdEntityMapEntry** sliceV, 
       {
         for (int ix = 0; ix < mapSrcN; ix++)
         {
-          if ((strcmp(mapSrcV[ix].regId, src) == 0) && (mapSrcV[ix].idHashP != NULL))
+          if (strcmp(mapSrcV[ix].regId, src) == 0)
           {
-            partialP = (CorNode*) corHashItemLookup(mapSrcV[ix].idHashP, entryP->entityId);
+            if (mapSrcV[ix].idHashP != NULL)
+              partialP = (CorNode*) corHashItemLookup(mapSrcV[ix].idHashP, entryP->entityId);
+
+            if ((mapSrcV[ix].failed == true) && (unsureV != NULL))
+              unsureV[sliceIx] = true;
             break;
           }
         }
@@ -2070,7 +2098,13 @@ static CorNode** mapSliceAssemble(LdEntityMap* mapP, LdEntityMapEntry** sliceV, 
           partialP = retrieveEntityFromCSR(csr, entryP->entityId, ownAlias, remoteMapId);
           ldRegCacheItemUnpin(csr);
         }
+
+        // retrieveEntityFromCSR's NULL is a 404 or a failure alike, and a gone registration says nothing
+        if ((partialP == NULL) && (unsureV != NULL))
+          unsureV[sliceIx] = true;
       }
+      else if (unsureV != NULL)
+        unsureV[sliceIx] = true;      // no registrations to reach the source with
       // Source not reachable / deleted / reg removed → skip silently;
       // any other source that still resolves still contributes.
 
@@ -2104,40 +2138,89 @@ static CorNode** mapSliceAssemble(LdEntityMap* mapP, LdEntityMapEntry** sliceV, 
 
 // -----------------------------------------------------------------------------
 //
-// entityMapServe - one page of an EntityMap: the slice [offset, offset + limit) of its frozen set
+// mapEntryLive - entryP, or the first entry after it, that is still in the map (not dropped), NULL: none
 //
-// The map freezes WHICH entities the query has (§ 7.4.2.4), not their values: each entity of the
-// slice is fetched now, from where the map says it lives - local "@none" via db.entityRetrieve, a
-// Context Source via GET /entities/{id} on the registration the map recorded (§ 9.6; never the
-// registration cache's current matching: the map is a stable snapshot, immune to later registration
-// changes) - and the query's filters are applied to it again. An entity that no longer matches is
-// dropped from the page and the page is SHORTER than limit: limit=20 with 3 that no longer match is a
-// page of 17, and the next page still starts at offset + 20 (decided in ETSI - the positions in the
-// frozen set never move, so prev/next are stable).
+// An entry dropped while this request walks (ldEntityMapEntriesDrop, another request paging the same map)
+// keeps its next: the walk goes on from it.
 //
-// The byte budget (--maxResponseSize) can only shorten the slice: the page ends before the entity that
-// would pass it and the next one starts there - a page of a map is never refused unless its FIRST
-// entity alone does not fit.
+static LdEntityMapEntry* mapEntryLive(LdEntityMapEntry* entryP)
+{
+  while ((entryP != NULL) && (__atomic_load_n(&entryP->dropped, __ATOMIC_ACQUIRE) == true))
+    entryP = __atomic_load_n(&entryP->next, __ATOMIC_ACQUIRE);
+
+  return entryP;
+}
+
+
+
+// -----------------------------------------------------------------------------
 //
-// NGSILD-Results-Count is the size of the frozen set.
+// attrsSelect - the deprecated `attrs` (§ 6.4.3.2), selection and projection: the entity projected on the
+// listed attributes, false when it has none of them (it does not match the query). Only without pick/omit,
+// which replace it.
+//
+static bool attrsSelect(CorNode* entityP)
+{
+  if ((corNgsild.attrsV == NULL) || (corNgsild.pickV != NULL) || (corNgsild.omitV != NULL))
+    return true;
+
+  ldAttrsFilter(entityP, corNgsild.attrsV);
+
+  for (CorNode* cP = entityP->value.head; cP != NULL; cP = cP->next)
+  {
+    if ((cP->name != NULL) && !ldIsEntityMember(cP))
+      return true;
+  }
+
+  return false;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// entityMapServe - one page of an EntityMap: `limit` entities of its frozen set, from position `offset`
+//
+// The map freezes WHICH entities the query has (§ 7.4.2.4), not their values: each entity is fetched now,
+// from where the map says it lives - local "@none" from the store, a Context Source via the registration
+// the map recorded (§ 9.6; never the registration cache's current matching: the map is a stable snapshot,
+// immune to later registration changes) - and the query's filters are applied to it again.
+//
+// TS 104-175 § 7.4.2.4: "Entities not or no longer fitting the query shall be removed from the Entity map
+// during pagination. Pages shall always be filled to the maximum, as long as Entities are available." An
+// entity that is gone, or no longer matches, is dropped from the map (ldEntityMapEntriesDrop) and the page
+// takes the next entries of the map in its place, until it has `limit` entities or the map ends. The
+// positions after it move up by one, so the next page starts at offset + the entities on this one: a page
+// gone back to (prev) may hold others than before, as the clause says.
+//
+// An entity a Context Source could not be asked for (it failed, its registration is gone) is not known to
+// be gone: it is left out of the page but stays in the map, and the next page starts after it.
+//
+// The byte budget (--maxResponseSize) can only shorten the page: it ends before the entity that would pass
+// it and the next one starts there - a page of a map is never refused unless its FIRST entity alone does
+// not fit.
+//
+// NGSILD-Results-Count is the size of the map, the entities dropped while serving the page taken out.
 //
 static bool entityMapServe(LdEntityMap* mapP)
 {
-  Tenant* tP = (Tenant*) corNgsild.tenantP;
+  Tenant*           tP     = (Tenant*) corNgsild.tenantP;
+  LdEntityMapStore* storeP = (LdEntityMapStore*) tP->entityMapStoreP;
 
   entityMapHeader(mapP);
 
-  // Build result array from map entries at [offset..offset+limit]
   CorNode* arrayP = corTreeArray(corRest.kallocP, NULL);
-  int limit  = (corNgsild.limit > 0) ? corNgsild.limit : 20;
-  int ix     = 0;
-  int added  = 0;
+  int      limit  = (corNgsild.limit > 0) ? corNgsild.limit : 20;
+  int      added  = 0;   // entities on the page
+  int      passed = 0;   // entries passed over that stay in the map (unsure) - the next page starts after them too
 
   //
-  // An offset at or past the end of the frozen set: its last entry (TS 104-176 § 6.4.7.2), as a query's
+  // An offset at or past the end of the map: its last entry (TS 104-176 § 6.4.7.2), as a query's
   //
-  if ((corNgsild.offset > 0) && (corNgsild.offset >= mapP->entryCount) && (mapP->entryCount > 0))
-    offsetPastEnd(mapP->entryCount);
+  int entryCount = __atomic_load_n(&mapP->entryCount, __ATOMIC_SEQ_CST);
+
+  if ((corNgsild.offset > 0) && (corNgsild.offset >= entryCount) && (entryCount > 0))
+    offsetPastEnd(entryCount);
 
   int offset = corNgsild.offset;
 
@@ -2145,81 +2228,89 @@ static bool entityMapServe(LdEntityMap* mapP)
   int64_t budgetBytes = 0;
 #endif
 
-  //
-  // Each map entry records a list of sources that contribute to the
-  // entity. Retrieve from each listed source — local "@none" via
-  // db.entityRetrieve, remote via HTTP GET on the CSR identified by
-  // regId. Do NOT consult the registration cache for routing — the
-  // whole point of the map is a stable snapshot, immune to later
-  // reg changes.
-  //
   const char* ownAlias = ldCsourceAliasForTenant(tP->name, &corRest.kalloc);
 
   //
-  // The slice: the entries [offset, offset + limit) of the frozen set
+  // The first entry of the page: position `offset` among the entries still in the map
   //
-  LdEntityMapEntry*  entryP = mapP->head;
+  LdEntityMapEntry* entryP = mapEntryLive(__atomic_load_n(&mapP->head, __ATOMIC_ACQUIRE));
 
-  while ((entryP != NULL) && (ix < offset))
+  for (int ix = 0; (entryP != NULL) && (ix < offset); ix++)
+    entryP = mapEntryLive(__atomic_load_n(&entryP->next, __ATOMIC_ACQUIRE));
+
+  LdEntityMapEntry** sliceV  = (LdEntityMapEntry**) corAlloc(&corRest.kalloc, sizeof(LdEntityMapEntry*) * (limit + 1));
+  LdEntityMapEntry** dropV   = (LdEntityMapEntry**) corAlloc(&corRest.kalloc, sizeof(LdEntityMapEntry*) * (limit + 1));
+  bool*              unsureV = (bool*) corAlloc(&corRest.kalloc, sizeof(bool) * (limit + 1));
+  bool               pageEnd = false;
+
+  //
+  // A round: the entries the page still lacks, assembled at once (mapSliceAssemble); those that do not
+  // make it are dropped from the map and the next round takes as many entries more
+  //
+  while ((entryP != NULL) && (added < limit) && (pageEnd == false))
   {
-    entryP = entryP->next;
-    ix++;
-  }
+    int sliceN = 0;
+    int dropN  = 0;
 
-  LdEntityMapEntry** sliceV = (LdEntityMapEntry**) corAlloc(&corRest.kalloc, sizeof(LdEntityMapEntry*) * (limit + 1));
-  int                sliceN = 0;
+    for (; (entryP != NULL) && (sliceN < limit - added); entryP = mapEntryLive(__atomic_load_n(&entryP->next, __ATOMIC_ACQUIRE)))
+      sliceV[sliceN++] = entryP;
 
-  for (; (entryP != NULL) && (sliceN < limit); entryP = entryP->next)
-    sliceV[sliceN++] = entryP;
+    memset(unsureV, 0, sizeof(bool) * sliceN);
 
-  //
-  // The slice's entities, assembled (mapSliceAssemble)
-  //
-  CorNode** mergedV = mapSliceAssemble(mapP, sliceV, sliceN, ownAlias);
+    CorNode** mergedV = mapSliceAssemble(mapP, sliceV, sliceN, ownAlias, unsureV);
 
-  for (int sliceIx = 0; (sliceIx < sliceN) && (added < limit); sliceIx++)
-  {
-    CorNode* mergedEntity = mergedV[sliceIx];
-
-#if COR_FEATURE_RESPONSE_BUDGET
-    //
-    // The byte budget: the page ends before the entity that would pass it, the next page starts at it.
-    // The first entity of a page not fitting on its own is the one thing that cannot be paged.
-    //
-    if ((mergedEntity != NULL) && (responseBudgetBytes > 0))
+    for (int sliceIx = 0; sliceIx < sliceN; sliceIx++)
     {
-      int64_t size = corJsonFastRenderSize(mergedEntity);
+      CorNode* entityP = mergedV[sliceIx];
 
-      if (budgetBytes + size > responseBudgetBytes)
+      if ((entityP == NULL) || (resultFilterMatch(entityP) == false) || (attrsSelect(entityP) == false))
       {
-        if (added == 0)
-        {
-          responseBudgetTooMany("the next entity of the EntityMap");
-          return true;
-        }
-
-        break;
+        if (unsureV[sliceIx] == true)
+          passed++;                                 // not known to be gone - it stays in the map
+        else
+          dropV[dropN++] = sliceV[sliceIx];         // § 7.4.2.4: no longer fitting the query
+        continue;
       }
 
-      budgetBytes += size;
-    }
+#if COR_FEATURE_RESPONSE_BUDGET
+      //
+      // The byte budget: the page ends before the entity that would pass it, the next page starts at it.
+      // The first entity of a page not fitting on its own is the one thing that cannot be paged.
+      //
+      if (responseBudgetBytes > 0)
+      {
+        int64_t size = corJsonFastRenderSize(entityP);
+
+        if (budgetBytes + size > responseBudgetBytes)
+        {
+          if (added == 0)
+          {
+            ldEntityMapEntriesDrop(storeP, mapP, dropV, dropN);
+            responseBudgetTooMany("the next entity of the EntityMap");
+            return true;
+          }
+
+          pageEnd = true;
+          break;
+        }
+
+        budgetBytes += size;
+      }
 #endif
 
-    if (mergedEntity != NULL)
-      corTreeChildAdd(arrayP, mergedEntity);
-    // else: all recorded sources failed — skip, client gets fewer
-    // results than requested (§ 5.5.9 allows this).
+      corTreeChildAdd(arrayP, entityP);
+      added++;
+    }
 
-    added++;
+    ldEntityMapEntriesDrop(storeP, mapP, dropV, dropN);
   }
 
-  // Filters on the assembled entities — § 5.7.2.4.
-  applyResultFilters(arrayP);
+  entryCount = __atomic_load_n(&mapP->entryCount, __ATOMIC_SEQ_CST);
 
   if (corNgsild.count)
   {
     char* countStr = (char*) corAlloc(&corRest.kalloc, 32);
-    snprintf(countStr, 32, "%d", mapP->entryCount);
+    snprintf(countStr, 32, "%d", entryCount);
     corRestOutHeaderAdd("NGSILD-Results-Count", countStr);
   }
 
@@ -2227,9 +2318,9 @@ static bool entityMapServe(LdEntityMap* mapP)
   // § 7.4.2.2: prev/first on any page but the first, next/last while the map holds more. Every link
   // names the map - none repeats the query that created it (roadmap § 13.2).
   //
-  int nextOffset = offset + added;
+  int nextOffset = offset + added + passed;
 
-  ldPaginationEntityMapLinkHeader(mapP, offset, limit, nextOffset, mapP->entryCount, nextOffset < mapP->entryCount);
+  ldPaginationEntityMapLinkHeader(mapP, offset, limit, nextOffset, entryCount, nextOffset < entryCount);
 
   if (corNgsild.pickV != NULL || corNgsild.omitV != NULL)
   {
@@ -2257,32 +2348,6 @@ static bool entityMapServe(LdEntityMap* mapP)
       }
       (void) prev;
     }
-  }
-  else if (corNgsild.attrsV != NULL)
-  {
-    // § 6.4.3.2 deprecated `attrs` — attribute SELECTION + projection:
-    // an entity carrying NONE of the listed attributes does not match
-    // the query at all. Project each entity, then drop the ones left
-    // with no attributes (only keywords like id/type/scope remain).
-    CorNode* ep  = arrayP->value.head;
-    CorNode* prev = NULL;
-    while (ep != NULL)
-    {
-      CorNode* next = ep->next;
-      ldAttrsFilter(ep, corNgsild.attrsV);
-
-      bool hasAttr = false;
-      for (CorNode* cP = ep->value.head; cP != NULL; cP = cP->next)
-      {
-        if (cP->name != NULL && !ldIsEntityMember(cP)) { hasAttr = true; break; }
-      }
-      if (!hasAttr)
-        corTreeChildRemove(arrayP, ep);
-      else
-        prev = ep;
-      ep = next;
-    }
-    (void) prev;
   }
 
   applyLinkedQPostFilter(arrayP);
@@ -2670,7 +2735,7 @@ static void mapCandidatesMatch(LdEntityMap* mapP, CorNode* arrayP, CorNode* srcM
     //
     // Assembled and filtered; a candidate whose entity did not survive leaves the candidates
     //
-    CorNode** mergedV  = mapSliceAssemble(mapP, sliceV, n, ownAlias);
+    CorNode** mergedV  = mapSliceAssemble(mapP, sliceV, n, ownAlias, NULL);
     CorNode*  matchesP = corTreeArray(corRest.kallocP, NULL);
 
     for (int i = 0; i < n; i++)
