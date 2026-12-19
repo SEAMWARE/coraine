@@ -1,0 +1,385 @@
+#
+# FILE            distsub_operation_groups.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# TS 104-175 § 9.2, Table "Named Operation Groups": federationOps and associationOps include
+# createSubscription, updateSubscription, retrieveSubscription, querySubscription and deleteSubscription,
+# and a registration without operations has the federationOps set. So § 10.5.2.4 forwards a subscription
+# to such a registration's Context Source, as it does for one that names createSubscription. retrieveOps
+# has no subscription operation: nothing is forwarded.
+#
+# REQUIRE_FEATURE: REGISTRATIONS SUBSCRIPTIONS
+#
+--NAME--
+DistSub - the operation groups carry the subscription operations
+
+--TAGS--
+create distops subscription distsub registration
+
+--INIT--
+corDbDrop
+corDbDrop -role CP1
+coraineStart -dist
+coraineStart -role CP1 -dist
+
+--RUN--
+
+#
+# 01-04  Four registrations on CB, all to CP1:
+#          urn:CSR:Car   type Car,   operations ["federationOps"]
+#          urn:CSR:Truck type Truck, no operations
+#          urn:CSR:Bike  type Bike,  operations ["associationOps"]
+#          urn:CSR:Boat  type Boat,  operations ["retrieveOps"]
+# 05-08  A subscription on CB per type: urn:S:Car, urn:S:Truck, urn:S:Bike, urn:S:Boat
+# 09     GET /subscriptions on CP1: urn:S:Car:1, urn:S:Truck:1, urn:S:Bike:1 - none for Boat
+# 10     PATCH urn:S:Car on CB (q speed>10) -> the update cascades (updateSubscription)
+# 11     GET urn:S:Car:1 on CP1: q speed>10
+# 12     DELETE urn:S:Truck on CB -> the delete cascades (deleteSubscription)
+# 13     GET /subscriptions on CP1: urn:S:Car:1 and urn:S:Bike:1
+#
+
+n=1
+for t in Car Truck Bike Boat
+do
+  case $t in
+    Car)   ops='"operations": ["federationOps"],';  what='operations ["federationOps"]';;
+    Truck) ops='';                                  what='no operations';;
+    Bike)  ops='"operations": ["associationOps"],'; what='operations ["associationOps"]';;
+    Boat)  ops='"operations": ["retrieveOps"],';    what='operations ["retrieveOps"]';;
+  esac
+  title="0$n. Register urn:CSR:$t on CB, type $t, $what -> CP1"
+  echo "$title"
+  echo "$title" | sed 's/./=/g'
+  payload='{
+    "id": "urn:CSR:'$t'",
+    "type": "ContextSourceRegistration",
+    "endpoint": "http://localhost:'$CP1_PORT'",
+    "mode": "inclusive",
+    '"$ops"'
+    "information": [ { "entities": [ { "type": "'$t'" } ] } ]
+  }'
+  corCurl --url /ngsi-ld/v1/csourceRegistrations --payload "$payload"
+  echo
+  echo
+  n=$((n+1))
+done
+
+
+for t in Car Truck Bike Boat
+do
+  title="0$n. Create subscription urn:S:$t (type $t) on CB"
+  echo "$title"
+  echo "$title" | sed 's/./=/g'
+  payload='{
+    "id": "urn:S:'$t'",
+    "type": "Subscription",
+    "entities": [ { "type": "'$t'" } ],
+    "notification": { "endpoint": { "uri": "http://example.com/notify" } }
+  }'
+  corCurl --url /ngsi-ld/v1/subscriptions --payload "$payload"
+  echo
+  echo
+  n=$((n+1))
+done
+
+
+echo "09. GET /subscriptions on CP1: urn:S:Car:1, urn:S:Truck:1 and urn:S:Bike:1 - none for Boat"
+echo "==========================================================================================="
+corCurl --port $CP1_PORT --url /ngsi-ld/v1/subscriptions
+echo
+echo
+
+
+echo "10. PATCH urn:S:Car on CB with q speed>10 -> the update cascades"
+echo "================================================================"
+payload='{ "q": "speed>10" }'
+corCurl -X PATCH --url /ngsi-ld/v1/subscriptions/urn:S:Car --payload "$payload"
+echo
+echo
+
+
+echo "11. GET urn:S:Car:1 on CP1: q speed>10"
+echo "======================================"
+corCurl --port $CP1_PORT --url /ngsi-ld/v1/subscriptions/urn:S:Car:1
+echo
+echo
+
+
+echo "12. DELETE urn:S:Truck on CB -> the delete cascades"
+echo "==================================================="
+corCurl -X DELETE --url /ngsi-ld/v1/subscriptions/urn:S:Truck
+echo
+echo
+
+
+echo "13. GET /subscriptions on CP1: urn:S:Car:1 and urn:S:Bike:1"
+echo "==========================================================="
+corCurl --port $CP1_PORT --url /ngsi-ld/v1/subscriptions
+echo
+echo
+
+
+--EXPECT--
+01. Register urn:CSR:Car on CB, type Car, operations ["federationOps"] -> CP1
+=============================================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/csourceRegistrations/urn:CSR:Car
+Content-Length: 0
+
+
+
+
+02. Register urn:CSR:Truck on CB, type Truck, no operations -> CP1
+==================================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/csourceRegistrations/urn:CSR:Truck
+Content-Length: 0
+
+
+
+
+03. Register urn:CSR:Bike on CB, type Bike, operations ["associationOps"] -> CP1
+================================================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/csourceRegistrations/urn:CSR:Bike
+Content-Length: 0
+
+
+
+
+04. Register urn:CSR:Boat on CB, type Boat, operations ["retrieveOps"] -> CP1
+=============================================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/csourceRegistrations/urn:CSR:Boat
+Content-Length: 0
+
+
+
+
+05. Create subscription urn:S:Car (type Car) on CB
+==================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/subscriptions/urn:S:Car
+Content-Length: 0
+
+
+
+
+06. Create subscription urn:S:Truck (type Truck) on CB
+======================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/subscriptions/urn:S:Truck
+Content-Length: 0
+
+
+
+
+07. Create subscription urn:S:Bike (type Bike) on CB
+====================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/subscriptions/urn:S:Bike
+Content-Length: 0
+
+
+
+
+08. Create subscription urn:S:Boat (type Boat) on CB
+====================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/subscriptions/urn:S:Boat
+Content-Length: 0
+
+
+
+
+09. GET /subscriptions on CP1: urn:S:Car:1, urn:S:Truck:1 and urn:S:Bike:1 - none for Boat
+===========================================================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 1386
+
+[
+  {
+    "entities": [
+      {
+        "type": "Car"
+      }
+    ],
+    "id": "urn:S:Car:1",
+    "jsonldContext": "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld",
+    "notification": {
+      "endpoint": {
+        "uri": "http://localhost:1026/ngsi-ld/ex/v1/notifications/urn:S:Car"
+      }
+    },
+    "notificationTrigger": [
+      "attributeCreated",
+      "attributeUpdated"
+    ],
+    "status": "active",
+    "type": "Subscription"
+  },
+  {
+    "entities": [
+      {
+        "type": "Truck"
+      }
+    ],
+    "id": "urn:S:Truck:1",
+    "jsonldContext": "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld",
+    "notification": {
+      "endpoint": {
+        "uri": "http://localhost:1026/ngsi-ld/ex/v1/notifications/urn:S:Truck"
+      }
+    },
+    "notificationTrigger": [
+      "attributeCreated",
+      "attributeUpdated"
+    ],
+    "status": "active",
+    "type": "Subscription"
+  },
+  {
+    "entities": [
+      {
+        "type": "Bike"
+      }
+    ],
+    "id": "urn:S:Bike:1",
+    "jsonldContext": "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld",
+    "notification": {
+      "endpoint": {
+        "uri": "http://localhost:1026/ngsi-ld/ex/v1/notifications/urn:S:Bike"
+      }
+    },
+    "notificationTrigger": [
+      "attributeCreated",
+      "attributeUpdated"
+    ],
+    "status": "active",
+    "type": "Subscription"
+  }
+]
+
+
+
+10. PATCH urn:S:Car on CB with q speed>10 -> the update cascades
+================================================================
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+
+
+11. GET urn:S:Car:1 on CP1: q speed>10
+======================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 436
+
+{
+  "entities": [
+    {
+      "type": "Car"
+    }
+  ],
+  "id": "urn:S:Car:1",
+  "jsonldContext": "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld",
+  "notification": {
+    "endpoint": {
+      "uri": "http://localhost:1026/ngsi-ld/ex/v1/notifications/urn:S:Car"
+    }
+  },
+  "notificationTrigger": [
+    "attributeCreated",
+    "attributeUpdated"
+  ],
+  "q": "speed>10",
+  "status": "active",
+  "type": "Subscription"
+}
+
+
+
+12. DELETE urn:S:Truck on CB -> the delete cascades
+===================================================
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+
+
+13. GET /subscriptions on CP1: urn:S:Car:1 and urn:S:Bike:1
+===========================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 943
+
+[
+  {
+    "entities": [
+      {
+        "type": "Bike"
+      }
+    ],
+    "id": "urn:S:Bike:1",
+    "jsonldContext": "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld",
+    "notification": {
+      "endpoint": {
+        "uri": "http://localhost:1026/ngsi-ld/ex/v1/notifications/urn:S:Bike"
+      }
+    },
+    "notificationTrigger": [
+      "attributeCreated",
+      "attributeUpdated"
+    ],
+    "status": "active",
+    "type": "Subscription"
+  },
+  {
+    "entities": [
+      {
+        "type": "Car"
+      }
+    ],
+    "id": "urn:S:Car:1",
+    "jsonldContext": "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld",
+    "notification": {
+      "endpoint": {
+        "uri": "http://localhost:1026/ngsi-ld/ex/v1/notifications/urn:S:Car"
+      }
+    },
+    "notificationTrigger": [
+      "attributeCreated",
+      "attributeUpdated"
+    ],
+    "q": "speed>10",
+    "status": "active",
+    "type": "Subscription"
+  }
+]
+
+
+
+--TEARDOWN--
+coraineStop
+coraineStop -role CP1
+corDbDrop
+corDbDrop -role CP1
