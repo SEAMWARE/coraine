@@ -1,0 +1,106 @@
+#
+# FILE            entitymap_none_only_local.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# "@none" in an EntityMap is an Entity held locally (TS 104-175 § 5.2.6.5.5). With split entities, a new
+# map's candidates are the local entities of the queried type and those the Context Sources hold - and a
+# local part of a split entity need not carry the queried type. Such a part is found by its id, and its
+# entry has "@none" besides the registration; an entity the broker does not hold at all has the
+# registration alone.
+#
+# REQUIRE_FEATURE: REGISTRATIONS
+#
+--NAME--
+EntityMap with split entities: "@none" only for an entity held locally
+
+--TAGS--
+entity entitymap entityMap distop split
+
+--INIT--
+corDbDrop
+corDbDrop -role CP1
+coraineStart -dist
+coraineStart -role CP1
+
+--RUN--
+
+CP1="http://localhost:${CP1_PORT}"
+
+echo "01. V1 on the broker; V2 and V3 on CP1; V4 split: a Car part on the broker, a Vehicle part on CP1"
+echo "================================================================================================"
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:V1","type":"Vehicle","n":{"type":"Property","value":1}}' | head -1
+corCurl --port $CP1_PORT --url /ngsi-ld/v1/entities --payload '{"id":"urn:V2","type":"Vehicle","n":{"type":"Property","value":2}}' | head -1
+corCurl --port $CP1_PORT --url /ngsi-ld/v1/entities --payload '{"id":"urn:V3","type":"Vehicle","n":{"type":"Property","value":3}}' | head -1
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:V4","type":"Car","colour":{"type":"Property","value":"red"}}' | head -1
+corCurl --port $CP1_PORT --url /ngsi-ld/v1/entities --payload '{"id":"urn:V4","type":"Vehicle","n":{"type":"Property","value":4}}' | head -1
+echo
+echo
+
+
+echo "02. An inclusive registration of CP1 for Vehicle"
+echo "================================================"
+corCurl --url /ngsi-ld/v1/csourceRegistrations --payload '{"id":"urn:CSR:R1","type":"ContextSourceRegistration","endpoint":"'"$CP1"'","mode":"inclusive","operations":["queryEntity","retrieveEntity"],"information":[{"entities":[{"type":"Vehicle"}]}]}' | head -1
+echo
+echo
+
+
+echo "03. A map of type=Vehicle: V1 @none, V2 and V3 R1 alone, V4 R1 and @none"
+echo "========================================================================"
+MAP_ID=$(corCurl --url "/ngsi-ld/v1/entities?type=Vehicle&entityMap=true&limit=1" | tr -d '\r' | grep -i '^NGSILD-EntityMap:' | sed -E 's|.*entityMaps/([^[:space:]]*).*|\1|')
+corCurl --url "/ngsi-ld/v1/entityMaps/$MAP_ID" | tr -d '\r' | sed -n '/^{/,$p' | python3 -c '
+import sys, json
+m = json.load(sys.stdin)["entityMap"]
+for k in sorted(m):
+  print("%s: %s" % (k, " ".join(sorted(m[k]))))'
+echo
+echo
+
+
+echo "04. The pages of the map: all four, V4 merged from both places"
+echo "=============================================================="
+corCurl --url "/ngsi-ld/v1/entities?entityMap=$MAP_ID&limit=10&options=keyValues" | tr -d '\r' | sed -n '/^\[/,$p' | python3 -c '
+import sys, json
+for e in sorted(json.load(sys.stdin), key=lambda e: e["id"]):
+  print("%s: %s" % (e["id"], " ".join(sorted(k for k in e if k not in ("id", "type")))))'
+echo
+echo
+
+
+--TEARDOWN--
+coraineStop
+coraineStop -role CP1
+
+--EXPECT--
+01. V1 on the broker; V2 and V3 on CP1; V4 split: a Car part on the broker, a Vehicle part on CP1
+================================================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+02. An inclusive registration of CP1 for Vehicle
+================================================
+HTTP/1.1 201 Created
+
+
+03. A map of type=Vehicle: V1 @none, V2 and V3 R1 alone, V4 R1 and @none
+========================================================================
+urn:V1: @none
+urn:V2: urn:CSR:R1
+urn:V3: urn:CSR:R1
+urn:V4: @none urn:CSR:R1
+
+
+04. The pages of the map: all four, V4 merged from both places
+==============================================================
+urn:V1: n
+urn:V2: n
+urn:V3: n
+urn:V4: colour n
+
+
