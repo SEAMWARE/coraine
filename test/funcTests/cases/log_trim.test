@@ -30,7 +30,11 @@ The log file kept in bounds: trimmed on request and for the disk, repeats merged
 admin log
 
 --INIT--
-D=/tmp/corTest-logTrim
+#
+# The log directory on /var/tmp, a disk: step 07 sets trimTo one under the disk's fill now, and on a tmpfs /tmp
+# (Ubuntu) that fill can be 1 % - trimTo 0, refused (1 to 99), and no trim for the disk.
+#
+D=/var/tmp/corTest-logTrim
 rm -rf $D
 mkdir -p $D
 corDbDrop
@@ -38,7 +42,7 @@ COR_TRACE_LEVELS=""
 coraineStart --apiPlugins admin -v --logTo file --logDir $D --logTrimKeep 5 --logTrimKeepFor 3600
 
 --RUN--
-D=/tmp/corTest-logTrim
+D=/var/tmp/corTest-logTrim
 B="localhost:$CB_PORT"
 
 #
@@ -200,7 +204,7 @@ echo
 --EXPECT--
 01. GET /admin/log - the log file, the limits, the disk, no trim yet
 =====================================================================
-file /tmp/corTest-logTrim/coraine.log
+file /var/tmp/corTest-logTrim/coraine.log
 at 90 to 85 keep 5 keepFor 3600 disk a percent True last None
 
 
@@ -277,4 +281,4 @@ X: --logTrimTo 60: must be under --logTrimAt 50
 --TEARDOWN--
 coraineStop
 corDbDrop
-rm -rf /tmp/corTest-logTrim
+rm -rf /var/tmp/corTest-logTrim
