@@ -38,6 +38,7 @@
 #include <time.h>                                         // gmtime_r, time_t
 #include <libpq-fe.h>                                     // PG*
 
+#include "corBase/corStrAppendf.h"                        // corStrAppendf
 #include "corLog/corLog.h"                                // COR_E, COR_T
 #include "coraineTraceLevels.h"                            // CtTroeSql
 #include "corTree/corTreeBuilder.h"                       // corTreeObject, corTreeArray, corTreeString, corTreeInteger, corTreeFloat, corTreeBoolean, corTreeChildAdd
@@ -46,6 +47,7 @@
 #include "corJson/corJsonRenderSize.h"                    // corJsonFastRenderSize
 #include "corAlloc/corAlloc.h"                            // corAlloc
 #include "corAlloc/corAllocStrdup.h"                      // corAllocStrdup
+#include "corAlloc/corAllocPrintf.h"                      // corAllocPrintf
 #include "corAlloc/CorAlloc.h"                            // CorAlloc
 
 #include "corRest/CorRestState.h"                           // corRest
@@ -224,7 +226,7 @@ static const char* attrsInClause(char** attrV, CorAlloc* kaP)
 
   char* buf = (char*) corAlloc(kaP, needed);
   int   p   = 0;
-  p += snprintf(buf + p, needed - p, " AND attr_name IN (");
+  corStrAppendf(buf, needed, &p, " AND attr_name IN (");
 
   for (int i = 0; attrV[i] != NULL; i++)
   {
@@ -262,7 +264,7 @@ static const char* datasetIdsInClause(char** dsV, CorAlloc* kaP)
 
   char* buf = (char*) corAlloc(kaP, needed);
   int   p   = 0;
-  p += snprintf(buf + p, needed - p, " AND dataset_id IN (");
+  corStrAppendf(buf, needed, &p, " AND dataset_id IN (");
 
   for (int i = 0; dsV[i] != NULL; i++)
   {
@@ -380,7 +382,7 @@ static const char* qWindowed(const char* qPred, const char* window, CorAlloc* ka
   {
     if (strncmp(s, "/*W*/", 5) == 0)
     {
-      p += snprintf(buf + p, sz - p, "%s", window);
+      corStrAppendf(buf, sz, &p, "%s", window);
       s += 5;
     }
     else
@@ -973,7 +975,7 @@ static const char* idsInClause(char** idV, CorAlloc* kaP)
 
   char* buf = (char*) corAlloc(kaP, needed);
   int   p   = 0;
-  p += snprintf(buf + p, needed - p, " AND entity_id IN (");
+  corStrAppendf(buf, needed, &p, " AND entity_id IN (");
 
   for (int i = 0; idV[i] != NULL; i++)
   {
@@ -1012,7 +1014,7 @@ static const char* typesInClause(char** typeV, CorAlloc* kaP)
 
   char* buf = (char*) corAlloc(kaP, needed);
   int   p   = 0;
-  p += snprintf(buf + p, needed - p, " AND entity_type && ARRAY[");
+  corStrAppendf(buf, needed, &p, " AND entity_type && ARRAY[");
 
   for (int i = 0; typeV[i] != NULL; i++)
   {
@@ -1044,7 +1046,7 @@ static const char* idPatternClause(const char* idPattern, CorAlloc* kaP)
   int   sz  = (int) strlen(idPattern) * 2 + 32;
   char* buf = (char*) corAlloc(kaP, sz);
   int   p   = 0;
-  p += snprintf(buf + p, sz - p, " AND entity_id ~ '");
+  corStrAppendf(buf, sz, &p, " AND entity_id ~ '");
   for (const char* s = idPattern; *s; s++)
   {
     if (*s == '\'') { buf[p++] = '\''; buf[p++] = '\''; }
@@ -1206,7 +1208,7 @@ static const char* correlateQPred(const char* qPred, CorAlloc* kaP)
   {
     if (s[0] == '$' && s[1] == '1')
     {
-      p += snprintf(buf + p, sz - p, "latest.entity_id");
+      corStrAppendf(buf, sz, &p, "latest.entity_id");
       s += 2;
     }
     else
@@ -1253,18 +1255,18 @@ static const char* qWindowLiteral(const char* timerel, const char* timeAt, const
   {
     // § 4.11.4: before - timeAt exclusive; after - inclusive; between - [timeAt, endTimeAt)
     if (strcmp(timerel, "before") == 0)
-      p += snprintf(buf + p, sz - p, " AND %s < '", tCol);
+      corStrAppendf(buf, sz, &p, " AND %s < '", tCol);
     else
-      p += snprintf(buf + p, sz - p, " AND %s >= '", tCol);
+      corStrAppendf(buf, sz, &p, " AND %s >= '", tCol);
 
     p  = sqlQuote(buf, sz, p, timeAt);
-    p += snprintf(buf + p, sz - p, "'::timestamptz");
+    corStrAppendf(buf, sz, &p, "'::timestamptz");
 
     if ((strcmp(timerel, "between") == 0) && (endTimeAt != NULL))
     {
-      p += snprintf(buf + p, sz - p, " AND %s < '", tCol);
+      corStrAppendf(buf, sz, &p, " AND %s < '", tCol);
       p  = sqlQuote(buf, sz, p, endTimeAt);
-      p += snprintf(buf + p, sz - p, "'::timestamptz");
+      corStrAppendf(buf, sz, &p, "'::timestamptz");
     }
   }
 
@@ -1284,11 +1286,11 @@ static const char* qWindowLiteral(const char* timerel, const char* timeAt, const
 //
 static int geoRefGeometry(char* buf, int sz, int p, const char* geometry, const char* coords)
 {
-  p += snprintf(buf + p, sz - p, "ST_SetSRID(ST_GeomFromGeoJSON('{\"type\":\"");
+  corStrAppendf(buf, sz, &p, "ST_SetSRID(ST_GeomFromGeoJSON('{\"type\":\"");
   p  = sqlQuote(buf, sz, p, geometry);
-  p += snprintf(buf + p, sz - p, "\",\"coordinates\":");
+  corStrAppendf(buf, sz, &p, "\",\"coordinates\":");
   p  = sqlQuote(buf, sz, p, coords);
-  p += snprintf(buf + p, sz - p, "}'), 4326)");
+  corStrAppendf(buf, sz, &p, "}'), 4326)");
   return p;
 }
 
@@ -1340,27 +1342,43 @@ static const char* geoPredicateCorrelated(TroeQueryFilter* fP, const char* tCol,
             + (int) strlen(fP->geoGeometry) * 4
             + (int) strlen(fP->geoCoordinates) * 4
             + (int) strlen(timePred) + (int) strlen(opPred) + 768;
+
+  //
+  // The distances as text first, and their length in the size: a distance is the client's number, and "%f" of 1e308
+  // is 309 digits - beyond any allowance
+  //
+  char* maxDistance = corAllocPrintf(kaP, "%f", fP->geoMaxDistance);
+  char* minDistance = corAllocPrintf(kaP, "%f", fP->geoMinDistance);
+
+  if ((maxDistance == NULL) || (minDistance == NULL))
+    return NULL;
+
+  sz += (int) strlen(maxDistance) + (int) strlen(minDistance);
+
   char* buf = (char*) corAlloc(kaP, sz);
+
+  if (buf == NULL)
+    return NULL;
   int   p   = 0;
 
-  p += snprintf(buf + p, sz - p,
+  corStrAppendf(buf, sz, &p,
     " AND EXISTS (SELECT 1 FROM troe_attrs WHERE entity_id = latest.entity_id"
     " AND attr_name = '");
   p  = sqlQuote(buf, sz, p, geoProp);
-  p += snprintf(buf + p, sz - p, "' AND attr_kind = 3 AND geo IS NOT NULL%s%s", timePred, opPred);
+  corStrAppendf(buf, sz, &p, "' AND attr_kind = 3 AND geo IS NOT NULL%s%s", timePred, opPred);
 
   switch (fP->geoRelType)
   {
   case LdGeoNear:
     // geography column, spherical metres — matches the current-state 2dsphere.
-    p += snprintf(buf + p, sz - p, " AND ST_DWithin(geo, geography(");
+    corStrAppendf(buf, sz, &p, " AND ST_DWithin(geo, geography(");
     p  = geoRefGeometry(buf, sz, p, fP->geoGeometry, fP->geoCoordinates);
-    p += snprintf(buf + p, sz - p, "), %f)", fP->geoMaxDistance);
+    corStrAppendf(buf, sz, &p, "), %s)", maxDistance);
     if (fP->geoMinDistance >= 0)
     {
-      p += snprintf(buf + p, sz - p, " AND NOT ST_DWithin(geo, geography(");
+      corStrAppendf(buf, sz, &p, " AND NOT ST_DWithin(geo, geography(");
       p  = geoRefGeometry(buf, sz, p, fP->geoGeometry, fP->geoCoordinates);
-      p += snprintf(buf + p, sz - p, "), %f)", fP->geoMinDistance);
+      corStrAppendf(buf, sz, &p, "), %s)", minDistance);
     }
     break;
 
@@ -1382,9 +1400,9 @@ static const char* geoPredicateCorrelated(TroeQueryFilter* fP, const char* tCol,
       case LdGeoDisjoint:   fn = "ST_Disjoint";   break;
       default:                                    break;
     }
-    p += snprintf(buf + p, sz - p, " AND %s(geo::geometry, ", fn);
+    corStrAppendf(buf, sz, &p, " AND %s(geo::geometry, ", fn);
     p  = geoRefGeometry(buf, sz, p, fP->geoGeometry, fP->geoCoordinates);
-    p += snprintf(buf + p, sz - p, ")");
+    corStrAppendf(buf, sz, &p, ")");
     break;
   }
 
@@ -1392,7 +1410,7 @@ static const char* geoPredicateCorrelated(TroeQueryFilter* fP, const char* tCol,
     break;
   }
 
-  p += snprintf(buf + p, sz - p, ")");
+  corStrAppendf(buf, sz, &p, ")");
   buf[p] = 0;
   return buf;
 }
@@ -1950,6 +1968,12 @@ int timescaleEntityTemporalQuery(Tenant* tenantP, TroeQueryFilter* fP,
 
   // Correlated geo predicate (§ 11.3.3) — pushes ?georel near into SQL.
   const char* geoPred = geoPredicateCorrelated(fP, tCol, timePred, opPred, &corRest.kalloc);
+
+  if (geoPred == NULL)                                 // a geometry beyond the allocator (256 KiB)
+  {
+    COR_E("timescale: no room for the geo-query predicate");
+    return TROE_ERR;
+  }
 
   // WHERE body shared by the page query and the count query.
   int   wSize = 16384 + (int) (strlen(qCorr) + strlen(geoPred) + strlen(candidates) + strlen(idClause) + strlen(typeClause) + strlen(patternClause));

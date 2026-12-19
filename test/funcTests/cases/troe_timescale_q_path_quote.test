@@ -1,0 +1,116 @@
+#
+# FILE            troe_timescale_q_path_quote.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# A q path member with a "'" in its name, on a temporal query over timescale. The member names go into the SQL;
+# each must be an SQL literal of its own, or the "'" ends the literal and what follows it is SQL of the client's.
+#
+--NAME--
+Temporal q with a "'" in a value-path member or a sub-attribute name - a literal, never SQL
+
+--TAGS--
+troe temporal q
+
+--INIT--
+corDbDrop
+corTroeInit
+coraineStart --troe timescale --troeSync
+
+--RUN--
+
+#
+# 01. E1: deep {"x": 1} and an a with a sub-Property b = 1
+# 01b. q=deep[x]==1 - E1
+# 02. q=deep[x"}' OR true OR '{"y]==1 - no such member: none (with the "'" as SQL: the condition is "... OR true",
+#     every Entity)
+# 03. q=a.b'OR/**/true/**/OR'z==1 - 400: a "'" is forbidden in a sub-attribute name (§ 4.6.2), it never reaches SQL
+# 04. E2: deep {"it's": 5}; q=deep[it's]==5 - E2
+#
+out=$(mktemp)
+temporal()   # temporal <q>
+{
+  curl -s -G -w '\n%{http_code}\n' "http://localhost:$CB_PORT/ngsi-ld/v1/temporal/entities" --data-urlencode 'type=T' \
+       --data-urlencode 'timerel=after' --data-urlencode 'timeAt=2000-01-01T00:00:00Z' --data-urlencode 'timeproperty=modifiedAt' \
+       --data-urlencode "q=$1" > $out
+  tail -1 $out
+  head -n -1 $out | jq -c '[.[].id] | sort'
+}
+
+echo "01. E1: deep {x: 1}, a.b = 1"
+echo "============================="
+payload='{"id": "urn:E1", "type": "T", "deep": {"type": "Property", "value": {"x": 1}},
+          "a": {"type": "Property", "value": 0, "b": {"type": "Property", "value": 1}}}'
+corCurl --url /ngsi-ld/v1/entities --payload "$payload" | head -1
+echo
+echo
+
+
+echo "01b. q=deep[x]==1 - E1"
+echo "========================"
+temporal "deep[x]==1"
+echo
+echo
+
+
+echo "02. q=deep[x\"}' OR true OR '{\"y]==1 - none"
+echo "============================================="
+temporal "deep[x\"}' OR true OR '{\"y]==1"
+echo
+echo
+
+
+echo "03. q=a.b'OR/**/true/**/OR'z==1 - 400"
+echo "========================================"
+curl -s -G -o /dev/null -w '%{http_code}\n' "http://localhost:$CB_PORT/ngsi-ld/v1/temporal/entities" --data-urlencode 'type=T' \
+     --data-urlencode 'timerel=after' --data-urlencode 'timeAt=2000-01-01T00:00:00Z' --data-urlencode "q=a.b'OR/**/true/**/OR'z==1"
+echo
+echo
+
+
+echo "04. E2: deep {\"it's\": 5}; q=deep[it's]==5 - E2"
+echo "=============================================="
+payload='{"id": "urn:E2", "type": "T", "deep": {"type": "Property", "value": {"it'"'"'s": 5}}}'
+corCurl --url /ngsi-ld/v1/entities --payload "$payload" | head -1
+temporal "deep[it's]==5"
+\rm -f $out
+echo
+echo
+
+
+--EXPECT--
+01. E1: deep {x: 1}, a.b = 1
+=============================
+HTTP/1.1 201 Created
+
+
+01b. q=deep[x]==1 - E1
+========================
+200
+["urn:E1"]
+
+
+02. q=deep[x"}' OR true OR '{"y]==1 - none
+=============================================
+200
+[]
+
+
+03. q=a.b'OR/**/true/**/OR'z==1 - 400
+========================================
+400
+
+
+04. E2: deep {"it's": 5}; q=deep[it's]==5 - E2
+==============================================
+HTTP/1.1 201 Created
+200
+["urn:E2"]
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop
+corTroeDrop

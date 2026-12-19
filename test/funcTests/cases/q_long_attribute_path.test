@@ -1,0 +1,111 @@
+#
+# FILE            q_long_attribute_path.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# A q term's attribute path has no length limit (TS 104 175 § 4.9 defines none): a value path 25 members deep and a
+# sub-attribute path 20 Properties deep, each name 100 characters - both paths well over 2 KB once expanded and
+# escaped - select the entity that has them, and only that one.
+#
+# The mongoc plugin built these paths into fixed stack buffers (2 KB, 1 KB) with "pos += snprintf(...)": a path
+# that long ran past the buffer (CodeQL cpp/overflowing-snprintf). The paths are now sized from the term.
+#
+--NAME--
+q with a 2.5 KB value path and a 2 KB sub-attribute path - no limit, no overflow, the right entity
+
+--TAGS--
+q query
+
+--INIT--
+corDbDrop
+coraineStart
+
+--RUN--
+
+#
+# 01. E1 and E2, each with 'deep' (a value nested 25 levels) and 'chain' (sub-Properties 20 levels deep); only
+#     the leaves differ
+# 02. q=deep[l01. ... .l25]=="found" - E1
+# 03. q=chain.s01. ... .s20==7 - E1
+# 04. The broker is still there
+#
+name() { printf "%s%02d%s" "$1" "$2" "$(printf 'x%.0s' $(seq 1 97))"; }   # 100 characters: l01xxx..., s01xxx...
+
+valuePath=""; for i in $(seq 1 25); do valuePath="$valuePath${valuePath:+.}$(name l $i)"; done
+subPath="";   for i in $(seq 1 20); do subPath="$subPath${subPath:+.}$(name s $i)"; done
+
+entity()   # entity <id> <leaf of deep> <leaf of chain>
+{
+  python3 - "$1" "$2" "$3" "$valuePath" "$subPath" <<'EOF'
+import json, sys
+eid, deepLeaf, chainLeaf, vPath, sPath = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4], sys.argv[5]
+v = deepLeaf
+for k in reversed(vPath.split(".")):
+    v = {k: v}
+chain = {"type": "Property", "value": chainLeaf}
+for k in reversed(sPath.split(".")[1:]):
+    chain = {"type": "Property", "value": 0, k: chain}
+print(json.dumps({"id": eid, "type": "T",
+                  "deep":  {"type": "Property", "value": v},
+                  "chain": {"type": "Property", "value": 0, sPath.split(".")[0]: chain}}))
+EOF
+}
+
+echo "01. E1 and E2 - only the leaves differ"
+echo "======================================"
+corCurl --url /ngsi-ld/v1/entities --payload "$(entity urn:E1 found 7)" | head -1
+corCurl --url /ngsi-ld/v1/entities --payload "$(entity urn:E2 other 8)" | head -1
+echo "value path: ${#valuePath} characters, sub-attribute path: ${#subPath} characters"
+echo
+echo
+
+
+echo "02. q=deep[<the 25 members>]==\"found\" - E1"
+echo "==========================================="
+curl -s -G "http://localhost:$CB_PORT/ngsi-ld/v1/entities" --data-urlencode "type=T" --data-urlencode "q=deep[$valuePath]==\"found\"" | jq -c '[.[].id]'
+echo
+echo
+
+
+echo "03. q=chain.<the 20 sub-Properties>==7 - E1"
+echo "==========================================="
+curl -s -G "http://localhost:$CB_PORT/ngsi-ld/v1/entities" --data-urlencode "type=T" --data-urlencode "q=chain.$subPath==7" | jq -c '[.[].id]'
+echo
+echo
+
+
+echo "04. The broker is still there"
+echo "============================="
+corCurl --url /ngsi-ld/v1/entities/urn:E2 | head -1
+echo
+echo
+
+
+--EXPECT--
+01. E1 and E2 - only the leaves differ
+======================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+value path: 2524 characters, sub-attribute path: 2019 characters
+
+
+02. q=deep[<the 25 members>]=="found" - E1
+===========================================
+["urn:E1"]
+
+
+03. q=chain.<the 20 sub-Properties>==7 - E1
+===========================================
+["urn:E1"]
+
+
+04. The broker is still there
+=============================
+HTTP/1.1 200 OK
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop
