@@ -57,7 +57,7 @@ Overflow.
 
 - [Quick start](#quick-start) ← **start here**
   - [Install with apt](#install-with-apt) - Ubuntu and Debian, amd64 and arm64
-- [c³ - the coraine Control Center](#c³---the-coraine-control-center) - compile, connect, view, map
+- [c³ - the coraine Control Center](#c---the-coraine-control-center) - compile, connect, view, map
 - [Footprint and speed](#footprint-and-speed)
 - [Plugin architecture](#plugin-architecture)
 - [Running](#running)
