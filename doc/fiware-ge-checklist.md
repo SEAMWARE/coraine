@@ -26,9 +26,9 @@ Last verified against the repository: **2026-09-16**.
 
 | Requirement | State | Note |
 |-------------|-------|------|
-| Presented to the TSC for candidature, accepted into a Chapter | ⛔ | The chapter is **Core Context Management**; the badge is already on the README |
+| Presented to the TSC for candidature, accepted into a Chapter | ✅ | Presented 2026-09-21, applied 2026-09-28; listed as **Incubated** in the FIWARE Catalogue's **Core Context Management** chapter |
 | Show how it integrates within the overall FIWARE Architecture | ✅ | [Architecture fit](#architecture-fit) below — north/southbound, federation via registrations, and which pieces are optional, with a diagram. ⚠️ ASCII, so it renders anywhere; the TSC deck wants it drawn properly |
-| Signed harmonized [Entity CLA](https://fiware.github.io/contribution-requirements/entity-cla.pdf) | ⛔ | A PDF to sign, not a commit |
+| Signed harmonized [Entity CLA](https://fiware.github.io/contribution-requirements/entity-cla.pdf) | ⚠️ | What it takes is in the GE requirements: "The `CONTRIBUTING.md` guidelines MUST include the template of the Contribution License Agreement for individuals and entities contributing code to the component", aligned with clauses 2.1-2.3 of the harmonized templates. `CONTRIBUTING.md` has the Individual CLA; the Entity CLA, filled in for coraine, is to be added beside it |
 | Codebase available on GitHub | ✅ | `github.com/SEAMWARE/coraine`, public |
 | Appropriate open-source licence | ✅ | Apache 2.0 — `LICENSE` at the root, detected by GitHub as `Apache-2.0`, SPDX header in every source file |
 | **Instantiable directly in a running state by any competent developer, without referring to other dependent technologies** | ✅ | `coraine --database ramDB` — one process, 4.8 MiB of added files, no database server, ready ~12 ms after `exec` (measured as corDB in RAM, which ramDB is); `--database corDB` keeps the store on disk too, in `/var/lib/coraine/db` or a `--dbDir`. See the note below |
@@ -192,7 +192,7 @@ presentation it wants drawing properly.
 
 | Requirement | State | Note |
 |-------------|-------|------|
-| Entry in the FIWARE Catalogue under the agreed Chapter | ⛔ | Foundation |
+| Entry in the FIWARE Catalogue under the agreed Chapter | ✅ | [Core Context Management](https://github.com/FIWARE/catalogue/tree/master/core#coraine), as Incubated |
 | Mirroring GitHub webhook configured | ⛔ | Foundation configures it |
 | Read the Docs project available | ✅ | `coraine.readthedocs.io`, building on every merge |
 | Read the Docs styled with the FIWARE and Chapter CSS | ✅ | `fiware_readthedocs.css` in `mkdocs.yml`; chapter badge on `doc/index.md` |
@@ -209,7 +209,7 @@ presentation it wants drawing properly.
 |-------------|-------|------|
 | All FIWARE **MUST** requirements fulfilled | ⚠️ | the gaps above, plus the two process requirements below |
 | OpenSSF Best Practices badge displayed **and passing** | ✅ | **Passing** (2026-12-19): [bestpractices.dev project 18383](https://www.bestpractices.dev/projects/18383), the badge at the top of the README. Behind it: `SECURITY.md` with a vulnerability-reporting process, GitHub private vulnerability reporting and secret scanning **enabled**, static analysis (CodeQL, `security-extended`, on every pull request and on `main`; no open alerts), `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `CHANGELOG.md`, issue and pull-request templates, tests run automatically, and a documented release process. Static analysis of the Cor-Libs is a roadmap item |
-| Demonstrated real need, with adoption statistics presented to the TSC | ⛔ | needs users, not commits |
+| Demonstrated real need, with adoption statistics presented to the TSC | ✅ | See [Adoption](#adoption) below. An open-source broker does not know its users; what is public is below, and is presented to the TSC |
 | Stack Overflow tag registered | ⛔ | creating a tag needs reputation the maintainers do not have; support is documented as GitHub issues |
 | Public instance on FIWARE infrastructure (where suitable) | ⛔ | Foundation, and optional |
 | Tour guide entry | ⛔ | Foundation |
@@ -233,9 +233,37 @@ than technical:
 - **"Before merging an open Pull Request CI status MUST be green."** CI runs on
   every pull request (functests against both `corDB` and `mongoc`, sharded by
   time) and a nightly adds valgrind, the ETSI conformance suite, coverage and
-  the performance run. The requirement is about discipline, not capability:
-  PR #85 was merged with the Read the Docs check red. It was a broken
-  cross-reference and harmless, but it is exactly what FIWARE QA inspects.
+  the performance run. It is enforced, not left to discipline: since
+  2026-10-05 `main` requires the check `functests passed`, the gate job of every
+  pull request's CI, and a pull request cannot be merged while it is not green.
+
+## Adoption
+
+An open-source broker does not know who runs it: anybody can download it, from GitHub,
+quay.io or the apt repository, and nothing reports back. What is public, on 2026-12-20:
+
+**The FIWARE Foundation's own components use it.**
+- The FIWARE MCP-Server tutorial offers coraine as a broker beside Scorpio and Stellio
+  ([tutorials.MCP-Server](https://github.com/FIWARE/tutorials.MCP-Server), `./services coraine`).
+- The FIWARE TM Forum API ([tmforum-api](https://github.com/FIWARE/tmforum-api)) runs against
+  coraine: its data model was adapted to it (an attribute renamed from `valueType`, which
+  coraine reserves).
+- Issues filed from that use: #511, #512, #514, #523 (2026-10-29), distributed operations and
+  batch upsert - all fixed.
+
+**Others use it and report what they find.** #70 (2026-09), #650 (2026-11), #669 and #670
+(2026-12, data brought in with `coraine-import`).
+
+**Orion-LD users are moving to it.** Answers to the maintainer's recommendation, in the
+Orion-LD repository: [#1459](https://github.com/FIWARE/context.Orion-LD/issues/1459) (2026-11-15,
+"I will take in consideration to migrate to Coraine"),
+[#1951](https://github.com/FIWARE/context.Orion-LD/issues/1951) (2026-12-16, "planning to migrate
+to coraine on the long term"), [#2007](https://github.com/FIWARE/context.Orion-LD/issues/2007)
+(2026-10-20, the author of another NGSI-LD broker: "I've been following coraine for a while").
+
+**GitHub's numbers** (`SEAMWARE/coraine`, 2026-12-20): 6,478 clones by 937 unique cloners in the
+last 14 days; 341 page views by 40 unique visitors; 12 stars, one a week since August, from 12
+different accounts; 2 forks. The apt repository: 46 clones, 27 unique, in the same 14 days.
 
 ## Other general requirements
 
@@ -256,17 +284,19 @@ than technical:
 | Issue and pull-request templates | ✅ | `.github/ISSUE_TEMPLATE`, `.github/PULL_REQUEST_TEMPLATE.md` — the PR template asks for the evidence that a fix's test fails without the fix |
 | Repository homepage set | ✅ | `coraine.readthedocs.io` |
 | Secret scanning | ✅ | enabled (detection). Push protection deliberately left off: the test fixtures contain token-shaped strings and a false positive that blocks a push costs more than it saves |
-| Tests, run automatically | ✅ | ~600 functional tests per database, ETSI conformance suite, valgrind, coverage |
+| Tests, run automatically | ✅ | 1,105 functional tests (2026-12-20) on every pull request, against both `corDB` and `mongoc`; nightly: the ETSI conformance suite (1,505 test cases, 1,495 pass - the other 10 are coraine's listed [deviations](https://github.com/SEAMWARE/coraine/blob/main/test/etsi/deviations.txt), each with its reason), valgrind, arm64, coverage |
 | Linter / automated code format | ⚠️ | Style is enforced by review; nothing wired in. Deliberate for now — a formatter imposed on this codebase would rewrite comment alignment that carries meaning, so it needs a configuration written for it rather than a default |
 | Tutorial provided | ✅ | [`doc/api-walkthrough.md`](api-walkthrough.md), and coraine is now a broker option in the FIWARE tutorials |
 
 ## What is ours to close, shortest first
 
-1. **Read the Docs analytics** — needs a Google Analytics property, created under
+1. **The Entity CLA** - the harmonized template filled in for coraine (Seamware the "Us"),
+   linked from `CONTRIBUTING.md` beside the Individual CLA.
+2. **Read the Docs analytics** — needs a Google Analytics property, created under
    an account and shared with the Foundation. Nothing in the repository blocks it.
-2. **The architecture diagram, drawn** — the ASCII one above is the substance;
+3. **The architecture diagram, drawn** — the ASCII one above is the substance;
    the TSC deck deserves a real figure.
-3. **How third-party approval should be evidenced** — a question for the TSC, not
+4. **How third-party approval should be evidenced** — a question for the TSC, not
    a code change.
 
 Everything else on the ⛔ lines is an application to the FIWARE Foundation or a
