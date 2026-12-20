@@ -16,6 +16,14 @@ the variable named. A value of the environment that is refused does not keep `-u
 list: `CORAINE_PORT=0 coraine -u` prints the usage. A password-like option (`--dbPwd`, `--troePwd`) is best
 given as its variable: it then appears in no process list.
 
+**A value in a file - `CORAINE_<OPTION>_FILE`.** Every option's variable has a `_FILE` twin naming a file whose
+content is the value, the newlines at its end taken off: `CORAINE_DBPWD_FILE=/run/secrets/dbPwd` - a Docker or
+Kubernetes secret, a systemd credential. The password is then in no environment variable either. The value is
+checked as the option's own would be. The start stops, the variable named, when both `CORAINE_<OPTION>` and
+`CORAINE_<OPTION>_FILE` are set, when the file cannot be read, or when it is larger than 64 KiB. A refused value
+that came from a file, or that a secret option was given (`--dbPwd`, `--dbURI`, `--troePwd`, `--troeURI`), is not
+shown in the error.
+
 **What a broker runs with.** `coraine -u` lists the options with their descriptions, `coraine -U` with their
 variable, type and default; a plugin's options are listed when the plugin is named on the same command line
 (`coraine -u --database corDB --auth oidc`). A running broker answers `GET /admin/config` with every option
