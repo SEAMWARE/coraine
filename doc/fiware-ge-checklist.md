@@ -5,20 +5,20 @@ chapter. This file tracks the requirements from
 [FIWARE/contribution-requirements](https://github.com/FIWARE/contribution-requirements)
 against the state of this repository, so the gap is visible rather than remembered.
 
-It is organised the way the Foundation's own checklist is — **New GE** (what is
+It is organised the way the FIWARE Foundation's (FF) own checklist is — **New GE** (what is
 needed to be accepted as Incubated), then **Incubated** (expected within months
 of acceptance), then **Mature** (full membership) — because those are three
 different bars and conflating them makes the near one look further away than it
 is.
 
-> **Incubation does not require full compliance.** The Foundation's words:
+> **Incubation does not require full compliance.** The FF's words:
 > *"It is accepted that Incubated Enablers may not currently comply with all
 > 'MUST' requirements of the Development Guidelines, but are expected to be
 > working towards fulfilling them."* What is required at this stage is the New
 > GE list below plus a credible trajectory.
 
 Status: ✅ done · ⚠️ a real gap we can close ourselves · ⛔ needs the FIWARE
-Foundation, an account, or a decision that is not a commit.
+FF, an account, or a decision that is not a commit.
 
 Last verified against the repository: **2026-09-16**.
 
@@ -46,7 +46,7 @@ Last verified against the repository: **2026-09-16**.
 ### Two notes: no dependencies, and persistence
 
 **The zero-dependency requirement is where coraine is strongest.** Every example
-the Foundation gives for "instantiable without referring to dependent
+the FF gives for "instantiable without referring to dependent
 technologies" is about *hiding* a dependency — Keyrock behind MySQL, an IoT
 Agent behind MongoDB, QuantumLeap behind CrateDB. coraine with `corDB` has no
 dependency to hide: no database server, no runtime, no JVM, three added shared
@@ -193,26 +193,26 @@ presentation it wants drawing properly.
 | Requirement | State | Note |
 |-------------|-------|------|
 | Entry in the FIWARE Catalogue under the agreed Chapter | ✅ | [Core Context Management](https://github.com/FIWARE/catalogue/tree/master/core#coraine), as Incubated |
-| Mirroring GitHub webhook configured | ⛔ | Foundation configures it |
+| Mirroring GitHub webhook configured | ⛔ | FF configures it |
 | Read the Docs project available | ✅ | `coraine.readthedocs.io`, building on every merge |
 | Read the Docs styled with the FIWARE and Chapter CSS | ✅ | `fiware_readthedocs.css` in `mkdocs.yml`; chapter badge on `doc/index.md` |
 | Automatic documentation generation configured | ✅ | `mkdocs.yml` + `.readthedocs.yaml`, with `fail_on_warning: true` so a dead cross-reference fails the build instead of shipping |
-| Analytics configured for the Read the Docs portal | ⚠️ | Not configured. Needs a Google Analytics property shared with the Foundation |
-| Docker image available in **FIWARE's** Docker Hub account | ⚠️ | Images are published to `quay.io/seamware/coraine` on every merge to main, one immutable tag per merge, never `latest` (the one moving tag, `testing`, is for test setups); a release is `quay.io/seamware/coraine:<version>`, linux/amd64 + linux/arm64. FIWARE's copy (`fiware/coraine`, `quay.io/fiware/coraine`) is made by [`.github/fiware/image-clone.sh`](https://github.com/SEAMWARE/coraine/blob/main/.github/fiware/image-clone.sh), described by `.github/fiware/config.json`, run by the Foundation at a release - the clone itself is a Foundation step. The image runs as a non-root user (UID 1026) |
-| Roadmap available and linked from the FIWARE roadmap | ✅ | [`doc/roadmap.md`](roadmap.md), the backlog in detail on the same page — the link into the FIWARE wiki is a Foundation step |
+| Analytics configured for the Read the Docs portal | ⚠️ | Not configured. Needs a Google Analytics property shared with the FF |
+| Docker image available in **FIWARE's** Docker Hub account | ⚠️ | Images are published to `quay.io/seamware/coraine` on every merge to main, one immutable tag per merge, never `latest` (the one moving tag, `testing`, is for test setups); a release is `quay.io/seamware/coraine:<version>`, linux/amd64 + linux/arm64. FIWARE's copy (`fiware/coraine`, `quay.io/fiware/coraine`) is made by [`.github/fiware/image-clone.sh`](https://github.com/SEAMWARE/coraine/blob/main/.github/fiware/image-clone.sh), described by `.github/fiware/config.json`, run by the FF at a release - the clone itself is a FF step. The image runs as a non-root user (UID 1026) |
+| Roadmap available and linked from the FIWARE roadmap | ✅ | [`doc/roadmap.md`](roadmap.md), the backlog in detail on the same page — the link into the FIWARE wiki is a FF step |
 | Release schedule aligned with the FIWARE release schedule | ⛔ | once in the Catalogue |
-| Access provided for the FIWARE monitoring tool | ⛔ | Foundation |
+| Access provided for the FIWARE monitoring tool | ⛔ | FF |
 
 ## Mature Generic Enabler — full membership
 
 | Requirement | State | Note |
 |-------------|-------|------|
-| All FIWARE **MUST** requirements fulfilled | ✅ | every one on coraine's side. The ⛔ and ⚠️ rows above are the steps that follow acceptance - the Foundation's (the Docker Hub copy, for which `.github/fiware/image-clone.sh` is ready; the mirroring webhook; monitoring access; the tour guide) and the Read the Docs analytics property set up with it. The two development-lifecycle requirements are met, below |
+| All FIWARE **MUST** requirements fulfilled | ✅ | every one on coraine's side. The ⛔ and ⚠️ rows above are the steps that follow acceptance - the FF's (the Docker Hub copy, for which `.github/fiware/image-clone.sh` is ready; the mirroring webhook; monitoring access; the tour guide) and the Read the Docs analytics property set up with it. The two development-lifecycle requirements are met, below |
 | OpenSSF Best Practices badge displayed **and passing** | ✅ | **Passing** (2026-12-19): [bestpractices.dev project 18383](https://www.bestpractices.dev/projects/18383), the badge at the top of the README. Behind it: `SECURITY.md` with a vulnerability-reporting process, GitHub private vulnerability reporting and secret scanning **enabled**, static analysis (CodeQL, `security-extended`, on every pull request and on `main`; no open alerts), `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `CHANGELOG.md`, issue and pull-request templates, tests run automatically, and a documented release process. Static analysis of the Cor-Libs is a roadmap item |
 | Demonstrated real need, with adoption statistics presented to the TSC | ✅ | See [Adoption](#adoption) below. An open-source broker does not know its users; what is public is below, and is presented to the TSC |
 | Stack Overflow tag registered | ✅ | [`fiware`](https://stackoverflow.com/questions/tagged/fiware), FIWARE's own tag, which most GEs use (only a few, Orion's `fiware-orion` among them, have one of their own); the README and the docs' index point to it, beside GitHub issues |
-| Public instance on FIWARE infrastructure (where suitable) | ⛔ | Foundation, and optional |
-| Tour guide entry | ⛔ | Foundation |
+| Public instance on FIWARE infrastructure (where suitable) | ⛔ | FF, and optional |
+| Tour guide entry | ⛔ | FF |
 
 ### The two development-lifecycle requirements, and how coraine meets them
 
@@ -294,7 +294,7 @@ different accounts; 2 forks. The apt repository: 46 clones, 27 unique, in the sa
 ## Still to do - none of it blocks graduation
 
 1. **Read the Docs analytics** — needs a Google Analytics property, created under
-   an account and shared with the Foundation. Nothing in the repository blocks it.
+   an account and shared with the FF. Nothing in the repository blocks it.
 2. **The architecture diagram, drawn** — the ASCII one above is the substance.
 
 Everything on the ⛔ lines is a step the FIWARE Foundation takes, or a
