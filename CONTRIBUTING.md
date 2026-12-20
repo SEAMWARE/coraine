@@ -34,7 +34,7 @@ Seamless Middleware Technologies, S.L. (Seamware).
   signed with the comment above.
 - **[Entity CLA](CLA-entity.md)** - a company or other organisation whose employees
   or contractors contribute on its behalf: signed by someone who can bind it, and sent
-  by email as the agreement says. One signature covers all its contributions.
+  by email to **coraine-support@seamware.com**. One signature covers all its contributions.
 
 ### Work you do not own
 

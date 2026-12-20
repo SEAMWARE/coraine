@@ -28,7 +28,7 @@ Last verified against the repository: **2026-09-16**.
 |-------------|-------|------|
 | Presented to the TSC for candidature, accepted into a Chapter | ✅ | Presented 2026-09-21, applied 2026-09-28; listed as **Incubated** in the FIWARE Catalogue's **Core Context Management** chapter |
 | Show how it integrates within the overall FIWARE Architecture | ✅ | [Architecture fit](#architecture-fit) below — north/southbound, federation via registrations, and which pieces are optional, with a diagram. ⚠️ ASCII, so it renders anywhere; the TSC deck wants it drawn properly |
-| Signed harmonized [Entity CLA](https://fiware.github.io/contribution-requirements/entity-cla.pdf) | ⚠️ | What it takes is in the GE requirements: "The `CONTRIBUTING.md` guidelines MUST include the template of the Contribution License Agreement for individuals and entities contributing code to the component", aligned with clauses 2.1-2.3 of the harmonized templates. `CONTRIBUTING.md` has the Individual CLA; the Entity CLA, filled in for coraine, is to be added beside it |
+| Signed harmonized [Entity CLA](https://fiware.github.io/contribution-requirements/entity-cla.pdf) | ✅ | The GE requirements: "The `CONTRIBUTING.md` guidelines MUST include the template of the Contribution License Agreement for individuals and entities contributing code to the component", aligned with clauses 2.1-2.3 of the harmonized templates. [`CLA-individual.md`](https://github.com/SEAMWARE/coraine/blob/main/CLA-individual.md) and [`CLA-entity.md`](https://github.com/SEAMWARE/coraine/blob/main/CLA-entity.md): the Harmony HA-CLA-I/E 1.0 texts filled in for coraine (Seamware the "Us", Apache License 2.0 for Media, the law of Spain), linked from `CONTRIBUTING.md`; a signed agreement goes to coraine-support@seamware.com |
 | Codebase available on GitHub | ✅ | `github.com/SEAMWARE/coraine`, public |
 | Appropriate open-source licence | ✅ | Apache 2.0 — `LICENSE` at the root, detected by GitHub as `Apache-2.0`, SPDX header in every source file |
 | **Instantiable directly in a running state by any competent developer, without referring to other dependent technologies** | ✅ | `coraine --database ramDB` — one process, 4.8 MiB of added files, no database server, ready ~12 ms after `exec` (measured as corDB in RAM, which ramDB is); `--database corDB` keeps the store on disk too, in `/var/lib/coraine/db` or a `--dbDir`. See the note below |
@@ -290,13 +290,11 @@ different accounts; 2 forks. The apt repository: 46 clones, 27 unique, in the sa
 
 ## What is ours to close, shortest first
 
-1. **The Entity CLA** - the harmonized template filled in for coraine (Seamware the "Us"),
-   linked from `CONTRIBUTING.md` beside the Individual CLA.
-2. **Read the Docs analytics** — needs a Google Analytics property, created under
+1. **Read the Docs analytics** — needs a Google Analytics property, created under
    an account and shared with the Foundation. Nothing in the repository blocks it.
-3. **The architecture diagram, drawn** — the ASCII one above is the substance;
+2. **The architecture diagram, drawn** — the ASCII one above is the substance;
    the TSC deck deserves a real figure.
-4. **How third-party approval should be evidenced** — a question for the TSC, not
+3. **How third-party approval should be evidenced** — a question for the TSC, not
    a code change.
 
 Everything else on the ⛔ lines is an application to the FIWARE Foundation or a
