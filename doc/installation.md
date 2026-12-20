@@ -672,7 +672,9 @@ A user who cannot write `/var/lib` - a broker started by hand, not the package's
 of their own; the default is refused, with the way out: `corDB: --dbDir '/var/lib/coraine/db' (the
 default): Permission denied - give a --dbDir this user can write to, or --database ramDB for a store in
 RAM only`. In a container the broker writes `/var/lib/coraine/db` inside it: a volume there
-(`-v coraine-db:/var/lib/coraine/db`) keeps the store beyond the container. An empty `--dbDir` is refused -
+(`-v coraine-db:/var/lib/coraine/db`) keeps the store beyond the container. The image runs the broker as the user
+`coraine`, UID and GID 1026: a bind-mounted directory has to be writable by it, and a volume written by an image
+of 0.11.1 or earlier (run as root) is handed to it once - [the Docker image](https://github.com/SEAMWARE/coraine/blob/main/docker/README.md#run). An empty `--dbDir` is refused -
 in RAM only is `ramDB`, below. One `--dbDir` is one process's: a second broker or `coraine-import` on it does
 not start.
 

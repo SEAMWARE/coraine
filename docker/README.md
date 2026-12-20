@@ -52,6 +52,19 @@ docker run --rm -p 1026:1026 -v coraine-db:/var/lib/coraine/db coraine:local --d
 docker run --rm -p 1026:1026 coraine:local --database mongoc --dbHost mongo
 ```
 
+The broker runs as the user `coraine`, **UID and GID 1026**, not root. It owns the three places the broker writes
+to in the image: `/var/lib/coraine` (the corDB store, `--dbDir`), `/var/log/coraine` (`--logTo file`) and
+`/opt/seamware/etc/dds-types` (the DDS bridge's types). A named volume mounted on one of them is the broker's
+when it is new (Docker copies the image directory's owner into an empty volume); a bind mount keeps the host
+directory's owner, which UID 1026 has to be able to write to (`sudo chown 1026:1026 <dir>`). A store the broker
+cannot write is refused at start, with the file and `Permission denied`.
+
+A volume written by an image of 0.11.1 or earlier, which ran as root, is root's. Hand it to the broker once:
+
+```sh
+docker run --rm -v coraine-db:/var/lib/coraine/db --user 0 --entrypoint chown <image> -R 1026:1026 /var/lib/coraine/db
+```
+
 The broker runs in the foreground and logs to stdout - its defaults, and what `docker logs` shows. No
 `--daemon` in a container: the process that detaches is PID 1, and the container stops with it
 ([Running the broker](../doc/installation.md#running-the-broker-foreground-or-daemon-and-where-the-log-goes)).
