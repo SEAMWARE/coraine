@@ -10,8 +10,10 @@ is useful and under what terms contributions are accepted.
 - This project is released with a [Contributor Code of Conduct](./CODE_OF_CONDUCT.md).
   By participating, you agree to abide by its terms.
 - If you open a pull request, you must sign the
-  [Individual Contributor License Agreement](https://fiware.github.io/contribution-requirements/individual-cla.pdf)
+  [Individual Contributor License Agreement](CLA-individual.md)
   by stating in a comment: *"I have read the CLA Document and I hereby sign the CLA"*.
+  If you contribute on behalf of a company or other organisation, it signs the
+  [Entity Contributor License Agreement](CLA-entity.md) as well - see below.
 - Contributions are accepted under the [Apache License 2.0](./LICENSE), the licence
   this project is distributed under. Every source file carries an SPDX identifier;
   keep it.
@@ -23,6 +25,24 @@ is useful and under what terms contributions are accepted.
 By contributing, you certify that you wrote the contribution or otherwise have the
 right to submit it under the Apache License 2.0, and you grant that licence to the
 project. The signed CLA above is what records this. Nothing is merged without it.
+
+The two agreements are FIWARE's harmonized Contributor License Agreements (Harmony,
+Version 1.0) with their blanks filled in for coraine; the other party ("We" or "Us") is
+Seamless Middleware Technologies, S.L. (Seamware).
+
+- **[Individual CLA](CLA-individual.md)** - every person who opens a pull request,
+  signed with the comment above.
+- **[Entity CLA](CLA-entity.md)** - a company or other organisation whose employees
+  or contractors contribute on its behalf: signed by someone who can bind it, and sent
+  by email to **coraine-support@seamware.com**. One signature covers all its contributions.
+
+### Work you do not own
+
+If a contribution contains work whose copyright you (or your organisation) do not own -
+code copied from another project, a generated file, an image - say so in the pull
+request: name the work, its author and its licence, and where it comes from. It can be
+accepted only under a licence compatible with the Apache License 2.0, and it keeps its
+own copyright and licence notices.
 
 ## How to contribute
 
