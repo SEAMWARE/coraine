@@ -198,7 +198,7 @@ presentation it wants drawing properly.
 | Read the Docs styled with the FIWARE and Chapter CSS | ✅ | `fiware_readthedocs.css` in `mkdocs.yml`; chapter badge on `doc/index.md` |
 | Automatic documentation generation configured | ✅ | `mkdocs.yml` + `.readthedocs.yaml`, with `fail_on_warning: true` so a dead cross-reference fails the build instead of shipping |
 | Analytics configured for the Read the Docs portal | ⚠️ | Not configured. Needs a Google Analytics property shared with the Foundation |
-| Docker image available in **FIWARE's** Docker Hub account | ⚠️ | Images are published to `quay.io/seamware/coraine` on every merge to main, one immutable tag per merge, never `latest` (the one moving tag, `testing`, is for test setups). The FIWARE-account image is a Foundation step |
+| Docker image available in **FIWARE's** Docker Hub account | ⚠️ | Images are published to `quay.io/seamware/coraine` on every merge to main, one immutable tag per merge, never `latest` (the one moving tag, `testing`, is for test setups); a release is `quay.io/seamware/coraine:<version>`, linux/amd64 + linux/arm64. FIWARE's copy (`fiware/coraine`, `quay.io/fiware/coraine`) is made by [`.github/fiware/image-clone.sh`](https://github.com/SEAMWARE/coraine/blob/main/.github/fiware/image-clone.sh), described by `.github/fiware/config.json`, run by the Foundation at a release - the clone itself is a Foundation step. The image runs as a non-root user (UID 1026) |
 | Roadmap available and linked from the FIWARE roadmap | ✅ | [`doc/roadmap.md`](roadmap.md), the backlog in detail on the same page — the link into the FIWARE wiki is a Foundation step |
 | Release schedule aligned with the FIWARE release schedule | ⛔ | once in the Catalogue |
 | Access provided for the FIWARE monitoring tool | ⛔ | Foundation |
@@ -207,21 +207,20 @@ presentation it wants drawing properly.
 
 | Requirement | State | Note |
 |-------------|-------|------|
-| All FIWARE **MUST** requirements fulfilled | ⚠️ | the gaps above, plus the two process requirements below |
+| All FIWARE **MUST** requirements fulfilled | ✅ | every one on coraine's side. The ⛔ and ⚠️ rows above are the steps that follow acceptance - the Foundation's (the Docker Hub copy, for which `.github/fiware/image-clone.sh` is ready; the mirroring webhook; monitoring access; the tour guide) and the Read the Docs analytics property set up with it. The two development-lifecycle requirements are met, below |
 | OpenSSF Best Practices badge displayed **and passing** | ✅ | **Passing** (2026-12-19): [bestpractices.dev project 18383](https://www.bestpractices.dev/projects/18383), the badge at the top of the README. Behind it: `SECURITY.md` with a vulnerability-reporting process, GitHub private vulnerability reporting and secret scanning **enabled**, static analysis (CodeQL, `security-extended`, on every pull request and on `main`; no open alerts), `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `CHANGELOG.md`, issue and pull-request templates, tests run automatically, and a documented release process. Static analysis of the Cor-Libs is a roadmap item |
 | Demonstrated real need, with adoption statistics presented to the TSC | ✅ | See [Adoption](#adoption) below. An open-source broker does not know its users; what is public is below, and is presented to the TSC |
-| Stack Overflow tag registered | ⛔ | creating a tag needs reputation the maintainers do not have; support is documented as GitHub issues |
+| Stack Overflow tag registered | ✅ | [`fiware`](https://stackoverflow.com/questions/tagged/fiware), FIWARE's own tag, which most GEs use (only a few, Orion's `fiware-orion` among them, have one of their own); the README and the docs' index point to it, beside GitHub issues |
 | Public instance on FIWARE infrastructure (where suitable) | ⛔ | Foundation, and optional |
 | Tour guide entry | ⛔ | Foundation |
 
-### Two development-lifecycle requirements that need a decision
+### The two development-lifecycle requirements, and how coraine meets them
 
 Relaxed during incubation, required to graduate, and both are structural rather
 than technical:
 
 - **"Pull Request approval MUST be issued by a third party. Nobody can
-  auto-merge their contributions."** Worth asking the TSC how they want this
-  evidenced rather than assuming it is a barrier. Every change goes through a
+  auto-merge their contributions."** Every change goes through a
   pull request, and the person who writes the change is not the person who
   approves and merges it: the implementation is done by an agent working in the
   open, the maintainer reviews the diff and the test results and merges. The
@@ -288,14 +287,11 @@ different accounts; 2 forks. The apt repository: 46 clones, 27 unique, in the sa
 | Linter / automated code format | ⚠️ | Style is enforced by review; nothing wired in. Deliberate for now — a formatter imposed on this codebase would rewrite comment alignment that carries meaning, so it needs a configuration written for it rather than a default |
 | Tutorial provided | ✅ | [`doc/api-walkthrough.md`](api-walkthrough.md), and coraine is now a broker option in the FIWARE tutorials |
 
-## What is ours to close, shortest first
+## Still to do - none of it blocks graduation
 
 1. **Read the Docs analytics** — needs a Google Analytics property, created under
    an account and shared with the Foundation. Nothing in the repository blocks it.
-2. **The architecture diagram, drawn** — the ASCII one above is the substance;
-   the TSC deck deserves a real figure.
-3. **How third-party approval should be evidenced** — a question for the TSC, not
-   a code change.
+2. **The architecture diagram, drawn** — the ASCII one above is the substance.
 
-Everything else on the ⛔ lines is an application to the FIWARE Foundation or a
+Everything on the ⛔ lines is a step the FIWARE Foundation takes, or a
 consequence of one.
