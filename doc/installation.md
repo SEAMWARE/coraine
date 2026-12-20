@@ -1013,6 +1013,31 @@ history as on corDB's (`--database corDB` both, `--troeSync`; 2026-12-02, the su
 alongside its type, so the list never has to be maintained by hand.
 A command-line argument overrides the environment variable.
 
+`CORAINE_<OPTION>_FILE` gives an option's value in a file, the newlines at its end taken off - the way Docker
+and Kubernetes hand a secret to a container, and systemd a credential to a service:
+
+```yaml
+# docker compose: the secret is mounted in the container as /run/secrets/<name>
+services:
+  coraine:
+    image: quay.io/seamware/coraine:<version>
+    command: [ "--database", "mongoc", "--dbHost", "mongo", "--dbUser", "coraine" ]
+    environment:
+      CORAINE_DBPWD_FILE: /run/secrets/dbPwd
+    secrets: [ dbPwd ]
+secrets:
+  dbPwd:
+    file: ./dbPwd.txt
+```
+
+In Kubernetes, a Secret mounted as a volume (`/var/run/secrets/coraine/dbPwd`) and
+`CORAINE_DBPWD_FILE` naming it. A plain `docker run` mounts the file itself:
+`-v $PWD/dbPwd.txt:/run/secrets/dbPwd:ro -e CORAINE_DBPWD_FILE=/run/secrets/dbPwd`. The file has to be readable
+by the broker's user, UID 1026.
+
+Both `CORAINE_<OPTION>` and `CORAINE_<OPTION>_FILE` set, a file that cannot be read, a file over 64 KiB: the
+start stops and says which ([Command-line options](options.md)).
+
 Two variables are read outside that mechanism. They move the installation's directories, and they
 name no file:
 
