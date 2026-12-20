@@ -13,7 +13,7 @@
     "status": "incubating",
     "compose": "https://raw.githubusercontent.com/SEAMWARE/coraine/main/docker/docker-compose.yml",
     "exclude": ["mongo"],
-    "stackexchange": [],
+    "stackexchange": ["https://stackoverflow.com/questions/tagged/fiware"],
     "unit-test": "",
     "smoke-test": "",
     "dockerfile": "docker/Dockerfile"

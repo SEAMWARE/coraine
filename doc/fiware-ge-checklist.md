@@ -210,7 +210,7 @@ presentation it wants drawing properly.
 | All FIWARE **MUST** requirements fulfilled | ⚠️ | the gaps above, plus the two process requirements below |
 | OpenSSF Best Practices badge displayed **and passing** | ✅ | **Passing** (2026-12-19): [bestpractices.dev project 18383](https://www.bestpractices.dev/projects/18383), the badge at the top of the README. Behind it: `SECURITY.md` with a vulnerability-reporting process, GitHub private vulnerability reporting and secret scanning **enabled**, static analysis (CodeQL, `security-extended`, on every pull request and on `main`; no open alerts), `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `CHANGELOG.md`, issue and pull-request templates, tests run automatically, and a documented release process. Static analysis of the Cor-Libs is a roadmap item |
 | Demonstrated real need, with adoption statistics presented to the TSC | ✅ | See [Adoption](#adoption) below. An open-source broker does not know its users; what is public is below, and is presented to the TSC |
-| Stack Overflow tag registered | ⛔ | creating a tag needs reputation the maintainers do not have; support is documented as GitHub issues |
+| Stack Overflow tag registered | ✅ | [`fiware`](https://stackoverflow.com/questions/tagged/fiware), FIWARE's own tag, which most GEs use (only a few, Orion's `fiware-orion` among them, have one of their own); the README and the docs' index point to it, beside GitHub issues |
 | Public instance on FIWARE infrastructure (where suitable) | ⛔ | Foundation, and optional |
 | Tour guide entry | ⛔ | Foundation |
 
