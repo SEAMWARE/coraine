@@ -2143,7 +2143,7 @@ static CorNode** mapSliceAssemble(LdEntityMap* mapP, LdEntityMapEntry** sliceV, 
 // An entry dropped while this request walks (ldEntityMapEntriesDrop, another request paging the same map)
 // keeps its next: the walk goes on from it.
 //
-static LdEntityMapEntry* mapEntryLive(LdEntityMapEntry* entryP)
+LdEntityMapEntry* mapEntryLive(LdEntityMapEntry* entryP)
 {
   while ((entryP != NULL) && (__atomic_load_n(&entryP->dropped, __ATOMIC_ACQUIRE) == true))
     entryP = __atomic_load_n(&entryP->next, __ATOMIC_ACQUIRE);

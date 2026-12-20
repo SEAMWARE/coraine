@@ -143,8 +143,8 @@ Recently built, and documented where it lives:
 -   **The EntityMap of a temporal query** - `GET`, `HEAD` and `POST /ngsi-ld/v1/temporal/entityMaps` (TS 104-176
     § 11.3): the entities a temporal query selects, with the maps of the Context Sources that support
     `createEntityMapQueryTemporal`; Query Temporal makes one (`entityMap=true`) and pages one
-    (`entityMap=<id>`, `NGSILD-EntityMap`), each entity's history from where the map says it is
-    ([EntityMaps](installation.md#the-entitymap-of-a-temporal-query)).
+    (`entityMap=<id>`, `NGSILD-EntityMap`), each entity's history from where the map says it is, its pages
+    filled as a page of `/entities` is ([EntityMaps](installation.md#the-entitymap-of-a-temporal-query)).
 -   **c³: the DDS mapping tool** - DDS topics, services and actions to entities and attributes, in
     Operate, beside the broker it maps for, and from Compile's Bridges: made from the bridge's inventory
     (`/admin/bridges/{bridge}/inventory`), with the DDS domain, the transport (UDP or shared memory) and

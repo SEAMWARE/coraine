@@ -1055,38 +1055,21 @@ static bool temporalMapOpen(LdEntityMap** mapPP)
 
 // -----------------------------------------------------------------------------
 //
-// temporalMapPage - a page of an EntityMap, Query Temporal Evolution of Entities: the entries
-// [offset, offset + limit) of the map, each entity's history fetched from where the map says it is
+// temporalSliceFetch - the temporal representations of the entities of sliceV, fetched from where the map
+// says each is: *resultPP their array (an entity with no history in the window, or not matching, is not in it)
 //
 // The local ones from the store (their ids, the query's filters and window), those of each Context Source
-// the map recorded in one request per source - GET /temporal/entities?id=<its entities of the page>&...
+// the map recorded in one request per source - GET /temporal/entities?id=<its entities of the slice>&...
 // (100 ids a request), the registration looked up by the id the map holds, not matched again: the map is a
-// frozen set. The parts of an entity merged (an entity split across sources), the page in the map's order;
-// an entity with no history in the window is not on it. 200 (201 from the caller when the map was just
-// made), the map in NGSILD-EntityMap, its links name the map.
+// frozen set. The parts of an entity split across sources merged.
 //
-static bool temporalMapPage(LdEntityMap* mapP, Tenant* tenantP, TroeQueryFilter* fP)
+// unsureV[i] is set true when a place the map records for sliceV[i] did not answer - a Context Source that
+// failed, or whose registration is gone: its absence from *resultPP then says nothing.
+//
+// Returns true when answered (the store failed: 500).
+//
+static bool temporalSliceFetch(LdEntityMapEntry** sliceV, int sliceN, Tenant* tenantP, TroeQueryFilter* fP, bool* unsureV, CorNode** resultPP)
 {
-  bool limitGiven = (corRest.in.uriParamMask & LD_PARAM_LIMIT) != 0;
-  int  limit      = limitGiven ? corNgsild.limit : ((corNgsild.limit > 0) ? corNgsild.limit : 20);
-  int  offset     = corNgsild.offset;
-
-  entityMapHeader(mapP);
-
-  //
-  // The slice
-  //
-  LdEntityMapEntry* entryP = mapP->head;
-
-  for (int ix = 0; (entryP != NULL) && (ix < offset); ix++)
-    entryP = entryP->next;
-
-  LdEntityMapEntry** sliceV = (LdEntityMapEntry**) corAlloc(&corRest.kalloc, sizeof(LdEntityMapEntry*) * (limit + 1));
-  int                sliceN = 0;
-
-  for (; (entryP != NULL) && (sliceN < limit); entryP = entryP->next)
-    sliceV[sliceN++] = entryP;
-
   //
   // The local entities: the store, asked for these ids
   //
@@ -1120,7 +1103,7 @@ static bool temporalMapPage(LdEntityMap* mapP, Tenant* tenantP, TroeQueryFilter*
     local.offset       = 0;
     local.count        = false;
     local.aggrPushdown = false;    // a source's part is merged instance by instance
-    local.maxBytes     = 0;        // the budget is the page's, below
+    local.maxBytes     = 0;        // the budget is the page's
 
     if (troe.entityTemporalQuery(tenantP, &local, &result, &range) != TROE_OK)
     {
@@ -1132,8 +1115,10 @@ static bool temporalMapPage(LdEntityMap* mapP, Tenant* tenantP, TroeQueryFilter*
   if (result == NULL)
     result = corTreeArray(corRest.kallocP, NULL);
 
+  *resultPP = result;
+
   //
-  // The remote ones: per registration the map recorded, its entities of the page
+  // The remote ones: per registration the map recorded, its entities of the slice
   //
   const char* ownAlias = ldCsourceAliasForTenant(tenantP->name, &corRest.kalloc);
   LdRegCache* rcP      = (LdRegCache*) tenantP->regCacheP;
@@ -1164,7 +1149,12 @@ static bool temporalMapPage(LdEntityMap* mapP, Tenant* tenantP, TroeQueryFilter*
     }
   }
 
-  if ((regN > 0) && (rcP != NULL))
+  if (regN == 0)
+    return false;
+
+  memset(csrV, 0, sizeof(LdRegCacheItem*) * (regN + 1));
+
+  if (rcP != NULL)
   {
     ldRegCacheRdLock(rcP);
     for (int ix = 0; ix < regN; ix++)
@@ -1174,111 +1164,243 @@ static bool temporalMapPage(LdEntityMap* mapP, Tenant* tenantP, TroeQueryFilter*
         ldRegCacheItemPin(csrV[ix]);
     }
     ldRegCacheUnlock(rcP);
+  }
 
-    const char*          fwdQs   = buildTemporalQueryQs(&corRest.kalloc, true, true);
-    const char*          tpath   = "/ngsi-ld/v1/temporal/entities?";
-    LdDistOpBatchItem*   items   = (LdDistOpBatchItem*)   corAlloc(&corRest.kalloc, sizeof(LdDistOpBatchItem)   * (sliceN + regN + 1));
-    LdDistOpBatchResult* results = (LdDistOpBatchResult*) corAlloc(&corRest.kalloc, sizeof(LdDistOpBatchResult) * (sliceN + regN + 1));
-    int                  itemN   = 0;
+  const char*          fwdQs   = buildTemporalQueryQs(&corRest.kalloc, true, true);
+  const char*          tpath   = "/ngsi-ld/v1/temporal/entities?";
+  LdDistOpBatchItem*   items   = (LdDistOpBatchItem*)   corAlloc(&corRest.kalloc, sizeof(LdDistOpBatchItem)   * (sliceN + regN + 1));
+  LdDistOpBatchResult* results = (LdDistOpBatchResult*) corAlloc(&corRest.kalloc, sizeof(LdDistOpBatchResult) * (sliceN + regN + 1));
+  int*                 itemRegV   = (int*) corAlloc(&corRest.kalloc, sizeof(int) * (sliceN + regN + 1));   // the registration of a request
+  int*                 itemStartV = (int*) corAlloc(&corRest.kalloc, sizeof(int) * (sliceN + regN + 1));   // ... and the slice it asked for:
+  int*                 itemEndV   = (int*) corAlloc(&corRest.kalloc, sizeof(int) * (sliceN + regN + 1));   // [start, end)
+  int                  itemN   = 0;
 
-    memset(items,   0, sizeof(LdDistOpBatchItem)   * (sliceN + regN + 1));
-    memset(results, 0, sizeof(LdDistOpBatchResult) * (sliceN + regN + 1));
+  memset(items,   0, sizeof(LdDistOpBatchItem)   * (sliceN + regN + 1));
+  memset(results, 0, sizeof(LdDistOpBatchResult) * (sliceN + regN + 1));
 
-    for (int ix = 0; ix < regN; ix++)
+  for (int ix = 0; ix < regN; ix++)
+  {
+    LdRegCacheItem* csr = csrV[ix];
+
+    if ((csr == NULL) || (csr->endpoint == NULL))    // the registration is gone: its parts cannot be asked for
     {
-      LdRegCacheItem* csr = csrV[ix];
-
-      if ((csr == NULL) || (csr->endpoint == NULL))    // the registration is gone: its parts are not on the page
-        continue;
-
-      int i = 0;
-
-      while (i < sliceN)
+      for (int i = 0; i < sliceN; i++)
       {
-        int   idsSize = 8192;
-        char* ids     = (char*) corAlloc(&corRest.kalloc, idsSize);
-        int   pos     = 0;
-        int   n       = 0;
-
-        ids[0] = 0;
-
-        for (; (i < sliceN) && (n < 100); i++)
+        for (int s = 0; s < sliceV[i]->sourceCount; s++)
         {
-          bool fromHere = false;
-
-          for (int s = 0; s < sliceV[i]->sourceCount; s++)
-            fromHere = fromHere || (strcmp(sliceV[i]->sourceIdV[s], regV[ix]) == 0);
-
-          if (fromHere == false)
-            continue;
-
-          int len = strlen(sliceV[i]->entityId);
-
-          if ((n > 0) && (pos + len + 2 > idsSize))
-            break;                                     // the next request takes it
-
-          if (len + 2 > idsSize)                        // one id longer than the whole budget: a list of its own size
-          {
-            idsSize = len + 2;
-            ids     = (char*) corAlloc(&corRest.kalloc, idsSize);
-          }
-
-          corStrAppendf(ids, idsSize, &pos, "%s%s", (n > 0) ? "," : "", sliceV[i]->entityId);
-          n++;
+          if (strcmp(sliceV[i]->sourceIdV[s], regV[ix]) == 0)
+            unsureV[i] = true;
         }
+      }
+      continue;
+    }
 
-        if (n == 0)
+    int i = 0;
+
+    while (i < sliceN)
+    {
+      int   idsSize = 8192;
+      char* ids     = (char*) corAlloc(&corRest.kalloc, idsSize);
+      int   pos     = 0;
+      int   n       = 0;
+      int   start   = i;
+
+      ids[0] = 0;
+
+      for (; (i < sliceN) && (n < 100); i++)
+      {
+        bool fromHere = false;
+
+        for (int s = 0; s < sliceV[i]->sourceCount; s++)
+          fromHere = fromHere || (strcmp(sliceV[i]->sourceIdV[s], regV[ix]) == 0);
+
+        if (fromHere == false)
           continue;
 
-        const char* parsedQs = parsedQueryQs(csr, ids, true, false);
-        int         urlSize  = strlen(csr->endpoint) + strlen(tpath) + strlen(parsedQs) + strlen(fwdQs) + 2;
-        char*       url      = (char*) corAlloc(&corRest.kalloc, urlSize);
+        int len = strlen(sliceV[i]->entityId);
 
-        snprintf(url, urlSize, "%s%s%s%s%s", csr->endpoint, tpath, parsedQs, (fwdQs[0] != 0) ? "&" : "", fwdQs);
+        if ((n > 0) && (pos + len + 2 > idsSize))
+          break;                                     // the next request takes it
 
-        items[itemN].csr = csr;
-        items[itemN].url = url;
-        itemN++;
+        if (len + 2 > idsSize)                        // one id longer than the whole budget: a list of its own size
+        {
+          idsSize = len + 2;
+          ids     = (char*) corAlloc(&corRest.kalloc, idsSize);
+        }
+
+        corStrAppendf(ids, idsSize, &pos, "%s%s", (n > 0) ? "," : "", sliceV[i]->entityId);
+        n++;
       }
-    }
 
-    if (itemN > 0)
-      ldDistOpSendMulti(items, itemN, CorVerbGet, ownAlias, results);
+      if (n == 0)
+        continue;
 
-    for (int i = 0; i < itemN; i++)
-    {
-      CorNode* remoteArray = results[i].responseTree;
+      const char* parsedQs = parsedQueryQs(csr, ids, true, false);
+      int         urlSize  = strlen(csr->endpoint) + strlen(tpath) + strlen(parsedQs) + strlen(fwdQs) + 2;
+      char*       url      = (char*) corAlloc(&corRest.kalloc, urlSize);
 
-      if ((results[i].statusCode < 200) || (results[i].statusCode >= 300) || (remoteArray == NULL) || (remoteArray->type != CorArray))
-        continue;                                      // a source that does not answer: its parts are not on the page
+      snprintf(url, urlSize, "%s%s%s%s%s", csr->endpoint, tpath, parsedQs, (fwdQs[0] != 0) ? "&" : "", fwdQs);
 
-      corLdExpandTree(remoteArray, corNgsild.contextP, &corRest.kalloc);
-      ldStripAtContext(remoteArray);
-      mergeRemoteArray(result, remoteArray, false);
-    }
-
-    for (int ix = 0; ix < regN; ix++)
-    {
-      if (csrV[ix] != NULL)
-        ldRegCacheItemUnpin(csrV[ix]);
+      items[itemN].csr  = csr;
+      items[itemN].url  = url;
+      itemRegV[itemN]   = ix;
+      itemStartV[itemN] = start;
+      itemEndV[itemN]   = i;
+      itemN++;
     }
   }
 
+  if (itemN > 0)
+    ldDistOpSendMulti(items, itemN, CorVerbGet, ownAlias, results);
+
+  for (int it = 0; it < itemN; it++)
+  {
+    CorNode* remoteArray = results[it].responseTree;
+
+    if ((results[it].statusCode < 200) || (results[it].statusCode >= 300) || (remoteArray == NULL) || (remoteArray->type != CorArray))
+    {
+      // A source that does not answer: the entities it was asked for are not known to be gone
+      for (int i = itemStartV[it]; i < itemEndV[it]; i++)
+      {
+        for (int s = 0; s < sliceV[i]->sourceCount; s++)
+        {
+          if (strcmp(sliceV[i]->sourceIdV[s], regV[itemRegV[it]]) == 0)
+            unsureV[i] = true;
+        }
+      }
+      continue;
+    }
+
+    corLdExpandTree(remoteArray, corNgsild.contextP, &corRest.kalloc);
+    ldStripAtContext(remoteArray);
+    mergeRemoteArray(result, remoteArray, false);
+  }
+
+  for (int ix = 0; ix < regN; ix++)
+  {
+    if (csrV[ix] != NULL)
+      ldRegCacheItemUnpin(csrV[ix]);
+  }
+
+  return false;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// pageWindowIsMaps - is the temporal window of this page the query's that made the map: a window recorded in
+// the map (a temporal query made it, with a timerel), none added by the page (temporalWindowBind)
+//
+// Only then is an entity with no history in the window one that no longer fits the map's query. A map made
+// by /entityMaps (no window), or a page that brings a window of its own, asks something the map was not made
+// with: an entity of it with no history there stays in the map.
+//
+static bool pageWindowIsMaps(LdEntityMap* mapP)
+{
+  if (ldEntityMapQueryParam(mapP, "timerel") == NULL)
+    return false;
+
+  for (int ix = 0; windowKeyV[ix] != NULL; ix++)
+  {
+    if ((*windowValue(ix) != NULL) && (ldEntityMapQueryParam(mapP, windowKeyV[ix]) == NULL))
+      return false;
+  }
+
+  return true;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// temporalMapPage - a page of an EntityMap, Query Temporal Evolution of Entities: `limit` entities of the map,
+// from position `offset`, each entity's history fetched from where the map says it is (temporalSliceFetch)
+//
+// TS 104-175 § 7.4.2.4: "Entities not or no longer fitting the query shall be removed from the Entity map
+// during pagination. Pages shall always be filled to the maximum, as long as Entities are available." As a
+// page of /entities (entityMapServe): an entity that is gone, or no longer fits the query - no history in the
+// map's window (pageWindowIsMaps), the map's scopeQ - is dropped from the map (ldEntityMapEntriesDrop) and the page takes the next entries
+// of the map in its place, round after round, until it has `limit` entities or the map ends. The next page
+// starts at offset + the entities on this one.
+//
+// Left out of the page but kept in the map, the next page starting after them: an entity a Context Source
+// could not be asked for (it failed, its registration is gone), and one with no history in a window the map
+// was not made with (pageWindowIsMaps).
+//
+// The page in the map's order, within the byte budget: it ends before the entity that would pass it. 200
+// (201 from the caller when the map was just made), the map in NGSILD-EntityMap, its links name the map.
+// NGSILD-Results-Count is the size of the map, the entities dropped while serving the page taken out.
+//
+static bool temporalMapPage(LdEntityMap* mapP, Tenant* tenantP, TroeQueryFilter* fP)
+{
+  LdEntityMapStore* storeP     = (LdEntityMapStore*) tenantP->entityMapStoreP;
+  bool              limitGiven = (corRest.in.uriParamMask & LD_PARAM_LIMIT) != 0;
+  int               limit      = limitGiven ? corNgsild.limit : ((corNgsild.limit > 0) ? corNgsild.limit : 20);
+  int               offset     = corNgsild.offset;
+  bool              droppable  = pageWindowIsMaps(mapP);
+
+  entityMapHeader(mapP);
+
   //
-  // The page, in the map's order - and within the byte budget: it ends before the entity that would pass it
+  // The first entry of the page: position `offset` among the entries still in the map
   //
-  CorNode* pageP = corTreeArray(corRest.kallocP, NULL);
-  int      added = 0;
+  LdEntityMapEntry* entryP = mapEntryLive(__atomic_load_n(&mapP->head, __ATOMIC_ACQUIRE));
+
+  for (int ix = 0; (entryP != NULL) && (ix < offset); ix++)
+    entryP = mapEntryLive(__atomic_load_n(&entryP->next, __ATOMIC_ACQUIRE));
+
+  LdEntityMapEntry** sliceV  = (LdEntityMapEntry**) corAlloc(&corRest.kalloc, sizeof(LdEntityMapEntry*) * (limit + 1));
+  LdEntityMapEntry** dropV   = (LdEntityMapEntry**) corAlloc(&corRest.kalloc, sizeof(LdEntityMapEntry*) * (limit + 1));
+  bool*              unsureV = (bool*) corAlloc(&corRest.kalloc, sizeof(bool) * (limit + 1));
+  bool*              fetchedV = (bool*) corAlloc(&corRest.kalloc, sizeof(bool) * (limit + 1));
+  CorNode*           pageP   = corTreeArray(corRest.kallocP, NULL);
+  int                added   = 0;      // entities on the page
+  int                passed  = 0;      // entries passed over that stay in the map - the next page starts after them too
+  bool               pageEnd = false;
 #if COR_FEATURE_RESPONSE_BUDGET
-  int64_t  bytes = 0;
+  int64_t            bytes   = 0;
 #endif
 
-  for (int i = 0; i < sliceN; i++)
+  //
+  // A round: the entries the page still lacks, fetched at once (temporalSliceFetch); those that do not make
+  // it are dropped from the map and the next round takes as many entries more
+  //
+  while ((entryP != NULL) && (added < limit) && (pageEnd == false))
   {
-    CorNode* eP = findEntityById(result, sliceV[i]->entityId);
+    int      sliceN = 0;
+    int      dropN  = 0;
+    CorNode* result = NULL;
 
-    if (eP != NULL)
+    for (; (entryP != NULL) && (sliceN < limit - added); entryP = mapEntryLive(__atomic_load_n(&entryP->next, __ATOMIC_ACQUIRE)))
+      sliceV[sliceN++] = entryP;
+
+    memset(unsureV, 0, sizeof(bool) * sliceN);
+
+    if (temporalSliceFetch(sliceV, sliceN, tenantP, fP, unsureV, &result) == true)
+      return true;
+
+    //
+    // scopeQ (the map's - bindEntityMapFilters): an entity it takes out no longer fits the query, whatever the window
+    //
+    for (int i = 0; i < sliceN; i++)
+      fetchedV[i] = (findEntityById(result, sliceV[i]->entityId) != NULL);
+
+    scopeFilter(result, tenantP);
+
+    for (int i = 0; i < sliceN; i++)
     {
+      CorNode* eP = findEntityById(result, sliceV[i]->entityId);
+
+      if (eP == NULL)
+      {
+        if ((fetchedV[i] == false) && ((unsureV[i] == true) || (droppable == false)))
+          passed++;                                 // not known to no longer fit - it stays in the map
+        else
+          dropV[dropN++] = sliceV[i];               // § 7.4.2.4: no longer fitting the query
+        continue;
+      }
+
 #if COR_FEATURE_RESPONSE_BUDGET
       if (responseBudgetBytes > 0)
       {
@@ -1288,10 +1410,12 @@ static bool temporalMapPage(LdEntityMap* mapP, Tenant* tenantP, TroeQueryFilter*
         {
           if (added == 0)
           {
+            ldEntityMapEntriesDrop(storeP, mapP, dropV, dropN);
             responseBudgetTooMany("the next entity's temporal representation of the EntityMap");
             return true;
           }
 
+          pageEnd = true;
           break;
         }
 
@@ -1301,12 +1425,11 @@ static bool temporalMapPage(LdEntityMap* mapP, Tenant* tenantP, TroeQueryFilter*
 
       corTreeChildRemove(result, eP);
       corTreeChildAdd(pageP, eP);
+      added++;
     }
 
-    added++;    // an entity of the map with no history in the window is passed, as the page's
+    ldEntityMapEntriesDrop(storeP, mapP, dropV, dropN);
   }
-
-  scopeFilter(pageP, tenantP);
 
 #if COR_FEATURE_AUTH
   if (authEntityArrayFilter(pageP) == false)       // the entities the request may not read are left out - before a projection
@@ -1319,16 +1442,18 @@ static bool temporalMapPage(LdEntityMap* mapP, Tenant* tenantP, TroeQueryFilter*
       ldPickOmit(ep, corNgsild.pickV, corNgsild.omitV);
   }
 
+  int entryCount = __atomic_load_n(&mapP->entryCount, __ATOMIC_SEQ_CST);
+
   if (corNgsild.count)
   {
     char* countStr = (char*) corAlloc(&corRest.kalloc, 32);
-    snprintf(countStr, 32, "%d", mapP->entryCount);
+    snprintf(countStr, 32, "%d", entryCount);
     corRestOutHeaderAdd("NGSILD-Results-Count", countStr);
   }
 
-  int nextOffset = offset + added;
+  int nextOffset = offset + added + passed;
 
-  ldPaginationEntityMapLinkHeader(mapP, offset, limit, nextOffset, mapP->entryCount, nextOffset < mapP->entryCount);
+  ldPaginationEntityMapLinkHeader(mapP, offset, limit, nextOffset, entryCount, nextOffset < entryCount);
 
   corRest.out.responseTree   = pageP;
   corRest.out.httpStatusCode = 200;
