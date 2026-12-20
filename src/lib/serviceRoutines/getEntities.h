@@ -70,6 +70,13 @@ extern bool bindEntityMapFilters(struct LdEntityMap* mapP);
 
 // -----------------------------------------------------------------------------
 //
+// mapEntryLive - entryP, or the first entry after it, that is still in the map (not dropped), NULL: none
+//
+struct LdEntityMapEntry;
+extern struct LdEntityMapEntry* mapEntryLive(struct LdEntityMapEntry* entryP);
+
+// -----------------------------------------------------------------------------
+//
 // attrsSelection - `attrs` as a selection: an existence term per attribute, in OR, AND the q given (NULL: none)
 //
 extern LdQNode* attrsSelection(LdQNode* qP, char** attrsV, CorAlloc* kaP);

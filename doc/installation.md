@@ -1836,8 +1836,13 @@ counts in `--entityMapMemory` (403 `TooManyResults` when it does not fit), and `
   map. Each entity's history comes from where the map says it is: the local ones from the TRoE, those of a
   Context Source by the registration the map recorded - not matched again - in one
   `GET /temporal/entities?id=<its entities of the page>` per source (100 ids a request), the parts of an
-  entity in more than one place merged. The page is in the map's order; an entity with no history in the
-  window any more is not on it. `NGSILD-Results-Count` is the map's size.
+  entity in more than one place merged. The page is in the map's order, filled to `limit` as a page of
+  `/entities` is (TS 104-175 § 7.4.2.4, above): an entity with no history left in the map's window, or that
+  the map's `scopeQ` no longer matches, is removed from the map and replaced by the next one, and the next
+  page starts at `offset` + the entities on this one. An entity whose Context Source does not answer, and
+  one with no history in a window the map was not made with (a map of `/entityMaps`, paged in a window of
+  the page's own), is left out of the page but stays in the map; the page still takes the next entities,
+  and the next page starts after it. `NGSILD-Results-Count` is the number of entities the map holds.
 - A page is in the map's window and with its filters: a `timerel`, `timeAt`, `endTimeAt`, `timeproperty`,
   `type`, `q`, `scopeQ` or GeoQuery that differs from the map's is 400, one left out is the map's - the
   page's links (`/temporal/entities?entityMap=<id>&...`) repeat the query. A map that is gone is made again
