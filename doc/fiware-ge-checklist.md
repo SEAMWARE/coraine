@@ -7,7 +7,7 @@ against the state of this repository, so the gap is visible rather than remember
 
 It is organised the way the FIWARE Foundation's (FF) own checklist is — **New GE** (what is
 needed to be accepted as Incubated), then **Incubated** (expected within months
-of acceptance), then **Mature** (full membership) — because those are three
+of acceptance), then **Full GE** (full membership) — because those are three
 different bars and conflating them makes the near one look further away than it
 is.
 
@@ -203,7 +203,7 @@ presentation it wants drawing properly.
 | Release schedule aligned with the FIWARE release schedule | ⛔ | once in the Catalogue |
 | Access provided for the FIWARE monitoring tool | ⛔ | FF |
 
-## Mature Generic Enabler — full membership
+## Full Generic Enabler — full membership
 
 | Requirement | State | Note |
 |-------------|-------|------|
@@ -226,8 +226,8 @@ than technical:
   open, the maintainer reviews the diff and the test results and merges. The
   intent of the rule — that nobody lands their own work unreviewed — is met.
   What the rule cannot be read to require, on the evidence of how it has been
-  applied to mature GEs in this chapter, is two salaried humans; that has not
-  been the standard in practice: Orion-LD, a mature GE of this chapter, had one
+  applied to full GEs in this chapter, is two salaried humans; that has not
+  been the standard in practice: Orion-LD, a full GE of this chapter, had one
   maintainer for most of its life, who opened and merged its pull requests.
 - **"Before merging an open Pull Request CI status MUST be green."** CI runs on
   every pull request (functests against both `corDB` and `mongoc`, sharded by
