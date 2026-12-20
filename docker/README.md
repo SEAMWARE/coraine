@@ -101,11 +101,18 @@ Published images are `quay.io/seamware/coraine:<version>-<date>-<sha>` - one
 immutable tag per merge to main, never `latest` - and the same with `-debug`, the
 debug flavour of that build. `<version>` is the tree's version with `+dev` as
 `-post` (a tag cannot hold `+`): `0.8.0` for the release, `0.8.0-post-<date>-<sha>`
-for a merge after it. The `coraine` namespace is
-temporary: the image moves to `seamware` once the org grants create rights.
-Versioned with SemVer.
+for a merge after it. A release (`.github/workflows/release.yml`) is also
+`quay.io/seamware/coraine:<version>`, for linux/amd64 and linux/arm64. Versioned with SemVer.
 
 Publishing runs from CI on merge to main - `.github/workflows/deploy.yml`, which
 tests the merged tree before it builds anything, and then runs the image it just
 pushed and requires `/admin/version` to answer before it goes green. To build one
 locally instead, see above; [QUAY.md](QUAY.md) is the image's own description.
+
+## FIWARE's clone
+
+FIWARE keeps a copy of each release in its own registries - `fiware/coraine` on Docker Hub and
+`quay.io/fiware/coraine` - as `<version>` and `latest`. `.github/fiware/image-clone.sh` makes it, run by the FIWARE
+infrastructure when a release is tagged: `image-clone.sh docker quay` copies the newest release's image, both
+architectures (`skopeo copy --multi-arch all`); with no argument it only says which. `.github/fiware/config.json`
+describes the enabler to that infrastructure.

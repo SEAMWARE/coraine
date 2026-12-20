@@ -1,0 +1,20 @@
+{
+    "enabler": "coraine",
+    "chapter": "core",
+    "academy": "",
+    "readthedocs": "coraine",
+    "helpdesk": "coraine",
+    "coverall": "",
+    "github": ["SEAMWARE/coraine"],
+    "dockerbuild": "",
+    "dockerregistry": ["quay.io"],
+    "docker": ["seamware/coraine"],
+    "email": "ken.zangelin@seamware.org",
+    "status": "incubating",
+    "compose": "https://raw.githubusercontent.com/SEAMWARE/coraine/main/docker/docker-compose.yml",
+    "exclude": ["mongo"],
+    "stackexchange": [],
+    "unit-test": "",
+    "smoke-test": "",
+    "dockerfile": "docker/Dockerfile"
+}
