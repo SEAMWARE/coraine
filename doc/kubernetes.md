@@ -153,6 +153,11 @@ spec:
     metadata:
       labels: { app: coraine }
     spec:
+      securityContext:                # the image's user (docker/README.md); fsGroup: a new volume is its to write
+        runAsNonRoot: true
+        runAsUser: 1026
+        runAsGroup: 1026
+        fsGroup: 1026
       containers:
         - name: coraine
           image: quay.io/seamware/coraine:0.11.1
@@ -206,6 +211,8 @@ The health port is not in the Service: the kubelet probes the pod directly.
 
 The store is in the broker's process, kept on a volume with `--dbDir`. One replica: a second would be
 a second, separate store. The volume is `ReadWriteOnce` - one node, one broker.
+The broker runs as UID 1026 (the image's user `coraine`); `fsGroup: 1026` gives it the volume, which a
+new PersistentVolume otherwise gives to root.
 
 ```yaml
 apiVersion: apps/v1
@@ -222,6 +229,11 @@ spec:
       labels: { app: coraine }
     spec:
       terminationGracePeriodSeconds: 120
+      securityContext:                # the image's user (docker/README.md); fsGroup: a new volume is its to write
+        runAsNonRoot: true
+        runAsUser: 1026
+        runAsGroup: 1026
+        fsGroup: 1026
       containers:
         - name: coraine
           image: quay.io/seamware/coraine:0.11.1

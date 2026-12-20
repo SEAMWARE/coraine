@@ -330,6 +330,20 @@ RUN B=ckan,aas; if [ "$OPCUA" = on ]; then B=$B,opcua; fi; \
     if coraine --bridges $B -U 2>&1 | grep "bridge plugin '"; then exit 1; fi \
     && echo "bridge plugins $B present, and coraine loads them"
 
+#
+# The broker runs as the user coraine, not root (FIWARE's Docker guidelines; Kubernetes' runAsNonRoot). UID and GID
+# 1026, fixed and numeric - USER by number, so that runAsNonRoot can check it without the image's passwd: 1000 is
+# Ubuntu's own user "ubuntu", and 1026 is the broker's port. It owns the three places the broker writes to: the
+# corDB store (--dbDir, /var/lib/coraine/db), the log file (--logTo file, --logDir /var/log/coraine) and the DDS
+# bridge's types directory. A named volume mounted on one of them takes its owner from the image; a bind mount
+# keeps the host's - the host directory has to be writable by UID 1026 (doc/installation.md, Docker).
+#
+RUN groupadd --system --gid 1026 coraine \
+ && useradd --system --uid 1026 --gid 1026 --home-dir /var/lib/coraine --no-create-home --shell /usr/sbin/nologin coraine \
+ && mkdir -p /var/lib/coraine/db /var/log/coraine \
+ && chown -R 1026:1026 /var/lib/coraine /var/log/coraine /opt/seamware/etc/dds-types
+USER 1026:1026
+
 EXPOSE 1026
 
 # /version: answered without touching the store, and exempt from the memory budget - over the budget
