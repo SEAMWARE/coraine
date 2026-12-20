@@ -259,6 +259,10 @@ Orion-LD repository: [#1459](https://github.com/FIWARE/context.Orion-LD/issues/1
 [#1951](https://github.com/FIWARE/context.Orion-LD/issues/1951) (2026-12-16, "planning to migrate
 to coraine on the long term"), [#2007](https://github.com/FIWARE/context.Orion-LD/issues/2007)
 (2026-10-20, the author of Antares, an NGSI-LD broker in Rust: "I've been following coraine for a while").
+Migration tools move a database to coraine, from Orion-LD and all the way from Orion (NGSIv2) - entities,
+subscriptions and history, with their identities and system timestamps ([`doc/migration.md`](migration.md)); with
+the NGSIv2 API plugin (`--apiPlugins ngsiv2`) NGSIv2 clients keep working, both APIs serving the migrated data as
+one dataset.
 
 **GitHub's numbers** (`SEAMWARE/coraine`, 2026-12-20): 6,478 clones by 937 unique cloners in the
 last 14 days; 341 page views by 40 unique visitors; 12 stars, one a week since August, from 12
