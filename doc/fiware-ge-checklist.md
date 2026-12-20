@@ -258,7 +258,7 @@ Orion-LD repository: [#1459](https://github.com/FIWARE/context.Orion-LD/issues/1
 "I will take in consideration to migrate to Coraine"),
 [#1951](https://github.com/FIWARE/context.Orion-LD/issues/1951) (2026-12-16, "planning to migrate
 to coraine on the long term"), [#2007](https://github.com/FIWARE/context.Orion-LD/issues/2007)
-(2026-10-20, the author of another NGSI-LD broker: "I've been following coraine for a while").
+(2026-10-20, the author of Antares, an NGSI-LD broker in Rust: "I've been following coraine for a while").
 
 **GitHub's numbers** (`SEAMWARE/coraine`, 2026-12-20): 6,478 clones by 937 unique cloners in the
 last 14 days; 341 page views by 40 unique visitors; 12 stars, one a week since August, from 12
