@@ -1,0 +1,352 @@
+#
+# FILE            troe_timescale_temporal_entitymap_pages_filled.test
+#
+# Copyright 2026 Seamware
+#
+# A page of an EntityMap, Query Temporal Evolution of Entities, is filled to the maximum (TS 104-175 § 7.4.2.4):
+# "Entities not or no longer fitting the query shall be removed from the Entity map during pagination. Pages
+# shall always be filled to the maximum, as long as Entities are available."
+#
+# A map made by a temporal query: an entity with no history left in the map's window no longer fits its query -
+# it is dropped from the map and the page takes the next entities in its place; NGSILD-Results-Count is what
+# the map still holds.
+#
+# A map made by /entityMaps (no window) paged in a window of the page's own: an entity with no history in that
+# window is left off the page but stays in the map (another window may have it); the page still takes the next
+# entities, and the next page starts after the ones passed.
+#
+--NAME--
+TRoE timescale - a page of a temporal EntityMap is filled to the maximum (§ 7.4.2.4)
+
+--TAGS--
+troe timescale postgres temporal entitymap
+
+--INIT--
+corDbDrop
+corTroeInit
+coraineStart --troe timescale --troeSync
+
+--RUN--
+
+echo "01. Seed V1..V5 (Vehicle): speed at 09:0N"
+echo "=========================================="
+for n in 1 2 3 4 5; do
+  corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:V'$n'","type":"Vehicle","speed":{"type":"Property","value":'$n',"observedAt":"2026-04-28T09:0'$n':00Z"}}' > /dev/null
+done
+echo done
+echo
+echo
+
+
+echo "02. GET /temporal/entities?type=Vehicle, after 08:00, entityMap=true, limit=2 - 201, V1 and V2"
+echo "=============================================================================================="
+out=$(corCurl --url '/ngsi-ld/v1/temporal/entities?type=Vehicle&timerel=after&timeAt=2026-04-28T08:00:00Z&entityMap=true&limit=2&options=temporalValues')
+echo "$out"
+mapUrl=$(echo "$out" | grep -i '^NGSILD-EntityMap:' | awk '{print $2}' | tr -d '\r\n')
+mapId=${mapUrl##*/}
+echo
+echo
+
+
+echo "03. DELETE /temporal/entities/urn:V3 - its history is gone: it no longer fits the map's query"
+echo "=============================================================================================="
+corCurl --url /ngsi-ld/v1/temporal/entities/urn:V3 -X DELETE
+echo
+echo
+
+
+echo "04. Page 2 (offset=2, limit=2, count=true) - V4 and V5 (V3 dropped, the page filled), Results-Count 4, no next"
+echo "==============================================================================================================="
+corCurl --url "/ngsi-ld/v1/temporal/entities?entityMap=$mapId&offset=2&limit=2&count=true&options=temporalValues"
+echo
+echo
+
+
+echo "05. Page 1 again, count=true - V1 and V2, Results-Count 4: V3 is out of the map"
+echo "==============================================================================="
+corCurl --url "/ngsi-ld/v1/temporal/entities?entityMap=$mapId&offset=0&limit=2&count=true&options=temporalValues"
+echo
+echo
+
+
+echo "06. GET /entityMaps?type=Vehicle - a map of V1..V5 with no window"
+echo "================================================================="
+out=$(corCurl --url '/ngsi-ld/v1/entityMaps?type=Vehicle')
+mapUrl=$(echo "$out" | grep -i '^NGSILD-EntityMap:' | awk '{print $2}' | tr -d '\r\n')
+mapId=${mapUrl##*/}
+echo "$out" | grep -i '^HTTP/'
+echo
+echo
+
+
+echo "07. Its first temporal page, after 09:03:30, limit=2, count=true - V4 and V5; V1..V3 have nothing in this window"
+echo "    and stay in the map: Results-Count 5, no next (the page passed 3 and showed 2)"
+echo "================================================================================================================"
+corCurl --url "/ngsi-ld/v1/temporal/entities?entityMap=$mapId&timerel=after&timeAt=2026-04-28T09:03:30Z&limit=2&count=true&options=temporalValues"
+echo
+echo
+
+
+echo "08. The same map, after 08:00, limit=5, count=true - V1, V2, V4, V5 (V3 has no history), still Results-Count 5"
+echo "=============================================================================================================="
+corCurl --url "/ngsi-ld/v1/temporal/entities?entityMap=$mapId&timerel=after&timeAt=2026-04-28T08:00:00Z&limit=5&count=true&options=temporalValues"
+echo
+echo
+
+
+--EXPECT--
+01. Seed V1..V5 (Vehicle): speed at 09:0N
+==========================================
+done
+
+
+02. GET /temporal/entities?type=Vehicle, after 08:00, entityMap=true, limit=2 - 201, V1 and V2
+==============================================================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Content-Type: application/json
+NGSILD-EntityMap: /ngsi-ld/v1/entityMaps/REGEX(urn:ngsi-ld:EntityMap:[0-9a-f]+)
+REGEX(Link:\ </ngsi\-ld/v1/temporal/entities\?entityMap=urn:ngsi-ld:EntityMap:[0-9a-f]+\&type=Vehicle\&timerel=after\&timeAt=2026\-04\-28T08:00:00Z\&options=temporalValues\&limit=2\&offset=2>;rel="next";type="application/json",\ </ngsi\-ld/v1/temporal/entities\?entityMap=urn:ngsi-ld:EntityMap:[0-9a-f]+\&type=Vehicle\&timerel=after\&timeAt=2026\-04\-28T08:00:00Z\&options=temporalValues\&limit=2\&offset=4>;rel="last";type="application/json")
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 385
+
+[
+  {
+    "id": "urn:V1",
+    "speed": {
+      "type": "Property",
+      "values": [
+        [
+          1,
+          "2026-04-28T09:01:00Z"
+        ]
+      ]
+    },
+    "type": "Vehicle"
+  },
+  {
+    "id": "urn:V2",
+    "speed": {
+      "type": "Property",
+      "values": [
+        [
+          2,
+          "2026-04-28T09:02:00Z"
+        ]
+      ]
+    },
+    "type": "Vehicle"
+  }
+]
+
+
+03. DELETE /temporal/entities/urn:V3 - its history is gone: it no longer fits the map's query
+==============================================================================================
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+
+
+04. Page 2 (offset=2, limit=2, count=true) - V4 and V5 (V3 dropped, the page filled), Results-Count 4, no next
+===============================================================================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+NGSILD-EntityMap: /ngsi-ld/v1/entityMaps/REGEX(urn:ngsi-ld:EntityMap:[0-9a-f]+)
+NGSILD-Results-Count: 4
+REGEX(Link:\ </ngsi\-ld/v1/temporal/entities\?entityMap=urn:ngsi-ld:EntityMap:[0-9a-f]+\&type=Vehicle\&timerel=after\&timeAt=2026\-04\-28T08:00:00Z\&options=temporalValues\&count=true\&limit=2\&offset=0>;rel="first";type="application/json",\ </ngsi\-ld/v1/temporal/entities\?entityMap=urn:ngsi-ld:EntityMap:[0-9a-f]+\&type=Vehicle\&timerel=after\&timeAt=2026\-04\-28T08:00:00Z\&options=temporalValues\&count=true\&limit=2\&offset=0>;rel="prev";type="application/json")
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 385
+
+[
+  {
+    "id": "urn:V4",
+    "speed": {
+      "type": "Property",
+      "values": [
+        [
+          4,
+          "2026-04-28T09:04:00Z"
+        ]
+      ]
+    },
+    "type": "Vehicle"
+  },
+  {
+    "id": "urn:V5",
+    "speed": {
+      "type": "Property",
+      "values": [
+        [
+          5,
+          "2026-04-28T09:05:00Z"
+        ]
+      ]
+    },
+    "type": "Vehicle"
+  }
+]
+
+
+
+05. Page 1 again, count=true - V1 and V2, Results-Count 4: V3 is out of the map
+===============================================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+NGSILD-EntityMap: /ngsi-ld/v1/entityMaps/REGEX(urn:ngsi-ld:EntityMap:[0-9a-f]+)
+NGSILD-Results-Count: 4
+REGEX(Link:\ </ngsi\-ld/v1/temporal/entities\?entityMap=urn:ngsi-ld:EntityMap:[0-9a-f]+\&type=Vehicle\&timerel=after\&timeAt=2026\-04\-28T08:00:00Z\&options=temporalValues\&count=true\&limit=2\&offset=2>;rel="next";type="application/json",\ </ngsi\-ld/v1/temporal/entities\?entityMap=urn:ngsi-ld:EntityMap:[0-9a-f]+\&type=Vehicle\&timerel=after\&timeAt=2026\-04\-28T08:00:00Z\&options=temporalValues\&count=true\&limit=2\&offset=2>;rel="last";type="application/json")
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 385
+
+[
+  {
+    "id": "urn:V1",
+    "speed": {
+      "type": "Property",
+      "values": [
+        [
+          1,
+          "2026-04-28T09:01:00Z"
+        ]
+      ]
+    },
+    "type": "Vehicle"
+  },
+  {
+    "id": "urn:V2",
+    "speed": {
+      "type": "Property",
+      "values": [
+        [
+          2,
+          "2026-04-28T09:02:00Z"
+        ]
+      ]
+    },
+    "type": "Vehicle"
+  }
+]
+
+
+
+06. GET /entityMaps?type=Vehicle - a map of V1..V5 with no window
+=================================================================
+HTTP/1.1 201 Created
+
+
+07. Its first temporal page, after 09:03:30, limit=2, count=true - V4 and V5; V1..V3 have nothing in this window
+    and stay in the map: Results-Count 5, no next (the page passed 3 and showed 2)
+================================================================================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+NGSILD-EntityMap: /ngsi-ld/v1/entityMaps/REGEX(urn:ngsi-ld:EntityMap:[0-9a-f]+)
+NGSILD-Results-Count: 5
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 385
+
+[
+  {
+    "id": "urn:V4",
+    "speed": {
+      "type": "Property",
+      "values": [
+        [
+          4,
+          "2026-04-28T09:04:00Z"
+        ]
+      ]
+    },
+    "type": "Vehicle"
+  },
+  {
+    "id": "urn:V5",
+    "speed": {
+      "type": "Property",
+      "values": [
+        [
+          5,
+          "2026-04-28T09:05:00Z"
+        ]
+      ]
+    },
+    "type": "Vehicle"
+  }
+]
+
+
+
+08. The same map, after 08:00, limit=5, count=true - V1, V2, V4, V5 (V3 has no history), still Results-Count 5
+==============================================================================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+NGSILD-EntityMap: /ngsi-ld/v1/entityMaps/REGEX(urn:ngsi-ld:EntityMap:[0-9a-f]+)
+NGSILD-Results-Count: 5
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 767
+
+[
+  {
+    "id": "urn:V1",
+    "speed": {
+      "type": "Property",
+      "values": [
+        [
+          1,
+          "2026-04-28T09:01:00Z"
+        ]
+      ]
+    },
+    "type": "Vehicle"
+  },
+  {
+    "id": "urn:V2",
+    "speed": {
+      "type": "Property",
+      "values": [
+        [
+          2,
+          "2026-04-28T09:02:00Z"
+        ]
+      ]
+    },
+    "type": "Vehicle"
+  },
+  {
+    "id": "urn:V4",
+    "speed": {
+      "type": "Property",
+      "values": [
+        [
+          4,
+          "2026-04-28T09:04:00Z"
+        ]
+      ]
+    },
+    "type": "Vehicle"
+  },
+  {
+    "id": "urn:V5",
+    "speed": {
+      "type": "Property",
+      "values": [
+        [
+          5,
+          "2026-04-28T09:05:00Z"
+        ]
+      ]
+    },
+    "type": "Vehicle"
+  }
+]
+
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop
+corTroeDrop
