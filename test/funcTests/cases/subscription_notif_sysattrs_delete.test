@@ -7,7 +7,12 @@
 #
 # notification.sysAttrs (§ 5.2.14.1 / § 5.8.6): delete notifications
 # with sysAttrs=true include createdAt and modifiedAt alongside the
-# mandatory deletedAt.
+# mandatory deletedAt - an Entity's and an Attribute's deletion alike.
+#
+# Their createdAt and modifiedAt are the ones a GET ?options=sysAttrs gave
+# just before the delete, to the digit: the deletion bodies are rendered
+# apart from every other (ldSubscriptionNotify.c), and rendered them with
+# 3 fractional digits where the rest of the API has 6 (§ 5.2.2.4).
 #
 # REQUIRE_FEATURE: SUBSCRIPTIONS
 #
@@ -15,7 +20,7 @@
 notification.sysAttrs on delete — createdAt/modifiedAt/deletedAt
 
 --TAGS--
-delete subscription sysattrs
+delete subscription sysattrs attributeDeleted
 
 --INIT--
 corDbDrop
@@ -24,9 +29,20 @@ coraineStart
 
 --RUN--
 
-echo "01. Seed V1"
-echo "==========="
-corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:V1","type":"Vehicle","speed":{"type":"Property","value":10}}'
+#
+# sysAttrs <attr|""> - createdAt and modifiedAt of urn:V1, or of its attribute <attr>, as GET ?options=sysAttrs has them
+#
+sysAttrs() {
+  corCurl --url "/ngsi-ld/v1/entities/urn:V1?options=sysAttrs" | python3 -c "
+import sys, json
+e = json.loads(sys.stdin.read().split('\n\n', 1)[-1])
+o = e[sys.argv[1]] if sys.argv[1] != '' else e
+print(o['createdAt'], o['modifiedAt'])" "$1"
+}
+
+echo "01. Seed V1 - speed and a"
+echo "========================="
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:V1","type":"Vehicle","speed":{"type":"Property","value":10},"a":{"type":"Property","value":1}}'
 echo
 echo
 
@@ -38,16 +54,54 @@ echo
 echo
 
 
-echo "03. DELETE V1"
-echo "============="
+echo "03. Sub S2 attributeDeleted + sysAttrs=true"
+echo "==========================================="
+corCurl --url /ngsi-ld/v1/subscriptions --payload '{"id":"urn:S2","type":"Subscription","entities":[{"type":"Vehicle"}],"notificationTrigger":["attributeDeleted"],"notification":{"sysAttrs":true,"endpoint":{"uri":"http://localhost:'$FT_CLIENT_PORT'/notify"}}}'
+echo
+echo
+
+
+echo "04. DELETE V1's a - its createdAt and modifiedAt kept first"
+echo "==========================================================="
+read aCreated aModified <<< "$(sysAttrs a)"
+corCurl -X DELETE --url /ngsi-ld/v1/entities/urn:V1/attrs/a
+ftClientWait 1
+echo
+echo
+
+
+echo "05. DELETE V1 - its createdAt and modifiedAt kept first"
+echo "======================================================="
+read eCreated eModified <<< "$(sysAttrs "")"
 corCurl -X DELETE --url /ngsi-ld/v1/entities/urn:V1
+ftClientWait 2
 echo
 echo
 
 
-echo "04. Dump ftClient — {id, type, deletedAt, createdAt, modifiedAt}"
-echo "================================================================"
-ftClientDump
+echo "06. The notifications' bodies - S1's {id, type, deletedAt, createdAt, modifiedAt}, S2's a and speed {null, createdAt, modifiedAt, deletedAt}"
+echo "============================================================================================================================================"
+dump=$(ftClientDump)
+echo "$dump" | python3 -c "
+import sys, json
+n = json.loads(sys.stdin.read())
+n.sort(key=lambda x: (x['body']['subscriptionId'], 'deletedAt' in x['body']['data'][0]))   # S1, S2's a, S2's speed - two arrive at once
+print(json.dumps([x['body'] for x in n], indent=2, sort_keys=True))"
+echo
+echo
+
+
+echo "07. The notifications' createdAt and modifiedAt - the GETs', to the digit"
+echo "========================================================================="
+echo "$dump" | python3 -c "
+import sys, json
+n = [x['body'] for x in json.loads(sys.stdin.read())]
+a = [x for x in n if (x['subscriptionId'] == 'urn:S2') and ('a' in x['data'][0])][0]['data'][0]['a']
+e = [x for x in n if x['subscriptionId'] == 'urn:S1'][0]['data'][0]
+print('attribute a createdAt:  ', a.get('createdAt')  == sys.argv[1])
+print('attribute a modifiedAt: ', a.get('modifiedAt') == sys.argv[2])
+print('entity createdAt:       ', e.get('createdAt')  == sys.argv[3])
+print('entity modifiedAt:      ', e.get('modifiedAt') == sys.argv[4])" "$aCreated" "$aModified" "$eCreated" "$eModified"
 echo
 echo
 
@@ -62,8 +116,8 @@ ftClientDump
 echo
 
 --EXPECT--
-01. Seed V1
-===========
+01. Seed V1 - speed and a
+=========================
 HTTP/1.1 201 Created
 Date: REGEX(.*)
 Location: /ngsi-ld/v1/entities/urn:V1
@@ -82,44 +136,108 @@ Content-Length: 0
 
 
 
-03. DELETE V1
-=============
+03. Sub S2 attributeDeleted + sysAttrs=true
+===========================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/subscriptions/urn:S2
+Content-Length: 0
+
+
+
+
+04. DELETE V1's a - its createdAt and modifiedAt kept first
+===========================================================
 HTTP/1.1 204 No Content
 Date: REGEX(.*)
 
 
 
 
-04. Dump ftClient — {id, type, deletedAt, createdAt, modifiedAt}
-================================================================
+05. DELETE V1 - its createdAt and modifiedAt kept first
+=======================================================
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+
+
+06. The notifications' bodies - S1's {id, type, deletedAt, createdAt, modifiedAt}, S2's a and speed {null, createdAt, modifiedAt, deletedAt}
+============================================================================================================================================
 [
   {
-    "body": {
-      "data": [
-        {
-          "createdAt": "REGEX(20[23]\d-.*Z)",
-          "deletedAt": "REGEX(20[23]\d-.*Z)",
-          "id": "urn:V1",
-          "modifiedAt": "REGEX(20[23]\d-.*Z)",
-          "type": "Vehicle"
-        }
-      ],
-      "id": "REGEX(urn:ngsi-ld:Notification:.*)",
-      "notifiedAt": "REGEX(20[23][0-9]-[01][0-9]-[0-3][0-9]T[0-2][0-9]:[0-5][0-9]:[0-5][0-9](\.[0-9]{1,9})?Z)",
-      "subscriptionId": "urn:S1",
-      "type": "Notification"
-    },
-    "headers": {
-      "Content-Length": "REGEX(\d+)",
-      "Content-Type": "application/json",
-      "Host": "localhost:7701",
-      "Link": "<https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel=\"http://www.w3.org/ns/json-ld#context\"; type=\"application/ld+json\"",
-      "User-Agent": "REGEX(Coraine/.*)"
-    },
-    "url": "/notify",
-    "verb": "POST"
+    "data": [
+      {
+        "createdAt": "REGEX(20[23]\d-[01]\d-[0-3]\dT[0-2]\d:[0-5]\d:[0-5]\d(\.\d{1,6})?Z)",
+        "deletedAt": "REGEX(20[23]\d-[01]\d-[0-3]\dT[0-2]\d:[0-5]\d:[0-5]\d(\.\d{1,6})?Z)",
+        "id": "urn:V1",
+        "modifiedAt": "REGEX(20[23]\d-[01]\d-[0-3]\dT[0-2]\d:[0-5]\d:[0-5]\d(\.\d{1,6})?Z)",
+        "type": "Vehicle"
+      }
+    ],
+    "id": "REGEX(urn:ngsi-ld:Notification:[0-9a-f]+:[0-9a-f]+)",
+    "notifiedAt": "REGEX(20[23]\d-[01]\d-[0-3]\dT[0-2]\d:[0-5]\d:[0-5]\d(\.\d{1,3})?Z)",
+    "subscriptionId": "urn:S1",
+    "type": "Notification"
+  },
+  {
+    "data": [
+      {
+        "a": {
+          "createdAt": "REGEX(20[23]\d-[01]\d-[0-3]\dT[0-2]\d:[0-5]\d:[0-5]\d(\.\d{1,6})?Z)",
+          "deletedAt": "REGEX(20[23]\d-[01]\d-[0-3]\dT[0-2]\d:[0-5]\d:[0-5]\d(\.\d{1,6})?Z)",
+          "modifiedAt": "REGEX(20[23]\d-[01]\d-[0-3]\dT[0-2]\d:[0-5]\d:[0-5]\d(\.\d{1,6})?Z)",
+          "type": "Property",
+          "value": "urn:ngsi-ld:null"
+        },
+        "createdAt": "REGEX(20[23]\d-[01]\d-[0-3]\dT[0-2]\d:[0-5]\d:[0-5]\d(\.\d{1,6})?Z)",
+        "id": "urn:V1",
+        "modifiedAt": "REGEX(20[23]\d-[01]\d-[0-3]\dT[0-2]\d:[0-5]\d:[0-5]\d(\.\d{1,6})?Z)",
+        "speed": {
+          "createdAt": "REGEX(20[23]\d-[01]\d-[0-3]\dT[0-2]\d:[0-5]\d:[0-5]\d(\.\d{1,6})?Z)",
+          "modifiedAt": "REGEX(20[23]\d-[01]\d-[0-3]\dT[0-2]\d:[0-5]\d:[0-5]\d(\.\d{1,6})?Z)",
+          "type": "Property",
+          "value": 10
+        },
+        "type": "Vehicle"
+      }
+    ],
+    "id": "REGEX(urn:ngsi-ld:Notification:[0-9a-f]+:[0-9a-f]+)",
+    "notifiedAt": "REGEX(20[23]\d-[01]\d-[0-3]\dT[0-2]\d:[0-5]\d:[0-5]\d(\.\d{1,3})?Z)",
+    "subscriptionId": "urn:S2",
+    "type": "Notification"
+  },
+  {
+    "data": [
+      {
+        "createdAt": "REGEX(20[23]\d-[01]\d-[0-3]\dT[0-2]\d:[0-5]\d:[0-5]\d(\.\d{1,6})?Z)",
+        "deletedAt": "REGEX(20[23]\d-[01]\d-[0-3]\dT[0-2]\d:[0-5]\d:[0-5]\d(\.\d{1,6})?Z)",
+        "id": "urn:V1",
+        "modifiedAt": "REGEX(20[23]\d-[01]\d-[0-3]\dT[0-2]\d:[0-5]\d:[0-5]\d(\.\d{1,6})?Z)",
+        "speed": {
+          "createdAt": "REGEX(20[23]\d-[01]\d-[0-3]\dT[0-2]\d:[0-5]\d:[0-5]\d(\.\d{1,6})?Z)",
+          "deletedAt": "REGEX(20[23]\d-[01]\d-[0-3]\dT[0-2]\d:[0-5]\d:[0-5]\d(\.\d{1,6})?Z)",
+          "modifiedAt": "REGEX(20[23]\d-[01]\d-[0-3]\dT[0-2]\d:[0-5]\d:[0-5]\d(\.\d{1,6})?Z)",
+          "type": "Property",
+          "value": "urn:ngsi-ld:null"
+        },
+        "type": "Vehicle"
+      }
+    ],
+    "id": "REGEX(urn:ngsi-ld:Notification:[0-9a-f]+:[0-9a-f]+)",
+    "notifiedAt": "REGEX(20[23]\d-[01]\d-[0-3]\dT[0-2]\d:[0-5]\d:[0-5]\d(\.\d{1,3})?Z)",
+    "subscriptionId": "urn:S2",
+    "type": "Notification"
   }
 ]
+
+
+07. The notifications' createdAt and modifiedAt - the GETs', to the digit
+=========================================================================
+attribute a createdAt:   True
+attribute a modifiedAt:  True
+entity createdAt:        True
+entity modifiedAt:       True
 
 
 []
