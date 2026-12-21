@@ -808,7 +808,7 @@ static bool csrGeoMatchOverlapWith(GeosCtx* ctxP, CorNode* csrGeoP, LdGeoRel* ge
   // than a fallback.
   //
   // A registration's location / observationSpace / operationSpace are
-  // RESTRICTIONS on what the source covers - § 5.2.9 defines each as the
+  // RESTRICTIONS on what the source covers - § 5.2.6.5.3 defines each as the
   // geographic area that "includes the ... spaces of all entities ... for which
   // the Context Source may be able to provide information". No restriction means
   // no limit: such a registration covers this area, and every other area on
@@ -863,7 +863,7 @@ static bool csrGeoMatchOverlapWith(GeosCtx* ctxP, CorNode* csrGeoP, LdGeoRel* ge
     // exactly backwards.
     //
     // The soundness argument for every other relation runs: the CSR field
-    // INCLUDES all its entities' geometries (§ 5.2.9), so entity ⊆ E, and a
+    // INCLUDES all its entities' geometries (§ 5.2.6.5.3), so entity ⊆ E, and a
     // query asking for entities that touch R needs E to touch R. No overlap,
     // no possible match, prune.
     //

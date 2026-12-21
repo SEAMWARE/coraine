@@ -6,8 +6,8 @@
 # Copyright 2026 Seamware
 #
 # Output filters on the temporal API:
-#   ?pick=  — keep only listed attributes (§ 4.5.4)
-#   ?omit=  — drop listed attributes (§ 4.5.5)
+#   ?pick=  — keep only listed attributes (§ 7.3.2)
+#   ?omit=  — drop listed attributes (§ 7.3.2)
 #   ?lang=  — reduce LanguageProperty instances to Property in the chosen language
 #
 # Each step prints the full HTTP response (headers + body). The volatile

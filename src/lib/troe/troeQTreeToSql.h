@@ -9,7 +9,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// Compile an LdQNode tree (NGSI-LD ?q= expression, § 4.9) into a
+// Compile an LdQNode tree (NGSI-LD ?q= expression, § 7.2.3) into a
 // postgres-compatible WHERE-clause fragment for the troe_attrs table.
 //
 // The terms (TS 104-175 § 7.2.3.3, § 7.2.3.4), as the broker's own matcher (corNgsild ldEntityMatch.c):

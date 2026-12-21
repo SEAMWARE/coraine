@@ -5,9 +5,9 @@
 #
 # Copyright 2026 Seamware
 #
-# § 4.9 LinkedEntityRelation — q=relName{sub-q} narrows query results
+# § 7.2.3 LinkedEntityRelation — q=relName{sub-q} narrows query results
 # by evaluating sub-q against the *target* of the named Relationship.
-# Only locally-stored targets are reachable in this slice (per § 4.5.23
+# Only locally-stored targets are reachable in this slice (per § 7.7
 # "limited to avoid cascades"); distOps lookup is a follow-up.
 #
 #

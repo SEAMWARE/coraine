@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# LanguageProperty creation error matrix (§ 5.2.6): missing languageMap, a
+# LanguageProperty creation error matrix (§ 5.2.6.4.6): missing languageMap, a
 # languageMap that is not an object, a non-string languageMap value, a forbidden
 # value-key (value / object), a forbidden sub-attribute (unitCode), and empty
 # key / empty value in the languageMap.

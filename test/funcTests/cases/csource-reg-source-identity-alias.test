@@ -8,7 +8,7 @@
 # REQUIRE_FEATURE: REGISTRATIONS
 #
 --NAME--
-DistOps - a registration's contextSourceAlias skips the sourceIdentity probe (§ 5.15)
+DistOps - a registration's contextSourceAlias skips the sourceIdentity probe (§ 15)
 
 --TAGS--
 distops registration
@@ -21,8 +21,8 @@ ftClientStart --port 7711 --status 201
 --RUN--
 #
 # A registration MAY carry contextSourceAlias — the source's loop-detection
-# pseudonym (§ 5.2.9). When present the broker already knows the alias, so it
-# MUST NOT probe <endpoint>/ngsi-ld/v1/info/sourceIdentity (§ 5.15) to learn it.
+# pseudonym (§ 5.2.6.5.3). When present the broker already knows the alias, so it
+# MUST NOT probe <endpoint>/ngsi-ld/v1/info/sourceIdentity (§ 15) to learn it.
 # ftClient keeps a separate probeCount (probes are infrastructure, kept out of
 # the request dump) so we can assert the probe did NOT fire, then confirm the
 # supplied alias still drives proactive loop detection.
@@ -77,7 +77,7 @@ echo "=================================================================="
 #
 # The supplied alias is already in the incoming Via chain, so the redirect CSR
 # is skipped proactively (no wasted forward). The entity is owned by the skipped
-# redirect source and cannot be stored locally -> 508 Loop Detected (§ 6.3.18).
+# redirect source and cannot be stored locally -> 508 Loop Detected (TS 104-176 § 6.3.5).
 #
 payload='{
   "id": "urn:V1",

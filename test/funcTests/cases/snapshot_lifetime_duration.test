@@ -5,13 +5,13 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.2.41 — snapshotLifetime is an ISO 8601 duration. The broker
+# § 5.2.6.5.4 — snapshotLifetime is an ISO 8601 duration. The broker
 # parses it and computes expiresAt = now + duration. PATCHing
 # snapshotLifetime recomputes expiresAt; bad durations are rejected
 # with 400. Default (no snapshotLifetime) is 1h.
 #
 --NAME--
-Snapshot snapshotLifetime ISO 8601 duration → expiresAt (§ 5.2.41 / Phase #145)
+Snapshot snapshotLifetime ISO 8601 duration → expiresAt (§ 5.2.6.5.4 / Phase #145)
 
 --TAGS--
 snapshot

@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.16 Snapshot — exercise the rich query semantics that "just work"
+# § 16 Snapshot — exercise the rich query semantics that "just work"
 # now that snapshot reads route through the standard entity stack
 # (Phase #139: snapshot-as-tenant + DB-backed store):
 #
@@ -19,7 +19,7 @@
 # live mutations.
 #
 --NAME--
-Snapshot read — orderBy / q / pick / pagination (§ 5.16, Phase #139)
+Snapshot read — orderBy / q / pick / pagination (§ 16, Phase #139)
 
 --TAGS--
 snapshot

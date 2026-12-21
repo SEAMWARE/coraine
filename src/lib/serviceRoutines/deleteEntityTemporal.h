@@ -9,7 +9,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// DELETE /ngsi-ld/v1/temporal/entities/{id} — § 5.6.16 / § 6.19.3.2.
+// DELETE /ngsi-ld/v1/temporal/entities/{id} — § 11.2.7 / TS 104-176 § 8.3.3.2.
 //
 
 #include <stdbool.h>

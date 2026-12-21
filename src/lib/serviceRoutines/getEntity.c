@@ -119,7 +119,7 @@ static int64_t nowNanoseconds(void)
 //
 // mergeAuxiliaryInto - graft auxiliary source attrs into dest, fill gaps only
 //
-// Auxiliary registrations (§ 4.3.6.2) never override existing data. For every
+// Auxiliary registrations (§ 9.3.2) never override existing data. For every
 // (attrName, dsKey) in srcP, add it to destP ONLY if destP doesn't already
 // have that combination. No conflict resolution, no timestamp comparison.
 //
@@ -308,7 +308,7 @@ static bool userWantsField(const char* name)
 // Returns "" if the RegistrationInfo has no attr restriction (wildcard)
 // — the CS will return the full entity, no projection needed.
 //
-// `type` and `scope` are entity-level members that the spec (§ 6.3.4)
+// `type` and `scope` are entity-level members that the spec (§ 5.2.6.4.1)
 // requires on every entity representation (type) or that can be
 // distributed across multiple Context Sources (scope). The broker
 // cannot reconstruct either from its own knowledge:
@@ -419,7 +419,7 @@ static char* buildQueryFormUrl(LdRegCacheItem* csr, LdRegInfo* riP, const char* 
 
 
 // buildQueryBatchForm - § 9.2 ops-aware conversion: queryBatch-only CSR.
-// The retrieve forwards as POST /entityOperations/query with a § 5.2.23
+// The retrieve forwards as POST /entityOperations/query with a § 5.2.6.5.1
 // Query body selecting the one entity id; attribute narrowing rides in
 // the body's "attrs" (mirroring the GET form's pick).
 //
@@ -527,10 +527,10 @@ static void ensureEntityId(CorNode* treeP, const char* entityId)
 
 // -----------------------------------------------------------------------------
 //
-// distributedRetrieveOne - § 5.7.1.4 single-entity distributed assemble
+// distributedRetrieveOne - § 10.4.2.4 single-entity distributed assemble
 //
 // Reads the local copy and merges every type-matched registration's
-// contribution per § 4.5.5.3: exclusive/redirect strip the locally-held
+// contribution per § 8.5.3: exclusive/redirect strip the locally-held
 // registered attrs then forward; inclusive merges (newest wins);
 // auxiliary fills gaps only. Returns the merged storage-shape entity (in
 // the request arena), or NULL when no source has it.
@@ -589,7 +589,7 @@ CorNode* distributedRetrieveOne(const char* entityId, char** typeV, LdTypeExpr* 
     auxN   = ldRegCacheMatchForRetrieve((LdRegCache*) tP->regCacheP, entityId, NULL,  LdRegModeAuxiliary, &auxV);
   }
 
-  // Loop detection per § 5.7.5 — our own Via alias already inbound → serve
+  // Loop detection per § 9.7 — our own Via alias already inbound → serve
   // locally, suppress forwards.
   //
   // TS 104-176 § 6.3: where an exclusive or redirect registration holds the data, "508 Loop Detected - if the
@@ -614,11 +614,11 @@ CorNode* distributedRetrieveOne(const char* entityId, char** typeV, LdTypeExpr* 
 
   if (matchedP != NULL) *matchedP = true;
 
-  // Local lookup (always — per § 5.7.1.4)
+  // Local lookup (always — per § 10.4.2.4)
   CorNode* destP = NULL;
   db.entityRetrieve(tP, entityId, &destP);
 
-  // § 5.2.4: an expired local copy contributes nothing to the merge — the
+  // § 5.2.6.4.1: an expired local copy contributes nothing to the merge — the
   // registered sources may still hold the Entity, and expiresAt "only applies
   // to the local storage". Queued for deletion once the response is out.
   if (dbExpiredEntityIs(tP, destP, NULL))
@@ -672,7 +672,7 @@ CorNode* distributedRetrieveOne(const char* entityId, char** typeV, LdTypeExpr* 
       if (csr->endpoint == NULL) continue;
       if (ldDistOpCsrWouldLoop(csr, ownAlias))
       {
-        if (g < 2)                                  // exclusive / redirect: the data is out of reach through a loop (§ 6.3)
+        if (g < 2)                                  // exclusive / redirect: the data is out of reach through a loop (TS 104-176 § 6.3.5)
           corNgsild.loopBlocked508 = true;
         continue;
       }
@@ -736,7 +736,7 @@ CorNode* distributedRetrieveOne(const char* entityId, char** typeV, LdTypeExpr* 
   {
     ldDistOpSendMulti(items, itemCount, CorVerbGet, ownAlias, results);
 
-    // Pass 1 — § 4.3.6.3 local-strip for excl/redir BEFORE any merge.
+    // Pass 1 — § 9.3.3 local-strip for excl/redir BEFORE any merge.
     for (int i = 0; i < itemCount; i++)
     {
       if (stripG[itemGroup[i]] && destP != NULL)
@@ -759,7 +759,7 @@ CorNode* distributedRetrieveOne(const char* entityId, char** typeV, LdTypeExpr* 
 
       if (upCode == 404 && singleSource) continue;  // 404 = no data → final 404 (not abnormal)
 
-      // The single source found the loop (508): so did this request - the final 404 is a 508, as there (§ 6.3)
+      // The single source found the loop (508): so did this request - the final 404 is a 508, as there (TS 104-176 § 6.3.5)
       if ((upCode == 508) && singleSource)
       {
         corNgsild.loopBlocked508 = true;
@@ -892,7 +892,7 @@ static void geoJsonGeomProtectSetup(void)
 //
 static bool entityRetrieve(const char* entityId, RetrieveMap* rmP)
 {
-  // § 4.21 / § 6.4.3 — cross-parameter projection validation
+  // § 7.3.2 / TS 104-176 § 7.3.3.1 — cross-parameter projection validation
   // (pick ∩ omit, pick + attrs, omit + attrs, etc).
   if (ldParamsValidate())
     return true;
@@ -901,7 +901,7 @@ static bool entityRetrieve(const char* entityId, RetrieveMap* rmP)
   geoJsonGeomProtectSetup();
 
   //
-  // § 6.3.22 / § 5.5.15 — snapshot-aware read. NGSILD-Snapshot header
+  // TS 104-176 § 6.4.9 / § 7.9.2 — snapshot-aware read. NGSILD-Snapshot header
   // forces local-only reads from the named snapshot's frozen store.
   // Distop dispatch is bypassed entirely.
   //
@@ -933,14 +933,14 @@ static bool entityRetrieve(const char* entityId, RetrieveMap* rmP)
 #endif
 
   //
-  // DistOps dispatch (§ 5.7.1.4): always attempt local AND forward to
-  // any matching registrations. Processing order per § 4.3.6:
+  // DistOps dispatch (§ 10.4.2.4): always attempt local AND forward to
+  // any matching registrations. Processing order per § 9.3.4:
   //   1. Exclusive: strip local registered attrs, forward (single source)
   //   2. Redirect:  strip local registered attrs, forward each, merge
   //                 (multiple redirects may coexist, unlike exclusive)
-  //   3. Inclusive:  forward each, merge per § 4.5.5.3
+  //   3. Inclusive:  forward each, merge per § 8.5.3
   //   4. Auxiliary:  forward each, fill gaps only (never overrides)
-  // ?local=true (§ 5.5.13) bypasses the dispatcher entirely.
+  // ?local=true (§ 8.6) bypasses the dispatcher entirely.
   //
   if (corNgsild.local == false)
   {
@@ -998,7 +998,7 @@ static bool entityRetrieve(const char* entityId, RetrieveMap* rmP)
   CorNode* entityP = NULL;
   int     r       = timepointEntityRetrieve((Tenant*) corNgsild.tenantP, entityId, &entityP);   // the store's - or the history's at timeAt
 
-  // § 5.2.4: a transient Entity past its expiresAt is invalid — answered as if
+  // § 5.2.6.4.1: a transient Entity past its expiresAt is invalid — answered as if
   // it were not there, and queued for deletion once the response is out.
   if ((r == DB_OK) && dbExpiredEntityIs((Tenant*) corNgsild.tenantP, entityP, NULL))
     r = DB_NOT_FOUND;
@@ -1028,7 +1028,7 @@ static bool entityRetrieve(const char* entityId, RetrieveMap* rmP)
   // Apply pick/omit attribute projection (or the legacy attrs alias).
   // Each path then enforces its own 404-on-empty rule:
   //
-  //   pick / omit (§ 6.3.6): "If the resulting Entity contains no
+  //   pick / omit (§ 10.4.2.4): "If the resulting Entity contains no
   //     members, the operation shall return ResourceNotFound." Members
   //     are id / type / optional scope / user attributes. @context is a
   //     JSON-LD expansion aux (not a member). createdAt / modifiedAt /
@@ -1036,7 +1036,7 @@ static bool entityRetrieve(const char* entityId, RetrieveMap* rmP)
   //     ?sysAttrs=true, so without that flag they'd be stripped before
   //     render and don't count.
   //
-  //   attrs (§ 6.4.3.2 / § 5.10.2): the deprecated alias is "show only
+  //   attrs (TS 104-176 § 7.2.3.1 / § 7.3.3): the deprecated alias is "show only
   //     the listed attributes AND only on entities that have at least
   //     one of them". For single-entity retrieve, none-matching → 404.
   //     Entity members (id / type / scope) are preserved by the filter
@@ -1063,7 +1063,7 @@ static bool entityRetrieve(const char* entityId, RetrieveMap* rmP)
     }
     if (!hasMembers)
     {
-      // § 5.7.1 + § 4.21: spec text doesn't explicitly say what to
+      // § 10.4.2 + § 7.3.2: spec text doesn't explicitly say what to
       // return when pick/omit reduce an entity to no members. ETSI's
       // official test 018_19_01/02 (since v1.8.1) expects
       // ResourceNotFound — the test reads "no projectable members"
@@ -1087,7 +1087,7 @@ static bool entityRetrieve(const char* entityId, RetrieveMap* rmP)
   seEntityServicesAdd(entityP);                       // ?includeServices=true - its services, as ServiceDescription attributes
 #endif
 
-  // § 4.5.23 — linked-entity expansion. join=flat returns an array
+  // § 7.7 — linked-entity expansion. join=flat returns an array
   // (primary + targets); join=inline nests targets as `entity` sub-
   // attributes on the originating Relationship. @none and absent
   // leave the response as the single entity.

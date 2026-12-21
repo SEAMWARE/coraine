@@ -6,7 +6,7 @@
 # Copyright 2026 Seamware
 #
 #
-# § 5.2.13 — geoQ.coordinates is "a JSON Array coherent with the geometry type";
+# § 5.2.6.7.2 — geoQ.coordinates is "a JSON Array coherent with the geometry type";
 # a string-encoded form is also accepted (for JSON-LD compatibility). On intake
 # the broker normalizes the string form to the array form and persists THAT to
 # the DB — so the stored subscription is canonical and a cache rebuild after a

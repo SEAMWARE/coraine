@@ -60,7 +60,7 @@ bool patchSubscription(void)
   const char* subId    = corRest.in.wildcard[0];
   CorNode*    fragment = corRest.in.requestTree;
   //
-  // PATCH body needs at least one updatable field. § 5.2.12: id and type
+  // PATCH body needs at least one updatable field. § 5.2.6.5.2: id and type
   // are read-only; ldParseHook tolerates a `type:"Subscription"` echo for
   // ETSI 029-style PATCHes that carry it for completeness, but a PATCH
   // body whose ONLY contents are id/type is the ETSI 028_05/06 "tried to
@@ -181,7 +181,7 @@ bool patchSubscription(void)
   }
 
   //
-  // Update Subscription (§ 5.8.3) — the broker owns the merge. Load the current
+  // Update Subscription (§ 10.5.3) — the broker owns the merge. Load the current
   // subscription, apply the fragment here (JSON Merge Patch; urn:ngsi-ld:null
   // members, already resolved to CorNull by the validator, delete their target),
   // and hand the DB plugin a complete document to store. Keeping the NGSI-LD
@@ -199,7 +199,7 @@ bool patchSubscription(void)
     return true;
   }
 
-  // The subordinate-sub mapping (§ 5.8.1.4) lives only on the cache item; it
+  // The subordinate-sub mapping (§ 10.5.2.4) lives only on the cache item; it
   // would be lost on remove. Detach + reattach across the rebuild.
   LdSubSubordinate* savedSubordinateP     = NULL;
   int               savedSubordinateRunNo = 0;
@@ -242,7 +242,7 @@ bool patchSubscription(void)
 #endif
 
   //
-  // § 5.8.3 — re-validate the COMPLETE merged result before persisting. The
+  // § 10.5.3.4 — re-validate the COMPLETE merged result before persisting. The
   // fragment validator only sees the members the PATCH carried; invariants that
   // span the whole document (a deleted endpoint.uri, a deleted entity/attribute
   // selector, a deleted notification) only become visible post-merge. Running
@@ -272,7 +272,7 @@ bool patchSubscription(void)
   }
 
   //
-  // Recompute status (§ 5.8.2.4) from the merged isActive + expiresAt, into the
+  // Recompute status (§ 10.5.3.4) from the merged isActive + expiresAt, into the
   // merged document, so the single store below persists it (no extra $set).
   //
   {
@@ -382,7 +382,7 @@ bool patchSubscription(void)
   }
   ldSubCacheUnlock(subCacheP);
 
-  // § 5.8.1.4 — reconcile the subordinate set against the patched entity filter
+  // § 10.5.3.4 — reconcile the subordinate set against the patched entity filter
   // (PATCH still-matching derivatives, DELETE no-longer-overlapping ones, fan
   // out new matches). Touches the reg cache + remote I/O — lock-free, pinned.
   // Best-effort — remote failures don't roll back local state.

@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.2.6.4.6 / § 4.5.x — LanguageProperty create + retrieval across all three
+# § 5.2.6.4.6 / § 5.3.2 — LanguageProperty create + retrieval across all three
 # formats (normalized / concise / simplified) and the lang URL-parameter
 # reduction (collapse the languageMap to one language: exact match, fallback to
 # the first key when the requested tag is absent and there is no @none). Sub-

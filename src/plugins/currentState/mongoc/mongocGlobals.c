@@ -28,7 +28,7 @@ char*           mongocDbIndexes = NULL;        // --dbValueIndexes (mongocIndexe
 #endif
 
 // Reserved database for global (non-tenant) state — JSON-LD context
-// persistence (§ 5.13). Independent of --dbName so it survives tenant
+// persistence (§ 13). Independent of --dbName so it survives tenant
 // churn; configurable so parallel brokers sharing one mongo can each own a
 // private global DB instead of colliding on the default.
 char*           mongocGlobalDb  = "coraine";

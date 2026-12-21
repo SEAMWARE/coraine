@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# An entity 'type' is an NGSI-LD Name (§ 4.6.2) — it must begin with a Letter
+# An entity 'type' is an NGSI-LD Name (§ 5.2.2.3) — it must begin with a Letter
 # and so cannot be the empty string. An empty type ("" scalar, [""] array, or a
 # "" element in a type array) must be rejected with 400 on every entity write
 # path. The check runs BEFORE JSON-LD term expansion, because @vocab expansion

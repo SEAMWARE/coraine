@@ -5,8 +5,8 @@
 #
 # Copyright 2026 Seamware
 #
-# localOnly (TS 104 175 § 5.2.12): "the subscription only pertains to the Entities stored locally" - a distributed
-# broker does not fan a localOnly subscription out to the registered Context Sources (§ 5.8.1.4): no subordinate
+# localOnly (TS 104-175 § 5.2.6.5.2): "the subscription only pertains to the Entities stored locally" - a distributed
+# broker does not fan a localOnly subscription out to the registered Context Sources (§ 10.5.2.4): no subordinate
 # subscription is made for it. A PATCH to localOnly true deletes the subordinates it had; back to false, they are
 # made again. localOnly is a boolean.
 #

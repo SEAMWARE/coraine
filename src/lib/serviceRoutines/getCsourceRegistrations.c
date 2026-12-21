@@ -6,27 +6,27 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// GET /ngsi-ld/v1/csourceRegistrations  (NGSI-LD § 5.10.2 / § 6.8.3.2)
+// GET /ngsi-ld/v1/csourceRegistrations  (NGSI-LD § 12.3.3 / TS 104-176 § 9.2.3.1)
 //
-// § 5.10.2 Query Context Source Registrations — the Discovery endpoint.
+// § 12.3.3 Query Context Source Registrations — the Discovery endpoint.
 //
 // Matching runs against each CSR's pre-parsed `information[]` entries
-// (§ 5.12). Supported filters: type, id, idPattern, and the attribute-
+// (§ 9.4). Supported filters: type, id, idPattern, and the attribute-
 // name list via EITHER `pick` (current) OR `attrs` (deprecated per
-// § 6.8.3.2 Table 6.8.3.2-1). Supplying both is rejected with 400.
+// TS 104-176 § 9.2.3.1 Table 9.2.3.1-1). Supplying both is rejected with 400.
 //
 // Implemented filters:
-//   - type / id / idPattern        : EntityInfo matching (§ 5.12)
+//   - type / id / idPattern        : EntityInfo matching (§ 9.4)
 //   - pick (or deprecated attrs)   : at least one Property/Relationship in
 //                                    RegistrationInfo matches
 //   - q                            : matches CSR's own user-Properties
 //                                    (organization, tier, etc. — same as csf)
-//   - csf                          : alias of q above (§ 5.10.2.4)
-//   - scopeQ                       : matches CSR's scope (§ 5.10.2.4)
+//   - csf                          : alias of q above (§ 12.3.3.4)
+//   - scopeQ                       : matches CSR's scope (§ 12.3.3.4)
 //   - omit                         : strip listed members from the response
 //   - lang                         : language reduction on response
 //   - geometryProperty             : passthrough for Accept: geo+json renderer
-//   - limit / offset / count       : pagination (§ 5.5.9)
+//   - limit / offset / count       : pagination (§ 7.4)
 //
 // Deferred (501): geoQ quadruple (georel/geometry/coordinates/geoproperty)
 //                 and the temporal query (timerel/timeAt/endTimeAt/
@@ -35,7 +35,7 @@
 //                 temporal needs observationInterval/managementInterval
 //                 matching — both are non-trivial slices.
 //
-// Response: 200 OK + JSON-LD array of CSourceRegistration (§ 5.10.2.5).
+// Response: 200 OK + JSON-LD array of CSourceRegistration (§ 12.3.3.5).
 //
 #include <stddef.h>                                  // NULL
 #include <stdio.h>                                   // snprintf
@@ -91,11 +91,11 @@ static bool paramSupported(const char* key)
   if (strcmp(key, "scopeQ")           == 0)     return true;
   if (strcmp(key, "lang")             == 0)     return true;
   if (strcmp(key, "geometryProperty") == 0)     return true;   // only meaningful with Accept: geo+json
-  if (strcmp(key, "georel")           == 0)     return true;   // geoQ quadruple — § 5.10.2.4
+  if (strcmp(key, "georel")           == 0)     return true;   // geoQ quadruple — § 12.3.3.4
   if (strcmp(key, "geometry")         == 0)     return true;
   if (strcmp(key, "coordinates")      == 0)     return true;
   if (strcmp(key, "geoproperty")      == 0)     return true;
-  if (strcmp(key, "timerel")          == 0)     return true;   // temporal query — § 5.10.2.4
+  if (strcmp(key, "timerel")          == 0)     return true;   // temporal query — § 12.3.3.4
   if (strcmp(key, "timeAt")           == 0)     return true;
   if (strcmp(key, "endTimeAt")        == 0)     return true;
   if (strcmp(key, "timeproperty")     == 0)     return true;
@@ -151,7 +151,7 @@ bool getCsourceRegistrations(void)
   bool   hasQ       = (corNgsild.q      != NULL && corNgsild.q[0]      != 0);
   bool   hasCsf     = (corNgsild.csf    != NULL && corNgsild.csf[0]    != 0);
 
-  // § 6.8.3.2 Table 6.8.3.2-1: `attrs` is a deprecated synonym for
+  // TS 104-176 § 9.2.3.1 Table 9.2.3.1-1: `attrs` is a deprecated synonym for
   // `pick + q`. Accept either, but never both at once - a pick of Entity members only too.
   if (hasAttrs && (corNgsild.pickV != NULL) && (corNgsild.pickV[0] != NULL))
   {
@@ -173,7 +173,7 @@ bool getCsourceRegistrations(void)
     }
   }
 
-  // § 5.10.2.4: at least one of type / attrs / pick / q / geoQ - pick's Attribute names: a pick of Entity members
+  // § 12.3.3.4: at least one of type / attrs / pick / q / geoQ - pick's Attribute names: a pick of Entity members
   // only (pick=id) is no list of Attribute names (TS 104 175 12.3.3.4). id and
   // idPattern are also accepted — they bound the candidate set at least
   // as tightly as type (id is an explicit URI list, idPattern is a regex
@@ -189,7 +189,7 @@ bool getCsourceRegistrations(void)
     return true;
   }
 
-  // Note: § 5.10.2 filters on the CSR's own user-Properties (organization,
+  // Note: § 12.3.3 filters on the CSR's own user-Properties (organization,
   // tier, etc.), not on target entities. ldEntityMatchQ walks the NGSI-LD
   // Property shape { "type": "Property", "value": X } regardless of the
   // host object, so CSRs with user-Properties work out of the box.
@@ -221,7 +221,7 @@ bool getCsourceRegistrations(void)
                                               attrsFilter, &matchV);
 
     // Post-filters compact matchV in-place. Order: q (CSR user-Properties)
-    // then scopeQ (CSR's scope field). § 5.10.2.4 lists them as separate
+    // then scopeQ (CSR's scope field). § 12.3.3.4 lists them as separate
     // conjunctive conditions on the regs.
     //
     // Every match comes PINNED (ldRegCacheMatchForDiscovery): a registration a filter drops is
@@ -258,7 +258,7 @@ bool getCsourceRegistrations(void)
       passN = n;
     }
 
-    // § 5.10.2.4 temporal query:
+    // § 12.3.3.4 temporal query:
     //   - When timerel is absent: only CSRs WITHOUT intervals (latest-info
     //     sources) are kept.
     //   - When timerel is present: only CSRs WITH the relevant interval
@@ -301,7 +301,7 @@ bool getCsourceRegistrations(void)
     }
 
     //
-    // § 5.10.2.4 geoQ: filter on the CSR's geo-coverage field
+    // § 12.3.3.4 geoQ: filter on the CSR's geo-coverage field
     // (location / observationSpace / operationSpace) selected by the request's
     // geoproperty (default: location).
     //
@@ -346,7 +346,7 @@ bool getCsourceRegistrations(void)
     int skip  = (corNgsild.offset > 0) ? corNgsild.offset : 0;
     int limit = (corNgsild.limit  > 0) ? corNgsild.limit  : passN;
 
-    // § 5.10.2.5 — return filtered RegistrationInfo. Compile the request
+    // § 12.3.3.5 — return filtered RegistrationInfo. Compile the request
     // idPattern once for reuse across all matching items.
     regex_t  idRegex;
     bool     haveIdRegex = false;
@@ -367,7 +367,7 @@ bool getCsourceRegistrations(void)
         CorNode* clone = corTreeClone(corRest.kallocP, matchV[i]->regTree);
         endpointCredentialsMask(clone);
 
-        // § 5.10.2.5 — strip every information[] entry that doesn't match the request's discovery filter. The pre-parsed
+        // § 12.3.3.5 — strip every information[] entry that doesn't match the request's discovery filter. The pre-parsed
         // infoV linked list is in lockstep with the regTree's "information" array, so we iterate both in parallel and unlink
         // the non-matching JSON nodes. (ETSI forge issue #118: some fixtures assert the full, unfiltered information[];
         // the broker follows the spec "should" and narrows it.)
@@ -401,7 +401,7 @@ bool getCsourceRegistrations(void)
         if (corNgsild.lang != NULL)
           ldLangReduce(clone, corNgsild.lang, &corRest.kalloc);
 
-        // § 5.2.9 — the CSR geo-coverage fields (location/observationSpace/operationSpace) are bare GeoJSON on the
+        // § 5.2.6.5.3 — the CSR geo-coverage fields (location/observationSpace/operationSpace) are bare GeoJSON on the
         // wire, on both the discovery list and the single-CSR retrieve endpoints. (ETSI forge issue #119: fixtures
         // 037_05/07/08 assert the GeoProperty wrapper on the list endpoint, inconsistent with 033_01_03.)
 
@@ -418,7 +418,7 @@ bool getCsourceRegistrations(void)
     if (haveIdRegex) regfree(&idRegex);
     ldRegCacheMatchRelease(matchV, passN);
 
-    // § 6.3.10 Link header for pagination — rel=next when more rows
+    // TS 104-176 § 6.4.7 Link header for pagination — rel=next when more rows
     // remain past skip+limit, rel=prev/first when offset > 0.
     // § 7.4.2.2: no pointers for a page that is empty AND has nothing more
     // pending; keep next when more pages remain (hasMore).
@@ -426,7 +426,7 @@ bool getCsourceRegistrations(void)
     if ((arrayP->value.head != NULL || hasMore) && (hasMore || skip > 0))
       ldPaginationLinkHeader(hasMore);
 
-    // § 6.3.5 NGSILD-Results-Count header when ?count=true.
+    // TS 104-176 § 6.4.6 NGSILD-Results-Count header when ?count=true.
     if (corNgsild.count)
     {
       char* countStr = (char*) corAlloc(&corRest.kalloc, 32);

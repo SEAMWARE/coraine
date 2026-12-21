@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.2.15 (Endpoint) — a Subscription's notification endpoint URI may carry a
+# § 5.2.6.6.1 (Endpoint) — a Subscription's notification endpoint URI may carry a
 # query string (e.g. a subscription id or a routing tag the receiver expects).
 # When the broker sends the notification it must POST to that URI with the query
 # parameters intact, not strip or rewrite them. Here the endpoint URI carries

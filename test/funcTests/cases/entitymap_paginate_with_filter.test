@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 9 ("shall use the same parameters") + § 5.7.2.4 — an EntityMap binds the
+# § 9 ("shall use the same parameters") + § 10.4.3.4 — an EntityMap binds the
 # filter params of the query that created it. On a paginated reuse:
 #   - a bound filter may be re-sent with the SAME value, or OMITTED (then the
 #     broker re-applies it live, so an entity whose value drifted out of the

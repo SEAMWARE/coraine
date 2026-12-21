@@ -6,7 +6,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// PATCH /ngsi-ld/v1/entities/{entityId}/attrs — Update Attributes (§ 5.6.2).
+// PATCH /ngsi-ld/v1/entities/{entityId}/attrs — Update Attributes (§ 10.2.3).
 //
 // Close cousin of postEntityAttrs (Append). Differences:
 //   - No ?options=noOverwrite (spec defines this for Append only).
@@ -117,7 +117,7 @@ static void addUpdatedUnique(CorNode* arrP, const char* attrName)
 static char* attrsUrl(const char* endpoint, const char* entityId)
 {
   const char* path    = "/ngsi-ld/v1/entities/";
-  const char* suffix  = "/attrs/";   // trailing slash per § 6.6.3 spec URI template
+  const char* suffix  = "/attrs/";   // trailing slash per TS 104-176 § 7.4.2 spec URI template
   int         baseLen = strlen(endpoint);
   int         pathLen = strlen(path);
   int         idLen   = strlen(entityId);
@@ -237,7 +237,7 @@ bool patchEntityAttrsOn(const char* entityId, CorNode* fragment, char** goalIdP)
 
   // A loop (own alias already in the Via — § 9.7) no longer skips dispatch:
   // exclusive/redirect attrs are still chopped, but recorded as loop-blocked
-  // rather than forwarded (§ 6.3.18). If that leaves nothing to update locally
+  // rather than forwarded (TS 104-176 § 6.4.11). If that leaves nothing to update locally
   // or remotely, the terminal 404 below becomes 508.
   bool loopSeen    = (dispatch && ldDistOpLoopDetected(ownAlias));
   bool loopBlocked = false;
@@ -328,7 +328,7 @@ bool patchEntityAttrsOn(const char* entityId, CorNode* fragment, char** goalIdP)
             continue;
           }
 
-          // Loop-blocked forward (§ 6.3.18). fragP's attrs are chopped from the
+          // Loop-blocked forward (TS 104-176 § 6.4.11). fragP's attrs are chopped from the
           // source (exclusive in-loop, redirect post-loop) so they won't be
           // merged locally. For excl/redirect record them as not-updated (loop)
           // and remember it, so an all-external loop flattens to 508 below;
@@ -407,7 +407,7 @@ bool patchEntityAttrsOn(const char* entityId, CorNode* fragment, char** goalIdP)
 
   //
   // Local path. The merge runs when the fragment has anything to merge —
-  // user attributes, OR a type/scope mutation (§ 5.6.2.4 + § 4.16: type
+  // user attributes, OR a type/scope mutation (§ 10.2.3.4 + § 5.2.3: type
   // append-union, scope replace) which are still "attrs" for the purposes
   // of this op even though they aren't user attributes. Without the
   // type/scope branch a type-only or scope-only PATCH would short-circuit
@@ -440,7 +440,7 @@ bool patchEntityAttrsOn(const char* entityId, CorNode* fragment, char** goalIdP)
   {
     // Nothing local and nothing forwarded. If the request was consumed by a
     // loop-blocked exclusive/redirect registration, the data is held externally
-    // and unreachable via the loop → 508 (§ 6.3.18); otherwise it's a plain 404.
+    // and unreachable via the loop → 508 (TS 104-176 § 6.4.11); otherwise it's a plain 404.
     if (loopBlocked)
       ldError(508, LD_ERROR_LOOP_DETECTED, "Loop Detected",
               "loop detected: entity '%s' is held by an exclusive/redirect registration that resolves back to this broker", entityId);
@@ -452,7 +452,7 @@ bool patchEntityAttrsOn(const char* entityId, CorNode* fragment, char** goalIdP)
   if (needLocalMerge && rr == DB_OK && existing != NULL)
   {
     //
-    // § 5.6.2.4: if the fragment carries scope but the target entity has
+    // § 10.2.3.4: if the fragment carries scope but the target entity has
     // no scope, the fragment's scope must be ignored (unlike Append where
     // it replaces). Strip it here so the downstream merge never sees it,
     // and report it in notUpdated[] so the response is 207 (not 204) —
@@ -525,7 +525,7 @@ bool patchEntityAttrsOn(const char* entityId, CorNode* fragment, char** goalIdP)
       return true;
     }
 
-    // Update Attributes: scope semantics per § 5.6.2.4 are "replace"
+    // Update Attributes: scope semantics per § 10.2.3.4 are "replace"
     // (matching the default "overwrite allowed" since there's no
     // noOverwrite flag for this op).
     LdMergeReport report  = { NULL };

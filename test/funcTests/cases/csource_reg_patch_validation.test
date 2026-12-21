@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.9.4 / § 5.2.9 / § 12.2.3.4 — Update ContextSourceRegistration (PATCH)
+# § 12.2.3 / § 5.2.6.5.3 / § 12.2.3.4 — Update ContextSourceRegistration (PATCH)
 # re-validates the registration body, exactly as Create does: the
 # `operations` array must be non-empty and contain only known operation /
 # operation-group names, and an auxiliary registration is restricted to
@@ -18,7 +18,7 @@
 # REQUIRE_FEATURE: REGISTRATIONS
 #
 --NAME--
-CSourceRegistration PATCH re-validation — operations + auxiliary (§ 5.9.4)
+CSourceRegistration PATCH re-validation — operations + auxiliary (§ 12.2.3)
 
 --TAGS--
 registration error validation
@@ -109,7 +109,7 @@ Content-Type: application/json
 Content-Length: REGEX(\d+)
 
 {
-  "detail": "'operations' contains unknown operation or operation-group name 'frobnicate' (see § 4.20)",
+  "detail": "'operations' contains unknown operation or operation-group name 'frobnicate' (see § 9.2)",
   "status": 400,
   "title": "Invalid Registration",
   "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"

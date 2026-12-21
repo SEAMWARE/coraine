@@ -5,11 +5,11 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.13.3.5 — GET /jsonldContexts URL params 'details' and 'kind' must
+# TS 104-176 § 10.2.3.1 — GET /jsonldContexts URL params 'details' and 'kind' must
 # carry only their spec-allowed values, otherwise BadRequestData (400).
 #
 --NAME--
-GET /jsonldContexts URL param validation (§ 5.13.3.5)
+GET /jsonldContexts URL param validation (TS 104-176 § 10.2.3.1)
 
 --TAGS--
 context

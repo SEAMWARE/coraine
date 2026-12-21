@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 6.18.3 — timerel/timeAt are OPTIONAL on GET /temporal/entities/{id}. With no
+# TS 104-176 § 8.3.3.1 — timerel/timeAt are OPTIONAL on GET /temporal/entities/{id}. With no
 # temporal filter the broker returns the entity's full history: every instance of
 # every attribute. Here an attribute is written three times; the temporal GET
 # without timerel returns all three values.

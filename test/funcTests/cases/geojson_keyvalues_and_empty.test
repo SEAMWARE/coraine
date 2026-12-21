@@ -5,11 +5,11 @@
 #
 # Copyright 2026 Seamware
 #
-# GeoJSON representation (TS 104-175 § 4.5.17) variations not covered by
+# GeoJSON representation (TS 104-175 § 5.3.3) variations not covered by
 # geojson_response.test:
 #
 #   - A query that matches nothing still returns a 200 FeatureCollection
-#     with an empty "features" array (§ 5.2.30), never a 404.
+#     with an empty "features" array (§ 5.2.6.11.2), never a 404.
 #   - options=keyValues renders the Feature "properties" in simplified form
 #     (bare values) while "geometry" is still taken from the GeoProperty.
 #

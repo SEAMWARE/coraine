@@ -6,7 +6,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// POST /ngsi-ld/v1/csourceRegistrations  (NGSI-LD § 5.9.2)
+// POST /ngsi-ld/v1/csourceRegistrations  (NGSI-LD § 12.2.2)
 //
 
 #include <string.h>                                  // strlen, strcpy, strcat, strcmp
@@ -89,7 +89,7 @@ bool postCsourceRegistration(void)
     return true;  // ldCheckUri already raised the ldError
   }
 
-  // § 5.9.2 mode-specific creation conflicts (exclusive / redirect): another
+  // § 12.2.2.4 mode-specific creation conflicts (exclusive / redirect): another
   // overlapping reg in the cache, or a local entity holding the to-be-claimed
   // attrs. inclusive / auxiliary skip these checks per spec. The new reg isn't
   // cached yet, so passing its own id as the self-skip is harmless here.
@@ -99,7 +99,7 @@ bool postCsourceRegistration(void)
   // all (while a DELETE could free items), and check-then-add with the lock
   // taken only for the add let two conflicting exclusive registrations, POSTed
   // at the same moment, both pass the check. Registration writes are rare;
-  // holding the lock across the insert is the price of the § 5.9.2 check
+  // holding the lock across the insert is the price of the § 12.2.2.4 check
   // meaning anything.
   //
   Tenant*     tenantP   = (Tenant*) corNgsild.tenantP;
@@ -154,12 +154,12 @@ bool postCsourceRegistration(void)
   if (regCacheP != NULL)
     regItemP = ldRegCacheItemAdd(regCacheP, regP, &corRest.kalloc);
 
-  // § 5.11.7 — fan out "newlyMatching" CsourceNotifications to any CSR-
+  // § 12.4.7 — fan out "newlyMatching" CsourceNotifications to any CSR-
   // sub whose filter matches this new registration.
   if (regItemP != NULL && tenantP->regSubCacheP != NULL)
     ldCsrSubOnRegCreate((LdSubCache*) tenantP->regSubCacheP, regItemP);
 
-  // § 5.8.1.4 — entity-sub side: scan the entity-sub cache and forward
+  // § 10.5.2.4 — entity-sub side: scan the entity-sub cache and forward
   // a derived sub to the new CSR for every existing local sub whose
   // filter overlaps. Symmetrical to the create-time fanout that runs
   // when the sub is created BEFORE the CSR.
@@ -183,7 +183,7 @@ bool postCsourceRegistration(void)
   strcat(locBuf, idP->value.s);
   corRestOutHeaderAdd("Location", locBuf);
 
-  // § 6.3.6: no Link header on no-body responses.
+  // TS 104-176 § 6.2.3: no Link header on no-body responses.
 
   return true;
 }

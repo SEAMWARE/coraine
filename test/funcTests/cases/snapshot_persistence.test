@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.16 Snapshot — persistence + restart reload (Phase #140).
+# § 16 Snapshot — persistence + restart reload (Phase #140).
 #
 # Verifies:
 #   - Snapshot metadata + frozen entities survive a broker restart.
@@ -18,7 +18,7 @@
 #   - Purge by q removes entries from disk too.
 #
 --NAME--
-Snapshot persistence + restart reload (§ 5.16, Phase #140)
+Snapshot persistence + restart reload (§ 16, Phase #140)
 
 --TAGS--
 snapshot persist

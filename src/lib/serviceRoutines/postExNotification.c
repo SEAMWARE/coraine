@@ -8,7 +8,7 @@
 //
 // POST /ngsi-ld/ex/v1/notifications/{parentSubId} — receive a
 // notification produced by a remote Context Source for a derived
-// subscription that this broker forwarded (NGSI-LD § 5.8.1.4).
+// subscription that this broker forwarded (NGSI-LD § 10.5.7).
 //
 // The handler:
 //   * looks up parentSubId in the local subscription cache,
@@ -22,7 +22,7 @@
 //
 // A subscription with split entities (splitEntities, ldSubSplitEntities): its subordinates were given no
 // filters (ldDistSub) - each entity of the notification is assembled from the local store and every other
-// Context Source with information about it (§ 4.5.5.3), and the subscription's q, geoQ and scopeQ decide on
+// Context Source with information about it (§ 8.5.3), and the subscription's q, geoQ and scopeQ decide on
 // the whole entity; what matches is notified as one of the subscription's own notifications (TS 104-175
 // § 10.5.x, "If a Notification with a subscriptionId is received ...").
 //
@@ -94,7 +94,7 @@ static const char* notifierRegId(LdSubCacheItem* itemP, const char* remoteSubId)
 //
 // Each entity of data[]: the notified part (normalized, with sysAttrs - splitReduce), the local part and the
 // parts of every other Context Source that registered it (distributedRetrieveOne, the source that notified
-// skipped), merged by § 4.5.5.3. An entity an exclusive source failed to give is left out: filtered on a
+// skipped), merged by § 8.5.3. An entity an exclusive source failed to give is left out: filtered on a
 // part of it, it could be notified for what it does not hold.
 //
 static void exNotificationSplit(LdSubCache* subCacheP, LdSubCacheItem* itemP, CorNode* bodyTree, const char* skipRegId)
@@ -309,7 +309,7 @@ static bool exNotificationForward(LdSubCache* subCacheP, LdSubCacheItem* itemP, 
       corRestClientRequestHeader(&req, "Link", linkBuf);
 
     //
-    // § 5.2.15 endpoint.receiverInfo - the parent's, which the subordinate on the Context Source does not
+    // § 5.2.6.6.1 endpoint.receiverInfo - the parent's, which the subordinate on the Context Source does not
     // carry (ldDistSub). The request on this thread is the Context Source's notification, not the one
     // that triggered it: a "urn:ngsi-ld:request" entry has nothing to take and is left out.
     //
@@ -317,7 +317,7 @@ static bool exNotificationForward(LdSubCache* subCacheP, LdSubCacheItem* itemP, 
 
     corRestClientRequestBody(&req, body, strlen(body));
 
-    // § 5.2.15 endpoint.timeout - the parent's; default 10 s
+    // § 5.2.6.6.1 endpoint.timeout - the parent's; default 10 s
     int reqTmoMs = (itemP->timeoutMs > 0) ? itemP->timeoutMs : 10000;
     corRestClientRequestTimeout(&req, 5000, reqTmoMs);
 

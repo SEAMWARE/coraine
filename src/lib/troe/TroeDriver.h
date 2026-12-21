@@ -9,8 +9,8 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// Plugin interface for Temporal Representation of Entities (NGSI-LD § 5.7.4 /
-// § 5.6.16+). Mirrors the shape of db/DbDriver.h. The plugin owns hot/cold
+// Plugin interface for Temporal Representation of Entities (NGSI-LD § 11.3.3 /
+// § 11.2+). Mirrors the shape of db/DbDriver.h. The plugin owns hot/cold
 // tier routing; the broker hands events one-at-a-time via the defer queue.
 //
 
@@ -33,7 +33,7 @@
 #define TROE_OK         0
 #define TROE_ERR        -1
 #define TROE_NOT_FOUND  -2
-#define TROE_UPDATED    1   // entityTemporalCreate found a pre-existing entity and appended (§ 5.6.11.4)
+#define TROE_UPDATED    1   // entityTemporalCreate found a pre-existing entity and appended (§ 11.2.2.4)
 
 
 
@@ -112,7 +112,7 @@ typedef struct TroeEvent
 //
 typedef struct TroeQueryFilter
 {
-  // Time window (§ 5.7.4.4 — timerel + timeAt + endTimeAt)
+  // Time window (§ 11.3.3.4 — timerel + timeAt + endTimeAt)
   const char*  timerel;       // "before" | "after" | "between" — NULL = no time filter
   const char*  timeAtIso;     // raw ISO8601 (parameterised into SQL as ::timestamptz)
   const char*  endTimeAtIso;  // raw ISO8601 (only when timerel=between)
@@ -153,7 +153,7 @@ typedef struct TroeQueryFilter
   bool         count;        // ?count=true — fill TroeRangeInfo.entityCount (§ 6.4.6)
   bool         limitGiven;   // limit URL param was present → limit==0 is an explicit count-only page
 
-  // Per-entity attribute-instance cap (§ 6.3.10 temporal pagination).
+  // Per-entity attribute-instance cap (TS 104-176 § 6.4.7.3 temporal pagination).
   // Applied when ?lastN is NOT supplied; ignored when lastN > 0.
   // 0 → caller uses the plugin's hardcoded default.
   int          instanceCap;
@@ -163,7 +163,7 @@ typedef struct TroeQueryFilter
   // empty-string column). NULL = no datasetId filter.
   char**       datasetIdV;
 
-  // Geo query (§ 4.10 / § 11.3.3). When geoRelType != 0 the plugin pushes
+  // Geo query (§ 7.2.4 / § 11.3.3). When geoRelType != 0 the plugin pushes
   // the geospatial restriction down to SQL (PostGIS) — checked against the
   // GeoProperty instances that fall within the temporal window. geoRelType
   // carries LdGeoRelType values (0 = none); kept as int so this plugin
@@ -175,14 +175,14 @@ typedef struct TroeQueryFilter
   const char*  geoCoordinates;   // reference coordinates (JSON array string)
   const char*  geoProperty;      // geoproperty attr_name (expanded IRI; default "location")
 
-  // § 4.5.20 aggregatedValues, computed IN the store instead of by the
+  // § 5.3.2.7 aggregatedValues, computed IN the store instead of by the
   // renderHook (multi-entity query only). Set by the service routine only when
   // nothing downstream needs the raw instances (no orderBy, no registrations to
   // merge). The plugin may still decline - it then returns the raw instances
   // as always and the renderHook aggregates them. An aggregated attribute comes
   // back as an object, which ldToAggregatedValues leaves alone.
   bool         aggrPushdown;
-  char**       aggrMethodsV;     // NULL-terminated, validated (§ 3.2.7)
+  char**       aggrMethodsV;     // NULL-terminated, validated (§ 5.3.2.7)
   uint32_t     aggrPeriodMonths; // aggrPeriodDuration, split as LdDuration
   uint64_t     aggrPeriodNs;     //   both 0: one bucket over the whole window
   uint64_t     timeAtNs;         // timeAtIso as epoch ns (0 = unset)
@@ -317,14 +317,14 @@ typedef int  (*TroeEntityTemporalRetrieveFunc)(Tenant* tenantP, const char* enti
                                                TroeRangeInfo* rangeOut);
 
 //
-// Delete the entire temporal evolution of one entity (§ 5.6.16).
+// Delete the entire temporal evolution of one entity (§ 11.2.7).
 // Returns TROE_OK on success, TROE_NOT_FOUND when the entity has no
 // rows in TRoE, TROE_ERR on DB failure.
 //
 typedef int  (*TroeEntityTemporalDeleteFunc)(Tenant* tenantP, const char* entityId);
 
 //
-// Delete one attribute from the temporal evolution (§ 5.6.13).
+// Delete one attribute from the temporal evolution (§ 11.2.4).
 // Match: entityId + attrName (expanded IRI). Optional datasetId narrows
 // to a single instance set; when NULL + deleteAll==false, only the
 // default dataset is removed; when deleteAll==true, all datasets.
@@ -347,7 +347,7 @@ typedef int  (*TroeEntityTemporalAttrsAddFunc)(Tenant* tenantP, const char* enti
 
 //
 // Modify / delete one specific attribute instance, identified by its
-// system-generated instanceId (§ 5.6.14, § 5.6.15).
+// system-generated instanceId (§ 11.2.5, § 11.2.6).
 //
 // Modify: replaces the row's value-bearing columns with values extracted
 // from the EntityTemporal-Fragment's single instance (rootP); modified_at

@@ -8,7 +8,7 @@
 //
 // PUT /ngsi-ld/v1/entities/{entityId}/attrs/{attrId}
 //
-// § 5.6.19 Replace Attribute. Replaces a single Attribute instance with
+// § 10.2.11 Replace Attribute. Replaces a single Attribute instance with
 // the provided Attribute content. Fragment body cannot carry
 // "urn:ngsi-ld:null" markers (Replace must yield a well-formed instance).
 // Target instance is the default ("@none") unless datasetId in body
@@ -131,7 +131,7 @@ bool putEntityAttr(void)
     return true;
   }
 
-  // § 4.6.2 — the {attrId} URL path component must be a syntactically valid
+  // § 5.2.2.3 — the {attrId} URL path component must be a syntactically valid
   // NGSI-LD name (URN-style colon-separated segments, no leading '@', no
   // forbidden chars). ldCheckNamesAndContent runs only over body trees and
   // doesn't see the path component, so validate here. ETSI 055_03_03 sends
@@ -159,7 +159,7 @@ bool putEntityAttr(void)
   //
   // Wrapped-fragment form — {"<attrName>": {...}}: the ETSI suite (and
   // forwards built from such requests) sends the name-keyed form rather
-  // than the bare Attribute Fragment of § 5.3. Accept it: unwrap for
+  // than the bare Attribute Fragment of § 5.4.2. Accept it: unwrap for
   // local processing. Forwards mirror the incoming shape (fwdSrcP).
   //
   CorNode* fwdSrcP = bodyP;

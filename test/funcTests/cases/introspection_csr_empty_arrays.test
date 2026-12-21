@@ -5,14 +5,14 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.7.11: when CSR registrations don't enumerate attributes (or types),
+# § 10.6.2: when CSR registrations don't enumerate attributes (or types),
 # the corresponding fields in EntityType / EntityTypeInfo / Attribute
 # response payloads must be present-but-empty arrays, not omitted.
 #
 # REQUIRE_FEATURE: REGISTRATIONS
 #
 --NAME--
-Introspection - CSR-only types/attrs emit empty arrays (§ 5.7.11)
+Introspection - CSR-only types/attrs emit empty arrays (§ 10.6.2)
 
 --TAGS--
 discovery types attributes registration

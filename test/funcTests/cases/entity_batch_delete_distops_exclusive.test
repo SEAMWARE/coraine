@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# Batch Entity Delete (§ 5.6.11) — exclusive CSR mode.
+# Batch Entity Delete (§ 10.3.6) — exclusive CSR mode.
 #
 # An exclusive registration owns the registered scope: the covered id's
 # delete is chopped and forwarded to the CSR — nothing happens locally

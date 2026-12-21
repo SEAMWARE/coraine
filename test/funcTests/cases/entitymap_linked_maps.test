@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.14.4.4 — when distributed EntityMap creation forwards to CSRs, the
+# § 14.5.4 — when distributed EntityMap creation forwards to CSRs, the
 # local broker forwards POST /entityMaps (not GET /entities) and the CP
 # returns its own (local) EntityMap. The local broker stores the
 # (CSR.regId → remote EntityMap.id) mapping in its `linkedMaps` field.
@@ -20,7 +20,7 @@
 # REQUIRE_FEATURE: REGISTRATIONS
 #
 --NAME--
-EntityMap linkedMaps populated by distributed creation (§ 5.14.4.4)
+EntityMap linkedMaps populated by distributed creation (§ 14.5.4)
 
 --TAGS--
 entitymap distops query

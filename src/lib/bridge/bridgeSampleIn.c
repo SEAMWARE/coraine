@@ -671,7 +671,7 @@ static int sampleIn(const char* bridgeName,
   // file, meaning it in NGSI-LD; an endpoint is what a foreign system calls
   // one of its own things, and the broker is quoting it, not adopting it.
   //
-  //   - Expansion VALIDATES, against the § 4.6.2 NGSI-LD Name grammar, and
+  //   - Expansion VALIDATES, against the § 5.2.2.3 NGSI-LD Name grammar, and
   //     'rt/chatter' fails it on the slash. Every ROS 2 topic carries one
   //     (ROS prefixes its topics with "rt/"), so the catch-all would refuse
   //     precisely the system it was built to show. The rule is should-level
@@ -1297,7 +1297,7 @@ int bridgeGoalInstanceRemove(const char* bridgeName, const char* endpoint, const
 // exactly what the broker carries.
 //
 // ⭐ ITS ATTRIBUTE MUST BE ONE A CLIENT CAN NAME - invoking it IS writing it. A
-// namespaced ROS name has a '/', which no NGSI-LD short name can (§ 4.6.2,
+// namespaced ROS name has a '/', which no NGSI-LD short name can (§ 5.2.2.3,
 // refused in the URL, %2F included, and in a body alike). So each '/' becomes
 // '_': robot1/navigate is written as robot1_navigate, and the Channel still
 // sends to robot1/navigate - the endpoint and the attribute are separate

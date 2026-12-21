@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.8.1.4 — PATCH cascade for distributed subscriptions.
+# § 10.5.3.4 — PATCH cascade for distributed subscriptions.
 #
 # When a local subscription has subordinate (derived) subs on remote
 # Context Sources, a PATCH on the parent must propagate (verbatim

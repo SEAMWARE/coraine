@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 4.10 + § 5.8 + § 7.2.4 — subscription geoQ "near" matching, a custom
+# § 7.2.4 + § 10.5 + § 7.2.4 — subscription geoQ "near" matching, a custom
 # geoproperty (not the default "location"), and LineString / MultiPoint entity
 # geometries. Covers:
 #   - near;maxDistance  (entity inside the radius matches, outside does not)

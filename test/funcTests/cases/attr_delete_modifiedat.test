@@ -6,7 +6,7 @@
 # Copyright 2026 Seamware
 #
 # Deleting an attribute - all of it, or one instance (?datasetId=) - modifies the entity: its
-# modifiedAt moves to the delete's time (§ 4.8, system-generated). An instance the delete did not
+# modifiedAt moves to the delete's time (§ 5.2.4, system-generated). An instance the delete did not
 # touch keeps its own modifiedAt.
 #
 --NAME--

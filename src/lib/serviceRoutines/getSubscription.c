@@ -105,7 +105,7 @@ static bool subscriptionRender(const char* subId, LdSubCacheItem* cacheItem, LdP
   subscriptionPickOmitCompact(subP);
   endpointCredentialsMask(subP);
 
-  // § 5.2.12: notificationTrigger defaults to ["attributeCreated",
+  // § 5.2.6.5.2: notificationTrigger defaults to ["attributeCreated",
   // "attributeUpdated"] when not specified. Surface the active default
   // in the response so clients see what the subscription will actually
   // trigger on, rather than silently inheriting an undocumented value.

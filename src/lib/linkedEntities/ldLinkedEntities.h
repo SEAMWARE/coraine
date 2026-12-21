@@ -9,11 +9,11 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// NGSI-LD § 4.5.23 — linked-entity retrieval. Walk the primary
+// NGSI-LD § 7.7 — linked-entity retrieval. Walk the primary
 // entity's Relationships, fetch target entities, recurse up to
 // `joinLevel`, dedupe via a visited-set so cycles terminate.
 //
-// Output formats per § 4.5.23.2 / .3:
+// Output formats per § 7.7.2 / .3:
 //   * "flat"   → array: primary first, then every retrieved target.
 //   * "inline" → primary only; each Relationship gets a sub-attribute
 //                "entity" carrying the target's tree. (Slice C; not
@@ -28,7 +28,7 @@
 
 // -----------------------------------------------------------------------------
 //
-// ldLinkedEntitiesFlat - § 4.5.23.3 flat representation
+// ldLinkedEntitiesFlat - § 7.7.3 flat representation
 //
 // primaryP   : the primary entity tree, in storage format (post-DB
 //              fetch, pre-ldEntityToApi). Becomes the first element
@@ -38,7 +38,7 @@
 // tenantP    : tenant for db.entityRetrieve calls.
 //
 // Returns a CorArray allocated in corRest.kallocP. Entities the broker
-// does not hold locally are skipped (per § 4.5.23 "limited to avoid
+// does not hold locally are skipped (per § 7.7 "limited to avoid
 // cascades"). distOps integration is a follow-up slice.
 //
 extern CorNode* ldLinkedEntitiesFlat(CorNode* primaryP, int joinLevel, Tenant* tenantP);
@@ -47,7 +47,7 @@ extern CorNode* ldLinkedEntitiesFlat(CorNode* primaryP, int joinLevel, Tenant* t
 
 // -----------------------------------------------------------------------------
 //
-// ldLinkedEntitiesInline - § 4.5.23.2 inline representation
+// ldLinkedEntitiesInline - § 7.7.2 inline representation
 //
 // Attaches each fetched target as an "entity" sub-attribute on the
 // originating Relationship instance, recursing up to joinLevel. Returns
@@ -81,7 +81,7 @@ extern void ldLinkedEntitiesInlineAttr(CorNode* holderP, const char* primaryId, 
 // In-place: appends fetched targets to the same CorArray. The visited-
 // set spans all primaries + all newly-fetched targets so a target
 // shared by two primaries lands in the array exactly once (per spec
-// § 4.5.23.3 — both linking and linked are joined into one array).
+// § 7.7.3 — both linking and linked are joined into one array).
 //
 extern void ldLinkedEntitiesExpandArrayFlat(CorNode* arrayP, int joinLevel, Tenant* tenantP);
 

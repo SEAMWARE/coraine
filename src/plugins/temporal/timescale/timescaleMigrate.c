@@ -65,8 +65,8 @@ static int execSimple(PGconn* conn, const char* sql)
 // a follow-up step can convert them (see ensureHypertable below).
 //
 // `troe_attrs.instance_id` is the system-generated NGSI-LD instanceId
-// (§ 5.2.5 / § 5.2.6). It's the PK so PATCH/DELETE on
-// /attrs/{attr}/{instance} (§ 5.6.14 / § 5.6.15) target a specific row,
+// (§ 5.2.6.4.3 / § 5.2.6.4.4). It's the PK so PATCH/DELETE on
+// /attrs/{attr}/{instance} (§ 11.2.5 / § 11.2.6) target a specific row,
 // and so Modify can freely bump modified_at without re-keying.
 // gen_random_uuid() is built-in since PostgreSQL 13 — no extension needed.
 //
@@ -89,7 +89,7 @@ static int troeMig001Initial(PGconn* conn)
     "CREATE INDEX IF NOT EXISTS troe_entities_type_modified ON troe_entities (entity_type, modified_at DESC)",
 
     // troe_attrs: one row per instance. created_at + modified_at are
-    // distinct properties of the instance (§ 5.6.14.4) — created_at is
+    // distinct properties of the instance (§ 11.2.5.4) — created_at is
     // set once on insert, modified_at is bumped by Modify-Instance.
     // instance_id stays a globally-unique PK (UUID).
     "CREATE TABLE IF NOT EXISTS troe_attrs ("

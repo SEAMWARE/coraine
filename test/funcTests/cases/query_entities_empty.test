@@ -19,7 +19,7 @@ coraineStart
 
 #
 # 01. GET /entities?type=X on empty database - 200 OK with empty array
-# (per § 5.7.2.4 the bare GET /entities is rejected as too-wide; we use
+# (per § 10.4.3.4 the bare GET /entities is rejected as too-wide; we use
 #  ?type=X to exercise the empty-result path)
 #
 

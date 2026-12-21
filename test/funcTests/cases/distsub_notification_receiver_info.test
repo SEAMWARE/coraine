@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.8.1.4 / § 5.2.15 - a distributed subscription's notification re-dispatched by CB carries the
+# § 10.5.2.4 / § 5.2.6.6.1 - a distributed subscription's notification re-dispatched by CB carries the
 # parent subscription's notification.endpoint.receiverInfo as headers (Authorization and the like),
 # as a notification of the subscription itself does. The subordinate on the Context Source (CP1)
 # gets no receiverInfo - it calls back to CB, and the subscriber's credentials are not for it - neither

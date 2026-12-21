@@ -8,7 +8,7 @@
 # aggrMethods in a temporal Query body's temporalQ (TemporalParams § 5.2.6.7.4) is a String or a
 # String[]: a String is a comma separated list of aggregation methods, in a String[] each item is ONE
 # method - never a comma separated list. Both forms give the same aggregation; the method names are
-# checked as for the URL parameter (§ 3.2.7).
+# checked as for the URL parameter (§ 5.3.2.7).
 #
 --NAME--
 POST temporal Query - temporalQ.aggrMethods a String or a String[]
@@ -105,7 +105,7 @@ the String gives the same
 HTTP/1.1 400 Bad Request
   "detail": "'temporalQ.aggrMethods': each item of the array is one name, not a comma separated list: 'avg,max'",
 HTTP/1.1 400 Bad Request
-  "detail": "'bogus' is not a valid aggregation method (§ 3.2.7)",
+  "detail": "'bogus' is not a valid aggregation method (§ 5.3.2.7)",
 HTTP/1.1 400 Bad Request
   "detail": "'temporalQ.aggrMethods': each item of the array must be a string",
 

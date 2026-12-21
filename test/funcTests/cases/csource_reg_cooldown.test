@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.2.34 management.cooldown: after a forward failure, the broker
+# § 5.2.6.6.6 management.cooldown: after a forward failure, the broker
 # declines to contact the registration endpoint until the cooldown (ms)
 # has elapsed — the request behaves as an immediate timeout. A declined
 # request is not an attempt: the cooldown ends exactly cooldownMs after

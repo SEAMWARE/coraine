@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.2.15 endpoint.cooldown on a CSR subscription: after a delivery
+# § 5.2.6.6.1 endpoint.cooldown on a CSR subscription: after a delivery
 # failure, the broker skips notifying the endpoint until the cooldown
 # (ms) has elapsed. A skipped notification is not an attempt — timesSent
 # stays put — and the cooldown ends exactly cooldownMs after the real

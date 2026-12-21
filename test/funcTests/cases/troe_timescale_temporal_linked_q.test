@@ -11,7 +11,7 @@
 # "If projection attributes or filter conditions indicate the use of Linked
 # Entity retrieval, an error of type BadRequestData shall be raised."
 #
-# The filter-condition form is the § 4.9 LinkedEntityRelation: q=owner{age>30},
+# The filter-condition form is the § 7.2.3 LinkedEntityRelation: q=owner{age>30},
 # a relationship name carrying a sub-query evaluated against the linked Entity.
 #
 # The temporal query never followed those relationships, so the condition was

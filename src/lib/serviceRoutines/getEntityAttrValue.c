@@ -79,7 +79,7 @@ static bool entityAttrValueRetrieve(const char* entityId)
   CorNode* entityP = NULL;
   int     r       = db.entityRetrieve(tenantP, entityId, &entityP);
 
-  // § 5.2.4: an expired Entity is not there; an expired Attribute instance leaves entityP (both deleted after the response)
+  // § 5.2.6.4.1: an expired Entity is not there; an expired Attribute instance leaves entityP (both deleted after the response)
   if ((r == DB_OK) && dbExpiredEntityIs(tenantP, entityP, NULL))
     r = DB_NOT_FOUND;
 

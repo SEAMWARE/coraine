@@ -5,13 +5,13 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.2.23 csf — the Context Source Filter. It is a q-shaped query, but it
+# § 5.2.6.5.1 csf — the Context Source Filter. It is a q-shaped query, but it
 # selects the Context Source REGISTRATIONS a distributed operation reaches;
 # it is matched against the registration's own Properties and NEVER against
 # the queried Entities. So:
 #   - local Entities are unaffected by csf (they are not behind a CSR)
 #   - a request may carry both q and csf; they filter different things
-#   - csf alone does not make a query narrow enough (§ 5.7.2.4 / § 5.6.21.4
+#   - csf alone does not make a query narrow enough (§ 10.4.3.4 / § 10.2.12.4
 #     list type/attrs/q/geoquery/local — csf is not among them)
 #
 # The same rules apply to the body form (POST /entityOperations/query) and to

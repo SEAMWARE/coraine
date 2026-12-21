@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# The `lang` query parameter (TS 104-175 § 4.5.5) reduces a LanguageProperty
+# The `lang` query parameter (TS 104-175 § 7.2.7) reduces a LanguageProperty
 # to a Property holding the single selected language string. retrieve_entity_
 # lang.test covers this for the normalized single-entity GET; this test pins
 # down the combinations it does not:

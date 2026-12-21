@@ -1,6 +1,6 @@
 #
 # A forwarded write never carries more than the registration part it goes to covers (TS 104-175
-# § 4.3.6.2). Each element of a registration's information[], with each element of its entities[],
+# § 9.3.2). Each element of a registration's information[], with each element of its entities[],
 # is a part of its own: its entity (type, id or idPattern) and the attributes of that information[]
 # element. An attribute reaches a source only through a part that covers both the entity and the
 # attribute.

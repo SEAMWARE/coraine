@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# Transient Entities: an expired Entity is neither served nor kept (§ 5.2.4).
+# Transient Entities: an expired Entity is neither served nor kept (§ 5.2.6.4.1).
 #
 # "expiresAt is defined as the system temporal Property at which a certain
 # Entity or Attribute shall become invalid and may be automatically removed from

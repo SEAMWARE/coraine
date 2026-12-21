@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# TS 104-175 § 4.9 / § 5.2.6.6 — a subscription's q filter is stored parsed and
+# TS 104-175 § 7.2.3 / § 5.2.6.6 — a subscription's q filter is stored parsed and
 # re-rendered when the subscription is retrieved. A DateTime literal in q must
 # round-trip as the ISO 8601 string it was given, NOT as the raw epoch-nanosecond
 # integer: re-submitting the integer form would re-parse as a Number, silently
@@ -14,7 +14,7 @@
 # REQUIRE_FEATURE: SUBSCRIPTIONS
 #
 --NAME--
-Subscription q DateTime literal round-trips as ISO 8601, not a nanosecond integer (§ 4.9)
+Subscription q DateTime literal round-trips as ISO 8601, not a nanosecond integer (§ 7.2.3)
 
 --TAGS--
 subscription q datetime

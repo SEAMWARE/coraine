@@ -2,7 +2,7 @@
 # FILE            url_param_datasetid_validation.test
 # Copyright 2026 Seamware
 # A datasetId URL param is
-# a URI (§ 4.5.5) — a non-URI value (or a comma-list with one) is rejected 400,
+# a URI (§ 8.5) — a non-URI value (or a comma-list with one) is rejected 400,
 # validated before the entity lookup; a valid URI is accepted.
 #
 --NAME--

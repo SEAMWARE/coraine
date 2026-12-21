@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# Forwarded GET /entities pick narrowing (§ 5.7.2 + § 4.5.5):
+# Forwarded GET /entities pick narrowing (§ 10.4.3 + § 4.5.5):
 #   - no user pick   + reg restricts        → forward reg.exports
 #   - user.pick      + reg restricts        → forward intersect(user.pick, reg.exports)
 #   - user.pick + q  + reg restricts        → forward intersect(user.pick ∪ qAttrs, reg.exports)

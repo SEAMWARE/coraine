@@ -7,7 +7,7 @@
 #
 # REQUIRE_TROEDB: mongoc
 #
-# § 4.5.20 aggregatedValues of a multi-entity query, --troe mongoc: aggregated BY MONGODB (one $group per
+# § 5.3.2.7 aggregatedValues of a multi-entity query, --troe mongoc: aggregated BY MONGODB (one $group per
 # entity, attribute and bucket for the whole page) when that gives the answer the broker's own aggregation
 # gives - else the instances, aggregated by the broker. troe_timescale_aggregation_pushdown, which also runs
 # on mongoc, holds the answers against the broker's; this test shows WHERE each query is aggregated: MongoDB's

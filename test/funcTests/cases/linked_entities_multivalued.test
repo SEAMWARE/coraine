@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 4.5.23 / annex C.2.2.1.2-3 — Linked-entity retrieval for a MULTIVALUED
+# § 7.7 / annex C.2.2.1.2-3 — Linked-entity retrieval for a MULTIVALUED
 # Relationship (its `object` is an array of URIs). Inline nests the linked
 # entities under an `entity` ARRAY; flat appends each target to the result
 # array; simplified reduces the Relationship to the array of linked entities.

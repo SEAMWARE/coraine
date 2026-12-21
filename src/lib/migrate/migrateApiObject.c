@@ -72,7 +72,7 @@ static bool stringsTermsCheck(MigrateState* msP, MigrateKind kind, CorNode* arra
 //
 // selectorsTermsCheck - the types of an array of EntitySelectors / EntityInfos
 //
-// A type that is a type expression (§ 4.17: "(A|B)", "A;B") is left alone: its names are checked
+// A type that is a type expression (§ 7.2.2: "(A|B)", "A;B") is left alone: its names are checked
 // by its own parser when the broker stores it.
 //
 static bool selectorsTermsCheck(MigrateState* msP, MigrateKind kind, CorNode* arrayP)

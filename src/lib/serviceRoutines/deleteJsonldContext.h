@@ -18,7 +18,7 @@
 //
 // deleteJsonldContext - DELETE /ngsi-ld/v1/jsonldContexts/{contextId}
 //
-// NGSI-LD v1.9.1 § 5.13.3 (Delete and Reload JSON-LD Context).
+// TS 104-175 § 13.5 (Delete and Reload JSON-LD Context).
 //
 extern bool deleteJsonldContext(void);
 

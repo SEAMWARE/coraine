@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# notification.sysAttrs (§ 5.2.14.1 / § 5.8.6): delete notifications
+# notification.sysAttrs (§ 5.2.6.7.3 / § 10.5.7): delete notifications
 # with sysAttrs=true include createdAt and modifiedAt alongside the
 # mandatory deletedAt - an Entity's and an Attribute's deletion alike.
 #

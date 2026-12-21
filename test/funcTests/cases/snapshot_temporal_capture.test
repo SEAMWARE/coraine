@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.16.1.4 + § 5.7.4 — snapshotTemporalQueries are executed against the
+# § 16.2.4 + § 11.3.3 — snapshotTemporalQueries are executed against the
 # live tenant's TRoE store; matched EntityTemporal trees are streamed
 # into the snap-tenant's TRoE store. snapshotTemporalQueriesDetails
 # reports per-query result status; snapshotStatus aggregates across
@@ -17,7 +17,7 @@
 # REQUIRE_TROEDB: timescale mongoc
 #
 --NAME--
-Snapshot temporal capture (§ 5.16.1.4 / Phase #146b)
+Snapshot temporal capture (§ 16.2.4 / Phase #146b)
 
 --TAGS--
 snapshot troe timescale postgres

@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.2.14 timesFailed + lastFailure persistence. ftClient started with
+# § 5.2.6.7.3 timesFailed + lastFailure persistence. ftClient started with
 # --status 503 makes every notification fail with a 5xx, so we can
 # verify timesFailed/lastFailure are counted AND survive restart.
 #

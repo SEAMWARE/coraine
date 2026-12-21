@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.5.9 — paginating (limit/offset) over a set of entities must be consistent:
+# § 7.4.2.2 — paginating (limit/offset) over a set of entities must be consistent:
 # successive pages neither overlap nor skip. The result order needs a TOTAL,
 # stable key. Sorting by createdAt alone is not enough — a batch-created set
 # shares one createdAt, and the DB sort is unstable for equal keys, so pages

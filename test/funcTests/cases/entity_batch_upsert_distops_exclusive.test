@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# Batch Entity Upsert (§ 5.6.9) — exclusive CSR mode.
+# Batch Entity Upsert (§ 10.3.3) — exclusive CSR mode.
 #
 # The exclusive CSR OWNS claimed attributes: they are chopped off the
 # local fragment and forwarded to CSR in a SINGLE batch-upsert; the

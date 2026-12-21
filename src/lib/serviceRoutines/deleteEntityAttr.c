@@ -8,7 +8,7 @@
 //
 // DELETE /ngsi-ld/v1/entities/{entityId}/attrs/{attrId}
 //
-// § 5.6.5 Delete Attribute. Removes an Attribute (or a specific instance)
+// § 10.2.7 Delete Attribute. Removes an Attribute (or a specific instance)
 // from an Entity.
 //   - ?deleteAll=true → remove the Attribute and all its instances
 //   - ?datasetId=X    → remove only that instance
@@ -189,7 +189,7 @@ bool deleteEntityAttr(void)
     return true;
 
   //
-  // createdAt and modifiedAt are the broker's own (§ 5.2.4: "system generated"). A client cannot
+  // createdAt and modifiedAt are the broker's own (§ 5.2.6.4.1: "system generated"). A client cannot
   // set them - ldCheckEntity drops them from every incoming payload - so it cannot delete them
   // either, and saying so beats a 404 that suggests this Entity merely happens to lack one.
   //
@@ -462,7 +462,7 @@ bool deleteEntityAttr(void)
               // a sub with notificationTrigger=["attributeDeleted"] would
               // never fire on attr-delete).
               //
-              // Per § 5.8.6: record the dsKey of EVERY removed instance on the
+              // Per § 10.5.7: record the dsKey of EVERY removed instance on the
               // report entry, so the notification renderer can inject one
               // per-instance null marker alongside whatever survives. The
               // spec requires the datasetId whenever the deleted instance

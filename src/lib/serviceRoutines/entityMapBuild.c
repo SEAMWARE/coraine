@@ -107,7 +107,7 @@ void entityMapFill(LdEntityMap* mapP, CorNode* arrayP, CorNode* srcMap, CorNode*
     }
   }
 
-  // Flush per-CSR linkedMaps tracker (§ 5.14.4.4) into the map.
+  // Flush per-CSR linkedMaps tracker (§ 14.5.4) into the map.
   if (linkedMapsTracker != NULL)
   {
     for (CorNode* p = linkedMapsTracker->value.head; p != NULL; p = p->next)

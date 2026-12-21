@@ -6,10 +6,10 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// The temporal API's own writes (§ 5.6.11 - § 5.6.16): the client dictates history, the current state is
+// The temporal API's own writes (§ 11.2.2 - § 11.2.7): the client dictates history, the current state is
 // not involved. timescale's rules (timescaleHistoryWrite.c), on the two collections.
 //
-// Modify an instance (§ 5.6.14): a time-series collection refuses an update filtered on a measurement
+// Modify an instance (§ 11.2.5): a time-series collection refuses an update filtered on a measurement
 // field - the instanceId is one - so the instance is written anew, with its instanceId, createdAt and
 // sub-attributes, and the old document deleted after it, by its instanceId AND its old modifiedAt. A
 // failure between the two leaves the instance twice (the old and the new), never lost.
@@ -105,7 +105,7 @@ static bool deleteMany(mongoc_collection_t* collP, bson_t* filterP)
 
 // -----------------------------------------------------------------------------
 //
-// troeMongocEntityTemporalDelete - § 5.6.16 Delete Temporal Evolution of an Entity
+// troeMongocEntityTemporalDelete - § 11.2.7 Delete Temporal Evolution of an Entity
 //
 int troeMongocEntityTemporalDelete(Tenant* tenantP, const char* entityId)
 {
@@ -167,7 +167,7 @@ static void datasetFilterAppend(bson_t* filterP, const char* datasetId)
 
 // -----------------------------------------------------------------------------
 //
-// troeMongocEntityTemporalAttrDelete - § 5.6.13 Delete Attribute from Temporal Evolution of an Entity
+// troeMongocEntityTemporalAttrDelete - § 11.2.4 Delete Attribute from Temporal Evolution of an Entity
 //
 // deleteAll: every instance of the attribute; else the default instance's history, or datasetId's.
 //
@@ -287,10 +287,10 @@ static void bodyInstancesAdd(TroeMongocDocs* dP, const char* entityId, CorNode* 
 
 // -----------------------------------------------------------------------------
 //
-// troeMongocEntityTemporalCreate - § 5.6.11 Create or Update Temporal Evolution of an Entity
+// troeMongocEntityTemporalCreate - § 11.2.2 Create or Update Temporal Evolution of an Entity
 //
 // An entity with a history already is updated: its instances appended, no new creation event
-// (TROE_UPDATED - 204 rather than 201, § 6.18.3.1).
+// (TROE_UPDATED - 204 rather than 201, TS 104-176 § 8.2.3.2).
 //
 int troeMongocEntityTemporalCreate(Tenant* tenantP, CorNode* rootP)
 {
@@ -464,7 +464,7 @@ static bool typesMerge(TroeMongocConn* cP, const char* entityId, CorNode* typeP)
 
 // -----------------------------------------------------------------------------
 //
-// troeMongocEntityTemporalAttrsAdd - § 5.6.12 Add Attributes to Temporal Evolution of an Entity
+// troeMongocEntityTemporalAttrsAdd - § 11.2.3 Add Attributes to Temporal Evolution of an Entity
 //
 // The entity must have a history (TROE_NOT_FOUND); only instances are written, and the fragment's types.
 //
@@ -503,7 +503,7 @@ int troeMongocEntityTemporalAttrsAdd(Tenant* tenantP, const char* entityId, CorN
 
 // -----------------------------------------------------------------------------
 //
-// extractInstanceFromBody - the single instance of a PATCH /attrs/{attr}/{instance} (§ 5.6.14.3): the body
+// extractInstanceFromBody - the single instance of a PATCH /attrs/{attr}/{instance} (§ 11.2.5.3): the body
 // itself, or the first instance of its first attribute
 //
 static CorNode* extractInstanceFromBody(CorNode* bodyP)
@@ -601,10 +601,10 @@ static bool instanceLocate(mongoc_collection_t* collP, bson_t* filterP, const ch
 
 // -----------------------------------------------------------------------------
 //
-// troeMongocEntityTemporalInstanceModify - § 5.6.14 Modify Attribute instance
+// troeMongocEntityTemporalInstanceModify - § 11.2.5 Modify Attribute instance
 //
 // The instance's value replaced by the body's "value" (none: no value), its observedAt by the body's when
-// it has one, its modifiedAt the request's time (§ 5.6.14.4); its instanceId, createdAt, kind, datasetId
+// it has one, its modifiedAt the request's time (§ 11.2.5.4); its instanceId, createdAt, kind, datasetId
 // and sub-attributes kept.
 //
 int troeMongocEntityTemporalInstanceModify(Tenant* tenantP, const char* entityId, const char* attrName, const char* instanceId, CorNode* rootP)
@@ -725,7 +725,7 @@ int troeMongocEntityTemporalInstanceModify(Tenant* tenantP, const char* entityId
 
 // -----------------------------------------------------------------------------
 //
-// troeMongocEntityTemporalInstanceDelete - § 5.6.15 Delete Attribute instance
+// troeMongocEntityTemporalInstanceDelete - § 11.2.6 Delete Attribute instance
 //
 int troeMongocEntityTemporalInstanceDelete(Tenant* tenantP, const char* entityId, const char* attrName, const char* instanceId)
 {

@@ -6,11 +6,11 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// GET /ngsi-ld/v1/entityMaps — § 5.14.4 / § 6.34.3.1 "Create EntityMap for
+// GET /ngsi-ld/v1/entityMaps — § 14.5 / TS 104-176 § 11.2.3.1 "Create EntityMap for
 // Query Entities". Spec binds this to GET (counterintuitive, since 201
 // Created is returned and the semantic is creation — see spec-doubts #14).
 //
-// URL parameters are the same as for GET /entities (§ 6.4.3.2). Instead
+// URL parameters are the same as for GET /entities (TS 104-176 § 7.2.3.1). Instead
 // of returning the matched entities, this route builds an EntityMap
 // from the distributed-query result (with per-entity provenance from
 // srcMap) and returns the map body.

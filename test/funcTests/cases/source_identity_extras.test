@@ -5,11 +5,11 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.2.40 — `contextSourceExtras` is opaque JSON config rendered
+# § 5.2.6.5.6 — `contextSourceExtras` is opaque JSON config rendered
 # verbatim under /info/sourceIdentity, never @context-expanded.
 #
 --NAME--
-Source Identity - contextSourceExtras renders verbatim (§ 5.2.40)
+Source Identity - contextSourceExtras renders verbatim (§ 5.2.6.5.6)
 
 --TAGS--
 admin source-identity csourceExtras

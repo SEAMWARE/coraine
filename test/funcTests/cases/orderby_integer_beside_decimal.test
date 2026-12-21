@@ -6,7 +6,7 @@
 # Copyright 2026 Seamware
 #
 # orderBy on a numeric attribute whose values are integers for some entities and decimals for others (TS 104-175
-# § 4.23.2: numbers sort by value): 19 < 23.5 < 30, ascending and descending. The broker orders the entities of
+# § 7.6.2.2: numbers sort by value): 19 < 23.5 < 30, ascending and descending. The broker orders the entities of
 # corDB and ramDB itself (ldOrderSort), and it compared an integer with a decimal through the wrong member: the
 # integers came first.
 #

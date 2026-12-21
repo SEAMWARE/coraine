@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# Distop dispatch on the multi-entity temporal GET (§ 5.7.4 / § 5.7.5).
+# Distop dispatch on the multi-entity temporal GET (§ 11.3.3 / § 9.3).
 #
 # CB has an INCLUSIVE registration pointing at CP1 covering Vehicle's
 # queryTemporal op (speed only). After populating each broker:

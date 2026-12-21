@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# POST /ngsi-ld/v1/temporal/entities — § 5.6.11 / § 6.18.3.1.
+# POST /ngsi-ld/v1/temporal/entities — § 11.2.2 / TS 104-176 § 8.2.3.2.
 #
 # Verifies that the temporal-create endpoint handles all attr kinds:
 # Property (value), Relationship (object), LanguageProperty (languageMap).

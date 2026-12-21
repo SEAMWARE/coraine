@@ -6,7 +6,7 @@
 # Copyright 2026 Seamware
 #
 # Trigger reasons for instance-level Attribute operations (TS 104-175 § 5.2
-# notificationTrigger; § 5.6.19 Replace Attribute; § 5.6.16 Delete Attribute):
+# notificationTrigger; § 10.2.11 Replace Attribute; § 10.2.7 Delete Attribute):
 #   - PUT /entities/{id}/attrs/{attr} replaces ONE instance (the default, or the
 #     one named by datasetId in the body) — the Attribute still exists, so this
 #     is attributeUpdated (NOT attributeDeleted).

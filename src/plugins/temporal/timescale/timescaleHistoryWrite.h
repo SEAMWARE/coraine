@@ -9,8 +9,8 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// Direct write paths for the temporal-write endpoints (§ 5.6.12,
-// § 5.6.13, § 5.6.16, § 5.6.11). Bypass the current-state DB and
+// Direct write paths for the temporal-write endpoints (§ 11.2.3,
+// § 11.2.4, § 11.2.7, § 11.2.2). Bypass the current-state DB and
 // the event-deferral pipeline — the client is dictating history.
 //
 

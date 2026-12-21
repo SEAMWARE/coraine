@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 4.21 / § 5.2.12 — pick, omit, and the deprecated attributes alias on
+# § 7.3.2 / § 5.2.6.5.2 — pick, omit, and the deprecated attributes alias on
 # notification are mutually exclusive sets:
 #   - pick + omit sharing a member  → 400 BadRequestData
 #   - pick + attributes             → 400
@@ -15,7 +15,7 @@
 # REQUIRE_FEATURE: SUBSCRIPTIONS
 #
 --NAME--
-Subscription pick/omit/attributes mutual exclusion (§ 4.21)
+Subscription pick/omit/attributes mutual exclusion (§ 7.3.2)
 
 --TAGS--
 subscription

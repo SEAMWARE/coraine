@@ -6,7 +6,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// GET /ngsi-ld/v1/snapshots/{id} — Retrieve Snapshot Status (§ 5.16.3).
+// GET /ngsi-ld/v1/snapshots/{id} — Retrieve Snapshot Status (§ 16.4).
 //
 #include <stdbool.h>                                     // bool
 #include <string.h>                                      // strrchr

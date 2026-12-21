@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# Batch Entity Merge (§ 5.6.10) — exclusive CSR mode.
+# Batch Entity Merge (§ 10.3.5) — exclusive CSR mode.
 #
 # An exclusive registration OWNS the claimed attributes. A batch
 # merge on the broker must:

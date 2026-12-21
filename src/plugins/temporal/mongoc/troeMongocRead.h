@@ -18,7 +18,7 @@
 
 // -----------------------------------------------------------------------------
 //
-// troeMongocEntityTemporalRetrieve - TroeDriver.entityTemporalRetrieve (§ 5.7.3)
+// troeMongocEntityTemporalRetrieve - TroeDriver.entityTemporalRetrieve (§ 11.3.2)
 //
 extern int troeMongocEntityTemporalRetrieve(Tenant* tenantP, const char* entityId, TroeQueryFilter* fP, CorNode** resultPP, TroeRangeInfo* rangeOut);
 
@@ -26,7 +26,7 @@ extern int troeMongocEntityTemporalRetrieve(Tenant* tenantP, const char* entityI
 
 // -----------------------------------------------------------------------------
 //
-// troeMongocEntityTemporalQuery - TroeDriver.entityTemporalQuery (§ 5.7.4)
+// troeMongocEntityTemporalQuery - TroeDriver.entityTemporalQuery (§ 11.3.3)
 //
 extern int troeMongocEntityTemporalQuery(Tenant* tenantP, TroeQueryFilter* fP, CorNode** resultPP, TroeRangeInfo* rangeOut);
 

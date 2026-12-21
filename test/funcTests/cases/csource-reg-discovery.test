@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.10.2 Query Context Source Registrations — the Discovery endpoint.
+# § 12.3.3 Query Context Source Registrations — the Discovery endpoint.
 # Covers:
 #   - no filter                          -> 400 Too Wide Query
 #   - ?type=X                            -> match against EntityInfo.type
@@ -20,7 +20,7 @@
 # REQUIRE_FEATURE: REGISTRATIONS GEOQ
 #
 --NAME--
-CSR Discovery (§ 5.10.2) — type / id / idPattern / attrs / pick
+CSR Discovery (§ 12.3.3) — type / id / idPattern / attrs / pick
 
 --TAGS--
 discovery query registration

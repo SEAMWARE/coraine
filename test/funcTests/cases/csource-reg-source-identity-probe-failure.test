@@ -8,7 +8,7 @@
 # REQUIRE_FEATURE: REGISTRATIONS
 #
 --NAME--
-DistOps - a failing sourceIdentity probe is non-fatal; forwarding still works (§ 5.15)
+DistOps - a failing sourceIdentity probe is non-fatal; forwarding still works (§ 15)
 
 --TAGS--
 distops registration
@@ -20,7 +20,7 @@ ftClientStart --port 7711 --status 201
 
 --RUN--
 #
-# The sourceIdentity probe (§ 5.15) is best-effort. If the source errors or times
+# The sourceIdentity probe (§ 15) is best-effort. If the source errors or times
 # out on it, the broker simply does not learn the alias proactively — the CSR is
 # still created and later forwarding still works. Loop safety is not lost: with no
 # proactively-learned alias the loop is still broken reactively via the Via header,

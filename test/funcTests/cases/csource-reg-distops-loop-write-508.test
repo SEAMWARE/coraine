@@ -8,7 +8,7 @@
 # REQUIRE_FEATURE: REGISTRATIONS
 #
 --NAME--
-DistOps - write-op loop detection returns 508 for exclusive/redirect (TS 104-176 § 6.3.18)
+DistOps - write-op loop detection returns 508 for exclusive/redirect (TS 104-176 § 6.3.5)
 
 --TAGS--
 distops registration
@@ -19,7 +19,7 @@ coraineStart --csourceAlias cb-alias -dist
 
 --RUN--
 #
-# § 9.7 / § 6.3.18 loop detection on UNSAFE (write) methods.
+# § 9.7 / TS 104-176 § 6.4.11 loop detection on UNSAFE (write) methods.
 #
 # When the inbound request's Via header already carries this broker's own
 # alias (a loop) AND the operated-on entity is held externally by a single

@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# A value-path member with a '"' in its name (TS 104 175 § 4.9: member names are opaque; JSON allows any string
+# A value-path member with a '"' in its name (TS 104-175 § 7.2.3: member names are opaque; JSON allows any string
 # as a key). The mongoc plugin matches a term against every instance with a $expr built as JSON text: the names
 # in it must be JSON-escaped, or the '"' ends the string and the $expr is broken - or is another one.
 #

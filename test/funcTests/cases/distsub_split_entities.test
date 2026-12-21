@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# Subscriptions with split entities (TS 104-175 § 5.2.12 splitEntities, § 10.5.x): an entity is held in parts -
+# Subscriptions with split entities (TS 104-175 § 5.2.6.5.2 splitEntities, § 10.5.x): an entity is held in parts -
 # temperature on CP1, humidity on CP2, floor in CB's own store. Three subscriptions on CB, all with
 # q=temperature>20;humidity<50;floor==3:
 #

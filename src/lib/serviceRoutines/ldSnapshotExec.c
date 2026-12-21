@@ -73,7 +73,7 @@ static const char* expandedTypeOrSelf(const char* shortName)
 // entitySelectorsToFilter - extract id / idPattern / type from a Query's
 // entities[] array into the DbQueryFilter.
 //
-// Spec § 5.2.33: id may be a single string OR an array of strings;
+// Spec § 5.2.6.6.3: id may be a single string OR an array of strings;
 // idPattern is a single regex string. type is required on every selector
 // (the Query type validates this elsewhere). When multiple selectors are
 // provided, the broker unions the (id, idPattern, type) sets — there is
@@ -149,7 +149,7 @@ static void entitySelectorsToFilter(CorNode* entitiesP, DbQueryFilter* filterP)
 
 
 //
-// queryToFilter - translate one § 5.2.23 Query JSON object into a
+// queryToFilter - translate one § 5.2.6.5.1 Query JSON object into a
 // DbQueryFilter.
 //
 // Phase 2a supports: entities[] (id, idPattern, type), q, scopeQ.
@@ -180,7 +180,7 @@ static void queryToFilter(CorNode* queryP, DbQueryFilter* filterP)
 
 
 //
-// buildQueryStringFromSnapshotQuery - render a § 5.2.23 Query as the
+// buildQueryStringFromSnapshotQuery - render a § 5.2.6.5.1 Query as the
 // URL parameters expected by GET /entities. The current snapshot DB
 // filter is reused for typeV / qExpr / scopeExpr; we serialize from
 // the JSON Query directly because the captured filter on the receiver
@@ -203,7 +203,7 @@ static const char* buildQueryStringFromSnapshotQuery(CorNode* queryP, CorAlloc* 
   int   pos = 0;
 
   //
-  // The value is percent-encoded: these come from a stored § 5.2.23 Query and
+  // The value is percent-encoded: these come from a stored § 5.2.6.5.1 Query and
   // can hold anything, and a raw '&' in one would start a new parameter at the
   // receiver rather than staying part of the filter.
   //
@@ -291,7 +291,7 @@ static const char* buildQueryStringFromSnapshotQuery(CorNode* queryP, CorAlloc* 
     APPEND_KV("scopeQ", scopeQP->value.s);
 
   // No local=true here: snapshot capture wants full transitive federation
-  // (CB → CP1 → CP1's own CSRs → ...), bounded by § 5.12 loop detection.
+  // (CB → CP1 → CP1's own CSRs → ...), bounded by § 9.7 loop detection.
   // The snapshotQuery's own type/q/scopeQ already satisfy the receiver's
   // too-wide-query check.
 
@@ -309,7 +309,7 @@ static const char* buildQueryStringFromSnapshotQuery(CorNode* queryP, CorAlloc* 
 // Split mode can't safely forward q/scopeQ/geoQ (they may reference
 // sharded attributes the receiver doesn't fully hold). It CAN forward
 // type/id/idPattern — those are guaranteed on every fragment (§ 4.5.5,
-// § 5.2.6) and serve as the too-wide-query buster at the receiver.
+// § 5.2.6.4.1) and serve as the too-wide-query buster at the receiver.
 // No local=true → transitive fanout works, bounded by loop detection.
 //
 // Last-resort fallback: if the snapshotQuery carries none of
@@ -328,7 +328,7 @@ static const char* buildSplitForwardQs(CorNode* queryP, CorAlloc* kaP)
   int   pos = 0;
 
   //
-  // The value is percent-encoded: these come from a stored § 5.2.23 Query and
+  // The value is percent-encoded: these come from a stored § 5.2.6.5.1 Query and
   // can hold anything, and a raw '&' in one would start a new parameter at the
   // receiver rather than staying part of the filter.
   //
@@ -411,7 +411,7 @@ static const char* buildSplitForwardQs(CorNode* queryP, CorAlloc* kaP)
   //
   // sysAttrs=true, for the same reason the split-mode entity query sends it
   // (getEntities.c/buildSplitForwardQueryString): a snapshot assembled from
-  // several sources resolves (attrName, dsKey) conflicts per § 4.5.5.3, whose
+  // several sources resolves (attrName, dsKey) conflicts per § 8.5.3, whose
   // last rule is "newest modifiedAt wins" - and modifiedAt is a System
   // Attribute a source only emits when asked. Appended after the local=true
   // fallback, which keys off pos == 0.
@@ -470,13 +470,13 @@ static CorNode* forwardSnapshotQueryToCSR(LdRegCacheItem* csr, const char* query
 
 
 //
-// snapshotExpiryApply - § 4.5.5.2 + § 5.2.4 on the way into a Snapshot
+// snapshotExpiryApply - § 8.5.2 + § 5.2.4 on the way into a Snapshot
 //
 // A Snapshot is a frozen view that outlives the request, so what goes in has to
 // be worth keeping for the snapshot's whole lifetime:
 //
 //   - the Entity-level expiresAt cascades onto each Attribute instance (an
-//     Attribute of a transient Entity expires with it, § 4.5.5.2), and
+//     Attribute of a transient Entity expires with it, § 8.5.2), and
 //   - an instance already past its expiresAt is dropped — freezing dead data
 //     would keep it readable long after it went invalid (§ 5.2.4). An Attribute
 //     whose every instance is expired goes with them.
@@ -531,7 +531,7 @@ static void snapshotExpiryApply(CorNode* entityP, uint64_t nowNs)
 // mergeFragmentInto - merge `srcDb` (DB-format entity from a CSR) into
 // `destDb` (the snap-tenant's existing DB-format entity for the same id).
 //
-// A thin wrapper over the shared § 4.5.5.3 merge, kept for the name at the
+// A thin wrapper over the shared § 8.5.3 merge, kept for the name at the
 // call sites and for the one thing that is snapshot-specific: clone=true.
 // destDb is frozen into the snap-tenant and outlives srcDb, so instances are
 // copied into corRest.kallocP rather than moved out of the response tree.
@@ -547,7 +547,7 @@ static void mergeFragmentInto(CorNode* destDb, CorNode* srcDb, uint64_t nowNs)
 //
 // sourceTimesKeep - a split-mode fragment, in the DB model: the source's own createdAt / modifiedAt kept
 //
-// The fragment was asked for with sysAttrs (buildSplitForwardQs - § 4.5.5.3 needs each source's
+// The fragment was asked for with sysAttrs (buildSplitForwardQs - § 8.5.3 needs each source's
 // modifiedAt), so the entity and each of its attribute instances and sub-attributes arrive with their
 // times as DateTimes - and ldApiEntityToDbModel then appends a time of its own (the capture's) to each.
 // Two createdAt in one object: a store keeps both, and each reader reads one of them. As the local
@@ -608,7 +608,7 @@ static void sourceTimesKeep(CorNode* objP)
 // streamRemoteEntitiesIntoSnapshot. For each remote entity:
 //   - retrieve the snap-tenant's current state for that id
 //   - if absent → create
-//   - if present → merge per § 4.5.5.3, then replace
+//   - if present → merge per § 8.5.3, then replace
 //
 static int streamRemoteEntitiesSplit(CorNode* arrayP, Tenant* snapTenantP)
 {
@@ -759,7 +759,7 @@ static int postFilterSnapshotTenant(Tenant* snapTenantP, CorNode* queryP)
 //     by id, no per-attribute merge, no post-filter scan.
 //   - split:   forwards are unfiltered (`local=true` only); fragments
 //     from multiple sources may share an id and must be merged per
-//     § 4.5.5.3. After the merge the snap-tenant may hold entities
+//     § 8.5.3. After the merge the snap-tenant may hold entities
 //     that don't satisfy the snapshotQuery filter — a final post-merge
 //     scan deletes the non-matchers.
 //
@@ -851,7 +851,7 @@ static int runOneQuery(LdSnapshotCacheItem* itemP,
 
   // 2) Distributed capture — across all four reg modes uniformly.
   //    The forward URL differs by split mode; the merge strategy on
-  //    arrival also differs (first-writer-wins vs § 4.5.5.3 merge).
+  //    arrival also differs (first-writer-wins vs § 8.5.3 merge).
   if (tenantP == NULL || tenantP->regCacheP == NULL)
   {
     if (splitMode)
@@ -897,7 +897,7 @@ static int runOneQuery(LdSnapshotCacheItem* itemP,
 //
 // pickStatus - aggregate per-query outcomes into the snapshot status.
 //
-// § 5.16.1.4:
+// § 16.2.4:
 //   - success: all queries successful AND at least one yielded a result
 //   - partial: at least one query yielded a result, others failed/empty
 //   - empty:   at least one ran successfully, but ALL yielded nothing

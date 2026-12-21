@@ -5,10 +5,10 @@
 #
 # Copyright 2026 Seamware
 #
-# temporalQ (TS 104 175 § 5.2.12) - "to be used only in Context Source Registration Subscriptions for matching
+# temporalQ (TS 104-175 § 5.2.6.5.2) - "to be used only in Context Source Registration Subscriptions for matching
 # Context Source Registrations of Context Sources providing temporal information": matched against the
 # registration's observationInterval (timeproperty observedAt, the default) or managementInterval (createdAt,
-# modifiedAt, deletedAt), as discovery matches it (§ 5.10.2.4) - the intervals overlap. A registration without the
+# modifiedAt, deletedAt), as discovery matches it (§ 12.3.3.4) - the intervals overlap. A registration without the
 # interval does not match. On an Entity Subscription temporalQ is refused, and its members are checked.
 #
 # REQUIRE_FEATURE: REGISTRATIONS SUBSCRIPTIONS
@@ -164,10 +164,10 @@ HTTP/1.1 201 Created
 HTTP/1.1 400 Bad Request
 Date: REGEX(.*)
 Content-Type: application/json
-Content-Length: 213
+Content-Length: 216
 
 {
-  "detail": "'temporalQ' is for a Context Source Registration Subscription only (§ 5.2.12)",
+  "detail": "'temporalQ' is for a Context Source Registration Subscription only (§ 5.2.6.5.2)",
   "status": 400,
   "title": "Invalid Subscription",
   "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"

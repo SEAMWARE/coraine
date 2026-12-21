@@ -7,7 +7,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // GET /ngsi-ld/v1/jsonldContexts/{contextId} — Retrieve JSON-LD Context.
-// NGSI-LD v1.9.1 § 5.13.4.
+// TS 104-175 § 13.4.
 //
 // {contextId} is the context URL (URL-encoded in the path; the REST layer
 // decodes it into corRest.in.wildcard[0]). Response is the raw JSON-LD body
@@ -52,7 +52,7 @@
 
 // -----------------------------------------------------------------------------
 //
-// kindString - NGSI-LD § 5.13.1 kind name
+// kindString - NGSI-LD § 13.1 kind name
 //
 static const char* kindString(CorLdContextKind k)
 {
@@ -71,7 +71,7 @@ static const char* kindString(CorLdContextKind k)
 //
 // epochToIso - render a unix-epoch (seconds, with optional fractional ms)
 // as an ISO 8601 DateTime string in UTC. Buffer lives in corRest.kalloc.
-// § 5.13.3.5 createdAt / lastUsage are DateTime strings (parseable by
+// § 13.3.5 createdAt / lastUsage are DateTime strings (parseable by
 // ETSI's `Parse Ngsild Date`), not Unix timestamps.
 //
 static char* epochToIso(double t)
@@ -206,7 +206,7 @@ bool getJsonldContext(void)
     return true;
   }
 
-  // § 5.13.4.4 / § 5.13.3.5: ?details=true returns metadata about the
+  // § 13.4.4 / § 13.3.5: ?details=true returns metadata about the
   // @context (URL, localId, kind, createdAt, ...) instead of the body
   // itself.
   //
@@ -266,7 +266,7 @@ bool getJsonldContext(void)
     return true;
   }
 
-  // § 5.13.4.4: details=false (or absent) — return the @context body for
+  // § 13.4.4: details=false (or absent) — return the @context body for
   // Hosted / ImplicitlyCreated; OperationNotSupported for Cached.
   if (contextP->kind == CorLdKindCached)
   {
@@ -286,7 +286,7 @@ bool getJsonldContext(void)
 
   corRest.out.payload     = contextP->body;
   corRest.out.payloadSize = strlen(contextP->body);
-  // § 6.30.3.1 / § 5.13.4: served as a JSON Object — application/json,
+  // TS 104-176 § 10.3.3.1 / § 13.4: served as a JSON Object — application/json,
   // not application/ld+json. The body is a JSON-LD context document
   // syntactically but the spec's response type column is "JSON Object",
   // and the ETSI test fixtures pin application/json.

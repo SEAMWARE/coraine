@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# geo+json notification with notification.format = concise (§ 5.2.14 + § 4.5.5).
+# geo+json notification with notification.format = concise (§ 5.2.6.7.3 + § 5.3.2.3).
 # The entity is rendered CONCISE before the FeatureCollection is built, so each
 # Feature's `properties` use the concise representation (a Property is a bare
 # value or {value,observedAt,...} without the "type":"Property" tag; a
@@ -15,7 +15,7 @@
 # REQUIRE_FEATURE: SUBSCRIPTIONS
 #
 --NAME--
-Subscription notification — geo+json + format concise (§ 5.2.14)
+Subscription notification — geo+json + format concise (§ 5.2.6.7.3)
 
 --TAGS--
 subscription notification geojson concise

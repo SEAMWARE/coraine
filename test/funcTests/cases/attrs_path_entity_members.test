@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# id, type and scope are Entity members (§ 5.2.4), never Attributes: .../attrs/{attrId} with any of them
+# id, type and scope are Entity members (§ 5.2.6.4.1), never Attributes: .../attrs/{attrId} with any of them
 # names no Attribute, and Partial Attribute Update (PATCH), Replace Attribute (PUT) and Set Attribute Value
 # (PUT .../value) refuse it - BadRequestData (§ 10.2.5.4, § 10.2.6.4, § 10.2.11.4 for scope). Delete
 # Attribute (DELETE) refuses id and type, but removes the scope: § 10.2.7.4, "If the target Attribute is

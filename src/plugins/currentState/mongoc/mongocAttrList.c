@@ -6,7 +6,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// Discovery § 5.7.8 / § 5.7.9 / § 5.7.10:
+// Discovery § 10.6.6 / § 10.6.7 / § 10.6.8:
 // open a cursor over the tenant's entities collection, build per-attr
 // aggregation of entity type names, attribute type sets and counts.
 //

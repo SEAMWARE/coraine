@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.8.6 — a notification carries the affected attributes including their
+# § 10.5.7 — a notification carries the affected attributes including their
 # reserved sub-attributes. unitCode (the UN/CEFACT unit of a Property value) is
 # a reserved sub-attribute; it must round-trip into the notification body just
 # as it does on a GET. Here a Property with unitCode is created; the resulting

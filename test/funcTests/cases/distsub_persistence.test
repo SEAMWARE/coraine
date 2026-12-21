@@ -6,7 +6,7 @@
 # Copyright 2026 Seamware
 #
 #
-# § 5.8.1.4 — subordinate (derived-sub) mapping must survive a broker
+# § 10.5.2.4 — subordinate (derived-sub) mapping must survive a broker
 # restart. Persisted as _subordinates / _subordinateRunNo on the
 # subscription mongo doc; rehydrated by ldSubCacheItemAdd at startup.
 #

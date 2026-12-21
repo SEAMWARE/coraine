@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 4.8 / § 5.6.2.4 — createdAt is set when the Entity / Attribute
+# § 5.2.4 / § 10.2.3.4 — createdAt is set when the Entity / Attribute
 # instance was first entered into the system; a Replace shall not
 # reset it. modifiedAt gets stamped fresh on every write.
 #
@@ -16,7 +16,7 @@
 #   - bump entity-level + attribute-level modifiedAt
 #
 --NAME--
-Batch upsert (replace) preserves createdAt for entity + attr instances (§ 4.8 / § 5.6.2.4)
+Batch upsert (replace) preserves createdAt for entity + attr instances (§ 5.2.4 / § 10.2.3.4)
 
 --TAGS--
 batch upsert createdAt sysAttrs replace

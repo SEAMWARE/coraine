@@ -7,7 +7,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // GET /ngsi-ld/v1/attributes/{attrId} — Retrieve Available Attribute
-// Information (§ 5.7.10). Returns full Attribute (§ 5.2.28): id, type,
+// Information (§ 10.6.8). Returns full Attribute (§ 5.2.6.10.1): id, type,
 // attributeName, attributeCount, attributeTypes, typeNames.
 //
 // Mode 1 only (local). Modes 2/3 to follow.
@@ -105,7 +105,7 @@ bool getAttribute(void)
   }
 
   //
-  // Attribute (§ 5.2.28): id, type, attributeName, attributeCount,
+  // Attribute (§ 5.2.6.10.1): id, type, attributeName, attributeCount,
   //                       attributeTypes, typeNames
   //
   CorNode* body = corTreeObject(corRest.kallocP, NULL);

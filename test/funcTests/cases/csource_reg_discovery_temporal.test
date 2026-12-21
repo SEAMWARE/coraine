@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.10.2.4 — Temporal query on /csourceRegistrations.
+# § 12.3.3.4 — Temporal query on /csourceRegistrations.
 #
 # Without a temporal query, only CSRs providing latest information (no
 # intervals) are returned. With a temporal query, the request's
@@ -16,7 +16,7 @@
 # REQUIRE_FEATURE: REGISTRATIONS
 #
 --NAME--
-CSourceRegistration Discovery — temporal query (§ 5.10.2.4)
+CSourceRegistration Discovery — temporal query (§ 12.3.3.4)
 
 --TAGS--
 registration discovery temporal

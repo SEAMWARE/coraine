@@ -5,17 +5,17 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.16 Snapshot subsystem — Phase 3 lifecycle ops:
-#   - § 5.16.4 PATCH /snapshots/{id} — Update Snapshot Status
-#   - § 5.16.2 POST  /snapshots/{id}/clone — Clone Snapshot
-#   - § 5.16.7 DELETE /snapshots[?q=...] — Purge Snapshots
+# § 16 Snapshot subsystem — Phase 3 lifecycle ops:
+#   - § 16.5 PATCH /snapshots/{id} — Update Snapshot Status
+#   - § 16.3 POST  /snapshots/{id}/clone — Clone Snapshot
+#   - § 16.7 DELETE /snapshots[?q=...] — Purge Snapshots
 #
 # Phase 3 limitation: snapshotLifetime ISO 8601 duration parsing is
 # not yet wired, so PATCH accepts the field but does NOT recompute
 # expiresAt. snapshotPriority is fully effective.
 #
 --NAME--
-Snapshot lifecycle ops (§ 5.16, Phase 3)
+Snapshot lifecycle ops (§ 16, Phase 3)
 
 --TAGS--
 snapshot

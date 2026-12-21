@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# Batch Entity Merge (§ 5.6.10). Local-only semantics covering:
+# Batch Entity Merge (§ 10.3.5). Local-only semantics covering:
 #
 #   - all-existing + merge      → 204 (surgical, unrelated attrs kept)
 #   - sub-attr null-delete      → 204 (only the named sub-attr removed)
@@ -15,7 +15,7 @@
 #   - body validation           → 400
 #
 --NAME--
-POST /entityOperations/merge — Batch Entity Merge (§ 5.6.10)
+POST /entityOperations/merge — Batch Entity Merge (§ 10.3.5)
 
 --TAGS--
 batch entity merge
@@ -61,7 +61,7 @@ echo
 echo
 
 
-echo "05. Merge V1 with simplified urn:ngsi-ld:null → delete V1.size (§ 4.5.5.9)"
+echo "05. Merge V1 with simplified urn:ngsi-ld:null → delete V1.size (§ 8.4.3)"
 echo "=========================================================================="
 corCurl --url /ngsi-ld/v1/entityOperations/merge --payload '[
   {"id":"urn:V1","type":"Vehicle","size":"urn:ngsi-ld:null"}
@@ -203,7 +203,7 @@ Content-Length: 76
 
 
 
-05. Merge V1 with simplified urn:ngsi-ld:null → delete V1.size (§ 4.5.5.9)
+05. Merge V1 with simplified urn:ngsi-ld:null → delete V1.size (§ 8.4.3)
 ==========================================================================
 HTTP/1.1 204 No Content
 Date: REGEX(.*)

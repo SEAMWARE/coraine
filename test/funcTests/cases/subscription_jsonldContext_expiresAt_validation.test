@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.2.12 — Subscription / CSR-Subscription field validation:
+# § 5.2.6.5.2 — Subscription / CSR-Subscription field validation:
 #   - jsonldContext shall be an http(s) URL (broker downloads it).
 #     URN, bare short name, or any other shape → 400 BadRequestData.
 #   - expiresAt at create time must lie in the future. Past timestamp at
@@ -15,7 +15,7 @@
 # REQUIRE_FEATURE: REGISTRATIONS SUBSCRIPTIONS
 #
 --NAME--
-Subscription jsonldContext (http(s) URL) and expiresAt-future validation (§ 5.2.12)
+Subscription jsonldContext (http(s) URL) and expiresAt-future validation (§ 5.2.6.5.2)
 
 --TAGS--
 subscription

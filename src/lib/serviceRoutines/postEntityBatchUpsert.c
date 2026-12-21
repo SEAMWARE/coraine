@@ -6,7 +6,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// POST /ngsi-ld/v1/entityOperations/upsert — Batch Entity Upsert (§ 5.6.9).
+// POST /ngsi-ld/v1/entityOperations/upsert — Batch Entity Upsert (§ 10.3.3).
 //
 // Per-entity semantics decided by the entity's existence at first
 // occurrence:
@@ -32,7 +32,7 @@
 //   - entities that already existed → db.entityBulkUpdate (replace
 //     semantics against the merged final state).
 //
-// Distops forwarding (§ 5.6.9.4) mirrors Batch Update: per-CSR accum,
+// Distops forwarding (§ 10.3.3.4) mirrors Batch Update: per-CSR accum,
 // synchronous POST /entityOperations/upsert with the accumulated
 // fragments in array order, URL unchanged (minimal-changes rule).
 //
@@ -108,7 +108,7 @@
 
 // -----------------------------------------------------------------------------
 //
-// addBatchError - append a BatchEntityError (§ 5.2.17) to errors[].
+// addBatchError - append a BatchEntityError (§ 5.2.6.8.2) to errors[].
 //
 static void addBatchError(CorNode* errorsP, const char* entityId, int statusCode,
                           const char* errType, const char* title,
@@ -135,7 +135,7 @@ static void addBatchError(CorNode* errorsP, const char* entityId, int statusCode
 static char* renderBatchBody(LdRegCacheItem* csr, CorNode* batchArr)
 {
   //
-  // § 4.3.6.6: compact every fragment against the effective forward
+  // § 9.5.2: compact every fragment against the effective forward
   // context — csi.jsonldContext > incoming request @context > core
   // (ldDistOpForwardContext: the same context buildHeaders names in the
   // Link header) — and strip in-body @context (the forward goes out as
@@ -990,12 +990,12 @@ bool postEntityBatchUpsert(void)
       }
       else if (!updateMode)
       {
-        // § 5.5.11.2 default (replace) — every fragment fully replaces
+        // § 10.3.3.3 default (replace) — every fragment fully replaces
         // the previous state. Synthesise a merge report between previous
         // finalP (or existingDb on the first iteration) and the new fragP
         // so attr-level notification triggers still fire.
         //
-        // § 4.8 — entity-level createdAt is set when the entity was first
+        // § 5.2.4 — entity-level createdAt is set when the entity was first
         // entered into the system; carry it over from prevP so a replace
         // doesn't reset it. modifiedAt gets stamped fresh by the DB
         // layer on every write.
@@ -1008,7 +1008,7 @@ bool postEntityBatchUpsert(void)
           if (prevCreatedP != NULL && prevCreatedP->type == CorInt)
           {
             // ldApiEntityToDbModel stamped fragP with a fresh createdAt;
-            // overwrite that with the previous entity's value (§ 4.8).
+            // overwrite that with the previous entity's value (§ 5.2.4).
             CorNode* nCreated = corTreeLookup(newFinalP, "createdAt");
             if (nCreated == NULL)
               corTreeChildAdd(newFinalP, corTreeClone(corRest.kallocP, prevCreatedP));
@@ -1016,7 +1016,7 @@ bool postEntityBatchUpsert(void)
               nCreated->value.i = prevCreatedP->value.i;
           }
 
-          // § 5.6.2.4 — replacing an attribute instance must keep its
+          // § 10.2.3.4 — replacing an attribute instance must keep its
           // original createdAt. DB-shape attrs are objects keyed by
           // datasetId: { "@none": {createdAt,...}, "urn:x": {...} }.
           // Walk newFinalP's attrs and patch instance-level createdAt
@@ -1444,20 +1444,20 @@ bool postEntityBatchUpsert(void)
   for (CorNode* p = errorsP->value.head; p != NULL; p = p->next) errorCount++;
 
   //
-  // Status code per § 6.15.3.1:
+  // Status code per TS 104-176 § 7.8.3.1:
   //   201 Created — all entities succeeded AND at least one was created.
   //   204 No Content — all succeeded AND none were created (i.e. all updates).
   //   207 Multi-Status — some success + some errors.
   //   409 Conflict — all failed.
   //
-  // § 5.6.8 — batch upsert: 201 if anything was created, 204 if all updates,
+  // § 10.3.3 — batch upsert: 201 if anything was created, 204 if all updates,
   // both also require errors=0. The (success=0, errors=0) case is success too.
   if (errorCount == 0)
   {
     corRest.out.httpStatusCode = (createdCount > 0) ? 201 : 204;
     if (createdCount > 0)
     {
-      // § 5.6.8.5: 201 body is the array of newly-created entity IDs (the
+      // § 10.3.3.5: 201 body is the array of newly-created entity IDs (the
       // "S Array"), not the BatchOperationResult shape — that's reserved
       // for 207 Multi-Status.
       CorNode* createdP = corTreeArray(corRest.kallocP, NULL);

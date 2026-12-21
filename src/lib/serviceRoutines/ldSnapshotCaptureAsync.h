@@ -9,7 +9,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// Background-thread Snapshot capture (§ 5.16.1.4 / § 5.16.2.4 — "the
+// Background-thread Snapshot capture (§ 16.2.4 / § 16.3.4 — "the
 // following is executed in the background"). Spawned by postSnapshot /
 // cloneSnapshot when --asyncSnapshot is set; runs ldSnapshotExecQueries,
 // persists the final status via db.snapshotUpdate, and fires

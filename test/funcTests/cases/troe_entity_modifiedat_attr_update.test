@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# The temporal representation's entity-level modifiedAt (§ 4.5.2, with sysAttrs) is the entity's last
+# The temporal representation's entity-level modifiedAt (§ 5.3.2.5, with sysAttrs) is the entity's last
 # write - an update of one of its attributes included. An attribute update writes history for the
 # attribute and none for the entity itself, so a store that takes the entity's modifiedAt from its
 # entity-level events alone answers with the time of the create, after any number of PATCHes.

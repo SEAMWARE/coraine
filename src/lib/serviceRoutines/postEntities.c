@@ -354,22 +354,22 @@ bool postEntities(void)
   //
   // Snapshot "had non-keyword attributes before dispatch". Used post-
   // dispatch to decide if exclusive/redirect consumed them all — in which
-  // case we skip the local create (§ 5.6.1.4: "any remaining input data").
+  // case we skip the local create (§ 10.2.2.4: "any remaining input data").
   // An entity that arrived as a pure {id, type} shell stays on the local
   // path (it's a valid create even with no attributes).
   //
   bool inputHadAttrs = hasNonKeywordAttr(entityP);
 
   //
-  // DistOps dispatch (§ 5.6.1 + § 4.3.6.3). Processed ONLY when not
+  // DistOps dispatch (§ 10.2.2 + § 9.3.3). Processed ONLY when not
   // ?local=true. Passes: exclusive → redirect → inclusive → local.
-  // Auxiliary is retrieve-only (§ 4.3.6.2) — never enters write dispatch.
+  // Auxiliary is retrieve-only (§ 9.3.2) — never enters write dispatch.
   //
   Tenant* tenantP = (Tenant*) corNgsild.tenantP;
 
   //
-  // Failure tracking for partial-success 207 (§ 5.6.1.4 + § 6.4.3.1).
-  // Response body is a BatchOperationResult (§ 5.2.17):
+  // Failure tracking for partial-success 207 (§ 10.2.2.4 + TS 104-176 § 7.2.3.2).
+  // Response body is a BatchOperationResult (§ 5.2.6.8.1):
   //   { "success": [entityId], "errors": [BatchEntityError] }
   // One BatchEntityError per failed CSR forward; anySucceeded is set if
   // any forward returned 2xx OR the local create succeeded — distinguishes
@@ -402,7 +402,7 @@ bool postEntities(void)
 
   if (corNgsild.local == false && tenantP->regCacheP != NULL)
   {
-    // Type vector built from the entity's "type" — string or array per § 4.5.1.
+    // Type vector built from the entity's "type" — string or array per § 5.2.6.4.1.
     CorNode* typeP       = corTreeLookup(entityP, "type");
     char*   typeBuf1[2]  = { NULL, NULL };  // CorString case
     char**  typeArr      = typeBuf1;
@@ -430,7 +430,7 @@ bool postEntities(void)
     }
 
     //
-    // Scope vector from the entity's top-level "scope" field (§ 4.18).
+    // Scope vector from the entity's top-level "scope" field (§ 5.2.7).
     // Value may be string or string[]; normalise to NULL-term char* array
     // on the stack for the match call. NULL means "entity has no scope".
     //
@@ -480,13 +480,13 @@ bool postEntities(void)
     // A loop (our own alias already in the Via — § 9.7) no longer skips the
     // whole dispatch: phase 1 still chops the exclusive/redirect attrs out of
     // entityP, but instead of forwarding it records 508 per claimed attr
-    // (§ 6.3.18). If that consumes every input attr, nothing is left to create
+    // (TS 104-176 § 6.4.11). If that consumes every input attr, nothing is left to create
     // locally and the response flattens to 508; inclusive attrs are kept and
     // the local create still serves them.
     if (exclN > 0 || redirN > 0 || inclN > 0)
     {
       //
-      // Two-phase concurrent dispatch (§ 4.3.6 sequence: exclusive → redirect
+      // Two-phase concurrent dispatch (§ 9.3.4 sequence: exclusive → redirect
       // → inclusive). Phase 1 builds per-RegistrationInfo fragments, chops
       // claimed attrs from entityP (exclusive/redirect, NOT inclusive), and
       // pre-emits Conflict errors for unsupported-op cases. Phase 2 fires all
@@ -524,7 +524,7 @@ bool postEntities(void)
           if (!csrGeoCoverEntity(csr, entityP)) continue;
           if (csr->endpoint == NULL)
           {
-            // Exclusive fail-fast (§ 4.3.6.3 invariant). Redirect/inclusive
+            // Exclusive fail-fast (§ 9.3.3 invariant). Redirect/inclusive
             // missing endpoint is just "skip" — endpoint=NULL means the CSR
             // isn't usable as a forward target.
             if (g == 0)
@@ -565,7 +565,7 @@ bool postEntities(void)
               continue;
             }
 
-            // Loop-blocked forward (§ 6.3.18). The claimed attrs are chopped
+            // Loop-blocked forward (TS 104-176 § 6.4.11). The claimed attrs are chopped
             // from entityP (exclusive in-loop, redirect post-loop) so they
             // won't be created locally — exclusive/redirect → 508, inclusive
             // keeps its clone and is created locally, so just skip the forward.
@@ -651,7 +651,7 @@ bool postEntities(void)
   }
 
   //
-  // Local store — § 5.6.1.4 "Any remaining input data shall be used to
+  // Local store — § 10.2.2.4 "Any remaining input data shall be used to
   // create the Entity locally". Skip the store (but not the AlreadyExists
   // check) when exclusive/redirect dispatch chopped every input attr.
   //
@@ -755,7 +755,7 @@ bool postEntities(void)
     {
       // GeoProperty payload is valid JSON but the storage layer's geo
       // index rejects it (S2 strictness — self-intersecting / degenerate
-      // polygon). Spec § 4.7.1 calls polygon self-intersection a SHOULD,
+      // polygon). Spec § 5.2.6.4.5 calls polygon self-intersection a SHOULD,
       // not a MUST, so technically valid input — but we can't index it.
       // Surface as 400 so the client sees a real error class instead of
       // a misleading 500.
@@ -791,7 +791,7 @@ bool postEntities(void)
   }
 
   //
-  // Response decision matrix (§ 6.4.3.1):
+  // Response decision matrix (TS 104-176 § 7.2.3.2):
   //   - localAlreadyExists AND no CSR leg ran (errors[] still empty) →
   //     pure-local 409 AlreadyExists as a single ProblemDetails.
   //   - errors[] empty otherwise (localCreatedOk OR distops consumed all
@@ -828,7 +828,7 @@ bool postEntities(void)
     // 201 Created -- set Location and Link headers, no body
     corRest.out.httpStatusCode = 201;
 
-    // Per § 5.6.1 the Location must be a URI identifying the created resource.
+    // Per § 10.2.2 the Location must be a URI identifying the created resource.
     // That means the full API path /ngsi-ld/v1/entities/{id}, not just the id.
     const char* prefix  = "/ngsi-ld/v1/entities/";
     int         locLen  = strlen(prefix) + strlen(idP->value.s) + 1;
@@ -837,13 +837,13 @@ bool postEntities(void)
     strcat(locBuf, idP->value.s);
     corRestOutHeaderAdd("Location", locBuf);
 
-    // § 6.3.6: no Link header on no-body responses.
+    // TS 104-176 § 6.2.3: no Link header on no-body responses.
 
     return true;
   }
 
   //
-  // Build BatchOperationResult response body (§ 5.2.17). Materialise the
+  // Build BatchOperationResult response body (§ 5.2.6.8.1). Materialise the
   // errors[] tree now — this is the only path that needs it.
   //
   CorNode* successArrayP = corTreeArray(corRest.kallocP, "success");

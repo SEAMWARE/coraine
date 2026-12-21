@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 9 / § 5.7.2.4 — symmetric case to entitymap_paginate_with_filter.
+# § 9 / § 10.4.3.4 — symmetric case to entitymap_paginate_with_filter.
 #
 # When a query carries `?entityMap=true` AND filter URL params (q, geoQ,
 # scopeQ, type), the resulting EntityMap reflects ONLY entities matching

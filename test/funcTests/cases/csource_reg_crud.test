@@ -79,7 +79,7 @@ echo
 
 echo "04. Query all registrations - two"
 echo "================================="
-# § 5.10.2 requires at least a type filter — use the union of both
+# § 12.3.3 requires at least a type filter — use the union of both
 # registered types.
 corCurl --url '/ngsi-ld/v1/csourceRegistrations?type=Vehicle,Building'
 echo

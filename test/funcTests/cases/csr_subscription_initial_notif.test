@@ -5,11 +5,11 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.11.2.4 / § 5.11.7 — a freshly-created CSR-subscription must
+# § 12.4.2.4 / § 12.4.7 — a freshly-created CSR-subscription must
 # receive an initial CsourceNotification listing all currently
 # matching CSRs with triggerReason="newlyMatching".
 #
-# Matcher scope covered here (§ 5.12): entity type + attr list
+# Matcher scope covered here (§ 9.4): entity type + attr list
 # (propertyNames). No geo / scope / q / temporal.
 #
 # REQUIRE_FEATURE: REGISTRATIONS SUBSCRIPTIONS

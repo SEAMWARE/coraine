@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.11.7 — when a CSR is deleted, each CSR-sub that MATCHED it
+# § 12.4.7 — when a CSR is deleted, each CSR-sub that MATCHED it
 # must receive a CsourceNotification carrying the (just-deleted)
 # CSR with triggerReason="noLongerMatching".
 #

@@ -570,7 +570,7 @@ static bool bsonAppendMultiInstanceTerm(bson_t* docP, const char* attrPath, LdQT
       //
       // A string target, or ANY string element of an array target. The array
       // half is not a ListProperty nicety: a languageMap value may itself be an
-      // array of strings (§ 5.2.x), so `description[*]~=pain` has to find
+      // array of strings (§ 5.2.6.4.6), so `description[*]~=pain` has to find
       // "pain" inside ["schmerz","pain"] - and the in-broker matcher has always
       // walked it, so without this the two backends answer differently for a
       // plain Property whose value is an array.
@@ -740,7 +740,7 @@ static bool bsonAppendMultiInstanceTerm(bson_t* docP, const char* attrPath, LdQT
     // EVERY instance must satisfy != / notPattern, i.e. none satisfies the
     // positive form - but the value under test must still be PRESENT, since an
     // Entity that does not have it does not "have a value different from X"
-    // (§ 4.9: a term over an attrPath that is not in the Entity is false).
+    // (§ 7.2.3: a term over an attrPath that is not in the Entity is false).
     //
     // Two guards, and both are needed. The $type check on attrPath says the
     // Attribute is there; it says nothing about the rest of the path, so on
@@ -931,7 +931,7 @@ static void bsonAppendQTermOne(bson_t* docP, LdQTerm* term)
   //
   // Field path. Mongo doc shape:
   //   attr.@none.value                      plain term
-  //   attr.@none.sub1[...].value            § 4.9 attrPath — sub-attrs are
+  //   attr.@none.sub1[...].value            § 7.2.3 attrPath — sub-attrs are
   //                                         flat objects inside the instance
   // Every path is as long as the client's q made it - in the request's allocator, no fixed buffer. A path that
   // goes into the JSON of a $expr is JSON-escaped there (jsonEsc); a path that is a BSON key needs nothing.
@@ -1130,7 +1130,7 @@ static void bsonAppendQTermOne(bson_t* docP, LdQTerm* term)
   }
 
   //
-  // § 4.9 "[...]" — descend INTO the value: opaque member names.
+  // § 7.2.3 "[...]" — descend INTO the value: opaque member names.
   //
   for (int i = 0; i < term->valuePathN; i++)
     path = pathSegAppend(path, term->valuePathV[i]);
@@ -1331,7 +1331,7 @@ static void bsonAppendQTermOne(bson_t* docP, LdQTerm* term)
   else if ((term->valueType == LdQRange) || (term->valueType == LdQDateRange))
   {
     //
-    // § 4.9: a range is only meaningful for == and !=, and the negation has to
+    // § 7.2.3: a range is only meaningful for == and !=, and the negation has to
     // be built in — otherwise "p!=1..50" is assembled as the very same
     // $gte/$lte as "p==1..50" and selects exactly the Entities it should
     // exclude. Mongo's field-level $not takes an operator document, so the
@@ -2082,7 +2082,7 @@ static void bsonAppendGeoFilter(bson_t* filterP, DbQueryFilter* f, Tenant* tenan
 
 // -----------------------------------------------------------------------------
 //
-// bsonAppendTypeSelection - a type selection (§ 4.17) as a filter clause on "type": { $in } for types in OR, else an
+// bsonAppendTypeSelection - a type selection (§ 7.2.2) as a filter clause on "type": { $in } for types in OR, else an
 // $or of its AND groups ($all)
 //
 static void bsonAppendTypeSelection(bson_t* docP, LdTypeExpr* typeExpr)

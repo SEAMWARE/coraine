@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.11.7 — periodic CSR-Subscription notifications. When a CSR-sub
+# § 12.4.7 — periodic CSR-Subscription notifications. When a CSR-sub
 # carries `timeInterval`, the broker emits a CsourceNotification every
 # N seconds carrying the currently-matching CSRs (triggerReason
 # "updated"). Implemented via the shared periodic-dispatch engine.
@@ -13,7 +13,7 @@
 # REQUIRE_FEATURE: REGISTRATIONS SUBSCRIPTIONS
 #
 --NAME--
-CSR-Sub timeInterval — periodic notifications (§ 5.11.7)
+CSR-Sub timeInterval — periodic notifications (§ 12.4.7)
 
 --TAGS--
 csr-sub subscription periodic

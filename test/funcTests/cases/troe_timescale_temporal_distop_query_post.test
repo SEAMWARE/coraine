@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# Distop dispatch on Query Temporal Evolution of Entities via POST (TS 104-175 § 5.7.4 / § 5.7.5; the
+# Distop dispatch on Query Temporal Evolution of Entities via POST (TS 104-175 § 11.3.3 / § 5.7.5; the
 # POST binding is TS 104-176 § 11.4: /temporal/entityOperations/query). The query is in the BODY - its
 # entities, temporalQ, q and attrs must reach the Context Source as the forwarded GET's URL parameters.
 #

@@ -10,7 +10,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // POST /ngsi-ld/v1/entities/{entityId}/attrs — Append Attributes
-// (NGSI-LD § 5.6.3 / § 6.6.3.1).
+// (NGSI-LD § 10.2.4 / TS 104-176 § 7.4.3.1).
 //
 
 #include <stdbool.h>

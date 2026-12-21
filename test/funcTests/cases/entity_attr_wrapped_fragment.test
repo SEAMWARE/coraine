@@ -7,7 +7,7 @@
 #
 # The single-attribute routes (PATCH/PUT /entities/{id}/attrs/{attrId})
 # accept the name-keyed "wrapped" Attribute-Fragment form
-# {"<attrName>": {...}} alongside the bare form of § 5.3 — the ETSI suite
+# {"<attrName>": {...}} alongside the bare form of § 5.4.2 — the ETSI suite
 # (and forwards built from such requests) sends the wrapped form. Before
 # the fix the wrapped object was stored VERBATIM as the attribute
 # instance ({"speed": {"speed": {...}}} corruption, ETSI D009_01_inc).

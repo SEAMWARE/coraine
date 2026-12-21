@@ -882,7 +882,7 @@ and logged), and with `--troeDownExit` the broker exits at the first one.
 
 #### Aggregated values
 
-A query of several entities with `format=aggregatedValues` (§ 4.5.20) is aggregated by PostgreSQL: one
+A query of several entities with `format=aggregatedValues` (§ 5.3.2.7) is aggregated by PostgreSQL: one
 `GROUP BY` entity, attribute and bucket for the page, and only each bucket's count, sum, sum of squares, min,
 max and distinct values reach the broker. The answer is the one the broker's own aggregation gives over the
 instances, and it is used only when they agree:
@@ -970,7 +970,7 @@ held and retried as timescale's is ([The database down](#the-database-down)), wi
 off by the server going down in the middle of its insert may be written twice once it is back - never lost (a
 time-series collection takes no transaction). Options and the document layout: [Plugin: mongoc-troe](options.md#plugin-mongoc-troe-loaded-by-troe-mongoc).
 
-A query of several entities with `format=aggregatedValues` (§ 4.5.20) is aggregated by MongoDB: one `$group`
+A query of several entities with `format=aggregatedValues` (§ 5.3.2.7) is aggregated by MongoDB: one `$group`
 per entity, attribute and bucket for the page. The rules are timescale's
 ([Aggregated values](#aggregated-values)), and one more: `q` must not name an attribute of the answer. The
 answer holds only those instances of such an attribute that meet `q` (§ 11.3.3), and MongoDB is given no
@@ -1633,7 +1633,7 @@ Link: </ngsi-ld/v1/entities?type=T&limit=10&offset=0>;rel="prev";type="applicati
 ```
 
 - 199 is Miscellaneous Warning: the spec has no code of its own for this (its warning codes,
-  NGSI-LD 1.9.1 § 6.3.17, are the distributed operations'); `coraine` is the warn-agent.
+  NGSI-LD 1.9.1 TS 104-176 § 6.3.5, are the distributed operations'); `coraine` is the warn-agent.
 - `prev` is the page before the last entity (its offset minus `limit`, 0 at the least), not the page
   before the offset asked for, which is past the end too.
 - The same for `orderBy`, `POST /entityOperations/query`, a distributed query with split entities (the

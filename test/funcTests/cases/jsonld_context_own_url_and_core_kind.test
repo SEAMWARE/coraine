@@ -8,9 +8,9 @@
 # A @context the broker hosts, named by the URL the broker gives it (its advertised endpoint +
 # /ngsi-ld/v1/jsonldContexts/{id}) in a Link header or as an @context URL in a body, is that Hosted
 # context - not downloaded from the broker itself and cached a second time, as a "Cached" entry under the
-# URL. And the compiled-in core context is of kind "Cached" (§ 5.13.1 - a local copy of the @context at an
+# URL. And the compiled-in core context is of kind "Cached" (§ 13.1 - a local copy of the @context at an
 # external URL), not "ImplicitlyCreated": listed under kind=Cached, its metadata served, its body not
-# (§ 5.13.4.4, 422 OperationNotSupported).
+# (§ 13.4.4, 422 OperationNotSupported).
 #
 # Each step prints the status and the body; the hosted context's generated id is CTXID, its timestamps TS.
 #

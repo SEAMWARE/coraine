@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 4.5.5.3 — the non-reified entity-level expiresAt of an Entity assembled
+# § 8.5.3 — the non-reified entity-level expiresAt of an Entity assembled
 # from several versions (the local copy plus one per registered Context
 # Source) is reconciled across ALL of those versions:
 #
@@ -13,7 +13,7 @@
 #   - present in every version           → the DateTime furthest in the future
 #
 # Each version's own entity-level expiresAt has already cascaded onto its
-# Attributes (§ 4.5.5.2, see distop_expires_at_propagate), so a shortened or
+# Attributes (§ 8.5.2, see distop_expires_at_propagate), so a shortened or
 # dropped Entity-level value leaves the per-Attribute expiry untouched. That
 # cascade is exercised here on the query (list) path too, not just retrieve.
 #
@@ -21,7 +21,7 @@
 # REQUIRE_FEATURE: REGISTRATIONS
 #
 --NAME--
-DistOp § 4.5.5.3 — entity-level expiresAt across sources
+DistOp § 8.5.3 — entity-level expiresAt across sources
 
 --TAGS--
 distops expiresAt merge retrieve
@@ -168,7 +168,7 @@ echo
 
 echo "11. GET urn:V1 on CB - local 2100 + CP1 2099 + CP2 2150 -> 2150"
 echo "==============================================================="
-echo "  weight carries NO expiresAt of its own: § 4.5.5.2 cascades the"
+echo "  weight carries NO expiresAt of its own: § 8.5.2 cascades the"
 echo "  entity-level value for Entities RECEIVED from a Context Source,"
 echo "  and the local copy is deleted wholesale when its expiry passes."
 echo
@@ -225,7 +225,7 @@ echo "15. A source Attribute already PAST its expiresAt is not frozen into a sna
 echo "=============================================================================="
 echo "    CP2 re-seeded with colour expiring in 1970 + a live doors attribute;"
 echo "    the snapshot keeps doors and drops colour (§ 5.2.4), and the frozen"
-echo "    attributes carry the cascaded entity-level expiry (§ 4.5.5.2)"
+echo "    attributes carry the cascaded entity-level expiry (§ 8.5.2)"
 echo
 corCurl --port $CP2_PORT -X DELETE --url /ngsi-ld/v1/entities/urn:V1
 payload='{
@@ -411,7 +411,7 @@ HTTP/1.1 201 Created
 
 11. GET urn:V1 on CB - local 2100 + CP1 2099 + CP2 2150 -> 2150
 ===============================================================
-  weight carries NO expiresAt of its own: § 4.5.5.2 cascades the
+  weight carries NO expiresAt of its own: § 8.5.2 cascades the
   entity-level value for Entities RECEIVED from a Context Source,
   and the local copy is deleted wholesale when its expiry passes.
 
@@ -524,7 +524,7 @@ Content-Length: REGEX(\d+)
 ==============================================================================
     CP2 re-seeded with colour expiring in 1970 + a live doors attribute;
     the snapshot keeps doors and drops colour (§ 5.2.4), and the frozen
-    attributes carry the cascaded entity-level expiry (§ 4.5.5.2)
+    attributes carry the cascaded entity-level expiry (§ 8.5.2)
 
 HTTP/1.1 204 No Content
 Date: REGEX(.*)

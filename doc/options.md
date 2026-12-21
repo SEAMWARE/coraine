@@ -416,7 +416,7 @@ with its chain: the server's certificate first, then the intermediates, in the o
 The base URL other hosts reach this broker at. It is not checked or parsed: it is written, as it is,
 into what the broker hands out for others to call back - the `Link` header of a forwarded request, the
 notification endpoint of the subscriptions it makes at Context Sources (distributed subscriptions,
-§ 5.8.1.4), and the URLs of the `@context` documents it hosts (the default user context of
+§ 10.5.2.4), and the URLs of the `@context` documents it hosts (the default user context of
 `--defaultUserContext` among them).
 
 Without it the broker picks an IPv4 address of its own interfaces: an interface that is up, has a
@@ -873,7 +873,7 @@ The DDS mapping tool's `dds-context.jsonld` is such a file ([DDS and ROS 2](dds.
 · values: the path of a JSON file, at most 1 MiB · plugin: core
 
 A JSON file whose content `GET /ngsi-ld/v1/info/sourceIdentity` renders as `contextSourceExtras`
-(NGSI-LD § 5.2.40), verbatim: it is never expanded as JSON-LD. Read once, at start. Any JSON value is
+(NGSI-LD § 5.2.6.5.6), verbatim: it is never expanded as JSON-LD. Read once, at start. Any JSON value is
 accepted.
 
 The default file is the one the installation writes (version, git SHA and build time of the build);
@@ -1043,7 +1043,7 @@ ordered. See
 
 Turns forwarding on. With it, every entity operation is matched against the registrations and
 forwarded to the Context Sources that match; `GET /types` and `/attributes` are forwarded too; a
-subscription whose entities a registration covers is also created on that source (§ 5.8.1.4), with
+subscription whose entities a registration covers is also created on that source (§ 10.5.2.4), with
 this broker's advertised endpoint as the callback. These subordinate subscriptions follow the
 registrations (§ 10.5.2.4): one is created when a matching registration is created, or PATCHed so
 that it matches; PATCHed at the source when a registration's change narrows its entities differently;
@@ -1067,7 +1067,7 @@ before forwarding is turned on. With it, and at least one registration, a reques
 · values: 1-600000 (milliseconds) · plugin: core
 
 How long the broker waits for the answer to a request it forwards to a Context Source whose
-registration has no `timeout` of its own (§ 5.2.34 - a registration's `timeout` wins). The forwards of
+registration has no `timeout` of its own (§ 5.2.6.6.6 - a registration's `timeout` wins). The forwards of
 one query run in parallel and wait together, for the longest `timeout` among their registrations, or
 this value when none has one. A source that does not answer in time is left out of the answer, which
 says so in an `NGSILD-Warning` header. It is also the default of any other outgoing HTTP request that
@@ -1083,7 +1083,7 @@ sets no timeout of its own. Not covered: notifications (10 s, or the subscriptio
 `-csourceAlias` · `CORAINE_CSOURCEALIAS` · String · no default - the authority (`host:port`) of the advertised endpoint: `--httpEndpoint`, else the auto-detected LAN address; `<program name>:<port>` when the endpoint has none
 · values: a name, unique per broker · plugin: core
 
-The broker's `contextSourceAlias` (§ 5.7.5): the name it adds to the `Via` header of every request it
+The broker's `contextSourceAlias` (§ 9.7): the name it adds to the `Via` header of every request it
 forwards, and finds in the `Via` header of a request that has already passed through it. It is
 also the `contextSourceAlias` on `GET /ngsi-ld/v1/info/sourceIdentity` and the end of its `id`
 (`urn:ngsi-ld:ContextSource:<alias>`). With an `NGSILD-Tenant` it is `<alias>:<tenant>`.
@@ -1119,7 +1119,7 @@ decides for one request. Needs `--distributed` to have any effect.
 `-sse` · `CORAINE_SUBSPLITENTITIES` · Bool · default: `false`
 · values: a flag · plugin: core
 
-The deployment's default of a Subscription's `splitEntities` (TS 104-175 § 5.2.12): with it, a Subscription
+The deployment's default of a Subscription's `splitEntities` (TS 104-175 § 5.2.6.5.2): with it, a Subscription
 that has no `splitEntities` member has split entities - an entity may be held in parts, by this broker and its
 Context Sources. A Subscription's own `splitEntities` always decides for it. A query's default is a different
 setting, [`--noSplitEntities`](#--nosplitentities).
@@ -1131,7 +1131,7 @@ A Subscription with split entities, fanned out to the Context Sources (`--distri
   `sysAttrs` (what the merge of the parts needs), without `join`, `joinLevel`, `endpoint.accept` or the
   NGSIv2 renderings - those the broker applies when it notifies the subscriber.
 - a source's notification is not passed on as it is: each entity in it is assembled from the part it
-  notified, the local part and the parts of every other source registered for it (§ 4.5.5.3), one request per
+  notified, the local part and the parts of every other source registered for it (§ 8.5.3), one request per
   source and entity. The Subscription's `q`, `geoQ` and `scopeQ` decide on the assembled entity; what matches
   is notified as one of the Subscription's own notifications (its format, attributes, pick/omit, join). An
   entity an exclusive source fails to give is left out of the notification (a warning in the log).
@@ -1438,7 +1438,7 @@ lock) or `--troe none`. Cost with `timescale`: 1-6 % fewer writes a second
 How `POST /ngsi-ld/v1/snapshots` runs a Snapshot's `snapshotQueries` and `snapshotTemporalQueries`.
 By default inside the request: the `202 Accepted` comes once the capture is done, and the Snapshot's
 `snapshotStatus` is final (`success`, `partial`, `empty` or `failure`). With `--asyncSnapshot` the capture
-runs on a thread of its own (§ 5.16.1.4: "executed in the background"): the `202` comes at once, the
+runs on a thread of its own (§ 16.2.4: "executed in the background"): the `202` comes at once, the
 Snapshot reads `"snapshotStatus": "preparing"` until the capture is done, and the SnapshotNotification is
 sent from that thread. The `202` has no body either way. Any `--database`.
 
@@ -1614,7 +1614,7 @@ that of `--globalDb`; the start is refused:
 `-globalDb` · `CORAINE_GLOBALDB` · String · default: `coraine`
 · values: a MongoDB database name, not that of `--dbName` · plugin: mongoc
 
-The database for what belongs to no tenant: the JSON-LD @contexts the broker hosts (§ 5.13, collection
+The database for what belongs to no tenant: the JSON-LD @contexts the broker hosts (§ 13, collection
 `contexts`). Kept apart from `--dbName` so that it outlives tenants and is not taken for one. Brokers that
 share one MongoDB and should not share their hosted @contexts each need their own.
 

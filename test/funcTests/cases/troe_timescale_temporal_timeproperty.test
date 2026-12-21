@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.7.3 — the ?timeproperty (and temporalQ.timeproperty) selects the time
+# § 11.3.2 — the ?timeproperty (and temporalQ.timeproperty) selects the time
 # axis for a temporal query:
 #   - observedAt (default) — the user-supplied observation time
 #   - createdAt            — restricted to the creation row (op='created')

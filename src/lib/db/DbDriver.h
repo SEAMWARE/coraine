@@ -63,13 +63,13 @@ typedef int  (*DbInitFunc)(void);
 typedef void (*DbCloseFunc)(void);
 
 //
-// JSON-LD context persistence (NGSI-LD § 5.13 Context Hosting).
+// JSON-LD context persistence (NGSI-LD § 13 Context Hosting).
 //
 // Context rows are stored in a fixed, reserved database (e.g. "coraine")
 // independent of any tenant. Hosted, Cached, and ImplicitlyCreated contexts
 // are persisted. ImplicitlyCreated covers contexts the broker mints on
 // behalf of a request — most notably the one synthesised for a Subscription
-// whose @context is an inline array or object (§ 5.5.5 / § 5.8.1.4): the
+// whose @context is an inline array or object (§ 8.2.5 / § 10.5.2.4): the
 // resulting URL is stored as the subscription's `jsonldContext` and has to
 // resolve again after a restart.
 //
@@ -126,7 +126,7 @@ typedef int  (*DbEntityBulkCreateFunc)(Tenant* tenantP, CorNode* entitiesArr, in
 typedef int  (*DbEntityBulkUpdateFunc)(Tenant* tenantP, CorNode* entitiesArr, int* resultsV);
 
 //
-// Batch Merge (§ 5.6.10) is done in two driver calls bracketing the merge,
+// Batch Merge (§ 10.3.5) is done in two driver calls bracketing the merge,
 // which the broker performs itself (ldEntityMerge) — so the merge engine lives
 // in one place and a new DB plugin only implements these two storage primitives:
 //
@@ -164,7 +164,7 @@ typedef int  (*DbEntityQueryFunc)(Tenant* tenantP, DbQueryFilter* filterP, CorNo
 typedef int  (*DbEntityDeleteFunc)(Tenant* tenantP, const char* entityId);
 
 //
-// DbEntityBulkDeleteFunc - batch delete (§ 5.6.11) of N entity ids.
+// DbEntityBulkDeleteFunc - batch delete (§ 10.3.6) of N entity ids.
 //
 // idV is a caller-provided char*[N]; resultsV[N] is populated per id
 // with DB_OK / DB_NOT_FOUND / DB_ERR. snapshotsV[N] is populated on
@@ -287,7 +287,7 @@ typedef int  (*DbDocReplaceFunc)(Tenant* tenantP, const char* collection, const 
 typedef int  (*DbDocDeleteFunc)(Tenant* tenantP, const char* collection, const char* docId);
 
 //
-// Snapshot persistence (§ 5.16). The snapshot's *metadata* (tree:
+// Snapshot persistence (§ 16). The snapshot's *metadata* (tree:
 // id, snapshotQueries, snapshotStatus, timestamps, priority,
 // snapshotQueriesDetails, plus a hidden "_snapSeq" used to rebuild
 // the per-snapshot tenant DB name on boot) lives in the originating
@@ -414,8 +414,8 @@ typedef struct DbDriver
   DbEntityChangesApplyFunc entityChangesApply;
   DbEntityReplaceFunc     entityReplace;
   DbEntityAttrsSetFunc    entityAttrsSet;
-  DbTypeListFunc          typeList;        // Discovery § 5.7.5 / § 5.7.6 / § 5.7.7
-  DbAttrListFunc          attrList;        // Discovery § 5.7.8 / § 5.7.9 / § 5.7.10
+  DbTypeListFunc          typeList;        // Discovery § 10.6.3 / § 10.6.4 / § 10.6.5
+  DbAttrListFunc          attrList;        // Discovery § 10.6.6 / § 10.6.7 / § 10.6.8
   DbSubscriptionCreateFunc   subscriptionCreate;
   DbSubscriptionRetrieveFunc subscriptionRetrieve;
   DbSubscriptionQueryFunc    subscriptionQuery;
@@ -446,7 +446,7 @@ typedef struct DbDriver
   //
   //   csrGeoMatchFunc       "could anything behind this CSR match?" - the
   //                         registration's geo field is a superset of its
-  //                         entities' geometries (§ 5.2.9 "includes"), so the
+  //                         entities' geometries (§ 5.2.6.5.3 "includes"), so the
   //                         topological relations collapse to overlap and a
   //                         pass means "worth asking", never "an answer".
   //

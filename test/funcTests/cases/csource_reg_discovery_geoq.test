@@ -5,14 +5,14 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.10.2.4 — geoQ on /csourceRegistrations matches against the CSR's
+# § 12.3.3.4 — geoQ on /csourceRegistrations matches against the CSR's
 # location/observationSpace/operationSpace. Conservative overlap test:
 # CSRs whose geometry doesn't overlap the query reference are filtered out.
 #
 # REQUIRE_FEATURE: REGISTRATIONS GEOQ
 #
 --NAME--
-CSourceRegistration Discovery — geoQ overlap (§ 5.10.2.4)
+CSourceRegistration Discovery — geoQ overlap (§ 12.3.3.4)
 
 --TAGS--
 registration discovery geo

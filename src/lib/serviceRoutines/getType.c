@@ -7,7 +7,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // GET /ngsi-ld/v1/types/{type} — Retrieve Available Entity Type Information
-// (§ 5.7.7). Returns EntityTypeInfo (§ 5.2.26): the type, its entity count
+// (§ 10.6.5). Returns EntityTypeInfo (§ 5.2.6.10.4): the type, its entity count
 // and the attributeDetails list (Attributes restricted to id, type,
 // attributeName, attributeTypes).
 //
@@ -121,7 +121,7 @@ bool getType(void)
   }
 
   //
-  // EntityTypeInfo (§ 5.2.26):
+  // EntityTypeInfo (§ 5.2.6.10.4):
   //   { id, type:"EntityTypeInfo", typeName, entityCount,
   //     attributeDetails: [ Attribute-restricted ] }
   //

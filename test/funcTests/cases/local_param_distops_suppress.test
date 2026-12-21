@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 6.3.18 — `?local=true` must suppress distops on /types/, /attributes/,
+# TS 104-176 § 6.4.11 — `?local=true` must suppress distops on /types/, /attributes/,
 # and /temporal/entities/ (and their child resources). With a CSR pointing
 # CB→CP1, the default GETs forward and merge; ?local=true stays local.
 #
@@ -15,7 +15,7 @@
 # REQUIRE_DB: corDB
 #
 --NAME--
-URL parameter ?local=true suppresses distops on /types, /attributes, /temporal/entities (§ 6.3.18)
+URL parameter ?local=true suppresses distops on /types, /attributes, /temporal/entities (TS 104-176 § 6.4.11)
 
 --TAGS--
 url-param distops query temporal

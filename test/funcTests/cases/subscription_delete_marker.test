@@ -8,7 +8,7 @@
 # REQUIRE_FEATURE: SUBSCRIPTIONS
 #
 --NAME--
-Update Subscription - urn:ngsi-ld:null delete-marker (TS 104-175 clause-8 / § 5.8.3)
+Update Subscription - urn:ngsi-ld:null delete-marker (TS 104-175 clause-8 / § 10.5.3.4)
 
 --TAGS--
 subscription update delete

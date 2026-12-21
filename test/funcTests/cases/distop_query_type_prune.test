@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.7 — a distributed query forwards only to registrations whose declared
+# § 9.4 — a distributed query forwards only to registrations whose declared
 # entity type matches the query's type, in split mode as well as no-split. Two
 # sources register different types; ?type=X reaches only the source registered
 # for X — not every registration on the tenant.

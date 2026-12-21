@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# The deprecated `attrs` (§ 6.4.3.2) SELECTS: an entity with none of the listed attributes does not match. The
+# The deprecated `attrs` (TS 104-176 § 7.2.3.1) SELECTS: an entity with none of the listed attributes does not match. The
 # selection is the store's, made before the page is cut - as q's is. Before, it was made after: the store gave
 # the first page (20 entities), the broker dropped those without the attribute, and an entity that had it, past
 # the first 20, was lost - GET /entities?attrs=A answered [] with A on the 25th entity (found on KZ's hub, an

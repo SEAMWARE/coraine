@@ -10,7 +10,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // PATCH /ngsi-ld/v1/temporal/entities/{id}/attrs/{attr}/{instance} —
-// § 5.6.14 / § 6.22.3.1.
+// § 11.2.5 / TS 104-176 § 8.6.3.1.
 //
 
 #include <stdbool.h>

@@ -5,8 +5,8 @@
 #
 # Copyright 2026 Seamware
 #
-# Batch Entity Delete (§ 5.6.11) with a subscription that has
-# entityDeleted in its triggers. Verifies (§ 5.8.6):
+# Batch Entity Delete (§ 10.3.6) with a subscription that has
+# entityDeleted in its triggers. Verifies (§ 10.5.7):
 #   - ONE data[] entry per successfully-deleted entity.
 #   - data[] entry shape is {id, type, deletedAt} — NOT the full
 #     pre-delete snapshot.
@@ -16,7 +16,7 @@
 # REQUIRE_FEATURE: SUBSCRIPTIONS
 #
 --NAME--
-Batch Entity Delete — {id,type,deletedAt} payload (§ 5.8.6)
+Batch Entity Delete — {id,type,deletedAt} payload (§ 10.5.7)
 
 --TAGS--
 batch delete notification subscription

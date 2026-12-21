@@ -5,14 +5,14 @@
 #
 # Copyright 2026 Seamware
 #
-# Distop dispatch on the single-entity temporal GET (§ 5.7.3 / § 5.7.5).
+# Distop dispatch on the single-entity temporal GET (§ 11.3.2 / § 5.7.5).
 #
 # CB has an INCLUSIVE registration pointing at CP1 covering urn:V1's
 # retrieveTemporal op. Both brokers run independent TRoE postgres
 # databases. After populating each with their own speed instances, a
 # GET temporal/urn:V1 on CB unions the per-attr instance arrays.
 #
-# Inclusive (§ 4.3.6.2) keeps the local result AND merges CP1's — a
+# Inclusive (§ 9.3.2) keeps the local result AND merges CP1's — a
 # 4-instance response.
 #
 # REQUIRE_FEATURE: REGISTRATIONS

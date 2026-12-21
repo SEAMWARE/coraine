@@ -22,7 +22,7 @@ coraineStart -role CP1 --csourceAlias cp1-alias -dist
 --RUN--
 
 #
-# Proactive loop detection (§ 5.12):
+# Proactive loop detection (§ 9.7):
 #   - At CSR-create time, broker probes <endpoint>/info/sourceIdentity
 #     and caches the target's contextSourceAlias on the cache item.
 #   - During dispatch, if a CSR's cached alias is already in the
@@ -77,7 +77,7 @@ echo
 
 
 #
-# The § 5.15 sourceIdentity probe that teaches this CSR its alias is DEFERRED: it runs post-response, on the
+# The § 15 sourceIdentity probe that teaches this CSR its alias is DEFERRED: it runs post-response, on the
 # thread that answered the registration, while the shell has already moved on. Until it lands, the CSR has no
 # alias, the proactive skip cannot fire, and the broker forwards to itself - caught by the reactive Via check:
 # the client still sees the 508, but with an NGSILD-Warning of the error the forward got back. So the probe is

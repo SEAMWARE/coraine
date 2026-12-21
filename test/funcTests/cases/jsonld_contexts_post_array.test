@@ -38,7 +38,7 @@ contextServerPush /jsonldContexts/childB '{
 #
 # 01. POST Hosted with array: 2 URL refs + 1 inline object
 # 02. LIST Hosted — the wrapper
-# 03. LIST Cached — both child URLs got downloaded and (per § 5.13.2.5) tagged Cached
+# 03. LIST Cached — both child URLs got downloaded and (per § 13.2.5) tagged Cached
 # 04. GET the hosted body — returns the original array body
 # 05. POST Hosted with empty @context array — 201 (degenerate but legal)
 #

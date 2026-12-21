@@ -21,7 +21,7 @@ ftClientStart --port 7711 --status 201
 --RUN--
 
 #
-# Inclusive CSR pointing to ftClient@7711. Per § 4.3.6.2 inclusive CSRs
+# Inclusive CSR pointing to ftClient@7711. Per § 9.3.2 inclusive CSRs
 # are additive — the broker holds the data locally AND forwards it.
 #
 # POST urn:V1 {speed}:

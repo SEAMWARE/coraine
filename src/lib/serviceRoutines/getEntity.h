@@ -56,8 +56,8 @@ typedef struct DistRetrieveErr
 
 // -----------------------------------------------------------------------------
 //
-// distributedRetrieveOne - § 5.7.1.4 single-entity distributed assemble
-// (local + type-matched registrations, merged per § 4.5.5.3). See the
+// distributedRetrieveOne - § 10.4.2.4 single-entity distributed assemble
+// (local + type-matched registrations, merged per § 8.5.3). See the
 // implementation in getEntity.c for the full contract.
 //
 extern CorNode* distributedRetrieveOne(const char* entityId, char** typeV, LdTypeExpr* typeExpr, Tenant* tP,

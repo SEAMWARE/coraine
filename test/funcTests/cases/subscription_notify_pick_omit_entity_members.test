@@ -8,7 +8,7 @@
 # § 5.2.6.7.3: notification.pick / notification.omit accept Entity MEMBERS
 # (id, type, scope) as valid targets — unlike the deprecated `attributes`,
 # which never touches id/type/scope. So pick can EXPLICITLY retain id/type,
-# and omit can DROP an entity member. Per § 6.3.6 pick reduces each entity to
+# and omit can DROP an entity member. Per § 7.3.2 pick reduces each entity to
 # only the listed members, so id/type are stripped unless listed.
 #
 # REQUIRE_FEATURE: SUBSCRIPTIONS

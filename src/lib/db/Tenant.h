@@ -44,9 +44,9 @@ typedef struct Tenant
   void*           subCacheP;      // entity subscription cache (LdSubCache*), owned by broker
   void*           pernotCacheP;   // periodic notification cache (LdPernotCache*), owned by broker
   void*           regCacheP;      // registration cache (LdRegCache*), owned by broker
-  void*           regSubCacheP;   // CSR-subscription cache (LdSubCache*, § 5.11), owned by broker
+  void*           regSubCacheP;   // CSR-subscription cache (LdSubCache*, § 12.4), owned by broker
   void*           entityMapStoreP; // entity map store (LdEntityMapStore*), for distributed query pagination
-  void*           snapshotCacheP; // snapshot cache (LdSnapshotCache*, § 5.16), owned by broker
+  void*           snapshotCacheP; // snapshot cache (LdSnapshotCache*, § 16), owned by broker
   struct Tenant*  liveTenantP;    // a Snapshot's own tenant: the tenant the snapshot was taken on - NULL for any other
   const char*     snapshotId;     // a Snapshot's own tenant: the snapshot's id (borrowed from its cache item) - NULL for any other
   struct Tenant*  next;           // linked list

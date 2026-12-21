@@ -1,9 +1,9 @@
 #
-# Exclusive-source attribute priority in the multi-source read merge (§ 4.5.5).
+# Exclusive-source attribute priority in the multi-source read merge (§ 9.3.4).
 #
 # The same entity attribute (urn:E1 speed) is claimed by an EXCLUSIVE
 # registration on source A and ALSO offered by an INCLUSIVE registration on
-# source B (§ 5.9.2 permits the overlap). A type query forwards to BOTH sources.
+# source B (§ 12.2.2.4 permits the overlap). A type query forwards to BOTH sources.
 # Source B returns a NEWER observedAt than A, so the plain merge timestamp
 # tiebreaker (ldDistInstanceShouldReplace) would pick B's value. But the
 # attribute is exclusively claimed, so B's colliding copy is discarded and the
@@ -12,7 +12,7 @@
 # REQUIRE_FEATURE: REGISTRATIONS
 #
 --NAME--
-DistOps — exclusive source's attribute wins over a newer inclusive copy (§ 4.5.5)
+DistOps — exclusive source's attribute wins over a newer inclusive copy (§ 9.3.4)
 --TAGS--
 distops registration
 --INIT--

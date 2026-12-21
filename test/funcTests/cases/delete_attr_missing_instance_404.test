@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# TS 104-175 § 5.6.5 — DELETE /entities/{id}/attrs/{attr} on an existing entity
+# TS 104-175 § 10.2.7.4 — DELETE /entities/{id}/attrs/{attr} on an existing entity
 # whose attribute has ONLY datasetId-bearing instances (no default "@none"
 # instance) must return 404 — but the entity AND the attribute both exist, so
 # the ProblemDetails detail must name the missing instance, not claim the whole
@@ -13,7 +13,7 @@
 # genuine "entity not found" and "attribute not found" details are unchanged.
 #
 --NAME--
-Delete attribute instance-not-found reports the instance, not the entity (§ 5.6.5)
+Delete attribute instance-not-found reports the instance, not the entity (§ 10.2.7)
 
 --TAGS--
 delete attribute datasetId

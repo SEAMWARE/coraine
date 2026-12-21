@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.2.14 — when notification.endpoint.accept = application/geo+json,
+# § 5.2.6.7.3 — when notification.endpoint.accept = application/geo+json,
 # the notification's `data` field is rendered as a GeoJSON
 # FeatureCollection (each entity → Feature with id, geometry from the
 # location GeoProperty, and the rest of the entity as `properties`).
@@ -17,7 +17,7 @@
 # REQUIRE_FEATURE: SUBSCRIPTIONS
 #
 --NAME--
-Subscription notification — endpoint.accept rendering (§ 5.2.14)
+Subscription notification — endpoint.accept rendering (§ 5.2.6.7.3)
 
 --TAGS--
 subscription notification geojson

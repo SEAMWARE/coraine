@@ -9,7 +9,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// POST /ngsi-ld/v1/snapshots — Create Snapshot (§ 5.16.1).
+// POST /ngsi-ld/v1/snapshots — Create Snapshot (§ 16.2).
 //
 #include <stdbool.h>                                     // bool
 

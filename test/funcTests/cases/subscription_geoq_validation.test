@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.2.13 — a Subscription's geoQ.coordinates must be "a JSON Array coherent
+# § 5.2.6.7.2 — a Subscription's geoQ.coordinates must be "a JSON Array coherent
 # with the geometry type" (it MAY be string-encoded for JSON-LD compatibility).
 # A geometry/coordinates mismatch (e.g. Polygon geometry with Point-shaped
 # coordinates, or a non-closed ring) must be rejected with 400 BadRequestData

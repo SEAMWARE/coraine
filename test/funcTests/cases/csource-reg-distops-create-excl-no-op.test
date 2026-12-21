@@ -23,7 +23,7 @@ ftClientStart --port 7711 --status 201
 #
 # One exclusive CSR that declares only retrieveEntity in operations.
 # Its claimed attr (speed) cannot be created anywhere:
-#   - local: forbidden by § 4.3.6.3 exclusive invariant
+#   - local: forbidden by § 9.3.3 exclusive invariant
 #   - forward: refused because createEntity is not in operations
 #
 # This is the "admin forbids this attr from being created" feature.

@@ -10,7 +10,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // GET /ngsi-ld/v1/temporal/entities
-// NGSI-LD § 5.7.4 — Query Temporal Evolution of Entities (§ 6.18.3.2).
+// NGSI-LD § 11.3.3 — Query Temporal Evolution of Entities (TS 104-176 § 8.2.3.1).
 //
 
 #include <stdbool.h>

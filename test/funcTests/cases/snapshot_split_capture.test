@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.16 Snapshot — split-mode distributed capture (Phase #142).
+# § 16 Snapshot — split-mode distributed capture (Phase #142).
 #
 # A single Entity is sharded across two CPs:
 #   - CP1 holds urn:V1 with `speed`
@@ -14,7 +14,7 @@
 # CB has CSRs to both. Default broker config (--noSplitEntities NOT
 # passed) means split mode is in effect. Capture must:
 #   - forward the unfiltered query to each CSR
-#   - merge fragments per § 4.5.5.3 in the snap-tenant
+#   - merge fragments per § 8.5.3 in the snap-tenant
 #   - apply the post-merge filter to keep only entities matching the
 #     snapshotQuery
 #
@@ -26,7 +26,7 @@
 #
 # REQUIRE_FEATURE: REGISTRATIONS
 --NAME--
-Snapshot split-mode capture: per-attribute merge across CSRs (§ 5.16, Phase #142)
+Snapshot split-mode capture: per-attribute merge across CSRs (§ 16, Phase #142)
 
 --TAGS--
 snapshot distops

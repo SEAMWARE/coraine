@@ -9,12 +9,12 @@
 #    shape (empty key / empty value / non-string). Rejected on a plain POST /entities.
 #  - attribute-type change (17-22): whether an existing attribute's type may change
 #    depends on the operation. The spec forbids it ONLY for partial-update / merge:
-#    Merge Entity (§ 5.6.17, RFC 7396 — a recursed type change would corrupt the
-#    attribute) and Partial Attribute Update (§ 5.6.4 — "not allowed to change the
+#    Merge Entity (§ 10.2.9, RFC 7396 — a recursed type change would corrupt the
+#    attribute) and Partial Attribute Update (§ 10.2.5 — "not allowed to change the
 #    type of an Attribute") → 400. The wholesale writes "completely replace" /
 #    "replaced by the new one" the attribute, so a new type is allowed: Replace
-#    Entity (§ 5.6.18), Replace Attribute (§ 5.6.19), Append-overwrite (§ 5.6.3),
-#    and Update Attributes (PATCH /attrs, § 5.6.2 — "replaced by the new one
+#    Entity (§ 10.2.10), Replace Attribute (§ 10.2.11), Append-overwrite (§ 10.2.4),
+#    and Update Attributes (PATCH /attrs, § 10.2.3 — "replaced by the new one
 #    supplied", confirmed by ETSI 011_01_04) → 204.
 # Case 23 is a valid entity with every attribute type (201) guarding over-rejection.
 #
@@ -187,7 +187,7 @@ echo
 echo
 
 
-echo "22. Update Attributes (PATCH /attrs) changes attr type -> 204 (allowed, § 5.6.2)"
+echo "22. Update Attributes (PATCH /attrs) changes attr type -> 204 (allowed, § 10.2.3)"
 echo "======================================================================================="
 corCurl --url /ngsi-ld/v1/entities -X POST --payload '{ "id": "urn:E:S22", "type": "T", "A1": { "type": "Property", "value": 1 } }' | head -1
 echo
@@ -534,7 +534,7 @@ Content-Length: 213
 
 
 
-22. Update Attributes (PATCH /attrs) changes attr type -> 204 (allowed, § 5.6.2)
+22. Update Attributes (PATCH /attrs) changes attr type -> 204 (allowed, § 10.2.3)
 =======================================================================================
 HTTP/1.1 201 Created
 

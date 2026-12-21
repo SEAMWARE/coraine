@@ -207,5 +207,5 @@ names no run: under `--high-availability`, one of an instance killed stays.
 
 ## What synchronisation does **not** cover
 
-**Snapshots** (NGSI-LD § 5.16). Each instance loads them at startup, but changes to them are not
+**Snapshots** (NGSI-LD § 16). Each instance loads them at startup, but changes to them are not
 synchronised: a snapshot created through one instance is known to the others only after they restart.

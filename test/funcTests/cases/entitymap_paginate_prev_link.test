@@ -5,14 +5,14 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.5.9.1: paginated responses must emit Link rel="prev" for non-first
+# TS 104-176 § 6.4.7.2: paginated responses must emit Link rel="prev" for non-first
 # pages and Link rel="next" while more pages remain. The entityMap path
 # previously emitted only rel="next" — this test pins both.
 #
 # REQUIRE_FEATURE: REGISTRATIONS
 #
 --NAME--
-EntityMap pagination - rel=first/prev/next/last (§ 5.5.9.1)
+EntityMap pagination - rel=first/prev/next/last (TS 104-176 § 6.4.7.2)
 
 --TAGS--
 entity entitymap pagination

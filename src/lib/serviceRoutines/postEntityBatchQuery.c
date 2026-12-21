@@ -6,9 +6,9 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// POST /ngsi-ld/v1/entityOperations/query — § 6.23.3.1. Mirrors the
-// GET /entities behaviour (§ 5.7.2) but moves all filter parameters
-// from the URL into a § 5.2.23 Query object in the body. Useful when
+// POST /ngsi-ld/v1/entityOperations/query — TS 104-176 § 7.12.3.1. Mirrors the
+// GET /entities behaviour (§ 10.4.3) but moves all filter parameters
+// from the URL into a § 5.2.6.5.1 Query object in the body. Useful when
 // the query is too big to fit in a URL or contains characters that
 // would need aggressive URL-encoding.
 //

@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.7.2.4 — DistOp pick narrowing: geo branch.
+# § 10.4.3.4 — DistOp pick narrowing: geo branch.
 #
 # When a query has a geo-query (georel + geometry + coordinates), the
 # `geoproperty` (default "location") must be in the forwarded pick so

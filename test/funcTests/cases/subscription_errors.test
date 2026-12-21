@@ -45,7 +45,7 @@ coraineStart
 # 23. Valid creation — 201 (sanity check)
 # 24. q syntactically invalid (unbalanced paren) — 400
 # 25. csourceSubscription with syntactically invalid q — 400
-# 26. bare attribute path is a VALID q (existence predicate, § 4.9) — 201
+# 26. bare attribute path is a VALID q (existence predicate, § 7.2.3) — 201
 #
 
 echo "01. Missing type — 400"
@@ -361,7 +361,7 @@ echo
 echo
 
 
-echo "26. bare attribute path is a VALID q (existence predicate, § 4.9) — 201"
+echo "26. bare attribute path is a VALID q (existence predicate, § 7.2.3) — 201"
 echo "=========================================================================="
 payload='{
   "id": "urn:ngsi-ld:Subscription:bareQ",
@@ -776,7 +776,7 @@ Content-Length: 161
 
 
 
-26. bare attribute path is a VALID q (existence predicate, § 4.9) — 201
+26. bare attribute path is a VALID q (existence predicate, § 7.2.3) — 201
 ==========================================================================
 HTTP/1.1 201 Created
 Date: REGEX(.*)
