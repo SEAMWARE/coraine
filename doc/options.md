@@ -734,8 +734,10 @@ more to it: the notifications in that window are dropped, not sent and not queue
 for a subscription or a context source subscription that does not give `notification.endpoint.cooldown`
 itself (TS 104-175 clause 5.2.6.6.1), and applies to change-driven and periodic notifications alike.
 The default, 0, gives a subscription with no cooldown of its own none at all, as the specification has
-it: `cooldown` is optional and has no default, so every notification is tried. A registration's forwards
-are not affected: they cool down only by the registration's own `management.cooldown`.
+it: `cooldown` is optional and has no default, so every notification is tried. A periodic subscription
+cools down after its first failure too, as a change-driven one does. A PATCH of the subscription ends a
+running cooldown, whatever it changes: the next notification is tried. A registration's forwards are not
+affected: they cool down only by the registration's own `management.cooldown`.
 
     coraine -db corDB --cooldownMillis 30000
     # three changes, the endpoint down: timesSent 1, timesFailed 1 (with the default 0: 3 and 3)

@@ -1,0 +1,189 @@
+#
+# FILE            subscription_patch_ends_cooldown.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# A PATCH of a subscription ends a running cooldown (notification.endpoint.cooldown, TS 104-175 clause 5.2.6.6.1):
+# whatever the PATCH changed, the next notification is tried. The cooldown counts from a failure no older than the
+# subscription's modifiedAt, which only a PATCH bumps.
+#
+# S1 (change-driven, cooldown 60 s) and S2 (no cooldown, the control) to an endpoint answering 503:
+#   - V1 created: both fail - S1 1/1, S2 1/1
+#   - an update inside S1's cooldown: S2 tries (2/2), S1 drops it (1/1)
+#   - S1 PATCHed (its description), then an update: S1 tries again (2/2) - before the fix it stayed at 1/1
+#   - the failure starts a new cooldown: the next update S1 drops (2/2), S2 tries (4/4)
+# P1 (periodic, timeInterval 1 s, cooldown 60 s): the first notification fails, the next ones are dropped;
+# PATCHed, it tries again.
+#
+# REQUIRE_FEATURE: SUBSCRIPTIONS
+#
+--NAME--
+A PATCH of a subscription ends a running cooldown (TS 104-175 5.2.6.6.1)
+
+--TAGS--
+subscription notification cooldown patch
+
+--INIT--
+corDbDrop
+coraineStart
+ftClientStart --port 7711 --status 503
+
+--RUN--
+
+echo "01. S1 with a cooldown of 60 s, S2 without - both to an endpoint answering 503"
+echo "=============================================================================="
+corCurl --url /ngsi-ld/v1/subscriptions --payload '{"id":"urn:S1","type":"Subscription","entities":[{"type":"Vehicle"}],"notification":{"endpoint":{"uri":"http://localhost:7711/notify","cooldown":60000}}}'
+corCurl --url /ngsi-ld/v1/subscriptions --payload '{"id":"urn:S2","type":"Subscription","entities":[{"type":"Vehicle"}],"notification":{"endpoint":{"uri":"http://localhost:7711/notify"}}}'
+echo
+echo
+
+
+echo "02. V1 created - both notifications fail"
+echo "========================================"
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:V1","type":"Vehicle","speed":{"type":"Property","value":1}}'
+corAwaitBody 10 /ngsi-ld/v1/subscriptions/urn:S1 '"timesFailed": 1'
+corAwaitBody 10 /ngsi-ld/v1/subscriptions/urn:S2 '"timesFailed": 1'
+echo
+echo
+
+
+echo "03. An update inside S1's cooldown - S2 tries it, S1 drops it: S1 1/1"
+echo "====================================================================="
+corCurl --url /ngsi-ld/v1/entities/urn:V1/attrs --payload '{"speed":{"type":"Property","value":2}}'
+corAwaitBody 10 /ngsi-ld/v1/subscriptions/urn:S2 '"timesFailed": 2'
+corCurl --url /ngsi-ld/v1/subscriptions/urn:S1 | grep -E '"(timesSent|timesFailed)"'
+echo
+echo
+
+
+echo "04. S1 PATCHed, then an update - the cooldown is over, S1 tries it: S1 2/2"
+echo "=========================================================================="
+corCurl --url /ngsi-ld/v1/subscriptions/urn:S1 -X PATCH --payload '{"description":"patched"}'
+corCurl --url /ngsi-ld/v1/entities/urn:V1/attrs --payload '{"speed":{"type":"Property","value":3}}'
+corAwaitBody 10 /ngsi-ld/v1/subscriptions/urn:S2 '"timesFailed": 3'
+corAwaitBody 10 /ngsi-ld/v1/subscriptions/urn:S1 '"timesFailed": 2'
+corCurl --url /ngsi-ld/v1/subscriptions/urn:S1 | grep -E '"(timesSent|timesFailed)"'
+echo
+echo
+
+
+echo "05. That failure starts a new cooldown - the next update S1 drops: S1 2/2, S2 4/4"
+echo "================================================================================="
+corCurl --url /ngsi-ld/v1/entities/urn:V1/attrs --payload '{"speed":{"type":"Property","value":4}}'
+corAwaitBody 10 /ngsi-ld/v1/subscriptions/urn:S2 '"timesFailed": 4'
+corCurl --url /ngsi-ld/v1/subscriptions/urn:S1 | grep -E '"(timesSent|timesFailed)"'
+corCurl --url /ngsi-ld/v1/subscriptions/urn:S2 | grep -E '"(timesSent|timesFailed)"'
+echo
+echo
+
+
+echo "06. P1 - periodic, every second, cooldown 60 s: the first notification fails, the next 3 s are dropped: 1/1"
+echo "==========================================================================================================="
+corCurl --url /ngsi-ld/v1/subscriptions --payload '{"id":"urn:P1","type":"Subscription","entities":[{"type":"Vehicle"}],"timeInterval":1,"notification":{"endpoint":{"uri":"http://localhost:7711/notify","cooldown":60000}}}'
+corAwaitBody 10 /ngsi-ld/v1/subscriptions/urn:P1 '"timesFailed": 1'
+sleep 3
+corCurl --url /ngsi-ld/v1/subscriptions/urn:P1 | grep -E '"(timesSent|timesFailed)"'
+echo
+echo
+
+
+echo "07. P1 PATCHed - the cooldown is over, it tries again: 2/2"
+echo "=========================================================="
+corCurl --url /ngsi-ld/v1/subscriptions/urn:P1 -X PATCH --payload '{"description":"patched"}'
+corAwaitBody 10 /ngsi-ld/v1/subscriptions/urn:P1 '"timesFailed": 2'
+corCurl --url /ngsi-ld/v1/subscriptions/urn:P1 | grep -E '"(timesSent|timesFailed)"'
+echo
+echo
+
+
+--EXPECT--
+01. S1 with a cooldown of 60 s, S2 without - both to an endpoint answering 503
+==============================================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/subscriptions/urn:S1
+Content-Length: 0
+
+
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/subscriptions/urn:S2
+Content-Length: 0
+
+
+
+
+02. V1 created - both notifications fail
+========================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/entities/urn:V1
+Content-Length: 0
+
+
+
+
+03. An update inside S1's cooldown - S2 tries it, S1 drops it: S1 1/1
+=====================================================================
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+    "timesFailed": 1,
+    "timesSent": 1
+
+
+04. S1 PATCHed, then an update - the cooldown is over, S1 tries it: S1 2/2
+==========================================================================
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+    "timesFailed": 2,
+    "timesSent": 2
+
+
+05. That failure starts a new cooldown - the next update S1 drops: S1 2/2, S2 4/4
+=================================================================================
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+    "timesFailed": 2,
+    "timesSent": 2
+    "timesFailed": 4,
+    "timesSent": 4
+
+
+06. P1 - periodic, every second, cooldown 60 s: the first notification fails, the next 3 s are dropped: 1/1
+===========================================================================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/subscriptions/urn:P1
+Content-Length: 0
+
+
+    "timesFailed": 1,
+    "timesSent": 1
+
+
+07. P1 PATCHed - the cooldown is over, it tries again: 2/2
+==========================================================
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+    "timesFailed": 2,
+    "timesSent": 2
+
+
+--TEARDOWN--
+coraineStop
+ftClientStop --port 7711
+corDbDrop
