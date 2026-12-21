@@ -17,7 +17,7 @@
 #
 #   GET  forward   the q rides a URL, so its '&' must be %26 - raw, it ends
 #                  the parameter and the filter is truncated
-#   POST forward   the q rides a § 5.2.23 Query BODY, which is JSON and not a
+#   POST forward   the q rides a § 5.2.6.5.1 Query BODY, which is JSON and not a
 #                  URL, so it must be the plain '&' again
 #
 # ftClient rather than a real CP, deliberately: the assertion is about the

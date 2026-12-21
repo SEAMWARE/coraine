@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 4.9 — q across the remaining attribute types (the Property/Relationship/
+# § 7.2.3 — q across the remaining attribute types (the Property/Relationship/
 # Language/Vocab cases are covered elsewhere):
 #   - GeoProperty / JsonProperty: existence (q=attr).
 #   - ListProperty (valueList) / ListRelationship (objectList): a q equality term

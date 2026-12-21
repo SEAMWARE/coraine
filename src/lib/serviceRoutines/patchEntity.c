@@ -221,11 +221,11 @@ bool patchEntity(void)
 
 
   //
-  // Dispatch — § 5.6.19.4 Merge Entity. Processed ONLY when not
+  // Dispatch — § 10.2.9.4 Merge Entity. Processed ONLY when not
   // ?local=true. Passes: exclusive → redirect → inclusive.
-  // Auxiliary is retrieve-only (§ 4.3.6.2) — never enters write dispatch.
+  // Auxiliary is retrieve-only (§ 9.3.2) — never enters write dispatch.
   //
-  // Response body is a BatchOperationResult (§ 5.2.17) when any forward
+  // Response body is a BatchOperationResult (§ 5.2.6.8.1) when any forward
   // fails or partially succeeds:
   //   { "success": [entityId], "errors": [BatchEntityError] }
   //
@@ -250,7 +250,7 @@ bool patchEntity(void)
                    && tenantP->regCacheP != NULL);
 
   // Loops handled in the dispatch block: the builder marks loop-blocked CSRs
-  // and the chop loop turns excl/redirect ones into 508 (§ 6.3.18); the local
+  // and the chop loop turns excl/redirect ones into 508 (TS 104-176 § 6.4.11); the local
   // merge still runs for any unclaimed attrs.
 
   if (dispatch)
@@ -258,7 +258,7 @@ bool patchEntity(void)
     //
     // Type vector for matcher — fragment may or may not carry type. A
     // PATCH body without type passes NULL so CSRs that filter by type
-    // are not rejected just because the client omitted it (§ 5.6.19.4
+    // are not rejected just because the client omitted it (§ 10.2.9.4
     // says the fragment is a partial entity). In that case we rely on
     // the entity-id filter in the CSR to decide match/no-match.
     //
@@ -339,12 +339,12 @@ bool patchEntity(void)
       // would loop, the claimed attrs are already chopped from the fragment
       // (exclusive in-loop, redirect post-loop) so they won't be applied
       // locally — for excl/redirect that makes them undeliverable → 508
-      // (§ 6.3.18); inclusive keeps its clone, so the local merge still serves
+      // (TS 104-176 § 6.4.11); inclusive keeps its clone, so the local merge still serves
       // it and we just drop the forward.
       if (items[i].wouldLoop)
       {
         // Excl/redirect attrs are chopped (won't merge locally); flag so a
-        // fully-loop-blocked merge flattens its terminal 404 to 508 (§ 6.3.18).
+        // fully-loop-blocked merge flattens its terminal 404 to 508 (TS 104-176 § 6.4.11).
         if (items[i].errorMode)
           corNgsild.loopBlocked508 = true;
         continue;

@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.10.2 GET /csourceRegistrations — additional discovery filters:
+# § 12.3.3 GET /csourceRegistrations — additional discovery filters:
 #   scopeQ  → match against CSR's scope
 #   csf     → filters the CSR's own user-Properties; on THIS route q
 #             addresses the same thing, so the two apply conjunctively

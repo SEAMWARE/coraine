@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# 'via' is no URL parameter and 'audit' no 'options' token in NGSI-LD (TS 104 176: Via is a header, § 6.3.18
+# 'via' is no URL parameter and 'audit' no 'options' token in NGSI-LD (TS 104-176: Via is a header, § 6.4.11
 # lists the options): each is refused as any unknown one is - 400 InvalidRequest - not accepted and ignored. The
 # Via header is a header: a request carrying one is answered.
 #

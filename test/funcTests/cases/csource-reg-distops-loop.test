@@ -8,7 +8,7 @@
 # REQUIRE_FEATURE: REGISTRATIONS
 #
 --NAME--
-DistOps - Via header on forward + loop detection on receive (NGSI-LD § 5.7.5)
+DistOps - Via header on forward + loop detection on receive (NGSI-LD TS 104-176 § 6.4.11)
 
 --TAGS--
 distops registration
@@ -21,7 +21,7 @@ coraineStart -role CP1 --csourceAlias cp1-alias -dist
 
 --RUN--
 #
-# Via header + loop detection (NGSI-LD § 5.7.5 / RFC 7230 § 5.7.1).
+# Via header + loop detection (NGSI-LD TS 104-176 § 6.4.11 / RFC 7230 § 5.7.1).
 # Brokers run with explicit aliases (cb-alias / cp1-alias) so the test
 # can reason about Via contents independently of the listener port.
 #

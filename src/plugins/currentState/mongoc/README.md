@@ -104,7 +104,7 @@ that of `--globalDb`; the start is refused:
 `-globalDb` · `CORAINE_GLOBALDB` · String · default: `coraine`
 · values: a MongoDB database name, not that of `--dbName` · plugin: mongoc
 
-The database for what belongs to no tenant: the JSON-LD @contexts the broker hosts (§ 5.13, collection
+The database for what belongs to no tenant: the JSON-LD @contexts the broker hosts (§ 13, collection
 `contexts`). Kept apart from `--dbName` so that it outlives tenants and is not taken for one. Brokers that
 share one MongoDB and should not share their hosted @contexts each need their own.
 

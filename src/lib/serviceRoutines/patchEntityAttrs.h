@@ -10,7 +10,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // PATCH /ngsi-ld/v1/entities/{entityId}/attrs — Update Attributes
-// (NGSI-LD § 5.6.2 / § 6.6.3.2).
+// (NGSI-LD § 10.2.3 / TS 104-176 § 7.4.3.2).
 //
 
 #include <stdbool.h>                              // bool

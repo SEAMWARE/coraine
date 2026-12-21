@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.2 Subscription table — the `notificationTrigger` field "is not
+# § 5.2.6.5.2 Subscription table — the `notificationTrigger` field "is not
 # applicable and shall be ignored if the Subscription data type is used
 # for a Context Source Registration Subscription".
 #

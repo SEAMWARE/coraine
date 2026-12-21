@@ -6,9 +6,9 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// POST /ngsi-ld/v1/entityOperations/merge — Batch Entity Merge (§ 5.6.10).
+// POST /ngsi-ld/v1/entityOperations/merge — Batch Entity Merge (§ 10.3.5).
 //
-// Semantics match Merge Attribute (§ 5.6.6) per-entity, extended to a
+// Semantics match Merge Attribute (§ 10.2.9) per-entity, extended to a
 // list. Merge is surgical: only attributes named in the fragment are
 // touched; null values remove. Unlike Update, unrelated attributes on
 // the target entity are untouched.
@@ -28,7 +28,7 @@
 //            ldEntityMerge's each fragment into its target (array order),
 //            then db.entityBulkChangesApply persists the surgical change-sets.
 //   Pass 5 — defer-notify per successful fragment (in array order).
-//   Pass 6 — response: BatchOperationResult § 5.2.17. Dedup success[]
+//   Pass 6 — response: BatchOperationResult § 5.2.6.8.1. Dedup success[]
 //            by id.
 //
 
@@ -96,7 +96,7 @@
 
 // -----------------------------------------------------------------------------
 //
-// addBatchError - append a BatchEntityError (§ 5.2.17) to errors[].
+// addBatchError - append a BatchEntityError (§ 5.2.6.8.2) to errors[].
 //
 static void addBatchError(CorNode* errorsP, const char* entityId, int statusCode,
                           const char* errType, const char* title,
@@ -123,7 +123,7 @@ static void addBatchError(CorNode* errorsP, const char* entityId, int statusCode
 static char* renderBatchBody(LdRegCacheItem* csr, CorNode* batchArr)
 {
   //
-  // § 4.3.6.6: compact every fragment against the effective forward
+  // § 9.5.2: compact every fragment against the effective forward
   // context — csi.jsonldContext > incoming request @context > core
   // (ldDistOpForwardContext: the same context buildHeaders names in the
   // Link header) — and strip in-body @context (the forward goes out as
@@ -1014,7 +1014,7 @@ bool postEntityBatchMerge(void)
   int errorCount = 0;
   for (CorNode* p = errorsP->value.head; p != NULL; p = p->next) errorCount++;
 
-  // § 5.6.17 — batch ops return 204 when there are no errors. The
+  // § 10.3.5 — batch ops return 204 when there are no errors. The
   // successCount==0 && errorCount==0 case (e.g. an "empty" merge fragment
   // that touches nothing) is also a success: nothing failed.
   if (errorCount == 0)

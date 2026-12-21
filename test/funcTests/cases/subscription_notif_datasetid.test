@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# datasetId filtering in subscription notifications (§ 5.8.6).
+# datasetId filtering in subscription notifications (§ 10.5.7).
 # Only attribute instances whose datasetId is in the subscription's
 # datasetId list are included in the notification.
 #

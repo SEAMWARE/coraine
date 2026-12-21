@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.8.1.4 — derived subs are narrowed to the slice each CSR claims.
+# § 10.5.2.4 — derived subs are narrowed to the slice each CSR claims.
 #
 # Local sub urn:S1 wants ALL Vehicles. CSR-A claims a single id
 # urn:V1; CSR-B claims a different id urn:V2. The forwarded subs on

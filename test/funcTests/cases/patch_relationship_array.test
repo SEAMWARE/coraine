@@ -1,5 +1,5 @@
 #
-# § 5.6.4 — PATCH /attrs merges; replacing a Relationship whose object is an array
+# § 10.2.5 — PATCH /attrs merges; replacing a Relationship whose object is an array
 # of URIs swaps the whole object array.
 #
 --NAME--

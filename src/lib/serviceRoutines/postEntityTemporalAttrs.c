@@ -6,14 +6,14 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// POST /ngsi-ld/v1/temporal/entities/{id}/attrs — § 5.6.12 / § 6.20.3.1.
+// POST /ngsi-ld/v1/temporal/entities/{id}/attrs — § 11.2.3 / TS 104-176 § 8.4.3.1.
 // Add Attributes to Temporal Evolution. Body is an EntityTemporal Fragment;
 // each per-attribute array of instances is appended to TRoE.
 //
-// Distops (§ 4.3.6 / § 5.6.12.4): exclusive/redirect chop matching attrs
+// Distops (§ 9 / § 11.2.3.4): exclusive/redirect chop matching attrs
 // out of the local body before the local append; inclusive forwards a
 // clone and keeps everything locally. CSRs must support
-// appendAttrsTemporal (NOT in any default group per § 4.20 Table 4.20-2).
+// appendAttrsTemporal (NOT in any default group per § 9.2 Table 9.2-2).
 //
 
 #include <stddef.h>                                  // NULL
@@ -118,7 +118,7 @@ bool postEntityTemporalAttrs(void)
   CorNode* errorsArrayP = corTreeArray(corRest.kallocP, "errors");
   bool    anySucceeded = false;
 
-  // Distop dispatch (§ 4.3.6 / § 5.6.12.4). No type known from URL — match
+  // Distop dispatch (§ 9 / § 11.2.3.4). No type known from URL — match
   // CSRs by id alone. Auxiliary mode is read-only — never enters the write
   // dispatch.
   if (!corNgsild.local && tenantP != NULL && tenantP->regCacheP != NULL)

@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.8 + § 4.21 — notifications and TRoE (temporal representation of entities)
+# § 10.5 + § 4.21 — notifications and TRoE (temporal representation of entities)
 # must coexist: with TRoE enabled, each create/update both fires the matching
 # notification AND is recorded in temporal storage. This exercises the
 # interaction — a create and an update produce two notifications carrying the

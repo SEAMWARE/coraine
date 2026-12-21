@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 4.5.1: Entity 'type' is one OR MORE types — string or array of strings.
+# § 5.2.6.4.1: Entity 'type' is one OR MORE types — string or array of strings.
 # A CSR registered for type T must match an entity whose type array
 # CONTAINS T (not only when type is a single-string equal to T).
 #

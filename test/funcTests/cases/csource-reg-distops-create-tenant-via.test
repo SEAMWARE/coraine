@@ -26,7 +26,7 @@ coraineStart -dist
 #
 # On tenant t1, a CSR is registered with:
 #   - endpoint: http://localhost:$CB_PORT    (back to CB itself)
-#   - tenant:   "t2"                         (§ 5.2.9 rewrite)
+#   - tenant:   "t2"                         (§ 5.2.6.5.3 rewrite)
 #   - mode:     exclusive  (redirect may not name this broker — § 12.2.2.4)
 #
 # Client POSTs an entity on t1. CB-on-t1 matches the CSR, forwards to

@@ -6,7 +6,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// DELETE /ngsi-ld/v1/csourceRegistrations/{registrationId}  (NGSI-LD § 5.9.4)
+// DELETE /ngsi-ld/v1/csourceRegistrations/{registrationId}  (NGSI-LD § 12.2.4)
 //
 #include <stddef.h>                                  // NULL
 
@@ -60,7 +60,7 @@ bool deleteCsourceRegistration(void)
   Tenant* tenantP = (Tenant*) corNgsild.tenantP;
 
   //
-  // § 5.11.7 — fan out "noLongerMatching" CsourceNotifications to
+  // § 12.4.7 — fan out "noLongerMatching" CsourceNotifications to
   // any CSR-sub that matched the CSR being deleted. Must happen
   // BEFORE the cache remove because the matcher walks the reg item's
   // pre-parsed fields, which ldRegCacheItemRemove frees.
@@ -76,7 +76,7 @@ bool deleteCsourceRegistration(void)
     if (regItemP != NULL && tenantP->regSubCacheP != NULL)
       ldCsrSubOnRegDelete((LdSubCache*) tenantP->regSubCacheP, regItemP);
 
-    // § 5.8.1.4 — drop any subordinate (derived) subs that were forwarded
+    // § 10.5.2.4 — drop any subordinate (derived) subs that were forwarded
     // to this CSR. Best-effort remote DELETE is sent before unlinking the
     // local mapping. Must run before ldRegCacheItemRemove.
     if (regItemP != NULL && tenantP->subCacheP != NULL)

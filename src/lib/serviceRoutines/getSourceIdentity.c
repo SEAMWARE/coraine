@@ -6,10 +6,10 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// GET /info/sourceIdentity — return ContextSourceIdentity (§ 5.2.40) for
+// GET /info/sourceIdentity — return ContextSourceIdentity (§ 5.2.6.5.6) for
 // this broker process. The contextSourceAlias is the per-tenant Via
 // pseudonym, so peers can probe it once at CSR-registration time and use
-// it for proactive loop detection during dispatch (§ 5.12 match rule:
+// it for proactive loop detection during dispatch (§ 9.4 match rule:
 // "no registration shall match if the CSourceRegistration
 // contextSourceAlias can be found within the listing of previously
 // encountered Context Sources").
@@ -54,7 +54,7 @@ static void nowIsoUtc(char* buf, int bufSize)
 //
 // uptimeIso - uptime as ISO 8601 duration "PT<sec>S" (seconds resolution)
 //
-// Format per clause 5.2.40 ("ISO 8601 format"). Seconds-only is a valid
+// Format per clause 5.2.6.5.6 ("ISO 8601 format"). Seconds-only is a valid
 // subset and avoids month/year ambiguity.
 //
 static void uptimeIso(char* buf, int bufSize)
@@ -119,13 +119,13 @@ bool getSourceIdentity(void)
   corTreeChildAdd(body, corTreeString(corRest.kallocP, "id",        idBuf));
   corTreeChildAdd(body, corTreeString(corRest.kallocP, "type",      "ContextSourceIdentity"));
   corTreeChildAdd(body, corTreeString(corRest.kallocP, "contextSourceAlias", alias));
-  // § 5.2.40 — broker product + version
+  // § 5.2.6.5.6 — broker product + version
   corTreeChildAdd(body, corTreeString(corRest.kallocP, "contextSourceName", "coraine"));
   corTreeChildAdd(body, corTreeString(corRest.kallocP, "contextSourceVersion", CORAINE_VERSION));
   corTreeChildAdd(body, corTreeString(corRest.kallocP, "contextSourceUptime", uptimeBuf));
   corTreeChildAdd(body, corTreeString(corRest.kallocP, "contextSourceTimeAt", timeAtBuf));
 
-  // § 5.2.40 contextSourceExtras — opaque JSON, never @context-expanded.
+  // § 5.2.6.5.6 contextSourceExtras — opaque JSON, never @context-expanded.
   // Cloned into the request arena so the response renderer doesn't mutate
   // the long-lived startup-parsed tree.
   if (ldContextSourceExtras != NULL)

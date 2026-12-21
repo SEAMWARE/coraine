@@ -98,10 +98,10 @@ Content-Length: 108
 HTTP/1.1 400 Bad Request
 Date: REGEX(.*)
 Content-Type: application/json
-Content-Length: 205
+Content-Length: 207
 
 {
-  "detail": "name 'Air-Sensor' contains a forbidden character (0x2d) — § 4.6.2",
+  "detail": "name 'Air-Sensor' contains a forbidden character (0x2d) — § 5.2.2.3",
   "status": 400,
   "title": "Invalid Attribute Name",
   "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
@@ -110,10 +110,10 @@ Content-Length: 205
 HTTP/1.1 400 Bad Request
 Date: REGEX(.*)
 Content-Type: application/json
-Content-Length: 202
+Content-Length: 204
 
 {
-  "detail": "name 'temp.in' contains a forbidden character (0x2e) — § 4.6.2",
+  "detail": "name 'temp.in' contains a forbidden character (0x2e) — § 5.2.2.3",
   "status": 400,
   "title": "Invalid Attribute Name",
   "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
@@ -122,10 +122,10 @@ Content-Length: 202
 HTTP/1.1 400 Bad Request
 Date: REGEX(.*)
 Content-Type: application/json
-Content-Length: 182
+Content-Length: 184
 
 {
-  "detail": "invalid attribute name 'co2-level' (§ 4.6.2)",
+  "detail": "invalid attribute name 'co2-level' (§ 5.2.2.3)",
   "status": 400,
   "title": "Invalid Attribute Name",
   "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"

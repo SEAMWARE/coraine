@@ -6,7 +6,7 @@
 # Copyright 2026 Seamware
 #
 --NAME--
-Per-attribute CRUD on /entities/{id}/attrs/{attrId} — § 5.6.4 / § 5.6.5 / § 5.6.19 + pre-emptive GET
+Per-attribute CRUD on /entities/{id}/attrs/{attrId} — § 10.2.5 / § 10.2.7 / § 10.2.11 + pre-emptive GET
 
 --TAGS--
 entity
@@ -28,8 +28,8 @@ coraineStart
 # 08. GET /attrs/brand → 404
 # 09. GET /attrs/unknown → 404
 # 10. DELETE /attrs/brand again → 404 (gone)
-# 11. PATCH /attrs/scope → 400 (spec § 5.6.4.4)
-# 12. PUT   /attrs/scope → 400 (spec § 5.6.19.4)
+# 11. PATCH /attrs/scope → 400 (spec § 10.2.5.4)
+# 12. PUT   /attrs/scope → 400 (spec § 10.2.11.4)
 # 13. PATCH on missing entity → 404
 # 14. PATCH on missing attr → 404
 #

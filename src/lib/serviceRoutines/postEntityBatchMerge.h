@@ -15,7 +15,7 @@
 
 // -----------------------------------------------------------------------------
 //
-// postEntityBatchMerge - POST /entityOperations/merge (§ 5.6.10)
+// postEntityBatchMerge - POST /entityOperations/merge (§ 10.3.5)
 //
 extern bool postEntityBatchMerge(void);
 

@@ -8,7 +8,7 @@
 # REQUIRE_FEATURE: REGISTRATIONS
 #
 --NAME--
-Discovery endpoints - ?local vs ?noForward vs default modes (§ 5.7.11)
+Discovery endpoints - ?local vs ?noForward vs default modes (§ 10.6.2)
 --INIT--
 corDbDrop
 coraineStart -dist

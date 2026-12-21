@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.2.6 (NotificationParams, showChanges) — "showChanges cannot be true in
+# § 5.2.6.7.3 (NotificationParams, showChanges) — "showChanges cannot be true in
 # case format is keyValues". keyValues is the backward-compat synonym for
 # simplified, so both are rejected. The reason: showChanges adds the
 # previousValue / previousLanguageMap sub-attributes, which the simplified
@@ -15,7 +15,7 @@
 # REQUIRE_FEATURE: SUBSCRIPTIONS
 #
 --NAME--
-Subscription notification — showChanges incompatible with keyValues/simplified (§ 5.2.6)
+Subscription notification — showChanges incompatible with keyValues/simplified (§ 5.2.6.7.3)
 
 --TAGS--
 subscription notification showChanges

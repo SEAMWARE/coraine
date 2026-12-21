@@ -5,14 +5,14 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.2.15 endpoint.cooldown — minimum delay (ms) before retrying after a
+# § 5.2.6.6.1 endpoint.cooldown — minimum delay (ms) before retrying after a
 # failure on the same endpoint. With a long cooldown set, the second
 # failing notification is suppressed.
 #
 # REQUIRE_FEATURE: SUBSCRIPTIONS
 #
 --NAME--
-Subscription notification - endpoint.cooldown suppresses retries after failure (§ 5.2.15)
+Subscription notification - endpoint.cooldown suppresses retries after failure (§ 5.2.6.6.1)
 
 --TAGS--
 subscription notification cooldown

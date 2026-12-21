@@ -9,7 +9,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// DELETE /ngsi-ld/v1/snapshots/{id} — Delete Snapshot (§ 5.16.5).
+// DELETE /ngsi-ld/v1/snapshots/{id} — Delete Snapshot (§ 16.6).
 //
 #include <stdbool.h>                                     // bool
 

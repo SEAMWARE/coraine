@@ -6,7 +6,7 @@
 # Copyright 2026 Seamware
 #
 # Attribute-deletion notifications identify WHICH dataset instances were
-# removed (§ 5.8.6 / TS 104-175 § 10.5.7).
+# removed (§ 10.5.7 / TS 104-175 § 10.5.7).
 #
 # The normative text says a deleted Attribute is reported with the name as
 # key and "urn:ngsi-ld:null" as value, "unless more information is required.

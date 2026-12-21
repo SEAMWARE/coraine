@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.8 + § 7.2.4 — subscription geoQ matching across the georel matrix. Each
+# § 10.5 + § 7.2.4 — subscription geoQ matching across the georel matrix. Each
 # georel gets its own subscription (isolated by entity type so they can't
 # cross-match) and one entity whose geometry satisfies that georel; every
 # subscription must fire exactly one notification. Exercises the subscription

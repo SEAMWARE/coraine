@@ -1,5 +1,5 @@
 #
-# § 5.8.4 — Update Subscription. A PATCH may set every change-triggered field at
+# § 10.5.3 — Update Subscription. A PATCH may set every change-triggered field at
 # once; each is applied. timeInterval and watchedAttributes are mutually
 # exclusive (periodic vs change-triggered) → 400.
 #

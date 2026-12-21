@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 4.5.23 / § 7.7.1 — a Relationship whose target lives on a remote
+# § 7.7 / § 7.7.1 — a Relationship whose target lives on a remote
 # Context Source is only FOLLOWED during a join when it carries an
 # objectType: that type scopes the registration lookup (no blind fan-out),
 # and a non-local target without objectType is left as a bare object URI
@@ -13,7 +13,7 @@
 # urn:V1's owner with a merge-PATCH and shows the join following / not
 # following the link accordingly.
 #
-# q sub-queries (q=rel{...}, § 4.9) are NOT subject to that gate — the
+# q sub-queries (q=rel{...}, § 7.2.3) are NOT subject to that gate — the
 # predicate can only be evaluated by following the link, so q follows by
 # id regardless of objectType (steps 13/14 still match with objectType
 # removed).

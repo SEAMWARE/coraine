@@ -6,7 +6,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// GET /ngsi-ld/v1/csourceSubscriptions  (NGSI-LD § 5.11.5)
+// GET /ngsi-ld/v1/csourceSubscriptions  (NGSI-LD § 12.4.5)
 //
 // Cache-only query — no DB persistence in v1. Iterates the tenant's
 // regSubCache and returns an array of subscription trees.
@@ -91,7 +91,7 @@ bool getCsourceSubscriptions(void)
       if (kindP != NULL)
         corTreeChildRemove(subP, kindP);
 
-      // § 5.2 Subscription table: `notificationTrigger` is "not applicable
+      // § 5.2.6.5.2 Subscription table: `notificationTrigger` is "not applicable
       // and shall be ignored" for CSR-sub. The lib's ldCheckSubscription
       // strips it on create/update, so the field is never stored — no
       // default-emit here (entity-sub list in getSubscriptions.c keeps it).

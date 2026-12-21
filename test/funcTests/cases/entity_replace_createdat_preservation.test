@@ -8,7 +8,7 @@
 # § 5.2.4 — createdAt / modifiedAt are system-generated temporal Properties; a
 # client cannot set them (incoming values are silently dropped at intake).
 #
-# § 6.5.3.3 — Replace Entity "shall not modify the createdAt": the entity's
+# § 10.2.10.4 — Replace Entity "shall not modify the createdAt": the entity's
 # createdAt is set when it first entered the system and must survive a Replace.
 # modifiedAt is stamped fresh on every write.
 #
@@ -20,7 +20,7 @@
 # "...03.019993Z" holds "1999" too.
 #
 --NAME--
-Replace Entity (PUT) preserves entity-level createdAt, drops client timestamps (§ 5.2.4 / § 6.5.3.3)
+Replace Entity (PUT) preserves entity-level createdAt, drops client timestamps (§ 5.2.4 / § 10.2.10.4)
 
 --TAGS--
 entity replace createdAt sysAttrs

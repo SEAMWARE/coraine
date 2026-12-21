@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# Batch Entity Update (§ 5.6.8) with an active subscription.
+# Batch Entity Update (§ 10.3.4) with an active subscription.
 # Verifies:
 #   - Each matching fragment produces one data[] entry on the sub's
 #     single HTTP notification.

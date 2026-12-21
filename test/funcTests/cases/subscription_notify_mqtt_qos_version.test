@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 7.2 Table 7.2-1 — round-trip notification with non-default QoS and
+# TS 104-243 § 5.2 Table 5.2-1 — round-trip notification with non-default QoS and
 # MQTT-Version. Two subscriptions:
 #   S1: QoS=1, MQTT-Version=mqtt3.1.1   (legacy protocol)
 #   S2: QoS=2, MQTT-Version=mqtt5.0     (modern, QoS 2 ack handshake)
@@ -15,7 +15,7 @@
 # REQUIRE_FEATURE: SUBSCRIPTIONS
 #
 --NAME--
-Subscription notification - MQTT QoS + MQTT-Version round-trip (§ 7.2)
+Subscription notification - MQTT QoS + MQTT-Version round-trip (TS 104-243 § 5.2)
 
 --TAGS--
 subscription notification mqtt

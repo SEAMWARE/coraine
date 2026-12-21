@@ -1486,7 +1486,7 @@ ftClientWait() {
 
 # ftClientProbeCount [--port P] - number of sourceIdentity discovery probes seen.
 #
-# Probes (GET .../info/sourceIdentity, § 5.15 alias discovery) are infrastructure
+# Probes (GET .../info/sourceIdentity, § 15 alias discovery) are infrastructure
 # and are kept OUT of the request dump, so ftClientCount never counts them. This
 # reads corTestClient's /probeCount (bare integer) so a test can assert the probe fired
 # (no contextSourceAlias supplied in the registration) or was skipped (alias given).

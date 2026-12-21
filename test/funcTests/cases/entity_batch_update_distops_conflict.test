@@ -5,14 +5,14 @@
 #
 # Copyright 2026 Seamware
 #
-# Batch Entity Update (§ 5.6.8) — exclusive CSR conflicts and forward
+# Batch Entity Update (§ 10.3.4) — exclusive CSR conflicts and forward
 # failures.
 #
 # Covers two "things go wrong" modes:
 #
 #   Part A: the CSR doesn't declare updateBatch in its operations list.
 #           An exclusive chop against such a CSR produces a Conflict
-#           per entity (§ 4.20) — the claimed attrs have nowhere valid
+#           per entity (§ 9.2) — the claimed attrs have nowhere valid
 #           to go.
 #
 #   Part B: the CSR DOES declare updateBatch, but the remote endpoint

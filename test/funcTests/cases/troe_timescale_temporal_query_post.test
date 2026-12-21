@@ -5,13 +5,13 @@
 #
 # Copyright 2026 Seamware
 #
-# POST /temporal/entityOperations/query (§ 5.7.4 / § 6.24.3.1).
+# POST /temporal/entityOperations/query (§ 11.3.3 / TS 104-176 § 8.7.3.1).
 # Body-form alias for GET /temporal/entities — same filters, same response.
-# The body is a § 5.2.23 Query object with a § 5.2.21 TemporalQuery
+# The body is a § 5.2.6.5.1 Query object with a § 5.2.6.7.4 TemporalQuery
 # sub-object carrying timerel/timeAt/endTimeAt/lastN/timeproperty.
 #
 --NAME--
-TRoE timescale - POST /temporal/entityOperations/query (§ 6.24.3.1)
+TRoE timescale - POST /temporal/entityOperations/query (TS 104-176 § 8.7.3.1)
 
 --TAGS--
 troe timescale postgres temporal query post

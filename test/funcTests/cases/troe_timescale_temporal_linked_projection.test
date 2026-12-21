@@ -13,7 +13,7 @@
 # § 11.3.3.4 says the same for the temporal query.
 #
 # A projection term denotes linked-entity retrieval when it carries a `{...}`
-# sub-projection — `pick=owner{object}` — the LinkedEntityTerm of the § 4.21
+# sub-projection — `pick=owner{object}` — the LinkedEntityTerm of the § 7.3.2
 # Attribute Projection Language.
 #
 # This used to be answered 200 with the sub-projection silently discarded and
@@ -22,7 +22,7 @@
 # follow relationships, so the request has to be refused.
 #
 # Note `attrs=` already rejected the brace, but as a forbidden character in an
-# attribute name (§ 4.6.2) — a different path, pinned here too so both stay put.
+# attribute name (§ 5.2.2.3) — a different path, pinned here too so both stay put.
 #
 --NAME--
 TRoE timescale - linked-entity projection is refused on temporal retrieval and query
@@ -65,7 +65,7 @@ echo
 echo
 
 
-echo "05. attrs=owner{object} → 400 on the attribute-name path (§ 4.6.2)"
+echo "05. attrs=owner{object} → 400 on the attribute-name path (§ 5.2.2.3)"
 echo "=================================================================="
 corCurl --url '/ngsi-ld/v1/temporal/entities/urn:V1?attrs=owner%7Bobject%7D'
 echo
@@ -145,15 +145,15 @@ Content-Length: 230
 
 
 
-05. attrs=owner{object} → 400 on the attribute-name path (§ 4.6.2)
+05. attrs=owner{object} → 400 on the attribute-name path (§ 5.2.2.3)
 ==================================================================
 HTTP/1.1 400 Bad Request
 Date: REGEX(.*)
 Content-Type: application/json
-Content-Length: 208
+Content-Length: 210
 
 {
-  "detail": "name 'owner{object}' contains a forbidden character (0x7b) — § 4.6.2",
+  "detail": "name 'owner{object}' contains a forbidden character (0x7b) — § 5.2.2.3",
   "status": 400,
   "title": "Invalid Attribute Name",
   "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"

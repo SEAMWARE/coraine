@@ -5,11 +5,11 @@
 #
 # Copyright 2026 Seamware
 #
-# Distop dispatch on the multi-entity temporal GET (§ 5.7.4 / § 5.7.5),
-# EXCLUSIVE mode (§ 4.3.6.3) - the claim covers HISTORY, and it covers
+# Distop dispatch on the multi-entity temporal GET (§ 11.3.3 / § 9.3),
+# EXCLUSIVE mode (§ 9.3.3) - the claim covers HISTORY, and it covers
 # only the entities it names.
 #
-# Reaching the local pre-strip needs a little care, because § 5.9.2 keeps
+# Reaching the local pre-strip needs a little care, because § 12.2.2.4 keeps
 # an exclusive claim and local data apart in both directions: a write of a
 # claimed attribute is refused, and a claim over an attribute the broker
 # already holds is refused at registration time. Both look at the CURRENT

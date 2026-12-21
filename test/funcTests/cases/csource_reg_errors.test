@@ -831,7 +831,7 @@ echo
 echo
 
 
-echo "52. GET with limit only - 400 (§ 5.10.2.4 requires type/attrs/q/geoQ)"
+echo "52. GET with limit only - 400 (§ 12.3.3.4 requires type/attrs/q/geoQ)"
 echo "====================================================================="
 corCurl --url '/ngsi-ld/v1/csourceRegistrations?limit=5'
 echo
@@ -1646,7 +1646,7 @@ Content-Length: 3
 
 
 
-52. GET with limit only - 400 (§ 5.10.2.4 requires type/attrs/q/geoQ)
+52. GET with limit only - 400 (§ 12.3.3.4 requires type/attrs/q/geoQ)
 =====================================================================
 HTTP/1.1 400 Bad Request
 Date: REGEX(.*)

@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 6.3.2 / RFC 7231 § 7.4.1 — when a path is registered for some
+# TS 104-176 § 6.3.2 / RFC 7231 § 7.4.1 — when a path is registered for some
 # HTTP methods but not the one in the request, the broker returns
 # 405 with the Allow: header listing the supported methods. When the
 # path is unknown for ALL methods, 404 stays.
@@ -16,7 +16,7 @@
 # Allow, exactly like any other unsupported verb on the path.
 #
 --NAME--
-HTTP 405 Method Not Allowed carries Allow header (§ 6.3.2)
+HTTP 405 Method Not Allowed carries Allow header (TS 104-176 § 6.3.2)
 
 --TAGS--
 error http

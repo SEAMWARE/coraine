@@ -5,11 +5,11 @@
 #
 # Copyright 2026 Seamware
 #
-# Distop dispatch on the single-entity temporal GET (§ 5.7.3 / § 5.7.5),
-# EXCLUSIVE mode (§ 4.3.6.3) - the claim covers HISTORY, not just the
+# Distop dispatch on the single-entity temporal GET (§ 11.3.2 / § 5.7.5),
+# EXCLUSIVE mode (§ 9.3.3) - the claim covers HISTORY, not just the
 # current state.
 #
-# Reaching this needs a little care, because § 5.9.2 keeps an exclusive
+# Reaching this needs a little care, because § 12.2.2.4 keeps an exclusive
 # claim and local data apart in both directions: a write of a claimed
 # attribute is refused (409 inside the 207), and a claim over an
 # attribute the broker already holds is refused at registration time.

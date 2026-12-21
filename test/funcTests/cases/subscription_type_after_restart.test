@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# A subscription's entities[].type is a type selection (§ 4.17) - a type, or an expression of them
+# A subscription's entities[].type is a type selection (§ 7.2.2) - a type, or an expression of them
 # ("B|C", "(A;B)"). It is parsed as the subscription enters the subscription cache, its types expanded
 # with the @context in force: the request's, or after a restart the subscription's own.
 #

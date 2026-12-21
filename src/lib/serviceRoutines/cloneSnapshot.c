@@ -6,14 +6,14 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// POST /ngsi-ld/v1/snapshots/{id}/clone — Clone Snapshot (§ 5.16.2).
+// POST /ngsi-ld/v1/snapshots/{id}/clone — Clone Snapshot (§ 16.3).
 //
 // The frozen entity store of the source snapshot is duplicated into a
 // new cache item. createdAt/modifiedAt/lastUsedAt are reset to now,
 // expiresAt resets to the default 1h horizon. Optional body fields
 // (snapshotPriority, snapshotLifetime, endpoint, receiverInfo) are
 // honoured; snapshotQueriesDetails / snapshotTemporalQueriesDetails
-// must NOT be supplied (§ 5.16.2.3).
+// must NOT be supplied (§ 16.3.3).
 //
 #include <stdbool.h>                                     // bool
 #include <stdint.h>                                      // uint64_t
@@ -139,7 +139,7 @@ static bool cloneFromSource(Tenant* tenantP, LdSnapshotCache* cacheP, LdSnapshot
     return true;
   }
 
-  // § 5.16.2.3 — request body must NOT carry the *Details arrays.
+  // § 16.3.3 — request body must NOT carry the *Details arrays.
   if (bodyP != NULL)
   {
     if (corTreeLookup(bodyP, "snapshotQueriesDetails") != NULL ||
@@ -229,7 +229,7 @@ static bool cloneFromSource(Tenant* tenantP, LdSnapshotCache* cacheP, LdSnapshot
   replaceString(newTree, "modifiedAt",     nsToIso(now));
   replaceString(newTree, "expiresAt",      nsToIso(exp));
   replaceString(newTree, "lastUsedAt",     nsToIso(now));
-  // § 5.16.2.4 — clone enters as "preparing"; entity copy is
+  // § 16.3.4 — clone enters as "preparing"; entity copy is
   // synchronous below so we transition to the source's status (or
   // failure if no entities to copy) before returning.
   replaceString(newTree, "snapshotStatus", "preparing");

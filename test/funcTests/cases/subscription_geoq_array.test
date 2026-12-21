@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.2.13 — a Subscription's geoQ.coordinates is "a JSON Array coherent with
+# § 5.2.6.7.2 — a Subscription's geoQ.coordinates is "a JSON Array coherent with
 # the geometry type" (the primary form; a string-encoded form is also allowed
 # for JSON-LD compatibility — see subscription_geoq.test). This exercises the
 # JSON-array form on CREATE: the coordinates must be stored intact (round-trip

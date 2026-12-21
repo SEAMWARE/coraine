@@ -12,7 +12,7 @@
 #   CP2 registered as type=Sensor    holds  E1.temperature
 #
 # Since the distributed-query fan-out is pruned to type-matching registrations
-# (TS 104-175 §5.7.2.4 — a GET /entities must carry the type), a query for ONE
+# (TS 104-175 §10.4.3.4 — a GET /entities must carry the type), a query for ONE
 # of the two types reaches only that type's source and therefore returns only
 # that source's slice of the entity:
 #   GET ?type=Building  -> floors only      (temperature from the Sensor source is LOST)
@@ -22,7 +22,7 @@
 # the full entity.
 #
 # IMPORTANT — this result MAY CHANGE IN THE FUTURE. The single-type partial
-# result is an ACCEPTED LIMITATION pending an ETSI clarification of §5.7.2.4.
+# result is an ACCEPTED LIMITATION pending an ETSI clarification of §10.4.3.4.
 # Two possible directions:
 #   (a) "type-scoped views" — ?type=Building deliberately returns only the
 #       Building-registered attributes; this test then documents the FINAL
@@ -75,7 +75,7 @@ echo
 
 echo "03. GET ?type=Building -> floors only (temperature from the Sensor source is LOST)"
 echo "=================================================================================="
-echo "    (ACCEPTED LIMITATION pending ETSI §5.7.2.4 — this result may change in the future)"
+echo "    (ACCEPTED LIMITATION pending ETSI §10.4.3.4 — this result may change in the future)"
 corCurl --url "/ngsi-ld/v1/entities?type=Building&options=keyValues"
 echo
 echo
@@ -110,7 +110,7 @@ HTTP/1.1 201 Created
 
 03. GET ?type=Building -> floors only (temperature from the Sensor source is LOST)
 ==================================================================================
-    (ACCEPTED LIMITATION pending ETSI §5.7.2.4 — this result may change in the future)
+    (ACCEPTED LIMITATION pending ETSI §10.4.3.4 — this result may change in the future)
 HTTP/1.1 200 OK
 Date: REGEX(.*)
 Content-Type: application/json

@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# POST /entityOperations/query (§ 5.7.2) returning a LanguageProperty:
+# POST /entityOperations/query (§ 10.4.3) returning a LanguageProperty:
 # normalized renders the full languageMap; a `lang` filter (carried in the query
 # BODY) reduces it to the matching language's value, falling back to en when the
 # requested language is absent.

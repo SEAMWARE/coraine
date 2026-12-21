@@ -10,7 +10,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // DELETE /ngsi-ld/v1/temporal/entities/{id}/attrs/{attr}/{instance} —
-// § 5.6.15 / § 6.22.3.2.
+// § 11.2.6 / TS 104-176 § 8.6.3.2.
 //
 
 #include <stdbool.h>

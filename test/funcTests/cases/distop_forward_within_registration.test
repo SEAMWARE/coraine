@@ -1,6 +1,6 @@
 #
 # A forwarded query never asks a Context Source for more than its registration covers (TS 104-175
-# § 4.3.6.2). A registration's information[] is a list, and each element's entities[] is a list
+# § 9.3.2). A registration's information[] is a list, and each element's entities[] is a list
 # too: one registration is several smaller ones, each with the attributes of its own element.
 #
 # The registration on 7711:

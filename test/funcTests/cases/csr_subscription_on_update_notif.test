@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.11.7 — CSR PATCH fires one of three triggerReasons per sub
+# § 12.4.7 — CSR PATCH fires one of three triggerReasons per sub
 # depending on the match-before / match-after state:
 #   was-match && still-match    -> "updated"
 #   not-match && now-match      -> "newlyMatching"

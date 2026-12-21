@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 4.9 — q over the three timestamp fields (observedAt / createdAt / modifiedAt).
+# § 7.2.3 — q over the three timestamp fields (observedAt / createdAt / modifiedAt).
 # These are stored as int64 nanosecond fields (NOT {value:...} objects), at the
 # entity level and as the int64 leaf of an attribute instance. q over them is a
 # numeric DateTime compare and must work at the attribute level AND on a deeper

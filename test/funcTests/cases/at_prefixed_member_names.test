@@ -6,7 +6,7 @@
 # Copyright 2026 Seamware
 #
 # The JSON-LD 1.1 keyword list (§ 1.7) is closed. A member name that starts with
-# '@' but is not on it — "@referredType", say — is not a keyword, and § 4.6.2
+# '@' but is not on it — "@referredType", say — is not a keyword, and § 5.2.2.3
 # does not let an Attribute name start with '@' either, so it is nothing the
 # broker can store: 400.
 #
@@ -90,10 +90,10 @@ echo
 HTTP/1.1 400 Bad Request
 Date: REGEX(.*)
 Content-Type: application/json
-Content-Length: 228
+Content-Length: 230
 
 {
-  "detail": "'@referredType' is not a JSON-LD keyword, and § 4.6.2 does not allow a name to start with '@'",
+  "detail": "'@referredType' is not a JSON-LD keyword, and § 5.2.2.3 does not allow a name to start with '@'",
   "status": 400,
   "title": "Invalid Member Name",
   "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
@@ -122,10 +122,10 @@ Content-Length: 174
 HTTP/1.1 400 Bad Request
 Date: REGEX(.*)
 Content-Type: application/json
-Content-Length: 221
+Content-Length: 223
 
 {
-  "detail": "'@weird' is not a JSON-LD keyword, and § 4.6.2 does not allow a name to start with '@'",
+  "detail": "'@weird' is not a JSON-LD keyword, and § 5.2.2.3 does not allow a name to start with '@'",
   "status": 400,
   "title": "Invalid Member Name",
   "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"

@@ -6,9 +6,9 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// PATCH /ngsi-ld/v1/snapshots/{id} — Update Snapshot Status (§ 5.16.4).
+// PATCH /ngsi-ld/v1/snapshots/{id} — Update Snapshot Status (§ 16.5).
 //
-// Mutable members per § 5.2.41: snapshotPriority, snapshotLifetime,
+// Mutable members per § 5.2.6.5.4: snapshotPriority, snapshotLifetime,
 // endpoint, receiverInfo. Everything else (id, type, snapshotQueries,
 // snapshotTemporalQueries, snapshotStatus, snapshotQueriesDetails,
 // timestamps) is immutable in this operation.
@@ -243,7 +243,7 @@ bool patchSnapshot(void)
   if (db.snapshotUpdate != NULL)
     db.snapshotUpdate(tenantP, id, fragP);
 
-  // § 5.16.6 — fire SnapshotNotification on any status update.
+  // § 16.8 — fire SnapshotNotification on any status update.
   ldSnapshotNotify(itemP, false);
 
   //

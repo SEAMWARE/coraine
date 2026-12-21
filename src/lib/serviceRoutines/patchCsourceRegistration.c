@@ -6,7 +6,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// PATCH /ngsi-ld/v1/csourceRegistrations/{registrationId}  (NGSI-LD § 5.9.3)
+// PATCH /ngsi-ld/v1/csourceRegistrations/{registrationId}  (NGSI-LD § 12.2.3)
 //
 #include <stddef.h>                                  // NULL
 
@@ -51,7 +51,7 @@ bool patchCsourceRegistration(void)
   }
 
   //
-  // § 5.11.7 — snapshot which CSR-subs match the CSR PRE-update. The
+  // § 12.4.7 — snapshot which CSR-subs match the CSR PRE-update. The
   // old cache item's pre-parsed fields are freed by ldRegCacheItemRemove
   // below, so the "was matching" set has to be captured now. Borrowed
   // subId pointers are stable for the sub cache's lifetime.
@@ -76,7 +76,7 @@ bool patchCsourceRegistration(void)
   }
 
   //
-  // The broker owns the merge (§ 5.9.3 / TS 104-175 clause-8). Load the current
+  // The broker owns the merge (§ 12.2.3.4 / TS 104-175 clause-8). Load the current
   // registration, apply the update fragment here — JSON Merge Patch, with
   // urn:ngsi-ld:null members (already resolved to CorNull by the validator)
   // deleting their target — and hand the DB plugin a complete document to store.
@@ -103,7 +103,7 @@ bool patchCsourceRegistration(void)
   ldRegSubMerge(mergedRegP, fragment, corRest.kallocP);
 
   //
-  // § 5.9.3 — re-validate the COMPLETE merged result before persisting. The
+  // § 12.2.3.4 — re-validate the COMPLETE merged result before persisting. The
   // fragment validator only sees the members the PATCH carried; cross-member
   // invariants — auxiliary mode vs write operations, exclusive mode vs the
   // information[] structure (§ 9.3.3), a TimeInterval whose startAt/endAt

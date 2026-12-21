@@ -59,7 +59,7 @@ typedef struct DbQueryFilter
   // unpaged - return EVERY match; limit and offset do not apply
   //
   // Set when the caller cannot let the store paginate because it has to order
-  // the result itself first (orderBy, § 4.23: the store's order is
+  // the result itself first (orderBy, § 7.6: the store's order is
   // createdAt/_id and the broker re-orders, so a store-side page is the wrong
   // page - see getEntities.c::brokerPaginates).
   //

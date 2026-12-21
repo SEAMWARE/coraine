@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.5.7 / JSON-LD term & prefix expansion. A term in an @context may be a
+# § 8.2.4 / JSON-LD term & prefix expansion. A term in an @context may be a
 # compact IRI ("prefix:suffix") and the @context may define the prefix. Both a
 # term mapped to a compact IRI ("Sensor": "ex:Sensor") and a compact IRI used
 # directly as an attribute name ("ex:speed") must expand to the full IRI using

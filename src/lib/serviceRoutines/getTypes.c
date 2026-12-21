@@ -6,8 +6,8 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// GET /ngsi-ld/v1/types — Retrieve Available Entity Types (§ 5.7.5) /
-// Retrieve Details of Available Entity Types (§ 5.7.6) when ?details=true.
+// GET /ngsi-ld/v1/types — Retrieve Available Entity Types (§ 10.6.3) /
+// Retrieve Details of Available Entity Types (§ 10.6.4) when ?details=true.
 //
 // Mode 1 (?local=true): only local entities are considered. Modes 2/3
 // (CSR metadata, dispatch) are not yet wired — the default request is
@@ -103,7 +103,7 @@ bool getTypes(void)
   if (!details)
   {
     //
-    // EntityTypeList (§ 5.2.24): { id, type:"EntityTypeList", typeList:[short names] }
+    // EntityTypeList (§ 5.2.6.10.5): { id, type:"EntityTypeList", typeList:[short names] }
     //
     CorNode* body = corTreeObject(corRest.kallocP, NULL);
     corTreeChildAdd(body, corTreeString(corRest.kallocP, "id", "urn:ngsi-ld:EntityTypeList:local"));
@@ -124,7 +124,7 @@ bool getTypes(void)
   }
 
   //
-  // Details: EntityType[] (§ 5.2.25) — array of
+  // Details: EntityType[] (§ 5.2.6.10.3) — array of
   //   { id: <IRI>, type:"EntityType", typeName:<short>, attributeNames:[<short>] }
   //
   CorNode* body = corTreeArray(corRest.kallocP, NULL);

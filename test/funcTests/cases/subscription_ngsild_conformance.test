@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.2.12 / § 4.3.6.8 — when a Subscription declares ngsildConformance,
+# § 5.2.6.5.2 / § 9.5.3 — when a Subscription declares ngsildConformance,
 # notifications are downgraded to that older NGSI-LD version's shape
 # before delivery. Tested transformations:
 #   1.0  → strips datasetId/observedAt/unitCode/scope/expiresAt/valueType,
@@ -23,7 +23,7 @@
 # REQUIRE_FEATURE: SUBSCRIPTIONS
 #
 --NAME--
-Subscription ngsildConformance — backwards-compat downgrade (§ 5.2.12 / § 4.3.6.8)
+Subscription ngsildConformance — backwards-compat downgrade (§ 5.2.6.5.2 / § 9.5.3)
 
 --TAGS--
 subscription notification validation

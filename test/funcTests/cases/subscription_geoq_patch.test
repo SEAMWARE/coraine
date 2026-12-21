@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.8.3 — PATCH /subscriptions/{id} replaces the subscription's geoQ. The old
+# § 10.5.3 — PATCH /subscriptions/{id} replaces the subscription's geoQ. The old
 # compiled geometry must be discarded and the new one applied, so that after the
 # PATCH only entities matching the NEW geometry trigger notifications.
 #

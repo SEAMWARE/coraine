@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.2.6.4.6 / § 4.5.x — LanguageProperty @none default: when the lang URL
+# § 5.2.6.4.6 / § 7.2.7 — LanguageProperty @none default: when the lang URL
 # parameter (or a subscription's lang) names a tag that is absent from the
 # languageMap, the value carrying the JSON-LD keyword "@none" is the fallback,
 # and the rendered "lang" annotation is "@none". Exercised on GET (single +

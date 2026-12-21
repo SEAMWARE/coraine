@@ -16,7 +16,7 @@
 
 // -----------------------------------------------------------------------------
 //
-// createEntityMap - GET /entityMaps (§ 6.34.3.1). POST /entityMaps is
+// createEntityMap - GET /entityMaps (TS 104-176 § 11.2.3.1). POST /entityMaps is
 // handled by postEntityMap which translates the Query body and delegates
 // here.
 //

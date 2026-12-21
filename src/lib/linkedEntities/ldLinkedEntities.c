@@ -6,7 +6,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// NGSI-LD § 4.5.23 — linked-entity retrieval (flat representation).
+// NGSI-LD § 7.7 — linked-entity retrieval (flat representation).
 //
 #include <stdlib.h>                                   // calloc, free
 #include <string.h>                                   // strcmp, strdup, memcpy
@@ -130,7 +130,7 @@ static void visitedFree(VisitedNode* head)
 
 //
 // visitedSeedFromContainedBy - pre-populate the visited set with the
-// entity ids that came in via ?containedBy= (§ 5.7.1.4 cycle prevention
+// entity ids that came in via ?containedBy= (§ 10.4.2.4 cycle prevention
 // for linked-entity retrieval). Returns the new head — or the input
 // head when ?containedBy is absent. Callers must visitedFree() the
 // returned head.
@@ -165,7 +165,7 @@ static const char* entityIdOf(CorNode* entityP)
 
 // -----------------------------------------------------------------------------
 //
-// linkedFetchOne - § 4.5.23 entity lookup, local DB first, then dist-op
+// linkedFetchOne - § 7.7 entity lookup, local DB first, then dist-op
 //
 // Tries db.entityRetrieve in storage shape first. On miss, walks the
 // tenant's reg-cache for any registration covering this id (across all
@@ -185,7 +185,7 @@ int linkedFetchOne(const char* entityId, char** objectTypeV, bool typedRemoteOnl
 
   // ---------------------------------------------------------------------------
   // § 7.7.1 join retrieval. Assemble the (possibly split) target from the
-  // local copy + every type-matched registration — same § 4.5.5.3 merge a
+  // local copy + every type-matched registration — same § 8.5.3 merge a
   // top-level retrieveEntity does. objectType is both the fan-out GATE (a
   // non-local target with no type is left as a bare object URI, not followed)
   // and the type that SCOPES the registration lookup so the GET reaches only
@@ -221,7 +221,7 @@ int linkedFetchOne(const char* entityId, char** objectTypeV, bool typedRemoteOnl
   // ---------------------------------------------------------------------------
   // q-filter evaluation / notification linked-entity inclusion: ASSEMBLE the
   // (possibly split) target by id — the local copy MERGED with every
-  // registration covering the id (§ 4.5.5.3), exactly as a top-level
+  // registration covering the id (§ 8.5.3), exactly as a top-level
   // retrieveEntity does. No § 7.7.1 objectType gate (following the link is
   // required to evaluate the predicate / include the entity; the id alone
   // drives the lookup, so type does NOT scope it). This is what lets a
@@ -261,7 +261,7 @@ int linkedFetchOne(const char* entityId, char** objectTypeV, bool typedRemoteOnl
 // objectType is @vocab-coerced (core context, annex B: "@type":"@vocab"),
 // so the stored value(s) are already expanded type IRIs — the same
 // namespace the reg-cache matches on. Both the single-string and the
-// String[] form (§ 5.2.6) are handled.
+// String[] form (§ 5.2.6.4.4) are handled.
 //
 static char** instObjectTypeV(CorNode* instP)
 {
@@ -653,7 +653,7 @@ static void inlineWalk(CorNode*      entityP,
     if (ldTermId(attrP) == CorTermModifiedAt)  continue;
     if (ldTermId(attrP) == CorTermScope)       continue;
 
-    // § 4.21 / § 4.5.23 attribute projection: when pick/omit is
+    // § 7.3.2 / § 7.7 attribute projection: when pick/omit is
     // `parent{child1,child2}`, the {…} sub-projection applies to the
     // linked entity reached through `parent`. Compute the per-relationship
     // sub-trees here once; both inline-recursion and fetch-time
@@ -838,7 +838,7 @@ static void collectRelationshipTargetsApi(CorNode* entityP, const char*** outIds
 
 // -----------------------------------------------------------------------------
 //
-// notifFlatBfs - § 4.5.23.3 BFS for the API-format notification path
+// notifFlatBfs - § 7.7.3 BFS for the API-format notification path
 //
 static void notifFlatBfs(CorNode* outArr, CorNode** frontier, int frontierCount,
                          int joinLevel, bool sysAttrs, Tenant* tenantP, VisitedNode** visitedPP)
@@ -947,7 +947,7 @@ static CorNode* notifFetchTarget(const char* tid, int joinLevel, bool sysAttrs, 
 
 // -----------------------------------------------------------------------------
 //
-// notifInlineWalk - § 4.5.23.2 inline walk on API-format primary
+// notifInlineWalk - § 7.7.2 inline walk on API-format primary
 //
 static void notifInlineWalk(CorNode* primaryP, int joinLevel, bool sysAttrs, VisitedNode** visitedPP, Tenant* tenantP)
 {

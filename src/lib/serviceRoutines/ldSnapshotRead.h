@@ -9,12 +9,12 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// Snapshot-aware read paths (§ 5.16, Phase 2b).
+// Snapshot-aware read paths (§ 16, Phase 2b).
 //
-// When the NGSILD-Snapshot HTTP header is present (§ 6.3.22), a GET
+// When the NGSILD-Snapshot HTTP header is present (TS 104-176 § 6.4.9), a GET
 // /entities/{id} or GET /entities is served from the named snapshot's
 // frozen entity store rather than the live database. The operations
-// are implicitly local-only (§ 5.5.15) — no distop forwarding, no
+// are implicitly local-only (§ 7.9.2) — no distop forwarding, no
 // reg-cache consultation.
 //
 #include <stdbool.h>                                     // bool
@@ -29,7 +29,7 @@
 // current tenant's snapshot cache. Side effects:
 //   - sets *seenP to true if the header was supplied (regardless of
 //     whether the lookup succeeded);
-//   - on success, echoes "NGSILD-Snapshot: <id>" back per § 6.3.22 and
+//   - on success, echoes "NGSILD-Snapshot: <id>" back per TS 104-176 § 6.4.9 and
 //     returns the cache item;
 //   - on failure (cache missing OR id unknown) raises a 404
 //     ResourceNotFound and returns NULL.
@@ -63,7 +63,7 @@ extern bool snapshotGetEntity(LdSnapshotCacheItem* itemP, const char* entityId);
 // Walks itemP->entities, applies the standard local filters
 // (idV/idPattern, typeV/typeExpr, qExpr, scopeExpr, geoQ via the same
 // db.geoMatchFunc the live path uses), pagination, orderBy and
-// pick/omit. No distop forwarding — § 5.5.15 forces local scope.
+// pick/omit. No distop forwarding — § 7.9.2 forces local scope.
 //
 extern bool snapshotGetEntities(LdSnapshotCacheItem* itemP);
 

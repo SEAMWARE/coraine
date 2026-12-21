@@ -6,7 +6,7 @@
 # Copyright 2026 Seamware
 #
 # The Subscription members csf (a query string, § 7.2.3), lang (a string), localOnly and splitEntities (booleans)
-# - TS 104 175 § 5.2.12 - are checked on create and PATCH: 400 BadRequestData. An invalid csf was stored and
+# - TS 104-175 § 5.2.6.5.2 - are checked on create and PATCH: 400 BadRequestData. An invalid csf was stored and
 # answered 201 with an error body ("status": 201) - it is refused now. Valid values are taken, and GET shows them.
 #
 --NAME--

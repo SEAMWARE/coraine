@@ -8,7 +8,7 @@
 # REQUIRE_FEATURE: REGISTRATIONS
 #
 --NAME--
-DistOps - Purge Entities forwarded to a CSR that supports purgeEntity (§ 5.6.21)
+DistOps - Purge Entities forwarded to a CSR that supports purgeEntity (§ 10.2.12)
 --INIT--
 corDbDrop
 corDbDrop -role CP1

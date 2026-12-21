@@ -5,8 +5,8 @@
 #
 # Copyright 2026 Seamware
 #
-# Embedded @context is forbidden by NGSI-LD § 4.5.1 ("Attributes shall not
-# contain any embedded @context") and § 5.5.7 (user @context shall not be
+# Embedded @context is forbidden by NGSI-LD § 5.3.2.2 ("Attributes shall not
+# contain any embedded @context") and § 8.2.4 (user @context shall not be
 # embedded into Attributes and shall not contain Scoped Contexts, because
 # scoped contexts could rebind Core terms).
 #
@@ -18,7 +18,7 @@
 # a nested object — must be rejected with 400 BadRequestData.
 #
 --NAME--
-Embedded @context is rejected (§ 4.5.1 / § 5.5.7)
+Embedded @context is rejected (§ 5.3.2.2 / § 8.2.4)
 
 --TAGS--
 context create entity error
@@ -125,7 +125,7 @@ Content-Type: application/json
 Content-Length: REGEX(\d+)
 
 {
-  "detail": "@context is only allowed at the top of an entity (root for an object body, first-level of each element for a batch array) — embedding it inside an attribute, sub-attribute, or value is forbidden by § 4.5.1 / § 5.5.7",
+  "detail": "@context is only allowed at the top of an entity (root for an object body, first-level of each element for a batch array) — embedding it inside an attribute, sub-attribute, or value is forbidden by § 5.3.2.2 / § 8.2.4",
   "status": 400,
   "title": "Embedded @context",
   "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
@@ -141,7 +141,7 @@ Content-Type: application/json
 Content-Length: REGEX(\d+)
 
 {
-  "detail": "@context is only allowed at the top of an entity (root for an object body, first-level of each element for a batch array) — embedding it inside an attribute, sub-attribute, or value is forbidden by § 4.5.1 / § 5.5.7",
+  "detail": "@context is only allowed at the top of an entity (root for an object body, first-level of each element for a batch array) — embedding it inside an attribute, sub-attribute, or value is forbidden by § 5.3.2.2 / § 8.2.4",
   "status": 400,
   "title": "Embedded @context",
   "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
@@ -157,7 +157,7 @@ Content-Type: application/json
 Content-Length: REGEX(\d+)
 
 {
-  "detail": "@context is only allowed at the top of an entity (root for an object body, first-level of each element for a batch array) — embedding it inside an attribute, sub-attribute, or value is forbidden by § 4.5.1 / § 5.5.7",
+  "detail": "@context is only allowed at the top of an entity (root for an object body, first-level of each element for a batch array) — embedding it inside an attribute, sub-attribute, or value is forbidden by § 5.3.2.2 / § 8.2.4",
   "status": 400,
   "title": "Embedded @context",
   "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
@@ -173,7 +173,7 @@ Content-Type: application/json
 Content-Length: REGEX(\d+)
 
 {
-  "detail": "@context is only allowed at the top of an entity (root for an object body, first-level of each element for a batch array) — embedding it inside an attribute, sub-attribute, or value is forbidden by § 4.5.1 / § 5.5.7",
+  "detail": "@context is only allowed at the top of an entity (root for an object body, first-level of each element for a batch array) — embedding it inside an attribute, sub-attribute, or value is forbidden by § 5.3.2.2 / § 8.2.4",
   "status": 400,
   "title": "Embedded @context",
   "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"

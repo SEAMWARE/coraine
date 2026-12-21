@@ -5,14 +5,14 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.2.14.2 — notification.status: "ok" if the most recent attempt
+# § 5.2.6.7.3 — notification.status: "ok" if the most recent attempt
 # succeeded, "failed" if it failed. Derived from the relative ordering
 # of lastSuccess vs lastFailure.
 #
 # REQUIRE_FEATURE: SUBSCRIPTIONS
 #
 --NAME--
-Subscription notification.status (§ 5.2.14.2)
+Subscription notification.status (§ 5.2.6.7.3)
 
 --TAGS--
 subscription stats notification

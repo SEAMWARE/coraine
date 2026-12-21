@@ -16,8 +16,8 @@
 
 // -----------------------------------------------------------------------------
 //
-// postEntityMap - POST /entityMaps (§ 6.34.3.2). Accepts a Query body
-// (§ 5.2.23), translates to internal query state, delegates to
+// postEntityMap - POST /entityMaps (TS 104-176 § 11.2.3.2). Accepts a Query body
+// (§ 5.2.6.5.1), translates to internal query state, delegates to
 // createEntityMap.
 //
 extern bool postEntityMap(void);

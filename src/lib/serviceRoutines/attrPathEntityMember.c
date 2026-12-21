@@ -19,7 +19,7 @@
 //
 // attrPathEntityMember -
 //
-// id, type and scope are Entity members (§ 5.2.4), not Attributes: .../attrs/{attrId} names none of them,
+// id, type and scope are Entity members (§ 5.2.6.4.1), not Attributes: .../attrs/{attrId} names none of them,
 // and Partial Attribute Update, Replace Attribute and Set Attribute Value refuse it - BadRequestData
 // (§ 10.2.5.4, § 10.2.6.4, § 10.2.11.4 for scope). A term of the request's @context expanding to @id, @type
 // or ngsi-ld:scope is the same.

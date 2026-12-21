@@ -13,7 +13,7 @@
 //
 // Receiver for notifications produced by remote Context Sources that
 // hold a derived (distributed) subscription created on this broker
-// (NGSI-LD § 5.8.1.4). The handler maps the incoming notification
+// (NGSI-LD § 10.5.7). The handler maps the incoming notification
 // back to its originating local sub and re-dispatches the body to
 // that sub's notification.endpoint.uri.
 //

@@ -5,15 +5,15 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.2.15 endpoint.receiverInfo with the special value
+# § 5.2.6.6.1 endpoint.receiverInfo with the special value
 # "urn:ngsi-ld:request" — the broker takes the value of the same-named
 # header from the triggering request and forwards it on the
-# notification (extending § 4.3.6.5 by symmetry).
+# notification (extending § 9.5.1 by symmetry).
 #
 # REQUIRE_FEATURE: SUBSCRIPTIONS
 #
 --NAME--
-Subscription notification - receiverInfo "urn:ngsi-ld:request" substitution (§ 5.2.15 + § 4.3.6.5)
+Subscription notification - receiverInfo "urn:ngsi-ld:request" substitution (§ 5.2.6.6.1 + § 9.5.1)
 
 --TAGS--
 subscription notification receiverinfo request-substitution

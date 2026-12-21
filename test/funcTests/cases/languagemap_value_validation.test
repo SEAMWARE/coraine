@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.2.6 — a LanguageProperty languageMap value (per language key) shall be a
+# § 5.2.6.4.6 — a LanguageProperty languageMap value (per language key) shall be a
 # JSON string OR an array of JSON strings. The broker must accept the valid
 # forms and reject malformed ones with 400 BadRequestData — on create AND on
 # merge (a merge must never corrupt a stored languageMap's structure).

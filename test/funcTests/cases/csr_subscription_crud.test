@@ -5,10 +5,10 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.11 Context Source Registration Subscription — CRUD surface.
+# § 12.4 Context Source Registration Subscription — CRUD surface.
 # Separate cache (Tenant.regSubCacheP) so entity-sub hot path is
 # untouched. Cache-only (no DB persistence in v1). timeInterval
-# makes a periodic CSR-sub (§ 5.11.7).
+# makes a periodic CSR-sub (§ 12.4.7).
 #
 # Nothing listens on S1's endpoint: its creation and its PATCH each
 # notify and fail - timesSent 2, timesFailed 2. S1 gives no cooldown,
@@ -122,7 +122,7 @@ echo
 echo
 
 
-echo "08. POST with timeInterval - 201 (periodic CSR-sub, § 5.11.7)"
+echo "08. POST with timeInterval - 201 (periodic CSR-sub, § 12.4.7)"
 echo "=============================================================="
 payload='{
   "id": "urn:ngsi-ld:Subscription:CSR3",
@@ -329,7 +329,7 @@ Content-Length: REGEX(\d+)
 
 
 
-08. POST with timeInterval - 201 (periodic CSR-sub, § 5.11.7)
+08. POST with timeInterval - 201 (periodic CSR-sub, § 12.4.7)
 ==============================================================
 HTTP/1.1 201 Created
 Date: REGEX(.*)

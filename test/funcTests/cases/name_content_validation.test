@@ -31,7 +31,7 @@
 # in a string, in an array element, in a sub-attribute, byte-identical out.
 #
 --NAME--
-Name regex (§ 4.6.2) + content sanitizer (§ 4.6.4) on entity payloads
+Name regex (§ 5.2.2.3) + content sanitizer (§ 5.2.2.5) on entity payloads
 
 --TAGS--
 entity validation create
@@ -179,10 +179,10 @@ Content-Length: 0
 HTTP/1.1 400 Bad Request
 Date: REGEX(.*)
 Content-Type: application/json
-Content-Length: 188
+Content-Length: 190
 
 {
-  "detail": "name '3Vehicle' must start with a letter (§ 4.6.2)",
+  "detail": "name '3Vehicle' must start with a letter (§ 5.2.2.3)",
   "status": 400,
   "title": "Invalid Attribute Name",
   "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
@@ -195,10 +195,10 @@ Content-Length: 188
 HTTP/1.1 400 Bad Request
 Date: REGEX(.*)
 Content-Type: application/json
-Content-Length: 201
+Content-Length: 203
 
 {
-  "detail": "name 'spe!ed' contains a forbidden character (0x21) — § 4.6.2",
+  "detail": "name 'spe!ed' contains a forbidden character (0x21) — § 5.2.2.3",
   "status": 400,
   "title": "Invalid Attribute Name",
   "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
@@ -231,10 +231,10 @@ Content-Length: 0
 HTTP/1.1 400 Bad Request
 Date: REGEX(.*)
 Content-Type: application/json
-Content-Length: 203
+Content-Length: 205
 
 {
-  "detail": "name 'bad name' contains a forbidden character (0x20) — § 4.6.2",
+  "detail": "name 'bad name' contains a forbidden character (0x20) — § 5.2.2.3",
   "status": 400,
   "title": "Invalid Attribute Name",
   "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"

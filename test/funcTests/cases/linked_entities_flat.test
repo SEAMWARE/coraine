@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 4.5.23.3 — flat linked-entity retrieval. retrieveEntity with
+# § 7.7.3 — flat linked-entity retrieval. retrieveEntity with
 # `?join=flat&joinLevel=N` returns an array containing the primary
 # plus its Relationship targets walked up to N hops, deduped via a
 # visited-set so cycles terminate. Targets the broker doesn't hold

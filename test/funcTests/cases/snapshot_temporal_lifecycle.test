@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.16.2 / § 5.16.5 — temporal lifecycle:
+# § 16.3 / § 16.6 — temporal lifecycle:
 #   - Clone copies temporal rows from source snap-tenant to clone snap-tenant
 #   - Delete drops temporal rows owned by the snap-tenant (no leak)
 #
@@ -15,7 +15,7 @@
 # REQUIRE_TROEDB: timescale mongoc
 #
 --NAME--
-Snapshot temporal lifecycle — clone + delete (§ 5.16.2 / § 5.16.5 / Phase #146d)
+Snapshot temporal lifecycle — clone + delete (§ 16.3 / § 16.6 / Phase #146d)
 
 --TAGS--
 snapshot troe timescale postgres

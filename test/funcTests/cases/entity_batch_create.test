@@ -6,7 +6,7 @@
 # Copyright 2026 Seamware
 #
 --NAME--
-POST /entityOperations/create — Batch Entity Creation (§ 5.6.7)
+POST /entityOperations/create — Batch Entity Creation (§ 10.3.2)
 
 --TAGS--
 batch create entity

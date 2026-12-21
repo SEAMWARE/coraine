@@ -15,7 +15,7 @@
 # not just the last segment: an Entity without "p" at all certainly does not
 # contain "p.sub".
 #
-# Also § 4.9: a range is only meaningful for == and !=, and the negation has to
+# Also § 7.2.3: a range is only meaningful for == and !=, and the negation has to
 # be built into the query. "p!=1..50" is the one shape where getting it wrong
 # is invisible — it silently selects the exact complement of what was asked.
 #

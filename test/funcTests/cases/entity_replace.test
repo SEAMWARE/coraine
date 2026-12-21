@@ -6,7 +6,7 @@
 # Copyright 2026 Seamware
 #
 --NAME--
-PUT /entities/{id} - Replace Entity (§ 5.6.16)
+PUT /entities/{id} - Replace Entity (§ 10.2.10)
 
 --TAGS--
 entity replace
@@ -21,7 +21,7 @@ coraineStart
 # 01. Create the initial entity (full Vehicle, 3 attrs)
 # 02. PUT full replacement — all attrs change; type stays 'Vehicle'
 # 03. GET — verify the payload is exactly the replacement (no stale attrs left)
-# 04. PUT without id in body — 400 (spec § 5.5.12: id and type mandatory)
+# 04. PUT without id in body — 400 (spec § 10.2.10: id and type mandatory)
 # 05. PUT with body id that doesn't match the URL — 400
 # 06. PUT with a different type — 400 (type shall not change)
 # 07. PUT on a non-existent entity — 404

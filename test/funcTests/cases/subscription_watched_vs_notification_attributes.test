@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.2.6 — watchedAttributes and notification.attributes are ORTHOGONAL:
+# § 5.2.6.5.2 — watchedAttributes and notification.attributes are ORTHOGONAL:
 #   - watchedAttributes  : which Attribute CHANGES trigger a notification.
 #   - notification.attributes (pick alias) : which Attributes appear in the
 #                          notification BODY.
@@ -16,7 +16,7 @@
 # REQUIRE_FEATURE: SUBSCRIPTIONS
 #
 --NAME--
-Subscription notification — watchedAttributes (trigger) vs notification.attributes (body) (§ 5.2.6)
+Subscription notification — watchedAttributes (trigger) vs notification.attributes (body) (§ 5.2.6.5.2)
 
 --TAGS--
 subscription notification watchedAttributes

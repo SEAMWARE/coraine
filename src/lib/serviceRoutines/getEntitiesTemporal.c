@@ -7,7 +7,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // GET /ngsi-ld/v1/temporal/entities
-// NGSI-LD § 5.7.4 — Query Temporal Evolution of Entities (§ 6.18.3.2).
+// NGSI-LD § 11.3.3 — Query Temporal Evolution of Entities (TS 104-176 § 8.2.3.1).
 //
 // Filtering supported in this slice:
 //   ?id (CSV) / ?idPattern / ?type (CSV)        — entity selectors
@@ -18,7 +18,7 @@
 //   ?lastN                                       — per-attr instance cap
 //   ?limit / ?offset                             — pagination
 //
-// Distops (§ 4.3.6 / § 5.7.5): forward to CSRs whose operations[] include
+// Distops (§ 9 / § 9.3): forward to CSRs whose operations[] include
 // "queryTemporal". For each remote entity returned, merge into the local
 // result by entity ID — same-id entities get their per-attr instance
 // arrays concatenated. Multi-source pagination + entity-map are deferred
@@ -99,7 +99,7 @@
 
 // -----------------------------------------------------------------------------
 //
-// csfCsrMatch - § 5.2.23 Context Source Filter: may this registration serve the
+// csfCsrMatch - § 5.2.6.5.1 Context Source Filter: may this registration serve the
 // query? The filter addresses the registration's own Properties, never the
 // Entities it holds, so a registration we cannot inspect cannot satisfy it.
 //
@@ -158,7 +158,7 @@ static void stripInfoAttrsFromEntity(CorNode* entityP, LdRegInfo* riP)
 // objects. "Merge" = "for each upstream attr, append its instances onto
 // destP's same-named attr (creating it if absent)".
 //
-// keepOnlyMissing = true → auxiliary mode (§ 4.3.6.2): only copy attrs the
+// keepOnlyMissing = true → auxiliary mode (§ 9.3.2): only copy attrs the
 // dest doesn't have yet. Auxiliary registrations fill gaps; they never
 // augment data already present.
 //
@@ -417,7 +417,7 @@ static const char* buildTemporalQueryQs(CorAlloc* kaP, bool queryInBody, bool ma
 
   //
   // sysAttrs. A temporal response assembles per-instance time series rather
-  // than resolving § 4.5.5.3 conflicts, so the sources are asked for System
+  // than resolving § 8.5.3 conflicts, so the sources are asked for System
   // Attributes only when the CLIENT wants them - but then they must actually
   // be asked. Emitted from the parsed flag because the client has two
   // spellings (`sysAttrs=true`, `options=sysAttrs`) and `options` is not
@@ -1497,7 +1497,7 @@ static bool temporalQuery(bool mapCreate)
   if (temporalFormatRefused())                        // an Entity representation (normalized, concise, simplified): 400
     return true;
 
-  // § 4.21 / § 6.4.3 — cross-parameter projection validation
+  // § 7.3.2 / § 6.4.3 — cross-parameter projection validation
   // (pick ∩ omit, pick + attrs, omit + attrs, etc).
   if (ldParamsValidate())
     return true;
@@ -1537,7 +1537,7 @@ static bool temporalQuery(bool mapCreate)
   // § 11.3.3.4 continues: "...or filter conditions indicate the use of Linked
   // Entity retrieval, an error of type BadRequestData shall be raised."
   //
-  // The q counterpart of the brace projection is the § 4.9 LinkedEntityRelation,
+  // The q counterpart of the brace projection is the § 7.2.3 LinkedEntityRelation,
   // `q=owner{age>30}`, which ldQParse records as a chain depth on the root. The
   // temporal query never followed those relationships, so the condition was
   // simply dropped and the entity came back anyway: `q=owner{age>50}` against a
@@ -1552,7 +1552,7 @@ static bool temporalQuery(bool mapCreate)
     return true;
   }
 
-  // § 6.3.22 / § 5.5.15 — NGSILD-Snapshot routes the temporal query to
+  // TS 104-176 § 6.4.9 / § 7.9.2 — NGSILD-Snapshot routes the temporal query to
   // the snap-tenant's frozen TRoE store. Distop dispatch is bypassed,
   // and snapshot reads count as local for the orderBy-requires-local
   // check below. Parsed early so all subsequent gates can see it.
@@ -1582,7 +1582,7 @@ static bool temporalQuery(bool mapCreate)
   }
 #endif
 
-  // § 6.18.3.2: timerel is mandatory on the multi-entity GET (unlike the
+  // TS 104-176 § 8.2.3.1: timerel is mandatory on the multi-entity GET (unlike the
   // single-entity retrieve, where it's optional). When present, timeAt
   // is mandatory; for timerel=between, endTimeAt is too.
   if (corNgsild.timerel == NULL)
@@ -1614,7 +1614,7 @@ static bool temporalQuery(bool mapCreate)
     return true;
   }
 
-  // § 3.2.7: aggrMethods is a closed enum. An unrecognised method would be
+  // § 5.3.2.7: aggrMethods is a closed enum. An unrecognised method would be
   // silently dropped (empty aggregation), so reject it with 400 BadRequestData.
   if (corNgsild.format == LdFormatAggregatedValues)
   {
@@ -1623,7 +1623,7 @@ static bool temporalQuery(bool mapCreate)
       if (!ldAggrMethodValid(corNgsild.aggrMethodsV[i]))
       {
         ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid URL Parameter",
-                "'%s' is not a valid aggregation method (§ 3.2.7)", corNgsild.aggrMethodsV[i]);
+                "'%s' is not a valid aggregation method (§ 5.3.2.7)", corNgsild.aggrMethodsV[i]);
         return true;
       }
     }
@@ -1716,7 +1716,7 @@ static bool temporalQuery(bool mapCreate)
   //
   // ?datasetId is the store's to apply: it selects the instances. The render hook's filterDatasetId (made for
   // a stored entity, whose attributes are objects keyed by datasetId) must not apply it again - an attribute
-  // the store aggregated (§ 4.5.20, aggrPushdown) is such an object, keyed "@none" whichever datasets it spans,
+  // the store aggregated (§ 5.3.2.7, aggrPushdown) is such an object, keyed "@none" whichever datasets it spans,
   // and the filter dropped it: the entity came back without it. A temporal answer's instance arrays it skips.
   //
   corNgsild.datasetIdV = NULL;
@@ -1755,7 +1755,7 @@ static bool temporalQuery(bool mapCreate)
                       : (Tenant*) corNgsild.tenantP;
 
   //
-  // § 4.5.20 aggregatedValues: let the store aggregate, instead of fetching
+  // § 5.3.2.7 aggregatedValues: let the store aggregate, instead of fetching
   // every raw instance for the renderHook to bucket - for a type-wide query over
   // a day of samples that is the difference between a few thousand rows and
   // millions. Only when nothing below needs the raw instances: orderBy sorts on
@@ -1841,8 +1841,8 @@ static bool temporalQuery(bool mapCreate)
   if (result == NULL)
     result = corTreeArray(corRest.kallocP, NULL);
 
-  // Distop dispatch (§ 4.3.6 / § 5.7.5). queryTemporal is NOT in the
-  // default operations group per § 4.20 Table 4.20-2 — CSRs must opt in
+  // Distop dispatch (§ 9 / § 9.3). queryTemporal is NOT in the
+  // default operations group per § 9.2 Table 9.2-2 — CSRs must opt in
   // explicitly. First slice: no-split federation only (no entityMap, no
   // multi-source pagination). All filters are forwarded; broker applies
   // pick/omit/orderBy/scopeQ/geoQ on the merged result.
@@ -1869,7 +1869,7 @@ static bool temporalQuery(bool mapCreate)
         total += matchN[m];
       }
 
-      // Pre-strip locals for excl/redir CSRs (§ 4.3.6.3) — independent of
+      // Pre-strip locals for excl/redir CSRs (§ 9.3.3) — independent of
       // forward outcome, so do it up-front in the original sequence.
       for (int m = 0; m < 2; m++)  // exclusive (0), redirect (1)
       {
@@ -2033,18 +2033,18 @@ static bool temporalQuery(bool mapCreate)
   // local results — see filter.geoRelType above. Distributed sources applied
   // the forwarded georel themselves. No broker-side post-filter is needed.
 
-  // § 4.18 / § 6.18.3.2: scopeQ — applied against the entity's CURRENT
+  // § 7.2.5 / TS 104-176 § 8.2.3.1: scopeQ — applied against the entity's CURRENT
   // state (looked up from the current-state DB). Temporal entities that no
   // longer exist in current state can't satisfy a current-state filter and
   // are dropped.
   scopeFilter(result, tenantP);
 
-  // § 4.23: orderBy. For temporal output the sorter picks the most-recent
+  // § 7.6: orderBy. For temporal output the sorter picks the most-recent
   // instance value per entity (see ldOrderSort.c::temporalLatestValue).
   if (corNgsild.orderByV != NULL && corNgsild.orderByCount > 0)
     ldOrderSort(result, corNgsild.orderByV, corNgsild.orderByCount, corNgsild.collation);
 
-  // § 4.5.4 / § 4.5.5: pick/omit attribute projection (lang reduction
+  // § 7.3.2 / § 7.3.2: pick/omit attribute projection (lang reduction
   // and ?format=temporalValues run in renderHook, see ldHooks.c).
 #if COR_FEATURE_AUTH
   if (authEntityArrayFilter(result) == false)        // the entities the request may not read are left out - before a projection

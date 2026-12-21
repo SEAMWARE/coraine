@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 6.3.22 / § 5.5.15 — GET /temporal/entities and GET /temporal/
+# TS 104-176 § 6.4.9 / § 7.9.2 — GET /temporal/entities and GET /temporal/
 # entities/{id} honour the NGSILD-Snapshot header: when present, the
 # temporal retrieve / query routes to the snap-tenant's frozen TRoE
 # store. Distops are bypassed; the snap-tenant view is unaffected by
@@ -14,7 +14,7 @@
 # Requires postgres + the timescale TRoE plugin.
 #
 --NAME--
-Snapshot temporal reads (§ 6.3.22 / Phase #146c)
+Snapshot temporal reads (TS 104-176 § 6.4.9 / Phase #146c)
 
 --TAGS--
 snapshot troe timescale postgres

@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 6.3.2 / § 6.3.4 — POST/PATCH/PUT must carry Content-Length
+# TS 104-176 § 6.3.2 / TS 104-176 § 6.2.2 — POST/PATCH/PUT must carry Content-Length
 # (411 Length Required if missing, no body); the broker's configured
 # max-request-size cap (CLI --maxRequestSize, default 2 MiB) caps the
 # body — anything larger gets 413 Request Entity Too Large.
@@ -14,7 +14,7 @@
 # the cap with a manageable test payload.
 #
 --NAME--
-HTTP 411 / 413 — Content-Length required, request body cap (§ 6.3.4 / § 6.3.2)
+HTTP 411 / 413 — Content-Length required, request body cap (TS 104-176 § 6.2.2 / TS 104-176 § 6.3.2)
 
 --TAGS--
 error http
@@ -25,7 +25,7 @@ coraineStart -mrs 1
 
 --RUN--
 
-# 01. POST without body → 411 Length Required, NO body in response (per § 6.3.4).
+# 01. POST without body → 411 Length Required, NO body in response (per TS 104-176 § 6.2.2).
 echo "01. POST /entities with no body — 411 (no payload)"
 echo "==================================================="
 corCurl --url /ngsi-ld/v1/entities -X POST | head -20

@@ -8,7 +8,7 @@
 # REQUIRE_FEATURE: REGISTRATIONS
 #
 --NAME--
-PATCH /entityMaps/{id} — Update EntityMap (§ 5.14.2)
+PATCH /entityMaps/{id} — Update EntityMap (§ 14.3)
 
 --TAGS--
 entity entitymap patch query

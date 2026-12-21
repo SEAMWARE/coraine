@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.2.14 notification.join + joinLevel — linked-entity retrieval to a DEPTH
+# § 5.2.6.7.3 notification.join + joinLevel — linked-entity retrieval to a DEPTH
 # greater than one. A chain Vehicle V1 --parking--> Person P1 --home--> House H1.
 # With join=flat and joinLevel=2 a notification triggered on V1 inlines BOTH the
 # first-level link (P1) and the second-level link (H1) into the flat data[]
@@ -14,7 +14,7 @@
 # REQUIRE_FEATURE: SUBSCRIPTIONS
 #
 --NAME--
-Subscription notification — notification.join flat with joinLevel=2 (§ 5.2.14)
+Subscription notification — notification.join flat with joinLevel=2 (§ 5.2.6.7.3)
 
 --TAGS--
 subscription notification join

@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# Header propagation on a forwarded retrieve (§ 4.3.6.5 + § 5.2.9):
+# Header propagation on a forwarded retrieve (§ 9.5.1 + § 5.2.6.5.3):
 #   - a registration whose contextSourceInfo gives a header the value
 #     "urn:ngsi-ld:request" copies that header FROM the triggering request — used
 #     here to forward the consumer's Authorization onto the forward.

@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 4.5.5.2 — when an Entity arrives from a registered Context Source
+# § 8.5.2 — when an Entity arrives from a registered Context Source
 # with a top-level expiresAt, the broker propagates that DateTime down
 # to each Attribute. Per-attribute expiresAt values further in the
 # future are shortened to the entity-level expiry.
@@ -14,7 +14,7 @@
 # REQUIRE_FEATURE: REGISTRATIONS
 #
 --NAME--
-DistOp § 4.5.5.2 — expiresAt entity → attr propagation
+DistOp § 8.5.2 — expiresAt entity → attr propagation
 
 --TAGS--
 distops expiresAt retrieve

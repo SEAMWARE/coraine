@@ -8,7 +8,7 @@
 # REQUIRE_FEATURE: REGISTRATIONS
 #
 --NAME--
-DistOps - CSR creation-time conflict checks (NGSI-LD § 5.9.2)
+DistOps - CSR creation-time conflict checks (NGSI-LD § 12.2.2.4)
 
 --TAGS--
 conflict registration
@@ -26,7 +26,7 @@ coraineStart -dist
 # 05. POST redirect reg for V1+color   → 409 (overlaps with exclusive R3)
 # 06. POST exclusive reg for V2+speed  → 201 (different entity, no local V2)
 # 07. POST inclusive reg for V3+humidity → 201 (no conflict checks for inclusive)
-# 08. POST exclusive reg for V3+humidity → 201 (exclusive/redirect may overlap inclusive R7, § 5.9.2)
+# 08. POST exclusive reg for V3+humidity → 201 (exclusive/redirect may overlap inclusive R7, § 12.2.2.4)
 # 09. POST inclusive reg for V1+speed → 201 (inclusive coexists with everything)
 # 10. POST auxiliary reg for V1+speed → 201 (auxiliary always accepted)
 #

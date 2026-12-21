@@ -61,7 +61,7 @@ echo
 
 #
 # 03. GET with no Link header — falls back to core context, user terms stay
-#     expanded (broker can't invent a vocabulary). Behaviour spec'd by § 6.3.5.
+#     expanded (broker can't invent a vocabulary). Behaviour spec'd by TS 104-176 § 6.2.4.
 #
 echo "03. GET without Link — user terms remain expanded"
 echo "================================================="

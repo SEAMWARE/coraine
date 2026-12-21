@@ -6,7 +6,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// GET /ngsi-ld/v1/csourceRegistrations/{registrationId}  (NGSI-LD § 5.10.1)
+// GET /ngsi-ld/v1/csourceRegistrations/{registrationId}  (NGSI-LD § 12.3.2)
 //
 
 #include <stddef.h>                                  // NULL

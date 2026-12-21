@@ -15,7 +15,7 @@
 
 // -----------------------------------------------------------------------------
 //
-// postEntityBatchUpdate - POST /entityOperations/update (§ 5.6.8)
+// postEntityBatchUpdate - POST /entityOperations/update (§ 10.3.4)
 //
 extern bool postEntityBatchUpdate(void);
 

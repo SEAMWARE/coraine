@@ -13,7 +13,7 @@
 # "q=d>2026-05-01T00:00:00Z" matches nothing, and that is correct, not a gap.
 # Until user-defined TemporalProperty arrives (agreed in ETSI TC DATA, awaiting
 # a future version of the API spec), what the query language offers for such an
-# attribute is the § 4.9 value-component path "d[@value]", compared as a STRING.
+# attribute is the § 7.2.3 value-component path "d[@value]", compared as a STRING.
 #
 # The RHS has to be QUOTED: an unquoted ISO literal parses as a DateTime and is
 # then compared against a string member, which matches nothing. Quoted, the

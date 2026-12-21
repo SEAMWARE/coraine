@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.2.14 notification counters (timesSent, timesFailed, last*):
+# § 5.2.6.7.3 notification counters (timesSent, timesFailed, last*):
 # must persist across broker restart.
 #
 # Flow:

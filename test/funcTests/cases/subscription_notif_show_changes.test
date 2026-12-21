@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# notification.showChanges (§ 5.2.14.1 / § 5.8.6): when true, the
+# notification.showChanges (§ 5.2.6.7.3 / § 10.5.7): when true, the
 # previousValue / previousObject / previousLanguageMap of each changed
 # Attribute is emitted alongside the current values.
 #

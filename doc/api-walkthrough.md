@@ -46,7 +46,7 @@ curl '.../entities/urn:ngsi-ld:Vehicle:A100?format=keyValues'    # values only
 # by type
 curl 'http://localhost:1026/ngsi-ld/v1/entities?type=Vehicle'
 
-# by a filter on attribute values (§ 4.9)
+# by a filter on attribute values (§ 7.2.3)
 curl 'http://localhost:1026/ngsi-ld/v1/entities?type=Vehicle&q=speed>50'
 
 # only the vehicles that have a speed (q, an attribute alone: it exists)
@@ -91,7 +91,7 @@ curl -X POST http://localhost:1026/ngsi-ld/v1/entities/urn:ngsi-ld:Vehicle:A100/
   -H 'Content-Type: application/json' \
   -d '{ "colour": { "type": "Property", "value": "black" } }'
 
-# merge-patch the entity (§ 5.6.16)
+# merge-patch the entity (§ 10.2.9)
 curl -X PATCH http://localhost:1026/ngsi-ld/v1/entities/urn:ngsi-ld:Vehicle:A100 \
   -H 'Content-Type: application/json' \
   -d '{ "speed": { "type": "Property", "value": 95 } }'

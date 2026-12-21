@@ -6,7 +6,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// DELETE /ngsi-ld/v1/entityMaps/{entityMapId}  (NGSI-LD § 5.14.3)
+// DELETE /ngsi-ld/v1/entityMaps/{entityMapId}  (NGSI-LD § 14.4)
 //
 
 #include <stddef.h>                                  // NULL

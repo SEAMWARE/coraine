@@ -8,7 +8,7 @@
 # A Replace (PUT /entities/{id}) overwrites the entity, so relative to the
 # stored entity it CREATES new attributes, UPDATES kept ones, and DELETES the
 # ones absent from the new body. Each is a distinct notificationTrigger reason
-# (TS 104-175 § 5.2 notificationTrigger; § 5.6.x Replace). So a PUT that drops
+# (TS 104-175 § 5.2 notificationTrigger; § 10.2.10 Replace). So a PUT that drops
 # attr X, updates attr Y and adds attr Z must fire:
 #   - attributeDeleted subscriptions (X gone),
 #   - attributeUpdated subscriptions (Y changed),

@@ -47,7 +47,7 @@ static const char* expandedTypeOrSelf(const char* shortName)
 
 
 //
-// queryToTroeFilter - render a single Query (§ 5.2.23 with temporalQ) into
+// queryToTroeFilter - render a single Query (§ 5.2.6.5.1 with temporalQ) into
 // a TroeQueryFilter. Allocations are in corRest.kalloc — request-scoped
 // (or worker-scoped in async mode); fields are valid for the lifetime of
 // the capture call.
@@ -58,7 +58,7 @@ static bool queryToTroeFilter(CorNode* queryP, TroeQueryFilter* fP)
 
   CorNode* tqP = corTreeLookup(queryP, "temporalQ");
   if (tqP == NULL || tqP->type != CorObject)
-    return false;  // § 5.2.23: snapshotTemporalQueries entries must have temporalQ
+    return false;  // § 5.2.6.5.1: snapshotTemporalQueries entries must have temporalQ
 
   CorNode* timerelP   = corTreeLookup(tqP, "timerel");
   CorNode* timeAtP    = corTreeLookup(tqP, "timeAt");
@@ -222,7 +222,7 @@ static int runOneTemporalQuery(LdSnapshotCacheItem* itemP, CorNode* queryP, Tena
 
 
 //
-// pickStatus / statusFromString - aggregated outcome per § 5.16.1.4.
+// pickStatus / statusFromString - aggregated outcome per § 16.2.4.
 // Local copies (not exposed) — same semantics as ldSnapshotExec's
 // versions; keeping them duplicated avoids a public helper just for two
 // 5-line functions.

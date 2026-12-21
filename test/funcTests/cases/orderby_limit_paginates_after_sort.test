@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 4.23 — a page of an orderBy query is the first N BY ORDERBY, not the first N
+# § 7.6 — a page of an orderBy query is the first N BY ORDERBY, not the first N
 # in creation order re-sorted.
 #
 # The store orders by createdAt/_id, the total order pagination needs, and
@@ -24,7 +24,7 @@
 # paging it could never reach the rest of the result set.
 #
 --NAME--
-orderBy pages by orderBy, not by creation order (§ 4.23)
+orderBy pages by orderBy, not by creation order (§ 7.6)
 
 --TAGS--
 orderBy query pagination entitymap

@@ -9,10 +9,10 @@
 # bypassing the current-state DB. Local-only first cut; distops are
 # deferred (project_temporal_distops_deferred memory).
 #
-#   POST   /temporal/entities                            § 5.6.11 / § 6.18.3.1
-#   POST   /temporal/entities/{id}/attrs                 § 5.6.12 / § 6.20.3.1
-#   DELETE /temporal/entities/{id}/attrs/{attr}          § 5.6.13 / § 6.21.3.1
-#   DELETE /temporal/entities/{id}                       § 5.6.16 / § 6.19.3.2
+#   POST   /temporal/entities                            § 11.2.2 / TS 104-176 § 8.2.3.2
+#   POST   /temporal/entities/{id}/attrs                 § 11.2.3 / TS 104-176 § 8.4.3.1
+#   DELETE /temporal/entities/{id}/attrs/{attr}          § 11.2.4 / TS 104-176 § 8.5.3.1
+#   DELETE /temporal/entities/{id}                       § 11.2.7 / TS 104-176 § 8.3.3.2
 #
 --NAME--
 TRoE timescale - temporal write endpoints (Create / Add / Delete / Delete-Attr)

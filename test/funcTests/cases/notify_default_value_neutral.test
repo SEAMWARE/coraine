@@ -6,7 +6,7 @@
 # Copyright 2026 Seamware
 #
 # Default (NGSI-LD compliant) notification behaviour: notificationTrigger is
-# operation-based (§ 5.2.6), so an Update Attributes operation notifies even when
+# operation-based (§ 5.2.6.5.2), so an Update Attributes operation notifies even when
 # the attribute value is unchanged — the update still bumps modifiedAt, which is
 # real information. (The opt-in suppression is covered by
 # notify_value_change_only.)

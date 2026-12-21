@@ -6,7 +6,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// POST /ngsi-ld/v1/entities/{entityId}/attrs — Append Attributes (§ 5.6.3).
+// POST /ngsi-ld/v1/entities/{entityId}/attrs — Append Attributes (§ 10.2.4).
 //
 
 #include <stddef.h>                                   // NULL
@@ -81,7 +81,7 @@
 static char* attrsUrl(const char* endpoint, const char* entityId, bool noOverwrite)
 {
   const char* path    = "/ngsi-ld/v1/entities/";
-  const char* suffix  = "/attrs/";   // trailing slash matches the § 6.6.3 spec
+  const char* suffix  = "/attrs/";   // trailing slash matches the TS 104-176 § 7.4.2 spec
                                      // URI template — and the ETSI HttpCtrl
                                      // stub matcher is strict on URL, so a
                                      // stubbed `…/attrs/` won't match `…/attrs`.
@@ -254,7 +254,7 @@ bool postEntityAttrs(void)
 
 
   //
-  // DistOps dispatch (§ 5.6.3.4). Skipped on ?local=true, no regCache,
+  // DistOps dispatch (§ 10.2.4.4). Skipped on ?local=true, no regCache,
   // or Via loop. exclusive/redirect chop, inclusive clones.
   //
   // Fragment is in API form. ldEntityFragmentForInfo extracts per-CSR
@@ -275,7 +275,7 @@ bool postEntityAttrs(void)
                    && tenantP->regCacheP != NULL);
 
   // A loop (§ 9.7) no longer skips dispatch: exclusive/redirect attrs are
-  // chopped and recorded as loop-blocked rather than forwarded (§ 6.3.18); an
+  // chopped and recorded as loop-blocked rather than forwarded (TS 104-176 § 6.4.11); an
   // all-external loop flattens the terminal 404 below to 508.
   bool loopSeen    = (dispatch && ldDistOpLoopDetected(ownAlias));
   bool loopBlocked = false;
@@ -369,7 +369,7 @@ bool postEntityAttrs(void)
             continue;
           }
 
-          // Loop-blocked forward (§ 6.3.18): fragP's attrs are chopped, so for
+          // Loop-blocked forward (TS 104-176 § 6.4.11): fragP's attrs are chopped, so for
           // excl/redirect record them as not-updated (loop) and remember it so
           // an all-external loop flattens to 508; inclusive keeps its clone.
           if (loop)
@@ -455,7 +455,7 @@ bool postEntityAttrs(void)
   // localHasAttrs is true when the fragment carries anything the local
   // DB layer needs to persist — attributes OR a scope update. type and
   // id are intentionally NOT counted (POST /attrs doesn't add types,
-  // § 5.6.3 §  4.5.6, and id is immutable). `scope` flows through
+  // § 10.2.4 §  4.5.6, and id is immutable). `scope` flows through
   // ldEntityAttrsSet::applyScope and respects ?options=noOverwrite.
   bool localHasAttrs = false;
   for (CorNode* c = fragment->value.head; c != NULL; c = c->next)
@@ -480,7 +480,7 @@ bool postEntityAttrs(void)
   {
     // Entity unknown locally AND no CSR landed. If a loop-blocked exclusive/
     // redirect registration consumed the request, the data is held externally
-    // and unreachable via the loop → 508 (§ 6.3.18); else 404 per § 5.6.3.4.
+    // and unreachable via the loop → 508 (TS 104-176 § 6.4.11); else 404 per § 10.2.4.4.
     if (loopBlocked)
       ldError(508, LD_ERROR_LOOP_DETECTED, "Loop Detected",
               "loop detected: entity '%s' is held by an exclusive/redirect registration that resolves back to this broker", entityId);
@@ -616,7 +616,7 @@ bool postEntityAttrs(void)
   //
   // Response:
   //   - notUpdated[] empty → 204.
-  //   - otherwise → 207 Multi-Status + UpdateResult body (§ 5.2.18).
+  //   - otherwise → 207 Multi-Status + UpdateResult body (§ 5.2.6.8.5).
   //
   int notUpdatedCount = 0;
   for (CorNode* p = notUpdatedP->value.head; p != NULL; p = p->next) notUpdatedCount++;

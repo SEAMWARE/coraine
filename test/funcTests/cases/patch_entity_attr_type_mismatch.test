@@ -5,11 +5,11 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.6.4.4: PATCH /entities/{id}/attrs/{attr} — if the body's "type" is
+# § 10.2.5.4: PATCH /entities/{id}/attrs/{attr} — if the body's "type" is
 # present, it must equal the existing attribute's type. Mismatch → 400.
 #
 --NAME--
-PATCH /entities/{id}/attrs/{attr} - type mismatch (§ 5.6.4.4)
+PATCH /entities/{id}/attrs/{attr} - type mismatch (§ 10.2.5.4)
 
 --TAGS--
 entity patch attr error validation

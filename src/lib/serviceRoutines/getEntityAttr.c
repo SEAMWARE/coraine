@@ -93,7 +93,7 @@ static bool entityAttrRetrieve(const char* entityId)
   CorNode* entityP = NULL;
   int     r       = db.entityRetrieve(tenantP, entityId, &entityP);
 
-  // § 5.2.4: an expired Entity is not there; an expired Attribute instance leaves entityP (both deleted after the response)
+  // § 5.2.6.4.1: an expired Entity is not there; an expired Attribute instance leaves entityP (both deleted after the response)
   if ((r == DB_OK) && dbExpiredEntityIs(tenantP, entityP, NULL))
     r = DB_NOT_FOUND;
 
@@ -194,7 +194,7 @@ static bool entityAttrRetrieve(const char* entityId)
   if (corNgsild.sysAttrs == false)
     ldStripSysAttrs(wrap);
 
-  // lang reduction must run BEFORE format simplification (§ 4.5.5): the
+  // lang reduction must run BEFORE format simplification (§ 5.3.2.4): the
   // simplification strips the LanguageProperty wrapper, leaving the bare
   // languageMap with nothing left to reduce. Same order as the renderHook.
   if (corNgsild.lang != NULL)

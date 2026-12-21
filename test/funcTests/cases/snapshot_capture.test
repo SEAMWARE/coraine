@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.16 Snapshot subsystem — Phase 2a: synchronous query execution
+# § 16 Snapshot subsystem — Phase 2a: synchronous query execution
 # at create-time. Verify that snapshotQueries select the right
 # entities, that snapshotQueriesDetails reflects per-query outcomes
 # (success / empty), and that snapshotStatus aggregates correctly
@@ -16,7 +16,7 @@
 # Phase 2b — this test only covers create-time outcomes.
 #
 --NAME--
-Snapshot entity capture (§ 5.16, Phase 2a)
+Snapshot entity capture (§ 16, Phase 2a)
 
 --TAGS--
 snapshot

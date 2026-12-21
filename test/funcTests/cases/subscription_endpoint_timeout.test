@@ -5,13 +5,13 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.2.15 endpoint.timeout — maximum ms before a notification is assumed
+# § 5.2.6.6.1 endpoint.timeout — maximum ms before a notification is assumed
 # to have failed. The value must round-trip through GET /subscriptions.
 #
 # REQUIRE_FEATURE: SUBSCRIPTIONS
 #
 --NAME--
-Subscription notification - endpoint.timeout round-trip (§ 5.2.15)
+Subscription notification - endpoint.timeout round-trip (§ 5.2.6.6.1)
 
 --TAGS--
 subscription notification timeout

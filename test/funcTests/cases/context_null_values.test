@@ -10,7 +10,7 @@
 # dropped by the expansion (step 13.3), as a type value is. A null @type is no type coercion; @vocab, @base,
 # @language, @direction may be null; null in an array of contexts clears the ones before it, "@context": null
 # leaves only the core. Any other non-string value of a term, @id, @type or @vocab is an invalid @context: 400.
-# (NGSI-LD's own ban on null - TS 104 175 § 5.5 - is about Attribute fragments, not the @context.)
+# (NGSI-LD's own ban on null - TS 104-175 § 5.4.2 - is about Attribute fragments, not the @context.)
 #
 # The entities are read back with the core context only: a user IRI shows in full, a @vocab one short.
 #

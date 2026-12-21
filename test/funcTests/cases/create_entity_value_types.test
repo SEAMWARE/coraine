@@ -517,10 +517,10 @@ Content-Length: REGEX(\d+)
 HTTP/1.1 400 Bad Request
 Date: REGEX(.*)
 Content-Type: application/json
-Content-Length: 206
+Content-Length: 208
 
 {
-  "detail": "name 'sensor.temp' contains a forbidden character (0x2e) — § 4.6.2",
+  "detail": "name 'sensor.temp' contains a forbidden character (0x2e) — § 5.2.2.3",
   "status": 400,
   "title": "Invalid Attribute Name",
   "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"

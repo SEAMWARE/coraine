@@ -471,7 +471,7 @@ int troeMongocEventList(const TroeEvent* listHead, int count)
 // instanceAlreadyThere - the first instance of the batch whose instanceId the history has already, NULL
 // if none (an import's instances carry theirs). *errP: the history could not be read.
 //
-// An instanceId is one instance (§ 4.5.7): an import run twice must not write its history twice. A
+// An instanceId is one instance (§ 5.3.2.5): an import run twice must not write its history twice. A
 // time-series collection takes no unique index, so the batch is checked before it is written.
 //
 static char* instanceAlreadyThere(TroeMongocConn* cP, TroeMongocDocs* dP, bool* errP)

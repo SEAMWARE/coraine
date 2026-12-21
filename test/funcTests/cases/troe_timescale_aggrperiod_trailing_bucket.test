@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 4.5.19.1 — element 3 of an aggregated tuple is "the end DateTime of the
+# § 5.3.2.7 — element 3 of an aggregated tuple is "the end DateTime of the
 # CORRESPONDING PERIOD". A period is aggrPeriodDuration long; it does not end
 # where the samples happen to stop. So the trailing (partially filled) period
 # reports its NOMINAL end, even though there is no data in its second half.

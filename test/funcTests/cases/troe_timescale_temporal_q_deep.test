@@ -5,10 +5,10 @@
 #
 # Copyright 2026 Seamware
 #
-# § 4.9 q on the temporal API (§ 5.7.4 Query Temporal Evolution).
+# § 7.2.3 q on the temporal API (§ 11.3.3 Query Temporal Evolution).
 #
 # The q-tree is compiled to SQL against troe_attrs. The row's own columns only
-# describe the ATTRIBUTE, so anything the § 4.9 attrPath reaches below it has to
+# describe the ATTRIBUTE, so anything the § 7.2.3 attrPath reaches below it has to
 # come out of the sub_attrs JSONB — and a value component ("[...]") out of
 # v_compound. Getting that wrong is invisible: the filter still runs, just
 # against the parent attribute, and the answer is a set of Entities that do NOT

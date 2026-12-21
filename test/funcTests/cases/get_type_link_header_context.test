@@ -5,14 +5,14 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.7.7 — GET /types/{type} must accept a short type name and resolve
+# § 10.6.5 — GET /types/{type} must accept a short type name and resolve
 # it against the @context provided in the Link HTTP header. This used to
 # fail because the broker only resolved the Link-header context lazily
 # from ldParamHook (per URL param). A request with no URL params ended
 # up looking up the literal short name and 404'ing.
 #
 --NAME--
-GET /types/{type} expands short name via Link-header @context (§ 5.7.7)
+GET /types/{type} expands short name via Link-header @context (§ 10.6.5)
 
 --TAGS--
 types

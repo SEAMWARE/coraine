@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.16 Snapshot subsystem — Phase 1: bare CRUD scaffold.
+# § 16 Snapshot subsystem — Phase 1: bare CRUD scaffold.
 #
 # Phase-1+2a limitations honoured by these checks:
 #   - Queries run synchronously on POST; the empty DB at INIT time
@@ -27,7 +27,7 @@
 #   10. DELETE unknown → 404
 #
 --NAME--
-Snapshot CRUD scaffold (§ 5.16, Phase 1)
+Snapshot CRUD scaffold (§ 16, Phase 1)
 
 --TAGS--
 snapshot

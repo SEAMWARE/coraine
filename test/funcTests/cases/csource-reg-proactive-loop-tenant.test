@@ -8,7 +8,7 @@
 # REQUIRE_FEATURE: REGISTRATIONS
 #
 --NAME--
-DistOps - the proactive self-loop skip is tenant-scoped (§ 5.7.5)
+DistOps - the proactive self-loop skip is tenant-scoped (§ 9.7)
 
 --TAGS--
 distops registration tenant metrics
@@ -27,7 +27,7 @@ coraineStart --csourceAlias cb-alias --apiPlugins admin -dist
 #   ownAlias            "cb-alias:t1"   ldCsourceAliasForTenant, per request
 #   csr->csourceAlias   "cb-alias"      probed once, at CSR-create time
 #
-# The registration carries no § 5.2.9 tenant rewrite, so it was probed WITHOUT an
+# The registration carries no § 5.2.6.5.3 tenant rewrite, so it was probed WITHOUT an
 # NGSILD-Tenant header and answered with the endpoint's default-tenant alias — while the
 # forward it would produce carries OUR tenant, t1. Comparing those two verbatim never
 # matches, so the CSR is not skipped: the broker forwards to itself and only the reactive
@@ -58,7 +58,7 @@ echo
 
 
 #
-# The § 5.15 sourceIdentity probe that teaches this CSR its alias is DEFERRED: it
+# The § 15 sourceIdentity probe that teaches this CSR its alias is DEFERRED: it
 # runs post-response, on the thread that answered step 01, while the shell has
 # already moved on to step 02. Until it lands, csr->csourceAlias is NULL, the
 # proactive skip cannot fire, and the broker forwards to itself - caught by the

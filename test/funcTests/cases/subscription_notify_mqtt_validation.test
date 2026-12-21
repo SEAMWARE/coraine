@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 7.2 Table 7.2-1 — notifierInfo MQTT-QoS / MQTT-Version validation.
+# TS 104-243 § 5.2 Table 5.2-1 — notifierInfo MQTT-QoS / MQTT-Version validation.
 # Allowed values:
 #   MQTT-QoS:     "0", "1", "2"        (default 0)
 #   MQTT-Version: mqtt3.1.1, mqtt5.0   (default mqtt5.0)
@@ -14,7 +14,7 @@
 # REQUIRE_FEATURE: SUBSCRIPTIONS
 #
 --NAME--
-Subscription notifierInfo - MQTT-QoS / MQTT-Version validation (§ 7.2)
+Subscription notifierInfo - MQTT-QoS / MQTT-Version validation (TS 104-243 § 5.2)
 
 --TAGS--
 subscription mqtt error

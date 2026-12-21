@@ -1,5 +1,5 @@
 #
-# § 5.9.4 — Update ContextSourceRegistration. A PATCH may set every field at once
+# § 12.2.3 — Update ContextSourceRegistration. A PATCH may set every field at once
 # (description, endpoint, mode, operations, information); each is applied.
 #
 # REQUIRE_FEATURE: REGISTRATIONS

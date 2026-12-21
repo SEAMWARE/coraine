@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 6.18 — a broker started without TRoE support has no temporal storage; a
+# TS 104-176 § 8.2 — a broker started without TRoE support has no temporal storage; a
 # temporal-entity retrieve must be refused with 422 (Operation Not Supported),
 # not attempted. The broker here runs with the default TRoE (none).
 #

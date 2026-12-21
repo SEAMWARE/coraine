@@ -325,7 +325,7 @@ endpoint:
   `"none"`, the default, drops them. `otherColumns` in the bridge's `ngsild`
   section is the default for its DataChannels, a DataChannel's own replaces it.
   Never an other column: a name starting with `@` (the bridge's own, as an IoT
-  Agent's `@deviceId`), `id`, `type`, a name NGSI-LD does not allow (§ 4.6.2), a
+  Agent's `@deviceId`), `id`, `type`, a name NGSI-LD does not allow (§ 5.2.2.3), a
   column with no value, and a name the mapping made an attribute of already.
 - **The write** is one batch upsert per record, `options=update`, local: the
   entities are created when they are not there, their mapped attributes

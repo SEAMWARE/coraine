@@ -17,7 +17,7 @@
 // 0.6.0-post-<date>-<commit> (an image tag cannot hold '+').
 // Consumed in:
 //   - User-Agent on outgoing HTTP (notifications, distops, @context fetches)
-//   - GET /info/sourceIdentity (contextSourceVersion field, § 5.2.40)
+//   - GET /info/sourceIdentity (contextSourceVersion field, § 5.2.6.5.6)
 //   - GET /version (broker product/version handshake)
 //
 #define CORAINE_VERSION "0.11.1+dev"

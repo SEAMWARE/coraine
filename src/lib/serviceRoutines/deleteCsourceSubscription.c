@@ -6,7 +6,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// DELETE /ngsi-ld/v1/csourceSubscriptions/{id}  (NGSI-LD § 5.11.6)
+// DELETE /ngsi-ld/v1/csourceSubscriptions/{id}  (NGSI-LD § 12.4.6)
 //
 #include <stddef.h>                                  // NULL
 

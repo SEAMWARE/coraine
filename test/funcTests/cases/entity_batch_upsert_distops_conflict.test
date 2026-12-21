@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# Batch Entity Upsert (§ 5.6.9) — exclusive CSR that doesn't declare
+# Batch Entity Upsert (§ 10.3.3) — exclusive CSR that doesn't declare
 # upsertBatch in its operations. The chopped attrs have nowhere valid
 # to go, so they become Conflict entries in errors[] with the CSR's
 # registrationId. Locally-kept attrs still apply.

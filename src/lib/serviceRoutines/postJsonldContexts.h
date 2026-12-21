@@ -18,7 +18,7 @@
 //
 // postJsonldContexts - POST /ngsi-ld/v1/jsonldContexts
 //
-// NGSI-LD v1.9.1 § 5.13.2 (Add JSON-LD Context).
+// TS 104-175 § 13.2 (Add JSON-LD Context).
 //
 extern bool postJsonldContexts(void);
 

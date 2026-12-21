@@ -40,7 +40,7 @@ coraineStart
 # 14. datasetId not a valid URI
 # 15. GeoProperty value not an object
 # 16. GeoProperty missing coordinates
-# 17. Multi-attribute duplicate datasetId — § 4.5.5.3 dedup, last wins
+# 17. Multi-attribute duplicate datasetId — § 8.5.3 dedup, last wins
 #
 
 echo "01. Payload not a JSON object (array)"

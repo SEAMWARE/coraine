@@ -8,7 +8,7 @@
 # REQUIRE_FEATURE: REGISTRATIONS
 #
 --NAME--
-Discovery mode 3 — forward /types + /attributes to CSRs (§ 5.7.11 + ?hops)
+Discovery mode 3 — forward /types + /attributes to CSRs (§ 10.6.2 + ?hops)
 --INIT--
 corDbDrop
 corDbDrop -role CP1

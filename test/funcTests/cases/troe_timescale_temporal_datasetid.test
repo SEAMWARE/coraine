@@ -9,7 +9,7 @@
 # is either a URI or the literal "@none" (matching the default instance,
 # stored as empty-string dataset_id in TRoE).
 #
-# Spec § 6.18.3.2 / § 6.19.3.1: datasetId narrows the result to instances
+# Spec TS 104-176 § 8.2.3.1 / TS 104-176 § 8.3.3.1: datasetId narrows the result to instances
 # whose datasetId matches one in the list.
 #
 --NAME--

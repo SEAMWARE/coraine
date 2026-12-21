@@ -5,12 +5,12 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.7.3 — POST /entityOperations/query is a read op; Accept:
+# TS 104-176 § 7.12.3.1 — POST /entityOperations/query is a read op; Accept:
 # application/geo+json must be honoured (broker returns a GeoJSON
 # FeatureCollection), not 406.
 #
 --NAME--
-POST /entityOperations/query honours Accept: application/geo+json (§ 5.7.3)
+POST /entityOperations/query honours Accept: application/geo+json (TS 104-176 § 7.12.3.1)
 
 --TAGS--
 query

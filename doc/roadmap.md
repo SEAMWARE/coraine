@@ -59,7 +59,7 @@ Recently built, and documented where it lives:
     the other; `q`, `geoQ` and `scopeQ` do not separate. An entity that still has a name twice (an
     entity of two types, each with a registration of the name) answers an invocation of it with 409
     naming the registrations.
--   **Snapshots, on corDB too** - § 5.16 complete: writes and subscriptions on a Snapshot, on both
+-   **Snapshots, on corDB too** - § 16 complete: writes and subscriptions on a Snapshot, on both
     stores.
 -   **The WebSocket transport** - subscriptions and notifications over a WebSocket.
 -   **Server-Sent Events** - a subscription on `urn:ngsi-ld:self` made on its own event stream: the `201`
@@ -523,7 +523,7 @@ DDS is the bus and HTTP is the foreign body.
   the **catch-all's** attribute names (§ 3.6a of `doc/bridge-channels-details.md`) are
   deliberately NOT expanded at all - an unclaimed endpoint is a foreign
   system's name being quoted, not a term, and expanding it both validates it
-  (`rt/chatter` fails the § 4.6.2 name grammar on the slash) and looks it up (a
+  (`rt/chatter` fails the § 5.2.2.3 name grammar on the slash) and looks it up (a
   topic called `location` would land on the core GeoProperty term). It is put
   under `@vocab` directly - and *that* @vocab should become the duc's when
   there is one, since a user context may define its own.
@@ -766,7 +766,7 @@ Where things stand:
 
 `corNgsild` is where it matters most: it is the biggest of them, it is where the
 NGSI-LD rules actually live, and it is pure enough to test directly — most of it is
-tree in, tree out. `ldDistMerge` is the shape to start from. § 4.5.5.3 is a decision
+tree in, tree out. `ldDistMerge` is the shape to start from. § 8.5.3 is a decision
 table over (expiresAt, observedAt, modifiedAt) with a handful of branches; a unit
 test enumerates them in milliseconds, where a functest needs three brokers, a
 registration and twenty seconds to reach one of them. The same goes for `ldQParse`,
@@ -775,7 +775,7 @@ registration and twenty seconds to reach one of them. The same goes for `ldQPars
 
 The functests stay where they are. They answer "does the broker behave", which is a
 different question from "does this function compute the right answer", and they are
-a bad instrument for the second one: the reason § 4.5.5.3 rule 3 could be dead on
+a bad instrument for the second one: the reason § 8.5.3 rule 3 could be dead on
 the query path for as long as it was is that reaching one branch of one comparator
 took a three-broker fixture nobody had written.
 
@@ -1148,7 +1148,7 @@ in PostgreSQL, on the same hardware, costs corDB **91% of its PATCH rate**
 **Decided 2026-10-03 (KZ): real history behind `--troe corDB`** - in the corDB store itself (the
 broker takes the TRoE driver from corDB.so), recorded at corDB's write sites: current state
 overwrites, history appends. 99.99 % of history is what leaks in from current state; the temporal
-write endpoints (§ 5.6.11-16) are the correction path - nice to have. Phases: (1) history recorded
+write endpoints (§ 11.2) are the correction path - nice to have. Phases: (1) history recorded
 from current state, its own log segments, rebuilt at recovery, the retrieve - **done 2026-10-03**;
 (2) reading it: query and retrieve with selectors, attrs, timerel / timeproperty, lastN / firstN,
 pagination, count, datasetId - tested with current-state writes read back through the temporal GET,
@@ -1266,7 +1266,7 @@ talking to a broker is.
 
 Medium term (KZ, 2026-10-14). Discussed in ETSI before it is built.
 
-**Today.** A transient Entity (entity-level `expiresAt`, § 5.2.4) and a transient
+**Today.** A transient Entity (entity-level `expiresAt`, § 5.2.6.4.1) and a transient
 Attribute (an Attribute instance's own `expiresAt`, per datasetId) expire lazily
 (`dbExpiredEntities.c`): once past its `expiresAt` it is never served (nor matched
 by q), and it is removed from storage after the first read that walks over it,

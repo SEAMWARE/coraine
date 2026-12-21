@@ -27,10 +27,10 @@ coraineStart -dist
 # 05. entities[].idPattern invalid regex - 400
 # 06. entities[].idPattern empty - 400
 # 07. entities[].idPattern valid regex - 201
-# 08. entities[] item unknown member - 400 (closed set § 5.2.8)
-# 09. information[] element unknown member - 400 (closed set § 5.2.10)
-# 10. contextSourceInfo item unknown member - 400 (closed set § 5.2.22)
-# 11. management unknown member - 400 (closed set § 5.2.34)
+# 08. entities[] item unknown member - 400 (closed set § 5.2.6.6.2)
+# 09. information[] element unknown member - 400 (closed set § 5.2.6.6.5)
+# 10. contextSourceInfo item unknown member - 400 (closed set § 5.2.6.6.4)
+# 11. management unknown member - 400 (closed set § 5.2.6.6.6)
 # 12. read-only members on create stripped (status/timesSent/...) - 201
 # 13. GET of #12 - read-only members are absent
 # 14. top-level free property still allowed - 201

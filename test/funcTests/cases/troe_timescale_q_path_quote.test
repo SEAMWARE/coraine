@@ -26,7 +26,7 @@ coraineStart --troe timescale --troeSync
 # 01b. q=deep[x]==1 - E1
 # 02. q=deep[x"}' OR true OR '{"y]==1 - no such member: none (with the "'" as SQL: the condition is "... OR true",
 #     every Entity)
-# 03. q=a.b'OR/**/true/**/OR'z==1 - 400: a "'" is forbidden in a sub-attribute name (§ 4.6.2), it never reaches SQL
+# 03. q=a.b'OR/**/true/**/OR'z==1 - 400: a "'" is forbidden in a sub-attribute name (§ 5.2.2.3), it never reaches SQL
 # 04. E2: deep {"it's": 5}; q=deep[it's]==5 - E2
 #
 out=$(mktemp)

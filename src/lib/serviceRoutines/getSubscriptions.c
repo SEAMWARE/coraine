@@ -38,7 +38,7 @@
 // -----------------------------------------------------------------------------
 //
 // subPostProcess - mirror of getSubscription's response-shaping steps:
-//   · default-emit notificationTrigger (§ 5.2.12)
+//   · default-emit notificationTrigger (§ 5.2.6.5.2)
 //   · `jsonldContext` is spec-visible and passes through untouched
 //
 static void subPostProcess(CorNode* subP)
@@ -95,7 +95,7 @@ bool getSubscriptions(void)
 
   // First pass: count total subscriptions (across change-driven sub
   // cache and pernot cache) so the pagination Link header can decide
-  // whether a `rel="next"` is needed. § 6.3.10: GET on a collection
+  // whether a `rel="next"` is needed. TS 104-176 § 6.4.7: GET on a collection
   // is paginated; clients need prev/next/first to walk the set.
   int total = 0;
 

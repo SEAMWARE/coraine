@@ -739,7 +739,7 @@ bool tenantPreServiceHook(void)
 // tenantSubCacheItemKind - which of the three sub caches owns this document?
 //
 // All three kinds live in ONE collection: entity subscriptions, periodic ones
-// (a numeric timeInterval) and CSR-subs (§ 5.11), the last tagged _subKind="csr"
+// (a numeric timeInterval) and CSR-subs (§ 12.4), the last tagged _subKind="csr"
 // at insert. Deciding it in one place is what keeps the startup load and the HA
 // apply from drifting — two copies of this routing is how a subscription ends up
 // cached twice, or in the cache that never looks at it.
@@ -857,7 +857,7 @@ int tenantSubCacheItemStore(Tenant* tP, CorNode* subP, bool replace)
       // is simply thrown away:
       //
       //   o the derived subscriptions this broker has on remote Context
-      //     Sources (§ 5.8.1.4). The live mapping is the authoritative one -
+      //     Sources (§ 10.5.2.4). The live mapping is the authoritative one -
       //     the same rule the local PATCH path follows - so it is carried
       //     over unless the document brings one of its own.
       //   o the notifications sent since the last stats flush. They are

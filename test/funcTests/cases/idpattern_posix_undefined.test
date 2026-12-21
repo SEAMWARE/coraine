@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# An idPattern is a "Regular expression as per IEEE 1003.2" (TS 104 175 § 5.2.8 / § 5.2.9). POSIX leaves
+# An idPattern is a "Regular expression as per IEEE 1003.2" (TS 104 175 § 5.2.8 / § 5.2.6.6.3). POSIX leaves
 # undefined a duplication symbol right after another one ("a**", "a+?", "x{2}{3}") or with nothing to
 # repeat ("*a", "a|*b") - glibc's regcomp accepts them, a PCRE engine (MongoDB's) refuses them. Refused
 # with 400 everywhere an idPattern is taken - the query's URL, a Subscription's entities, a Registration's

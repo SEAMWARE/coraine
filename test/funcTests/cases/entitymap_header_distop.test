@@ -5,10 +5,10 @@
 #
 # Copyright 2026 Seamware
 #
-# § 6.4.3.2 Table 6.4.3.2-2 — NGSILD-EntityMap request header on
+# TS 104-176 § 7.2.3.1 Table 7.2.3.1-2 — NGSILD-EntityMap request header on
 # GET /entities is an alternative to ?entityMap=<id>.
 #
-# § 5.14.4.4 — when the local broker paginates a distributed EntityMap
+# § 14.5.4 — when the local broker paginates a distributed EntityMap
 # and the local map has linkedMaps[csr] = remote-id, the per-CSR
 # entity fetch must include `NGSILD-EntityMap: /ngsi-ld/v1/entityMaps/<remote-id>`
 # so the CP serves from its frozen snapshot.
@@ -30,7 +30,7 @@
 # REQUIRE_FEATURE: REGISTRATIONS
 #
 --NAME--
-EntityMap NGSILD-EntityMap header — request side + linkedMaps fed to CP (§ 5.14.4.4 / § 6.4.3.2)
+EntityMap NGSILD-EntityMap header — request side + linkedMaps fed to CP (§ 14.5.4 / TS 104-176 § 7.2.3.1)
 
 --TAGS--
 entitymap distops query

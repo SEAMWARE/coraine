@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.2.x — valueType: a special sub-attribute of a Property declaring the
+# § 5.2.6.4.3 — valueType: a special sub-attribute of a Property declaring the
 # native JSON-LD @type of the Property value. It is attribute-level metadata
 # (renders alongside type/value, not as a nested Property), is valid for
 # Properties only, and must be a JSON String.

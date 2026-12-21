@@ -15,7 +15,7 @@
 
 // -----------------------------------------------------------------------------
 //
-// postEntityBatchUpsert - POST /entityOperations/upsert (§ 5.6.9)
+// postEntityBatchUpsert - POST /entityOperations/upsert (§ 10.3.3)
 //
 extern bool postEntityBatchUpsert(void);
 

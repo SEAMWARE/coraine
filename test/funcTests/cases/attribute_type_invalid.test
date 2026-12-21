@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# An Attribute's "type" has eight legal values (§ 5.2.5 and friends): Property,
+# An Attribute's "type" has eight legal values (§ 5.2.6.4.3 and friends): Property,
 # Relationship, GeoProperty, LanguageProperty, VocabProperty, ListProperty,
 # ListRelationship, JsonProperty - each in either spelling, short or expanded.
 # Anything else is an error.

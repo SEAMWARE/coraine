@@ -6,7 +6,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// GET /ngsi-ld/v1/entityMaps/{entityMapId}  (NGSI-LD § 5.14.1)
+// GET /ngsi-ld/v1/entityMaps/{entityMapId}  (NGSI-LD § 14.2)
 //
 
 #include <stddef.h>                                  // NULL

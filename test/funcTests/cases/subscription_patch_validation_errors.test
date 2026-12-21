@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.8.3 / § 5.2.12 — Update Subscription (PATCH) re-validates the body. A
+# § 10.5.3 / § 5.2.6.5.2 — Update Subscription (PATCH) re-validates the body. A
 # fragment with a malformed member is rejected with 400 and the stored
 # subscription is left untouched. Beyond per-member checks, the MERGED result
 # must still be a structurally valid Subscription: a PATCH may not delete the
@@ -15,7 +15,7 @@
 # REQUIRE_FEATURE: SUBSCRIPTIONS GEOQ
 #
 --NAME--
-Subscription PATCH body validation errors (§ 5.8.3)
+Subscription PATCH body validation errors (§ 10.5.3)
 
 --TAGS--
 subscription error validation

@@ -1,5 +1,5 @@
 #
-# § 5.6.6 — PUT /entities/{id}/attrs/{attr} addressing a specific instance by
+# § 10.2.11.4 — PUT /entities/{id}/attrs/{attr} addressing a specific instance by
 # datasetId replaces that instance's representation.
 #
 --NAME--

@@ -84,7 +84,7 @@ echo
 echo "04. Read back on observedAt - the default, and EMPTY here on purpose"
 echo "===================================================================="
 #
-# § 5.7.3's default timeproperty is observedAt, and these rows have none: the
+# § 11.3.2's default timeproperty is observedAt, and these rows have none: the
 # loopback hands over publishTime 0, because a test transport has no clock of
 # its own. A REAL sample does carry one - bridge_dds_ros2_roundtrip shows the
 # observedAt a ROS 2 talker's publish time becomes - so on a live domain this

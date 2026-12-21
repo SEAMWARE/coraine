@@ -51,7 +51,7 @@ int mongocInit(void)
 
   //
   // The global DB (mongocGlobalDb, --globalDb, default "coraine") is reserved
-  // for JSON-LD context persistence (NGSI-LD § 5.13 Context Hosting). Rejecting
+  // for JSON-LD context persistence (NGSI-LD § 13 Context Hosting). Rejecting
   // it as the tenant DB name prevents silent collisions with the context store.
   //
   if (mongocDbName != NULL && mongocGlobalDb != NULL && strcmp(mongocDbName, mongocGlobalDb) == 0)

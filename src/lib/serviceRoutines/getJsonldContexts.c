@@ -7,7 +7,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // GET /ngsi-ld/v1/jsonldContexts - Retrieve Available JSON-LD Contexts.
-// NGSI-LD v1.9.1 § 5.13.5.
+// TS 104-175 § 13.3.
 //
 // URL parameters:
 //   details  — true/false. false (default): array of context URLs (strings).
@@ -38,7 +38,7 @@
 
 // -----------------------------------------------------------------------------
 //
-// kindString - NGSI-LD § 5.13.1 kind name
+// kindString - NGSI-LD § 13.1 kind name
 //
 static const char* kindString(CorLdContextKind k)
 {
@@ -142,7 +142,7 @@ bool getJsonldContexts(void)
     if (contextId == NULL)
       continue;
 
-    // § 5.13.3.5: the no-details response is a list of URLs. For Cached,
+    // § 13.3.5: the no-details response is a list of URLs. For Cached,
     // c->url is the original download URL. For Hosted / ImplicitlyCreated
     // there is no source URL — the URL where the broker serves them is
     // <httpEndpoint>/ngsi-ld/v1/jsonldContexts/{localId}, so we synthesise
@@ -169,13 +169,13 @@ bool getJsonldContexts(void)
     }
     else
     {
-      // § 5.13.3.5 metadata field names (NB. spec uses URL/localId, not
+      // § 13.3.5 metadata field names (NB. spec uses URL/localId, not
       // url/id; kind is one of Hosted/Cached/ImplicitlyCreated).
       CorNode* obj = corTreeObject(corRest.kallocP, NULL);
       corTreeChildAdd(obj, corTreeString(corRest.kallocP, "URL", (char*) urlOut));
       corTreeChildAdd(obj, corTreeString(corRest.kallocP, "localId", contextId));
       corTreeChildAdd(obj, corTreeString(corRest.kallocP, "kind", kindString(c->kind)));
-      // § 5.13.3.5: DateTime strings, not Unix timestamps.
+      // § 13.3.5: DateTime strings, not Unix timestamps.
       {
         time_t  secs;
         struct  tm tm;

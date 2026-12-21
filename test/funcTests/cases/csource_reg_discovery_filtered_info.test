@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.10.2.5 — discovery responses must be FILTERED: each returned CSR
+# § 12.3.3.5 — discovery responses must be FILTERED: each returned CSR
 # carries only the RegistrationInfo entries that match the request's
 # filter (type / id / idPattern / attrs|pick). Non-matching entries are
 # stripped from the information[] array.
@@ -13,7 +13,7 @@
 # REQUIRE_FEATURE: REGISTRATIONS
 #
 --NAME--
-CSR discovery — filtered RegistrationInfo in response (§ 5.10.2.5)
+CSR discovery — filtered RegistrationInfo in response (§ 12.3.3.5)
 
 --TAGS--
 csr discovery

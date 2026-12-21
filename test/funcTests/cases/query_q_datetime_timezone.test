@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 4.9 — a DateTime in a q filter (and in a stored observedAt) carries a
+# § 7.2.3 — a DateTime in a q filter (and in a stored observedAt) carries a
 # timezone designator: 'Z' (UTC) or a '+hh:mm' / '-hh:mm' offset. The ISO 8601 →
 # epoch-nanoseconds conversion must apply that offset (UTC = local - offset), on
 # BOTH sides:

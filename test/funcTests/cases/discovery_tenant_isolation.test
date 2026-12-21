@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# The introspection endpoints are tenant-scoped (TS 104-175 § 4.14
+# The introspection endpoints are tenant-scoped (TS 104-175 § 7.8
 # Multi-tenancy): GET /types and GET /attributes return only the types and
 # attributes of Entities in the tenant given by the NGSILD-Tenant header.
 # An Entity created in tenant t1 must not leak into t2's (or the default

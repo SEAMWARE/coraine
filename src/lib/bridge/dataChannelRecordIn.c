@@ -548,7 +548,7 @@ static CorNode* entityMake(RecordEntity* mappedP, CorNode* recordP, RecordIdEnco
 //
 // otherColumnsAdd - otherColumns "property": every column the mapping does not use becomes a Property of
 // its own name on the record's first entity. Not one: a column whose name starts with '@' (the bridge's - an
-// IoT Agent's @deviceId), 'id' and 'type' (the entity's own), a name NGSI-LD does not allow (§ 4.6.2), a
+// IoT Agent's @deviceId), 'id' and 'type' (the entity's own), a name NGSI-LD does not allow (§ 5.2.2.3), a
 // column with no value, and one whose name is an attribute the mapping already made
 //
 static void otherColumnsAdd(DataChannel* dcP, CorNode* recordP, CorNode* entityP, const char* observedAt)

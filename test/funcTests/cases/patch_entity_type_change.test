@@ -6,7 +6,7 @@
 # Copyright 2026 Seamware
 #
 --NAME--
-PATCH /entities/{id} - attribute type change is forbidden (§ 5.6.4.4)
+PATCH /entities/{id} - attribute type change is forbidden (§ 10.2.5.4)
 
 --TAGS--
 entity patch

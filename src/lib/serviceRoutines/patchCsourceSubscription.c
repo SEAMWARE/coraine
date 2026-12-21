@@ -6,14 +6,14 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// PATCH /ngsi-ld/v1/csourceSubscriptions/{id}  (NGSI-LD § 5.11.3)
+// PATCH /ngsi-ld/v1/csourceSubscriptions/{id}  (NGSI-LD § 12.4.3)
 //
 // JSON Merge Patch semantics applied to the cached subscription tree.
 // Cache-only in v1 (no DB persistence). After the patch is applied the
 // cache item is removed and re-added so the parsed shortcuts (q,
 // entitySelectors, geoRel, …) are rebuilt.
 //
-// Per § 5.11.3.4, a notification with all currently matching CSRs
+// Per § 12.4.3.4, a notification with all currently matching CSRs
 // must be sent after the patch — triggered by the CSR-sub
 // matcher/notifier (hooked in follow-up commit).
 //
@@ -134,7 +134,7 @@ bool patchCsourceSubscription(void)
   }
 
   //
-  // Recompute status from isActive + expiresAt (spec § 5.8.2.4 analogue)
+  // Recompute status from isActive + expiresAt (spec § 10.5.3.4 analogue)
   //
   {
     CorNode* isActiveP = corTreeLookup(subTree, LD_VOCAB_IS_ACTIVE);
@@ -194,7 +194,7 @@ bool patchCsourceSubscription(void)
   ldSubCacheUnlock(cacheP);
 
   //
-  // § 5.11.3.4 — "send a notification with all currently matching
+  // § 12.4.3.4 — "send a notification with all currently matching
   // Context Source Registrations" after the PATCH. Reuses the
   // initial-on-subscribe code path: one CsourceNotification with all
   // matches under the new filter, triggerReason="newlyMatching".

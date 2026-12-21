@@ -18,7 +18,7 @@
 //
 // getJsonldContexts - GET /ngsi-ld/v1/jsonldContexts
 //
-// NGSI-LD v1.9.1 § 5.13.5 (Retrieve Available JSON-LD Contexts).
+// TS 104-175 § 13.3 (Retrieve Available JSON-LD Contexts).
 //
 extern bool getJsonldContexts(void);
 

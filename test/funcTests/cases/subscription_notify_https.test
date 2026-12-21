@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.8 — a Subscription notification endpoint may be an https:// URL. The
+# § 10.5 — a Subscription notification endpoint may be an https:// URL. The
 # broker, started with --insecureNotif (the endpoint sits in a trusted network
 # with a self-signed certificate), must deliver the notification over TLS and
 # count it. A self-signed key/cert is generated at INIT and ftClient serves
