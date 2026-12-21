@@ -20,6 +20,9 @@
 # can compare it as expected output. Build logs go to files and only the tail of
 # one is printed, and only when it failed.
 #
+# Progress - which configuration is being built, at what minute - goes to file descriptor 3 when it is open:
+# under corTest that is its console, so a CI log shows the build going, not minutes of silence. Never compared.
+#
 # Not run by the ordinary suite: ten cmake builds is minutes, against two
 # seconds for every other case. `corTest -buildTests yes` opts in.
 #
@@ -85,11 +88,30 @@ CONFIGS=(
 
 rc=0
 
+#
+# progress - one line on fd 3 (corTest's console), if it is open: "[n/N] m:ss  text"
+#
+t0=$SECONDS
+progress() {
+  [ -e /dev/fd/3 ] || return 0
+  local t=$((SECONDS - t0))
+  printf "\n    [%d/%d] %d:%02d  %s" "$1" "$2" $((t / 60)) $((t % 60)) "$3" >&3
+}
+
+n=0
+N=0
+for cfg in "${CONFIGS[@]}"; do
+  label="${cfg%%|*}"
+  [ -z "$COR_BUILD_TEST_ONLY" ] || [[ ",$COR_BUILD_TEST_ONLY," == *",$label,"* ]] && N=$((N + 1))
+done
+
 # COR_BUILD_TEST_ONLY: a comma-separated list of labels (MONGOC=OFF,CORDB=OFF) - those alone, for working on one
 for cfg in "${CONFIGS[@]}"; do
   label="${cfg%%|*}"
   flags="${cfg#*|}"
   [ -z "$COR_BUILD_TEST_ONLY" ] || [[ ",$COR_BUILD_TEST_ONLY," == *",$label,"* ]] || continue
+  n=$((n + 1))
+  progress "$n" "$N" "$label"
   d="$WORK/$(echo "$label" | tr '=+' '__')"
 
   if ! cmake -S "$SRC" -B "$d" -DCMAKE_BUILD_TYPE=Debug $flags > "$d.cfg.log" 2>&1; then
@@ -207,5 +229,8 @@ for cfg in "${CONFIGS[@]}"; do
 
   echo "$label: build ok, start ok, REGISTRATIONS=$regs SUBSCRIPTIONS=$subs$troe$stores"
 done
+
+progress "$n" "$N" "done"
+[ -e /dev/fd/3 ] && echo >&3      # corTest's own result follows on a line of its own
 
 exit $rc
