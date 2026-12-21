@@ -15,7 +15,7 @@
 #include "corNgsild/ldCheckRegistration.h"            // ldCheckRegistration
 #include "corNgsild/LdOp.h"                           // LdOpUpdateRegistration
 #include "corNgsild/LdRegCache.h"                     // LdRegCache, LdRegCacheItem
-#include "corNgsild/ldRegCache.h"                     // ldRegCacheItemLookup, ldRegCacheItemRemove, ldRegCacheItemAdd, ldRegRunStateCarry
+#include "corNgsild/ldRegCache.h"                     // ldRegCacheItemLookup, ldRegCacheItemRemove, ldRegCacheItemAdd, ldRegRunStateCarry, ldRegCountersStrip
 #include "corNgsild/LdSubCache.h"                     // LdSubCache
 #include "corNgsild/ldCsrSubNotify.h"                 // ldCsrSubMatchingSubIds, ldCsrSubOnRegUpdate
 #include "corNgsild/ldDistSub.h"                      // ldDistSubOnRegUpdate
@@ -40,6 +40,9 @@ bool patchCsourceRegistration(void)
 {
   const char* regId    = corRest.in.wildcard[0];
   CorNode*    fragment = corRest.in.requestTree;
+
+  if ((fragment != NULL) && (fragment->type == CorObject))   // § 5.2.6.5.3's read-only members: ignored, the stored ones kept
+    ldRegCountersStrip(fragment);
 
   if (ldCheckRegistration(fragment, LdOpUpdateRegistration, /*merged*/false, &corRest.kalloc) == false)
     return true;
@@ -161,7 +164,7 @@ bool patchCsourceRegistration(void)
 
     newItemP = ldRegCacheItemAdd(regCacheP, mergedRegP, &corRest.kalloc);
 
-    // The counters are this broker's, in memory only: kept. The cooldown ends - modifiedAt is now (ldDistOpCsrInCooldown)
+    // The counters kept, with what of them is not written yet (ldRegStatsFlush). The cooldown ends - modifiedAt is now (ldDistOpCsrInCooldown)
     if ((oldItemP != NULL) && (newItemP != NULL))
       ldRegRunStateCarry(oldItemP, newItemP);
 

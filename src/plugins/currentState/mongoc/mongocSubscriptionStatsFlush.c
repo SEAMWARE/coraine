@@ -9,12 +9,15 @@
 // HA-safe delta flush:
 //   $inc { notification.timesSent: delta, notification.timesFailed: delta }
 //   $set { notification.lastNotification: ns, ... }
+// A registration's (mongocRegistrationStatsFlush) the same, in "registrations", its § 5.2.6.5.3 members at the top:
+//   $inc { timesSent, timesFailed }  $set { lastSuccess, lastFailure }
 //
 // $inc composes under concurrent flushes from other broker instances, so we
 // don't lose counts when N brokers flush close together. Last-* timestamps
 // use $set unconditionally — it is fine for "last" to end up set to any
 // of the concurrent values.
 //
+#include <stdbool.h>                                 // bool
 #include <stdint.h>                                  // uint64_t
 
 #include <mongoc/mongoc.h>                           // mongoc_collection_t, mongoc_collection_update_one
@@ -36,15 +39,17 @@ extern mongoc_client_pool_t*  poolP;
 
 // -----------------------------------------------------------------------------
 //
-// mongocSubscriptionStatsFlush -
+// statsFlush - a subscription's counters (reg false: in "subscriptions", under notification) or a registration's (in
+//              "registrations", at the top)
 //
-int mongocSubscriptionStatsFlush(Tenant*      tenantP,
-                                 const char*  subId,
-                                 int          deltaSent,
-                                 int          deltaFailed,
-                                 uint64_t     lastNotification,
-                                 uint64_t     lastSuccess,
-                                 uint64_t     lastFailure)
+static int statsFlush(Tenant*      tenantP,
+                      bool         reg,
+                      const char*  subId,
+                      int          deltaSent,
+                      int          deltaFailed,
+                      uint64_t     lastNotification,
+                      uint64_t     lastSuccess,
+                      uint64_t     lastFailure)
 {
   // Nothing to do on empty delta with no timestamps — caller should skip,
   // but be defensive.
@@ -53,7 +58,7 @@ int mongocSubscriptionStatsFlush(Tenant*      tenantP,
     return DB_OK;
 
   mongoc_client_t*      clientP = mongoc_client_pool_pop(poolP);
-  mongoc_collection_t*  collP   = mongoc_client_get_collection(clientP, tenantP->dbName, "subscriptions");
+  mongoc_collection_t*  collP   = mongoc_client_get_collection(clientP, tenantP->dbName, (reg == true) ? "registrations" : "subscriptions");
 
   bson_t filter;
   bson_init(&filter);
@@ -71,12 +76,12 @@ int mongocSubscriptionStatsFlush(Tenant*      tenantP,
 
   if (deltaSent != 0)
   {
-    BSON_APPEND_INT32(&incDoc, "notification.timesSent", deltaSent);
+    BSON_APPEND_INT32(&incDoc, (reg == true) ? "timesSent" : "notification.timesSent", deltaSent);
     hasInc = true;
   }
   if (deltaFailed != 0)
   {
-    BSON_APPEND_INT32(&incDoc, "notification.timesFailed", deltaFailed);
+    BSON_APPEND_INT32(&incDoc, (reg == true) ? "timesFailed" : "notification.timesFailed", deltaFailed);
     hasInc = true;
   }
 
@@ -87,12 +92,12 @@ int mongocSubscriptionStatsFlush(Tenant*      tenantP,
   }
   if (lastSuccess != 0)
   {
-    BSON_APPEND_INT64(&setDoc, "notification.lastSuccess", (int64_t) lastSuccess);
+    BSON_APPEND_INT64(&setDoc, (reg == true) ? "lastSuccess" : "notification.lastSuccess", (int64_t) lastSuccess);
     hasSet = true;
   }
   if (lastFailure != 0)
   {
-    BSON_APPEND_INT64(&setDoc, "notification.lastFailure", (int64_t) lastFailure);
+    BSON_APPEND_INT64(&setDoc, (reg == true) ? "lastFailure" : "notification.lastFailure", (int64_t) lastFailure);
     hasSet = true;
   }
 
@@ -105,7 +110,7 @@ int mongocSubscriptionStatsFlush(Tenant*      tenantP,
 
   if (!mongoc_collection_update_one(collP, &filter, &update, NULL, &reply, &error))
   {
-    COR_E("mongoc: subscriptionStatsFlush(%s) failed: %s", subId, error.message);
+    COR_E("mongoc: %sStatsFlush(%s) failed: %s", (reg == true) ? "registration" : "subscription", subId, error.message);
     result = DB_ERR;
   }
   else
@@ -130,4 +135,26 @@ int mongocSubscriptionStatsFlush(Tenant*      tenantP,
   mongoc_client_pool_push(poolP, clientP);
 
   return result;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// mongocSubscriptionStatsFlush -
+//
+int mongocSubscriptionStatsFlush(Tenant* tenantP, const char* subId, int deltaSent, int deltaFailed, uint64_t lastNotification, uint64_t lastSuccess, uint64_t lastFailure)
+{
+  return statsFlush(tenantP, false, subId, deltaSent, deltaFailed, lastNotification, lastSuccess, lastFailure);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// mongocRegistrationStatsFlush -
+//
+int mongocRegistrationStatsFlush(Tenant* tenantP, const char* regId, int deltaSent, int deltaFailed, uint64_t lastNotification, uint64_t lastSuccess, uint64_t lastFailure)
+{
+  return statsFlush(tenantP, true, regId, deltaSent, deltaFailed, lastNotification, lastSuccess, lastFailure);
 }

@@ -32,4 +32,18 @@ extern int mongocSubscriptionStatsFlush(Tenant*      tenantP,
                                         uint64_t     lastSuccess,
                                         uint64_t     lastFailure);
 
+
+
+// -----------------------------------------------------------------------------
+//
+// mongocRegistrationStatsFlush - the same for a registration's counters (§ 5.2.6.5.3), in "registrations"
+//
+extern int mongocRegistrationStatsFlush(Tenant*      tenantP,
+                                        const char*  regId,
+                                        int          deltaSent,
+                                        int          deltaFailed,
+                                        uint64_t     lastNotification,
+                                        uint64_t     lastSuccess,
+                                        uint64_t     lastFailure);
+
 #endif  // MONGOC_SUBSCRIPTION_STATS_FLUSH_H

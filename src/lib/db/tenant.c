@@ -1119,7 +1119,7 @@ bool tenantRegCacheItemRefresh(Tenant* tP, const char* regId)
 
   ldRegCacheWrLock((LdRegCache*) tP->regCacheP);
 
-  // The counters are this broker's own, in memory only: carried over to the item rebuilt from the document
+  // The counters, with what of them is not written yet: carried over to the item rebuilt from the document
   LdRegCacheItem* oldP = ldRegCacheItemLookup((LdRegCache*) tP->regCacheP, regId);
   LdRegCacheItem* newP = ldRegCacheItemAdd((LdRegCache*) tP->regCacheP, regP, &corRest.kalloc);
 
