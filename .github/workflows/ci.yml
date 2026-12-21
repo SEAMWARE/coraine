@@ -437,13 +437,14 @@ jobs:
           ls -l /opt/seamware/plugins/db/currentState/ /opt/seamware/plugins/troe/temporal/
           coraine --port 1026 --database corDB --dbDir /tmp/coraine-smoke-db --troe none --apiPlugins admin \
                   > /tmp/smoke.log 2>&1 &
+          brokerPid=$!
           for i in $(seq 1 15); do
             curl -sf http://localhost:1026/ngsi-ld/v1/types >/dev/null && break
             sleep 1
           done
           echo "--- broker log:"; cat /tmp/smoke.log
           curl -sf http://localhost:1026/admin/version || { echo "BROKER DID NOT START"; exit 1; }
-          pkill -x coraine || true
+          kill $brokerPid || true
 
       #
       # One step now, parameterised. The two backends used to be two steps in one

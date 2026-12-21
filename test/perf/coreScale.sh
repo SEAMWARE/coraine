@@ -66,8 +66,18 @@ loadCpus=$(IFS=,; echo "${cpus[*]:physical/2}")
 echo ">>> $physical physical cores; broker up to $maxCores, load generator on $loadCpus"
 echo
 
-pkill -x coraine 2>/dev/null || true
-sleep 1
+#
+# Only the broker this script starts is ever stopped - by its PID, also when the script is interrupted. Another
+# broker on the machine (a demo, a parallel suite, another tool's tests) is none of its business: a port already
+# taken is an error, not a reason to kill whatever holds it.
+#
+if (exec 3<>/dev/tcp/127.0.0.1/"$PORT") 2>/dev/null; then
+  echo "coreScale.sh: port $PORT is in use - stop what listens there, or give another (PORT=...)" >&2
+  exit 1
+fi
+
+pid=""
+trap '[ -n "$pid" ] && kill -TERM $pid 2>/dev/null' EXIT
 
 n=1
 while [ "$n" -le "$maxCores" ]; do
@@ -105,6 +115,7 @@ while [ "$n" -le "$maxCores" ]; do
 
   kill -TERM $pid 2>/dev/null || true
   wait $pid 2>/dev/null || true
+  pid=""
 
   n=$(( n * 2 ))
 done
