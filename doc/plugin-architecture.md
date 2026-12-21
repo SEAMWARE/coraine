@@ -162,8 +162,9 @@ coraine --database ../corDB/obj/debug/corDB.so
    `corPluginCloseAll()` at shutdown.
    A plugin built against another `CorNode` layout than the broker is refused here, whatever
    its kind ([The CorNode layout](#the-cornode-layout)).
-3. For a DB or TRoE plugin, its interface stamp is checked ([The DB plugin interface
-   stamp](#the-db-plugin-interface-stamp)) - before the register function is called.
+3. For a DB, TRoE or API plugin, its interface stamp is checked ([The DB plugin interface
+   stamp](#the-db-plugin-interface-stamp), [The API plugin interface
+   stamp](#the-api-plugin-interface-stamp)) - before the register function is called.
 4. The register function is called with a zeroed driver struct, which it fills with
    its function pointers.
 
@@ -260,9 +261,36 @@ DB plugin '/opt/seamware/plugins/db/currentState/corDB.so' refuses the broker '/
 ```
 
 The check is always compiled in - it is a safety check of the plugin interface, not a feature,
-and has no `COR_FEATURE_*` switch. API, bridge and transport plugins do not carry the stamp: a
-bridge has `BRIDGE_ABI_VERSION` (below) and a transport `TRANSPORT_ABI_VERSION`
-(`src/lib/plugin/TransportDriver.h`).
+and has no `COR_FEATURE_*` switch. Bridge and transport plugins do not carry a stamp: a bridge has
+`BRIDGE_ABI_VERSION` (below) and a transport `TRANSPORT_ABI_VERSION`
+(`src/lib/plugin/TransportDriver.h`). API plugins have a stamp of their own (next).
+
+### The API plugin interface stamp
+
+An API plugin shares state with the broker by layout too: the per-request `corNgsild` (`CorNgsild.h`
+- among others the hooks a plugin sets and the broker's service routines call, such as
+`attrsAppendHook`), `corRest` (`CorRestState.h`) and `ApiPlugin`. A plugin built against an older
+`CorNgsild.h` sets its fields at other offsets, and the broker calls whatever lies at the hook's
+offset. It is refused the same way, both sides, exit 1:
+
+| Side | Exports | Checks | Refuses |
+|------|---------|--------|---------|
+| broker (`coraine`, `coraine-import`) | `coraineApiAbi` | the plugin's `apiPluginAbi`, after the `dlopen`, before `apiRegister` | a plugin without `apiPluginAbi` (built before the check), or with another stamp |
+| API plugin | `apiPluginAbi` | the broker's `coraineApiAbi`, first thing in `apiRegister` | a broker without `coraineApiAbi` (older than the plugin), or with another stamp |
+
+The stamp is `tools/dbAbiStamp.sh --api`: the same hash, of `plugin/ApiPlugin.h`,
+`corNgsild/CorNgsild.h`, `corRest/CorRestState.h` and every header they include
+(`tools/dbAbiStamp.sh --api --list`). The broker's CMake writes it into
+`<build>/generated/apiAbiStamp.h`; the plugin side is `src/plugins/shared/apiPluginAbi.c`, compiled
+into `admin.so` here and into `ngsiv2.so` by the corNgsiV2 makefile, each with
+`apiPluginAbiBrokerCheck()` first in its `apiRegister`.
+
+```text
+API plugin '/opt/seamware/plugins/api/ngsiv2.so' does not match this broker: it has no API plugin interface stamp; a plugin built against another API plugin interface corrupts memory
+  plugin's interface stamp: none - built before the check
+  broker's interface stamp: 11ea0f4023312e4a
+  rebuild the plugin against this broker's source, or install matching versions of the broker and its plugins
+```
 
 ## Plugin-contributed CLI args
 

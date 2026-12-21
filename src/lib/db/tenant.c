@@ -33,7 +33,7 @@
 #include "corNgsild/LdSnapshotCache.h"                     // ldSnapshotCacheCreate, ldSnapshotCacheItemAdd, ldSnapshotCacheItemDelete
 #include "db/snapshotTenant.h"                            // snapshotTenantCreate, snapshotTenantDestroy
 #include "corNgsild/LdRegCache.h"                          // LdRegCache
-#include "corNgsild/ldRegCache.h"                         // ldRegCacheCreate, ldRegCacheItemAdd
+#include "corNgsild/ldRegCache.h"                         // ldRegCacheCreate, ldRegCacheItemAdd, ldRegRunStateCarry
 #include "corTree/corTreeLookup.h"                       // corTreeLookup
 
 #include "db/DbDriver.h"                                // db
@@ -1118,8 +1118,17 @@ bool tenantRegCacheItemRefresh(Tenant* tP, const char* regId)
     return false;
 
   ldRegCacheWrLock((LdRegCache*) tP->regCacheP);
-  ldRegCacheItemRemove((LdRegCache*) tP->regCacheP, regId);
-  ldRegCacheItemAdd((LdRegCache*) tP->regCacheP, regP, &corRest.kalloc);
+
+  // The counters are this broker's own, in memory only: carried over to the item rebuilt from the document
+  LdRegCacheItem* oldP = ldRegCacheItemLookup((LdRegCache*) tP->regCacheP, regId);
+  LdRegCacheItem* newP = ldRegCacheItemAdd((LdRegCache*) tP->regCacheP, regP, &corRest.kalloc);
+
+  if ((oldP != NULL) && (newP != NULL))
+    ldRegRunStateCarry(oldP, newP);
+
+  if (oldP != NULL)
+    ldRegCacheItemRemove((LdRegCache*) tP->regCacheP, regId);   // the FIRST with the id: the old one (the new one is appended)
+
   ldRegCacheUnlock((LdRegCache*) tP->regCacheP);
 
   return true;

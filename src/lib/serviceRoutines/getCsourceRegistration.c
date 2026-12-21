@@ -18,7 +18,7 @@
 #include "corNgsild/ldStripSysAttrs.h"                // ldStripSysAttrs
 #include "corNgsild/ldSysTimestamp.h"                 // ldSysTimestampsToIso
 #include "corNgsild/LdRegCache.h"                     // LdRegCache, LdRegCacheItem
-#include "corNgsild/ldRegCache.h"                     // ldRegCacheItemLookup
+#include "corNgsild/ldRegCache.h"                     // ldRegCacheItemLookup, ldRegCountersInject
 
 #include "db/Tenant.h"                               // Tenant
 
@@ -59,6 +59,7 @@ bool getCsourceRegistration(void)
     {
       regP = corTreeClone(corRest.kallocP, itemP->regTree);
       endpointCredentialsMask(regP);
+      ldRegCountersInject(regP, itemP);   // § 5.2.6.5.3 status, timesSent, timesFailed, lastSuccess, lastFailure
     }
 
     ldRegCacheUnlock(cacheP);

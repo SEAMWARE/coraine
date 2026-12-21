@@ -9,7 +9,9 @@
 # declines to contact the registration endpoint until the cooldown (ms)
 # has elapsed — the request behaves as an immediate timeout. A declined
 # request is not an attempt: the cooldown ends exactly cooldownMs after
-# the real failure.
+# the real failure - a decline late in the window does not restart it
+# (it did: the declined forward was counted as a failed one, and set
+# lastFailure).
 #
 # REQUIRE_FEATURE: REGISTRATIONS
 #
@@ -28,8 +30,8 @@ coraineStart -dist
 #
 # 01. Redirect CSR for urn:V1 → endpoint nobody listens on, cooldown 2000 ms
 # 02. POST urn:V1 → 207, forward fails (connection refused)
-# 03. POST urn:V1 again immediately → 207, declined: endpoint in cooldown
-# 04. sleep 2.2s (cooldown expired)
+# 03. 1.5 s later, POST urn:V1 again → declined: endpoint in cooldown
+# 04. 0.7 s later (2.2 s after the failure, 0.7 s after the decline) → forward attempted again
 # 05. POST urn:V1 → 207, forward attempted again (connection refused)
 #
 
@@ -56,6 +58,7 @@ echo
 echo
 
 
+sleep 1.5
 echo "03. POST urn:V1 again immediately → 207, endpoint in cooldown"
 echo "=============================================================="
 corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:V1","type":"Vehicle","speed":{"type":"Property","value":2}}'
@@ -63,7 +66,7 @@ echo
 echo
 
 
-sleep 2.2
+sleep 0.7
 echo "04. POST urn:V1 after the cooldown → 207, forward attempted again"
 echo "=================================================================="
 corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:V1","type":"Vehicle","speed":{"type":"Property","value":3}}'

@@ -31,6 +31,7 @@
 #include "api/admin/adminTroeDump.h"              // adminGetTroeDump
 
 #include "serviceRoutines/corNotInThisBuild.h"     // corNotInThisBuild
+#include "shared/apiPluginAbi.h"                   // apiPluginAbiBrokerCheck
 
 
 
@@ -183,6 +184,8 @@ static CorRestServiceSimplified adminServices[] =
 //
 void apiRegister(ApiPlugin* pluginP)
 {
+  apiPluginAbiBrokerCheck();                         // exits on a broker built against another interface
+
   pluginP->alias        = "admin";
   pluginP->version      = CORAINE_VERSION;
   pluginP->services     = adminServices;

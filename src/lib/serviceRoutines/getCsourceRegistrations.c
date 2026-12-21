@@ -55,7 +55,7 @@
 #include "corNgsild/ldCsrTemporalMatch.h"                 // ldCsrTemporalMatch
 #include "corNgsild/corNgsild.h"                       // ldError, LD_ERROR_*, corNgsild, ldContextResolve
 #include "corNgsild/LdRegCache.h"                     // LdRegCache, LdRegCacheItem
-#include "corNgsild/ldRegCache.h"                     // ldRegCacheMatchForDiscovery
+#include "corNgsild/ldRegCache.h"                     // ldRegCacheMatchForDiscovery, ldRegCountersInject
 #include "corNgsild/ldEntityMatch.h"                  // ldEntityMatchQ, ldEntityMatchScope
 #include "corNgsild/ldPickOmit.h"                     // ldPickOmit
 #include "corNgsild/ldLangReduce.h"                   // ldLangReduce
@@ -366,6 +366,7 @@ bool getCsourceRegistrations(void)
       {
         CorNode* clone = corTreeClone(corRest.kallocP, matchV[i]->regTree);
         endpointCredentialsMask(clone);
+        ldRegCountersInject(clone, matchV[i]);   // § 5.2.6.5.3 status, timesSent, ... - before omit, which may drop them
 
         // § 12.3.3.5 — strip every information[] entry that doesn't match the request's discovery filter. The pre-parsed
         // infoV linked list is in lockstep with the regTree's "information" array, so we iterate both in parallel and unlink
