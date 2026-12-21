@@ -1,0 +1,161 @@
+#
+# FILE            csource_reg_patch_ends_cooldown.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# A PATCH of a registration ends its running cooldown (management.cooldown, TS 104-175 clause 5.2.6.6.6),
+# whatever the PATCH changed - as for a subscription's endpoint.cooldown. A cooldown of 60 s:
+#   - the first forward fails (502), the next one is declined - in cooldown (504)
+#   - the registration PATCHed (its description): the next forward is tried again (502)
+#   - that failure starts a new cooldown: the next one is declined again (504)
+#
+# REQUIRE_FEATURE: REGISTRATIONS
+#
+--NAME--
+A PATCH of a registration ends its running cooldown (TS 104-175 5.2.6.6.6)
+
+--TAGS--
+csource registration distops cooldown patch
+
+--INIT--
+corDbDrop
+coraineStart -dist
+
+--RUN--
+
+echo "01. Redirect CSR for urn:V1, management.cooldown 60000, an endpoint nobody listens on"
+echo "======================================================================================"
+payload='{
+  "id": "urn:CSR:Cool",
+  "type": "ContextSourceRegistration",
+  "endpoint": "http://localhost:9788",
+  "mode": "redirect",
+  "operations": ["createEntity"],
+  "management": { "cooldown": 60000 },
+  "information": [{"entities": [{"id": "urn:V1", "type": "Vehicle"}]}]
+}'
+corCurl --url /ngsi-ld/v1/csourceRegistrations --payload "$payload" | head -1
+echo
+echo
+
+
+echo "02. POST urn:V1 - the forward fails: 502"
+echo "========================================"
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:V1","type":"Vehicle","speed":{"type":"Property","value":1}}' | grep -E '^HTTP|"detail"'
+echo
+echo
+
+
+echo "03. POST urn:V1 again - in cooldown: 504"
+echo "========================================"
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:V1","type":"Vehicle","speed":{"type":"Property","value":2}}' | grep -E '^HTTP|"detail"'
+echo
+echo
+
+
+echo "04. The registration PATCHed - its description"
+echo "=============================================="
+corCurl --url /ngsi-ld/v1/csourceRegistrations/urn:CSR:Cool -X PATCH --payload '{"description":"patched"}' | head -1
+echo
+echo
+
+
+echo "05. POST urn:V1 - the cooldown is over, the forward is tried: 502"
+echo "================================================================="
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:V1","type":"Vehicle","speed":{"type":"Property","value":3}}' | grep -E '^HTTP|"detail"'
+echo
+echo
+
+
+echo "06. POST urn:V1 - that failure started a new cooldown: 504"
+echo "=========================================================="
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:V1","type":"Vehicle","speed":{"type":"Property","value":4}}' | grep -E '^HTTP|"detail"'
+echo
+echo
+
+
+echo "07. The registration's counters"
+echo "==============================="
+corCurl --url /ngsi-ld/v1/csourceRegistrations/urn:CSR:Cool
+echo
+echo
+
+
+--EXPECT--
+01. Redirect CSR for urn:V1, management.cooldown 60000, an endpoint nobody listens on
+======================================================================================
+HTTP/1.1 201 Created
+
+
+02. POST urn:V1 - the forward fails: 502
+========================================
+HTTP/1.1 502 Bad Gateway
+  "detail": "forward failed: Connection failed; affected attributes: https://uri.etsi.org/ngsi-ld/default-context/speed",
+
+
+03. POST urn:V1 again - in cooldown: 504
+========================================
+HTTP/1.1 504 Gateway Timeout
+  "detail": "forward failed: registration endpoint in cooldown after failure; affected attributes: https://uri.etsi.org/ngsi-ld/default-context/speed",
+
+
+04. The registration PATCHed - its description
+==============================================
+HTTP/1.1 204 No Content
+
+
+05. POST urn:V1 - the cooldown is over, the forward is tried: 502
+=================================================================
+HTTP/1.1 502 Bad Gateway
+  "detail": "forward failed: Connection failed; affected attributes: https://uri.etsi.org/ngsi-ld/default-context/speed",
+
+
+06. POST urn:V1 - that failure started a new cooldown: 504
+==========================================================
+HTTP/1.1 504 Gateway Timeout
+  "detail": "forward failed: registration endpoint in cooldown after failure; affected attributes: https://uri.etsi.org/ngsi-ld/default-context/speed",
+
+
+07. The registration's counters
+===============================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: REGEX(\d+)
+
+{
+  "description": "patched",
+  "endpoint": "http://localhost:9788",
+  "id": "urn:CSR:Cool",
+  "information": [
+    {
+      "entities": [
+        {
+          "id": "urn:V1",
+          "type": "Vehicle"
+        }
+      ]
+    }
+  ],
+  "lastFailure": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+  "management": {
+    "cooldown": 60000
+  },
+  "mode": "redirect",
+  "operations": [
+    "createEntity"
+  ],
+  "status": "failed",
+  "timesFailed": 2,
+  "timesSent": 2,
+  "type": "ContextSourceRegistration"
+}
+
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop

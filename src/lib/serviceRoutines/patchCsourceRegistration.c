@@ -15,7 +15,7 @@
 #include "corNgsild/ldCheckRegistration.h"            // ldCheckRegistration
 #include "corNgsild/LdOp.h"                           // LdOpUpdateRegistration
 #include "corNgsild/LdRegCache.h"                     // LdRegCache, LdRegCacheItem
-#include "corNgsild/ldRegCache.h"                     // ldRegCacheItemLookup, ldRegCacheItemRemove, ldRegCacheItemAdd
+#include "corNgsild/ldRegCache.h"                     // ldRegCacheItemLookup, ldRegCacheItemRemove, ldRegCacheItemAdd, ldRegRunStateCarry
 #include "corNgsild/LdSubCache.h"                     // LdSubCache
 #include "corNgsild/ldCsrSubNotify.h"                 // ldCsrSubMatchingSubIds, ldCsrSubOnRegUpdate
 #include "corNgsild/ldDistSub.h"                      // ldDistSubOnRegUpdate
@@ -160,6 +160,10 @@ bool patchCsourceRegistration(void)
     LdRegCacheItem* oldItemP = ldRegCacheItemLookup(regCacheP, regId);
 
     newItemP = ldRegCacheItemAdd(regCacheP, mergedRegP, &corRest.kalloc);
+
+    // The counters are this broker's, in memory only: kept. The cooldown ends - modifiedAt is now (ldDistOpCsrInCooldown)
+    if ((oldItemP != NULL) && (newItemP != NULL))
+      ldRegRunStateCarry(oldItemP, newItemP);
 
     if (oldItemP != NULL && newItemP != NULL && tenantP->subCacheP != NULL)
     {
