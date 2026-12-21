@@ -737,7 +737,8 @@ The default, 0, gives a subscription with no cooldown of its own none at all, as
 it: `cooldown` is optional and has no default, so every notification is tried. A periodic subscription
 cools down after its first failure too, as a change-driven one does. A PATCH of the subscription ends a
 running cooldown, whatever it changes: the next notification is tried. A registration's forwards are not
-affected: they cool down only by the registration's own `management.cooldown`.
+affected: they cool down only by the registration's own `management.cooldown`, which a PATCH of the
+registration ends the same way. A forward declined for a cooldown is not counted, and does not restart it.
 
     coraine -db corDB --cooldownMillis 30000
     # three changes, the endpoint down: timesSent 1, timesFailed 1 (with the default 0: 3 and 3)
