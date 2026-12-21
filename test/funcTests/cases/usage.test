@@ -131,7 +131,7 @@ Usage: coraine  [--usage/-u (usage)]
                 [--executionRetention/-executionRetention <seconds an ended Service Execution is kept (a combined or grouped one with its children) - then deleted>]
                 [--executionMaxEnded/-executionMaxEnded <ended Service Executions kept per tenant, at most - one more ends, the oldest to end is deleted (a combined or grouped one with its children; 0: no cap, only --executionRetention)>]
                 [--distOpTimeout/-dtmo <timeout (ms) of a request forwarded to a Context Source whose registration has none of its own, and of any other outgoing request that sets none - not notifications (10 s) nor @context downloads (10 s)>]
-                [--cooldownMillis/-cms <default cooldown (ms) of a subscription's endpoint after a failed notification - its notifications in that window are dropped (0: none, unless the subscription has one); forwards cool down only by the registration's own>]
+                [--cooldownMillis/-cms <default cooldown (ms) of a subscription's endpoint after a failed notification - its notifications in that window are dropped (default 0: none, unless the subscription has one, as the spec has it); forwards cool down only by the registration's own>]
                 [--version/-V (print version and exit)]
                 [--daemon/-bg (run in the background: detach from the terminal (fork, setsid, chdir /, stdin/stdout/stderr on /dev/null), no pid file - the log says the pid; needs --logTo file, refused with --logTo stdout or both)]
                 [--logDir/-logDir <the directory of the log file <logDir>/coraine.log (default /var/log/coraine), with --logTo file or both - it must exist and be writable, else the broker does not start; a coraine.log already there is renamed coraine.log.old>]
@@ -213,7 +213,7 @@ Usage: coraine  [--usage/-u (usage)]
                 [--executionRetention/-executionRetention <seconds an ended Service Execution is kept (a combined or grouped one with its children) - then deleted>]
                 [--executionMaxEnded/-executionMaxEnded <ended Service Executions kept per tenant, at most - one more ends, the oldest to end is deleted (a combined or grouped one with its children; 0: no cap, only --executionRetention)>]
                 [--distOpTimeout/-dtmo <timeout (ms) of a request forwarded to a Context Source whose registration has none of its own, and of any other outgoing request that sets none - not notifications (10 s) nor @context downloads (10 s)>]
-                [--cooldownMillis/-cms <default cooldown (ms) of a subscription's endpoint after a failed notification - its notifications in that window are dropped (0: none, unless the subscription has one); forwards cool down only by the registration's own>]
+                [--cooldownMillis/-cms <default cooldown (ms) of a subscription's endpoint after a failed notification - its notifications in that window are dropped (default 0: none, unless the subscription has one, as the spec has it); forwards cool down only by the registration's own>]
                 [--version/-V (print version and exit)]
                 [--daemon/-bg (run in the background: detach from the terminal (fork, setsid, chdir /, stdin/stdout/stderr on /dev/null), no pid file - the log says the pid; needs --logTo file, refused with --logTo stdout or both)]
                 [--logDir/-logDir <the directory of the log file <logDir>/coraine.log (default /var/log/coraine), with --logTo file or both - it must exist and be writable, else the broker does not start; a coraine.log already there is renamed coraine.log.old>]
@@ -298,7 +298,7 @@ Usage: coraine  [--usage/-u (usage)]
                 [--executionRetention/-executionRetention <seconds an ended Service Execution is kept (a combined or grouped one with its children) - then deleted>]
                 [--executionMaxEnded/-executionMaxEnded <ended Service Executions kept per tenant, at most - one more ends, the oldest to end is deleted (a combined or grouped one with its children; 0: no cap, only --executionRetention)>]
                 [--distOpTimeout/-dtmo <timeout (ms) of a request forwarded to a Context Source whose registration has none of its own, and of any other outgoing request that sets none - not notifications (10 s) nor @context downloads (10 s)>]
-                [--cooldownMillis/-cms <default cooldown (ms) of a subscription's endpoint after a failed notification - its notifications in that window are dropped (0: none, unless the subscription has one); forwards cool down only by the registration's own>]
+                [--cooldownMillis/-cms <default cooldown (ms) of a subscription's endpoint after a failed notification - its notifications in that window are dropped (default 0: none, unless the subscription has one, as the spec has it); forwards cool down only by the registration's own>]
                 [--version/-V (print version and exit)]
                 [--daemon/-bg (run in the background: detach from the terminal (fork, setsid, chdir /, stdin/stdout/stderr on /dev/null), no pid file - the log says the pid; needs --logTo file, refused with --logTo stdout or both)]
                 [--logDir/-logDir <the directory of the log file <logDir>/coraine.log (default /var/log/coraine), with --logTo file or both - it must exist and be writable, else the broker does not start; a coraine.log already there is renamed coraine.log.old>]
@@ -371,7 +371,7 @@ Usage: coraine  [--usage/-u (usage)]
   --executionRetention    (-executionRetention) CORAINE_EXECUTIONRETENTION    Optional   Int      3600
   --executionMaxEnded     (-executionMaxEnded)  CORAINE_EXECUTIONMAXENDED     Optional   Int      1000
   --distOpTimeout         (-dtmo)               CORAINE_DISTOPTIMEOUT         Optional   Int      5000
-  --cooldownMillis        (-cms)                CORAINE_COOLDOWNMILLIS        Optional   Int      30000
+  --cooldownMillis        (-cms)                CORAINE_COOLDOWNMILLIS        Optional   Int      0
   --version               (-V)                                                Optional   Bool     false
   --daemon                (-bg)                 CORAINE_DAEMON                Optional   Bool     false
   --logDir                (-logDir)             CORAINE_LOGDIR                Optional   String   /var/log/coraine

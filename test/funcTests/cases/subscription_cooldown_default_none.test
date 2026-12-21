@@ -1,0 +1,117 @@
+#
+# FILE            subscription_cooldown_default_none.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# A subscription without notification.endpoint.cooldown has no cooldown: TS 104-175 clause 5.2.6.6.1 makes the
+# member optional and gives it no default, and clause 10.5.7 has a failed notification set lastFailure and the
+# status, nothing more. So, with the endpoint failing, every change is tried - S1: 3 changes, timesSent 3,
+# timesFailed 3. coraine's --cooldownMillis default was 30000, which dropped the 2nd and the 3rd (1 and 1).
+# S2 gives a cooldown of its own (60 s): the 2nd and the 3rd are dropped - 1 and 1.
+#
+# REQUIRE_FEATURE: SUBSCRIPTIONS
+#
+--NAME--
+A subscription without endpoint.cooldown has none - every notification tried (TS 104-175 5.2.6.6.1)
+
+--TAGS--
+subscription notification cooldown
+
+--INIT--
+corDbDrop
+coraineStart
+ftClientStart --port 7711 --status 503
+
+--RUN--
+
+echo "01. S1 without a cooldown, S2 with one of 60 s - both to an endpoint answering 503"
+echo "=================================================================================="
+corCurl --url /ngsi-ld/v1/subscriptions --payload '{"id":"urn:S1","type":"Subscription","entities":[{"type":"Vehicle"}],"notification":{"endpoint":{"uri":"http://localhost:7711/notify"}}}'
+corCurl --url /ngsi-ld/v1/subscriptions --payload '{"id":"urn:S2","type":"Subscription","entities":[{"type":"Vehicle"}],"notification":{"endpoint":{"uri":"http://localhost:7711/notify","cooldown":60000}}}'
+echo
+echo
+
+
+echo "02. Three changes - V1 created, its speed updated twice"
+echo "======================================================="
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:V1","type":"Vehicle","speed":{"type":"Property","value":1}}'
+corAwaitBody 10 /ngsi-ld/v1/subscriptions/urn:S1 '"timesFailed": 1'
+corCurl --url /ngsi-ld/v1/entities/urn:V1/attrs --payload '{"speed":{"type":"Property","value":2}}'
+corAwaitBody 10 /ngsi-ld/v1/subscriptions/urn:S1 '"timesFailed": 2'
+corCurl --url /ngsi-ld/v1/entities/urn:V1/attrs --payload '{"speed":{"type":"Property","value":3}}'
+corAwaitBody 10 /ngsi-ld/v1/subscriptions/urn:S1 '"timesFailed": 3'
+echo
+echo
+
+
+echo "03. S1 - no cooldown: every change tried, timesSent 3, timesFailed 3"
+echo "===================================================================="
+corCurl --url /ngsi-ld/v1/subscriptions/urn:S1 | grep -E '"(timesSent|timesFailed|status)"'
+echo
+echo
+
+
+echo "04. S2 - its own cooldown of 60 s: the 2nd and 3rd dropped, timesSent 1, timesFailed 1"
+echo "======================================================================================"
+corCurl --url /ngsi-ld/v1/subscriptions/urn:S2 | grep -E '"(timesSent|timesFailed|status)"'
+echo
+echo
+
+
+--EXPECT--
+01. S1 without a cooldown, S2 with one of 60 s - both to an endpoint answering 503
+==================================================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/subscriptions/urn:S1
+Content-Length: 0
+
+
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/subscriptions/urn:S2
+Content-Length: 0
+
+
+
+
+02. Three changes - V1 created, its speed updated twice
+=======================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/entities/urn:V1
+Content-Length: 0
+
+
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+
+
+03. S1 - no cooldown: every change tried, timesSent 3, timesFailed 3
+====================================================================
+    "status": "failed",
+    "timesFailed": 3,
+    "timesSent": 3
+  "status": "active",
+
+
+04. S2 - its own cooldown of 60 s: the 2nd and 3rd dropped, timesSent 1, timesFailed 1
+======================================================================================
+    "status": "failed",
+    "timesFailed": 1,
+    "timesSent": 1
+  "status": "active",
+
+
+--TEARDOWN--
+coraineStop
+ftClientStop --port 7711
+corDbDrop

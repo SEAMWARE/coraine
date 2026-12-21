@@ -1336,7 +1336,7 @@ subscriptions (`POST /v2/subscriptions`) match every update: each for the Rooms 
 temperature, notification attrs temperature, to an HTTP receiver. The subscriptions are created on every broker before
 the case and deleted after it. The receivers: four for each broker, the subscriptions spread over them
 (`corTestClient --discard`, counting, on the clients' cores) - one takes ~130 000 notifications a second, and a
-notification a receiver cannot take fails and cools its subscription down (`--cooldownMillis`). Received: the
+notification a receiver cannot take fails (`timesFailed`). Received: the
 notifications counted once the count stops growing, against the updates times the subscriptions; the updates still in
 flight when wrk stops notify too, so a full count is a little above 100 %. Every point received 100.0-101.0 %, and no
 subscription on any broker recorded a failed notification.

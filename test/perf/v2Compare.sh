@@ -98,8 +98,8 @@
 # change, so each one notifies), while N NGSIv2 subscriptions (POST /v2/subscriptions) match every update - each
 # for the Rooms (idPattern .*), condition attrs temperature, notification attrs temperature, to the receivers of the
 # target's own (PERF_RECEIVERS (4) corTestClient --discard, on the clients' CPUs, counting; subscription i to receiver
-# i % PERF_RECEIVERS - one takes ~130 000 notifications a second, and a receiver too slow makes notifications fail, and
-# a failed notification's subscription cool down: --cooldownMillis). Created on every target before the case,
+# i % PERF_RECEIVERS - one takes ~130 000 notifications a second, and a receiver too slow makes notifications fail,
+# counted in timesFailed). Created on every target before the case,
 # deleted after it:
 #
 #   subs10     10 subscriptions

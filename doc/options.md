@@ -726,18 +726,19 @@ Metrics: `ngsild_requests_inline_total`, `ngsild_requests_worker_total`.
 
 ### `--cooldownMillis`
 
-`-cms` · `CORAINE_COOLDOWNMILLIS` · Int · default: `30000` (30 seconds)
+`-cms` · `CORAINE_COOLDOWNMILLIS` · Int · default: `0` (none)
 · values: 0-86400000 (milliseconds); 0: no default cooldown · plugin: core
 
 After a notification to an endpoint fails, how long, in milliseconds, the subscription sends nothing
 more to it: the notifications in that window are dropped, not sent and not queued. It is the default
 for a subscription or a context source subscription that does not give `notification.endpoint.cooldown`
-itself (§ 5.2.15), and applies to change-driven and periodic notifications alike. 0 leaves a
-subscription with no cooldown of its own without any. A registration's forwards are not affected: they
-cool down only by the registration's own `management.cooldown`.
+itself (TS 104-175 clause 5.2.6.6.1), and applies to change-driven and periodic notifications alike.
+The default, 0, gives a subscription with no cooldown of its own none at all, as the specification has
+it: `cooldown` is optional and has no default, so every notification is tried. A registration's forwards
+are not affected: they cool down only by the registration's own `management.cooldown`.
 
-    coraine -db corDB --cooldownMillis 0
-    # three changes, the endpoint down: timesSent 3, timesFailed 3 (with the default 30000: 1 and 1)
+    coraine -db corDB --cooldownMillis 30000
+    # three changes, the endpoint down: timesSent 1, timesFailed 1 (with the default 0: 3 and 3)
 
 ### `--entityMapMemory`
 

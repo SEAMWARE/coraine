@@ -8,7 +8,11 @@
 # § 5.11 Context Source Registration Subscription — CRUD surface.
 # Separate cache (Tenant.regSubCacheP) so entity-sub hot path is
 # untouched. Cache-only (no DB persistence in v1). timeInterval
-# returns 422.
+# makes a periodic CSR-sub (§ 5.11.7).
+#
+# Nothing listens on S1's endpoint: its creation and its PATCH each
+# notify and fail - timesSent 2, timesFailed 2. S1 gives no cooldown,
+# so none applies (TS 104-175 clause 5.2.6.6.1 has no default).
 #
 # REQUIRE_FEATURE: REGISTRATIONS SUBSCRIPTIONS
 #
@@ -316,8 +320,8 @@ Content-Length: REGEX(\d+)
     "lastFailure": REGEX(".*"),
     "lastNotification": REGEX(".*"),
     "status": "failed",
-    "timesFailed": 1,
-    "timesSent": 1
+    "timesFailed": 2,
+    "timesSent": 2
   },
   "status": "active",
   "type": "Subscription"
