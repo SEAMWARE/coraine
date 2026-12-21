@@ -7,6 +7,7 @@ SET(ADMIN_SOURCES
   adminTenants.c
   adminPlugins.c
   adminTroeDump.c
+  ${CMAKE_SOURCE_DIR}/src/plugins/shared/apiPluginAbi.c
 )
 IF (COR_FEATURE_METRICS)
   LIST(APPEND ADMIN_SOURCES adminMetrics.c)
@@ -34,6 +35,7 @@ IF (COR_FEATURE_LOG_TRIM)
 ENDIF()
 
 ADD_LIBRARY(apiAdmin SHARED ${ADMIN_SOURCES})
+ADD_DEPENDENCIES(apiAdmin apiAbiStamp)              # apiAbiStamp.h - apiPluginAbi
 
 TARGET_COMPILE_DEFINITIONS(apiAdmin PRIVATE CORAINE_VERSION="${CORAINE_VERSION}")
 
