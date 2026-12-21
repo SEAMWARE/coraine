@@ -32,7 +32,9 @@ extern int pluginLoadDb(const char* shortName, char* errorBuf, int errorBufSize)
 // pluginLoadApi - load API plugins from a comma-separated list
 //
 // Each name resolves to {baseDir}/api/{name}.so.
-// On failure, writes error detail to errorBuf (if not NULL).
+// On failure, writes error detail to errorBuf (if not NULL). -1: not loaded; -2: refused - built against
+// another API plugin interface or CorNode layout: the caller ends the start at once, the message the last
+// thing said (the usage after it would hide it)
 //
 extern int pluginLoadApi(const char* commaList, char* errorBuf, int errorBufSize);
 

@@ -301,6 +301,17 @@ add_custom_target(dbAbiStamp
   VERBATIM
 )
 
+#
+# The API plugin interface stamp: the same script with --api, on the headers the broker and its API plugins
+# share state through (CorNgsild, CorRestState, ApiPlugin). pluginLoader.c (coraineApiAbi) and every API
+# plugin's shared/apiPluginAbi.c (apiPluginAbi) include it.
+#
+add_custom_target(apiAbiStamp
+  COMMAND ${CMAKE_COMMAND} -E env COR_LIBS=${COR_LIBS_DIR} ${PROJECT_SOURCE_DIR}/tools/dbAbiStamp.sh --api --header ${COR_GENERATED_DIR}/apiAbiStamp.h
+  BYPRODUCTS ${COR_GENERATED_DIR}/apiAbiStamp.h
+  VERBATIM
+)
+
 set(COR_STATIC_LIBS
   ${COR_LIBS_DIR}/corRest/libcorRest.a
   ${COR_LIBS_DIR}/corNgsild/libcorNgsild.a

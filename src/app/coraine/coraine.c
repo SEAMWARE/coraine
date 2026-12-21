@@ -621,9 +621,13 @@ static bool pluginsLoad(int argC, char* argV[])
   if (apiPeek != NULL)
   {
     char errBuf[1024];
-    if (pluginLoadApi(apiPeek, errBuf, sizeof(errBuf)) != 0)
+    int  rc = pluginLoadApi(apiPeek, errBuf, sizeof(errBuf));
+
+    if (rc != 0)
     {
       fprintf(stderr, "%s\n", errBuf);
+      if (rc == -2)
+        exit(1);                                     // refused: its message the last thing said
       startupError = true;
     }
     else
