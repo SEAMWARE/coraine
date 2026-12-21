@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.2.18 UpdateResult aggregation across CSRs. Each forwarded leg answers
+# § 5.2.6.8.5 UpdateResult aggregation across CSRs. Each forwarded leg answers
 # with its own { updated[], notUpdated[] }, and the broker folds them into
 # ONE result. `updated[]` is a plain list of attribute names, so the same
 # name can legitimately arrive twice - a source that distributes further can

@@ -6,8 +6,8 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// GET /ngsi-ld/v1/attributes — Retrieve Available Attributes (§ 5.7.8) /
-// Retrieve Details of Available Attributes (§ 5.7.9) when ?details=true.
+// GET /ngsi-ld/v1/attributes — Retrieve Available Attributes (§ 10.6.6) /
+// Retrieve Details of Available Attributes (§ 10.6.7) when ?details=true.
 //
 // Mode 1 only (local). Modes 2/3 to follow.
 //
@@ -82,7 +82,7 @@ bool getAttributes(void)
   if (!details)
   {
     //
-    // AttributeList (§ 5.2.27): { id, type:"AttributeList", attributeList:[short names] }
+    // AttributeList (§ 5.2.6.10.2): { id, type:"AttributeList", attributeList:[short names] }
     //
     CorNode* body = corTreeObject(corRest.kallocP, NULL);
     corTreeChildAdd(body, corTreeString(corRest.kallocP, "id", "urn:ngsi-ld:AttributeList:local"));
@@ -103,7 +103,7 @@ bool getAttributes(void)
   }
 
   //
-  // Details: Attribute[] (§ 5.2.28) restricted to id, type, attributeName, typeNames
+  // Details: Attribute[] (§ 5.2.6.10.1) restricted to id, type, attributeName, typeNames
   //
   CorNode* body = corTreeArray(corRest.kallocP, NULL);
 

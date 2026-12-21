@@ -9,7 +9,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// POST /ngsi-ld/v1/temporal/entities/{id}/attrs — § 5.6.12 / § 6.20.3.1.
+// POST /ngsi-ld/v1/temporal/entities/{id}/attrs — § 11.2.3 / TS 104-176 § 8.4.3.1.
 //
 
 #include <stdbool.h>

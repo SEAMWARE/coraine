@@ -1094,7 +1094,7 @@ notification of humidity straight to CB's `/ngsi-ld/ex/v1/notifications/<subscri
 notification:
 
 - **no split**: the notification compacted and POSTed to the receiver;
-- **split**: the local part read, a `GET` to CP1 for its part, the merge (§ 4.5.5.3), the `q`, the notification
+- **split**: the local part read, a `GET` to CP1 for its part, the merge (§ 8.5.3), the `q`, the notification
   rendered as the subscription's own, the POST to the receiver.
 
 CB on one physical core, CP1, the receiver (`corTestClient --discard`) and wrk on the others. PGO release build

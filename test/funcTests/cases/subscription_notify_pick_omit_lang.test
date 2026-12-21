@@ -5,13 +5,13 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.2.14 / § 4.21 / § 4.15: subscription notification.pick / .omit /
+# § 5.2.6.7.3 / § 7.3.2 / § 7.2.7: subscription notification.pick / .omit /
 # subscription-level lang shape the entity body inside notifications.
 #
 # REQUIRE_FEATURE: SUBSCRIPTIONS
 #
 --NAME--
-Subscription notification - pick / omit / lang body shaping (§ 5.2.14)
+Subscription notification - pick / omit / lang body shaping (§ 5.2.6.7.3)
 
 --TAGS--
 subscription notification format pick

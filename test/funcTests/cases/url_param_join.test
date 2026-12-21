@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 4.5.23 — URL parameters `join` and `joinLevel` for linked-entity
+# § 7.7 — URL parameters `join` and `joinLevel` for linked-entity
 # retrieval. Slice A: validation only — the params are accepted on
 # retrieveEntity and queryEntities, rejected on bad values, and don't
 # alter the response shape yet (the walker lands in a later slice).

@@ -11,7 +11,7 @@
 #     exactly that scope — even when the scope is a non-leaf path. So
 #     scopeQ=/Madrid/Gardens must NOT return entities scoped
 #     /Madrid/Gardens/ParqueNorte; only the "/#" form matches the hierarchy
-#     below (TS 104-175 § 4.19: the trailing "/#" wildcard is what extends a
+#     below (TS 104-175 § 7.2.5: the trailing "/#" wildcard is what extends a
 #     scope query to the sub-hierarchy).
 #
 #  2. scopeQ composes (logical AND) with the other filters q and georel —

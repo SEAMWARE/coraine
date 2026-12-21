@@ -9,7 +9,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// POST /ngsi-ld/v1/temporal/entities — § 5.6.11 / § 6.18.3.1.
+// POST /ngsi-ld/v1/temporal/entities — § 11.2.2 / TS 104-176 § 8.2.3.2.
 // Create or Update Temporal Evolution of an Entity.
 //
 

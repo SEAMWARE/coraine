@@ -6,9 +6,9 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// POST /ngsi-ld/v1/entityOperations/update — Batch Entity Update (§ 5.6.8).
+// POST /ngsi-ld/v1/entityOperations/update — Batch Entity Update (§ 10.3.4).
 //
-// Semantics match Update Attributes (§ 5.6.3) per-entity, extended to a
+// Semantics match Update Attributes (§ 10.2.3) per-entity, extended to a
 // list. Multiple instances of the same entity id in one batch are
 // **combined in array order** — first element is oldest, last is
 // newest — so the merge sequence is deterministic even though every
@@ -36,7 +36,7 @@
 //   Pass 4 — bulk DB write of the final merged states via
 //            db.entityBulkUpdate.
 //
-//   Pass 5 — response: BatchOperationResult (§ 5.2.17). 204 all-OK,
+//   Pass 5 — response: BatchOperationResult (§ 5.2.6.8.1). 204 all-OK,
 //            207 partial, 409 all-failed.
 //
 
@@ -176,7 +176,7 @@ static int noOverwriteChopLocal(CorNode* fragment, CorNode* existing)
 
 // -----------------------------------------------------------------------------
 //
-// addBatchError - append a BatchEntityError (§ 5.2.17) to errors[].
+// addBatchError - append a BatchEntityError (§ 5.2.6.8.2) to errors[].
 //
 // -----------------------------------------------------------------------------
 //
@@ -226,7 +226,7 @@ static void addBatchError(CorNode* errorsP, const char* entityId, int statusCode
 //
 // renderBatchBody - serialise the CorArray of fragments for forwarding.
 //
-// Two modes per § 4.3.6.6 + § 6.3.19:
+// Two modes per § 9.5.2 + TS 104-176 § 6.5.4:
 //
 //   - CSR has no "jsonldContext": per-element @context (core context URL),
 //     application/ld+json.
@@ -238,7 +238,7 @@ static void addBatchError(CorNode* errorsP, const char* entityId, int statusCode
 static char* renderBatchBody(LdRegCacheItem* csr, CorNode* batchArr)
 {
   //
-  // § 4.3.6.6: compact every fragment against the effective forward
+  // § 9.5.2: compact every fragment against the effective forward
   // context — csi.jsonldContext > incoming request @context > core
   // (ldDistOpForwardContext: the same context buildHeaders names in the
   // Link header) — and strip in-body @context (the forward goes out as
@@ -1010,7 +1010,7 @@ bool postEntityBatchUpdate(void)
 
       //
       // Distops chop (order matters: exclusive first, then redirect, then
-      // inclusive — see § 4.3.6.3).
+      // inclusive — see § 9.3.4).
       //
       if (dispatch)
       {
@@ -1092,7 +1092,7 @@ bool postEntityBatchUpdate(void)
 
       //
       // ?options=noOverwrite — strip any attrs already present on the
-      // entity. Per § 5.6.18 Update Batch, "skipped" attrs aren't an
+      // entity. Per § 10.3.4 Update Batch, "skipped" attrs aren't an
       // entity-level error, but if EVERY attr was skipped the entity
       // had nothing to update and the batch reports 207 with an entry
       // in errors[] (so the client can see which entities were no-ops).
@@ -1294,7 +1294,7 @@ bool postEntityBatchUpdate(void)
       }
 
       // Mixed outcome: some attrs were merged, some were skipped by
-      // noOverwrite. § 5.6.18: per-entity partial success is reported
+      // noOverwrite. § 10.3.4: per-entity partial success is reported
       // in errors[] alongside the entity's id in success[], driving the
       // overall response to 207 instead of 204 (ETSI 005_02_03).
       if (anyNoOverwriteSkip)
@@ -1507,7 +1507,7 @@ bool postEntityBatchUpdate(void)
   int errorCount = 0;
   for (CorNode* p = errorsP->value.head; p != NULL; p = p->next) errorCount++;
 
-  // § 5.6.10 — batch update returns 204 when there are no errors. The
+  // § 10.3.4 — batch update returns 204 when there are no errors. The
   // (success=0, errors=0) case (e.g. an empty input array) is success.
   if (errorCount == 0)
   {

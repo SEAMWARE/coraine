@@ -12,15 +12,15 @@
 #     An uncompilable pattern would otherwise be accepted and then silently
 #     dropped at cache time, leaving the selector matching every entity.
 #   - notificationTrigger must be a String[] of defined trigger values
-#     (§ 5.2.12). A non-array or an unknown token would otherwise collapse to a
+#     (§ 5.2.6.5.2). A non-array or an unknown token would otherwise collapse to a
 #     0 bitmask and silently fire on the DEFAULT triggers.
-#   - timeInterval and throttling must be Greater than 0 (§ 5.2.12); 0 is
+#   - timeInterval and throttling must be Greater than 0 (§ 5.2.6.5.2); 0 is
 #     rejected, a fractional throttling is accepted.
-#   - geoQ.georel must be a valid geo-relationship (§ 5.2.13 / clause 7.2.4);
+#   - geoQ.georel must be a valid geo-relationship (§ 5.2.6.7.2 / clause 7.2.4);
 #     an unparseable georel would otherwise be stored and fail silently at
 #     cache time.
 #   - notification.endpoint.accept must be one of application/json,
-#     application/ld+json or application/geo+json (§ 5.2.15 Endpoint); an
+#     application/ld+json or application/geo+json (§ 5.2.6.6.1 Endpoint); an
 #     unsupported MIME type the notification machinery can't honour is rejected.
 #   - each entities item must carry 'type' (§ 5.2.6.6.3 EntitySelector, type
 #     cardinality 1); a selector with only id and/or idPattern is invalid.

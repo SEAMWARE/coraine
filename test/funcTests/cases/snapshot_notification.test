@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.16.6 / § 5.3.4 — SnapshotNotification fires on every observable
+# § 16.8 / § 5.2.6.9.3 — SnapshotNotification fires on every observable
 # Snapshot status transition: capture-finished, update, delete.
 #
 # Verification:
@@ -18,10 +18,10 @@
 #   05. Clone WITH endpoint       → one notification for the clone.
 #   06. PURGE the clone           → deletion notification for it.
 #
-# receiverInfo entries are emitted as HTTP headers per § 6.3.18 binding.
+# receiverInfo entries are emitted as HTTP headers per TS 104-176 § 6.5.2 binding.
 #
 --NAME--
-SnapshotNotification (§ 5.16.6 / § 5.3.4)
+SnapshotNotification (§ 16.8 / § 5.2.6.9.3)
 
 --TAGS--
 snapshot notification

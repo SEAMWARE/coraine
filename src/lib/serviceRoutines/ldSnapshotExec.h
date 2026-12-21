@@ -9,12 +9,12 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// Snapshot query execution (§ 5.16, Phase 2a).
+// Snapshot query execution (§ 16, Phase 2a).
 //
-// Executes the per-Query (§ 5.2.23) entries inside `snapshotQueries`,
+// Executes the per-Query (§ 5.2.6.5.1) entries inside `snapshotQueries`,
 // deep-clones the matched entities into the snapshot's frozen store
-// and builds the `snapshotQueriesDetails` array (§ 5.2.42). Updates
-// `snapshotStatus` on the snapshot tree per § 5.16.1.4.
+// and builds the `snapshotQueriesDetails` array (§ 5.2.6.8.3). Updates
+// `snapshotStatus` on the snapshot tree per § 16.2.4.
 //
 // Phase 2a runs queries synchronously on POST. Phase 3 will move
 // execution to a background worker so the create call can return

@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 6.3.x — an INCLUSIVE registration with the updateOps class replicates local
+# § 9.3.2 — an INCLUSIVE registration with the updateOps class replicates local
 # writes to the registered context source: a create AND a subsequent attribute
 # PATCH on CB are applied locally AND forwarded to CP1. Unlike exclusive/redirect
 # (which chop the attrs out of the local entity), inclusive keeps the local copy

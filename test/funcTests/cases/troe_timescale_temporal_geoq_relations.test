@@ -6,7 +6,7 @@
 # Copyright 2026 Seamware
 #
 # Topological ?georel relations on the multi-entity temporal GET
-# (§ 4.10 / § 6.18.3.2 / § 11.3.3): within / contains / intersects / overlaps /
+# (§ 7.2.4 / TS 104-176 § 8.2.3.1 / § 11.3.3): within / contains / intersects / overlaps /
 # equals / disjoint. Each is resolved in SQL by the timescale plugin (PostGIS),
 # checked against the GeoProperty instances within the temporal interval. The
 # relation directions and the planar 2D semantics match the broker-side GEOS

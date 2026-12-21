@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# Batch Entity Delete (§ 5.6.11) — inclusive CSR mode.
+# Batch Entity Delete (§ 10.3.6) — inclusive CSR mode.
 # Deletes mirror to the CSR. Local delete always attempted; remote
 # delete forwarded in parallel.
 #

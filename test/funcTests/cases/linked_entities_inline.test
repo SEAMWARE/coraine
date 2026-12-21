@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 4.5.23.2 — inline linked-entity retrieval. retrieveEntity with
+# § 7.7.2 — inline linked-entity retrieval. retrieveEntity with
 # `?join=inline&joinLevel=N` keeps the response a single entity but
 # nests each Relationship's target under an `entity` sub-attribute,
 # recursively up to N hops. Same visited-set + missing-target rules

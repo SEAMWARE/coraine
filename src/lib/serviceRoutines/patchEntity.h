@@ -18,7 +18,7 @@
 //
 // patchEntity - PATCH /ngsi-ld/v1/entities/{entityId}
 //
-// Merge Entity operation per ETSI GS CIM 009 v1.9.1 § 5.6.17. Applies RFC 7396
+// Merge Entity operation per TS 104-175 § 10.2.9. Applies RFC 7396
 // merge semantics (with "urn:ngsi-ld:null" as the delete-marker) to an
 // existing entity.
 //

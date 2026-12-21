@@ -18,7 +18,7 @@
 //
 // replaceEntity - PUT /ngsi-ld/v1/entities/{entityId}
 //
-// NGSI-LD v1.9.1 §5.6.16 (Replace Entity) / §5.5.12. Replaces a stored
+// TS 104-175 §10.2.10 (Replace Entity) / §8.4.3. Replaces a stored
 // entity with the payload. Id and type must not change.
 //
 extern bool replaceEntity(void);

@@ -5,8 +5,8 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.16 Snapshot subsystem — Phase 2b: snapshot-aware reads via the
-# NGSILD-Snapshot HTTP header (§ 6.3.22).
+# § 16 Snapshot subsystem — Phase 2b: snapshot-aware reads via the
+# NGSILD-Snapshot HTTP header (TS 104-176 § 6.4.9).
 #
 # Coverage:
 #   - GET /entities/{id}  with NGSILD-Snapshot → frozen view
@@ -14,12 +14,12 @@
 #   - Live entity mutated AFTER snapshot creation: snapshot still shows
 #     the frozen value, live read shows the mutated value.
 #   - Entity deleted from live DB: still readable from snapshot.
-#   - NGSILD-Snapshot response header echoed back (§ 6.3.22).
+#   - NGSILD-Snapshot response header echoed back (TS 104-176 § 6.4.9).
 #   - Unknown snapshot id → 404 ResourceNotFound.
 #   - Entity not in the snapshot → 404 ResourceNotFound.
 #
 --NAME--
-Snapshot-aware reads (§ 5.16, Phase 2b)
+Snapshot-aware reads (§ 16, Phase 2b)
 
 --TAGS--
 snapshot

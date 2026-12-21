@@ -83,7 +83,7 @@ bool deleteEntity(void)
   Tenant* tenantP = (Tenant*) corNgsild.tenantP;
 
   //
-  // Dispatch — § 5.6.6.4. Skipped when:
+  // Dispatch — § 10.2.8.4. Skipped when:
   //   - ?local=true;
   //   - tenant has no registration cache (no CSRs could match anyway);
   //   - the incoming request already carries our own Via alias (loop
@@ -107,7 +107,7 @@ bool deleteEntity(void)
 
   // Loops are no longer pre-empted here: dispatch runs, the entry builder marks
   // loop-blocked CSRs, and ldDistOpLoopReap turns the exclusive/redirect ones
-  // into 508 (§ 6.3.18) while the local delete still runs for the rest.
+  // into 508 (TS 104-176 § 6.4.11) while the local delete still runs for the rest.
 
   if (dispatch)
   {
@@ -143,7 +143,7 @@ bool deleteEntity(void)
     for (int i = 0; i < n; i++)
       items[i].url = deleteUrl(items[i].csr->endpoint, entityId);
 
-    // § 6.3.18: drop loop-blocked forwards, turning exclusive/redirect ones
+    // TS 104-176 § 6.4.11: drop loop-blocked forwards, turning exclusive/redirect ones
     // into 508 (entity held externally, unreachable via the loop).
     n = ldDistOpLoopReap(items, n);
 
@@ -178,7 +178,7 @@ bool deleteEntity(void)
   }
 
   //
-  // Local delete — always attempted (§ 5.6.6.4 "used to remove the
+  // Local delete — always attempted (§ 10.2.8.4 "used to remove the
   // entity locally if it exists"). Retrieve pre-image first if subs are
   // active so notifications have an entity body - and with ?type, to see that
   // it selects the entity: a ?type naming none of its types leaves it alone

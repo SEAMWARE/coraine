@@ -5,8 +5,8 @@
 #
 # Copyright 2026 Seamware
 #
-# Distop dispatch on the URL-shaped temporal writes (§ 5.6.12 / § 5.6.13 /
-# § 5.6.16 — appendAttrsTemporal / deleteAttrsTemporal / deleteTemporal).
+# Distop dispatch on the URL-shaped temporal writes (§ 11.2.3 / § 11.2.4 /
+# § 11.2.7 — appendAttrsTemporal / deleteAttrsTemporal / deleteTemporal).
 #
 # CB has an INCLUSIVE registration to CP1 covering Vehicle/speed for all
 # four write ops (upsert + appendAttrs + deleteAttrs + delete). Each

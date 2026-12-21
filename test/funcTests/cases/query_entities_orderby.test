@@ -6,7 +6,7 @@
 # Copyright 2026 Seamware
 #
 --NAME--
-Query Entities with orderBy (§ 4.23)
+Query Entities with orderBy (§ 7.6)
 
 --TAGS--
 entity orderby query

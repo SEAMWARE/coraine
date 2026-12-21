@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# Batch Entity Merge (§ 5.6.10) with a subscription.
+# Batch Entity Merge (§ 10.3.5) with a subscription.
 # Verifies:
 #   - Surgical merge produces per-fragment data[] entries.
 #   - urn:ngsi-ld:null delete still fires a notification (attrDeleted).

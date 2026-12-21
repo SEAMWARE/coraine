@@ -6,14 +6,14 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// POST /ngsi-ld/v1/temporal/entities — § 5.6.11 / § 6.18.3.1.
+// POST /ngsi-ld/v1/temporal/entities — § 11.2.2 / TS 104-176 § 8.2.3.2.
 // Create or Update Temporal Evolution of an Entity. The body is an
 // EntityTemporal — id, type, and per-attribute arrays of instances.
 // We delegate to the plugin which inserts directly into the TRoE
 // store, bypassing the current-state DB.
 //
-// Distops (§ 4.3.6 / § 5.6.11.4): forward to CSRs whose operations[]
-// include "upsertTemporal". Per § 4.20 Table 4.20-2, upsertTemporal is
+// Distops (§ 9 / § 11.2.2.4): forward to CSRs whose operations[]
+// include "upsertTemporal". Per § 9.2 Table 9.2-2, upsertTemporal is
 // NOT in any default group — CSRs must opt in explicitly.
 //
 //   - exclusive  → chop matching attrs out of body, forward fragment,
@@ -193,9 +193,9 @@ bool postEntitiesTemporal(void)
   CorNode* errorsArrayP = corTreeArray(corRest.kallocP, "errors");
   bool    anySucceeded = false;
 
-  // Distop dispatch (§ 4.3.6 / § 5.6.11.4). upsertTemporal is NOT in the
-  // default operations group per § 4.20 Table 4.20-2 — CSRs must opt in
-  // explicitly. Auxiliary mode is retrieve-only (§ 4.3.6.2) — never
+  // Distop dispatch (§ 9 / § 11.2.2.4). upsertTemporal is NOT in the
+  // default operations group per § 9.2 Table 9.2-2 — CSRs must opt in
+  // explicitly. Auxiliary mode is retrieve-only (§ 9.3.2) — never
   // enters the write dispatch.
   if (!corNgsild.local && tenantP != NULL && tenantP->regCacheP != NULL)
   {
@@ -242,7 +242,7 @@ bool postEntitiesTemporal(void)
 
     // A loop no longer skips dispatch: phase 1 still chops the exclusive/
     // redirect attrs but records 508 per claimed attr instead of forwarding
-    // (§ 6.3.18). Inclusive attrs are kept and created locally.
+    // (TS 104-176 § 6.4.11). Inclusive attrs are kept and created locally.
     LdRegCacheItem** groups[]  = { exclV, redirV, inclV };
     int              counts[]  = { exclN, redirN, inclN };
     const char*      modeTag[] = { "exclusive", "redirect", "inclusive" };
@@ -291,7 +291,7 @@ bool postEntitiesTemporal(void)
             continue;
           }
 
-          // Loop-blocked forward (§ 6.3.18): claimed attrs are chopped, so for
+          // Loop-blocked forward (TS 104-176 § 6.4.11): claimed attrs are chopped, so for
           // excl/redirect → 508; inclusive keeps its clone for the local create.
           if (loop)
           {
@@ -356,7 +356,7 @@ bool postEntitiesTemporal(void)
   }
 
   // Local TRoE create — skip when excl/redir consumed every input attr,
-  // matching § 5.6.1.4 "any remaining input data" semantics. A pure
+  // matching § 10.2.2.4 "any remaining input data" semantics. A pure
   // {id, type} body still creates the local temporal evolution.
   bool distopsConsumedAll = (inputHadAttrs && !hasNonKeywordAttr(bodyP));
   bool localCreatedOk     = false;
@@ -397,7 +397,7 @@ bool postEntitiesTemporal(void)
 
   if (errorsCount == 0)
   {
-    // § 6.18.3.1: 201 Created when the temporal evolution did not exist
+    // TS 104-176 § 8.2.3.2: 201 Created when the temporal evolution did not exist
     // yet (Location header included), 204 No Content when this was an
     // update of a pre-existing entity (no Location header).
     if (localWasUpdate)

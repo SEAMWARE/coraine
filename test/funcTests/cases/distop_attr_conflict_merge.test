@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 4.5.5.3 — Processing of Conflicting Attributes during multi-source
+# § 8.5.3 — Processing of Conflicting Attributes during multi-source
 # merge. When the same (attrName, datasetId) arrives from several sources:
 #
 #   1. Discard expired (expiresAt in the past)
@@ -26,7 +26,7 @@
 # REQUIRE_FEATURE: REGISTRATIONS
 #
 --NAME--
-DistOp multi-source attribute conflict resolution (§ 4.5.5.3)
+DistOp multi-source attribute conflict resolution (§ 8.5.3)
 
 --TAGS--
 entity query distops merge
@@ -125,7 +125,7 @@ echo
 echo
 
 
-echo "05. GET urn:E1 → merged per § 4.5.5.3"
+echo "05. GET urn:E1 → merged per § 8.5.3"
 echo "====================================="
 echo "    attr1 = A1-CP3 (Case A: newest observedAt)"
 echo "    attr2 = A2-CP1 (Case B: only observedAt-having beats no-observedAt)"
@@ -138,7 +138,7 @@ echo
 
 echo "06. Query ?type=Sensor - the same merge, reached by the OTHER implementation"
 echo "==========================================================================="
-echo "    § 4.5.5.3 is implemented twice: the retrieve-one path resolves the"
+echo "    § 8.5.3 is implemented twice: the retrieve-one path resolves the"
 echo "    conflict with getEntity.c's candidateBeats/mergeOneSourceInto, the"
 echo "    query path with ldDistInstanceShouldReplace (corNgsild/ldDistMerge.c)."
 echo "    Two implementations of one rule must agree - so step 06 must return"
@@ -203,7 +203,7 @@ Content-Length: 0
 
 
 
-05. GET urn:E1 → merged per § 4.5.5.3
+05. GET urn:E1 → merged per § 8.5.3
 =====================================
     attr1 = A1-CP3 (Case A: newest observedAt)
     attr2 = A2-CP1 (Case B: only observedAt-having beats no-observedAt)
@@ -228,7 +228,7 @@ Content-Length: 125
 
 06. Query ?type=Sensor - the same merge, reached by the OTHER implementation
 ===========================================================================
-    § 4.5.5.3 is implemented twice: the retrieve-one path resolves the
+    § 8.5.3 is implemented twice: the retrieve-one path resolves the
     conflict with getEntity.c's candidateBeats/mergeOneSourceInto, the
     query path with ldDistInstanceShouldReplace (corNgsild/ldDistMerge.c).
     Two implementations of one rule must agree - so step 06 must return

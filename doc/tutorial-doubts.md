@@ -119,15 +119,15 @@ GET /ngsi-ld/v1/entities/?id=urn:ngsi-ld:TemperatureSensor:001,urn:ngsi-ld:Tempe
 coraine answers **400 BadRequestData**:
 
 > Query Entities requires at least one of 'type', 'attrs', 'q', a GeoQuery,
-> 'scopeQ', or 'local=true' (§ 5.7.2.4 — id / idPattern alone is too wide)
+> 'scopeQ', or 'local=true' (§ 10.4.3.4 — id / idPattern alone is too wide)
 
 That is deliberate and tested — `query_entities_too_wide.test` step 03 asserts
-`GET /entities?id=urn:V1` is 400, citing § 5.7.2.4.
+`GET /entities?id=urn:V1` is 400, citing § 10.4.3.4.
 
 ❓ **OPEN, and it is a spec question, not a tutorial one.** An explicit list of
 entity ids is the NARROWEST possible query — narrower than `type=`, which we do
 accept. Rejecting it as "too wide" reads oddly, and the tutorial (written against
-another broker) clearly expects it to work. If our reading of § 5.7.2.4 is wrong
+another broker) clearly expects it to work. If our reading of § 10.4.3.4 is wrong
 then this is a coraine bug and a fairly visible one, since querying a known set
 of ids is an ordinary thing to want.
 
@@ -460,7 +460,7 @@ cannot currently fail - `void`, and not one `ldError` call in the file - and it
 has six callers, FOUR of them batch paths where a failure has to become a
 per-entity error inside a 207 rather than a request-level 400. `ldCheckAttribute`
 will not catch it either: it treats `attrType == LdAttrNone` as a partial update
-and accepts it deliberately (§ 5.6.x fragments).
+and accepts it deliberately (§ 5.4.2 fragments).
 
 ## C4. ✅/⚖️ RESOLVED, in two halves - one was a `shall not`, one is an ambiguity
 
@@ -602,7 +602,7 @@ broker pre-applies a compaction operation"*, and *"The set of available custom
 formats will vary between Context Brokers."* Correctly flagged all along; my
 reading was careless.
 
-(The list does misspell `x-nsgiv2` twice, which is in the PR.) § 5.2.12 allows `normalized`, `concise`,
+(The list does misspell `x-nsgiv2` twice, which is in the PR.) § 5.2.6.7.3 allows `normalized`, `concise`,
 `simplified` and `keyValues`; coraine lists exactly those in its 400.
 
 ⚠️ **Withdrawn too: the hardcoded subscription id.** That id sits in a *Delete a

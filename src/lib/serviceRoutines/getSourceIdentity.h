@@ -10,7 +10,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // GET /info/sourceIdentity — Context Source Identity Information
-// (NGSI-LD § 5.15 / § 6.33).
+// (NGSI-LD § 15 / TS 104-176 § 12.2).
 //
 
 #include <stdbool.h>   // bool

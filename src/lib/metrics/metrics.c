@@ -208,11 +208,11 @@ static const OpMeta opTable[] =
   { 31, "ngsild_registration_retrieve_total",    "CSource registration retrieve" },
   { 32, "ngsild_registration_query_total",       "CSource registration query" },
   { 33, "ngsild_registration_delete_total",      "CSource registration delete" },
-  { 34, "ngsild_csr_sub_create_total",           "CSR subscription create (§ 5.11)" },
-  { 35, "ngsild_csr_sub_update_total",           "CSR subscription update (§ 5.11)" },
-  { 36, "ngsild_csr_sub_retrieve_total",         "CSR subscription retrieve (§ 5.11)" },
-  { 37, "ngsild_csr_sub_query_total",            "CSR subscription query (§ 5.11)" },
-  { 38, "ngsild_csr_sub_delete_total",           "CSR subscription delete (§ 5.11)" }
+  { 34, "ngsild_csr_sub_create_total",           "CSR subscription create (§ 12.4)" },
+  { 35, "ngsild_csr_sub_update_total",           "CSR subscription update (§ 12.4)" },
+  { 36, "ngsild_csr_sub_retrieve_total",         "CSR subscription retrieve (§ 12.4)" },
+  { 37, "ngsild_csr_sub_query_total",            "CSR subscription query (§ 12.4)" },
+  { 38, "ngsild_csr_sub_delete_total",           "CSR subscription delete (§ 12.4)" }
 };
 
 static const int opTableSize = sizeof(opTable) / sizeof(opTable[0]);
@@ -241,7 +241,7 @@ bool metricsInit(void)
   notifFailed    = corPromCounterCreate("ngsild_notifications_failed_total",
                                       "Entity-subscription notifications that failed (non-2xx or no reply)");
   csrNotifSent   = corPromCounterCreate("ngsild_csource_notifications_sent_total",
-                                      "CSR-subscription notifications POSTed (§ 5.11)");
+                                      "CSR-subscription notifications POSTed (§ 12.4)");
   csrNotifFailed = corPromCounterCreate("ngsild_csource_notifications_failed_total",
                                       "CSR-subscription notifications that failed");
 

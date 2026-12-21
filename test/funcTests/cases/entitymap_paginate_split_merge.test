@@ -10,7 +10,7 @@
 #
 # Every other multi-broker entityMap test runs --noSplitEntities, so each
 # entity comes from exactly one source and the assembly never happens. Here
-# CB and CP1 both hold urn:E1, so the paged pull hits the § 4.5.5.3 merge:
+# CB and CP1 both hold urn:E1, so the paged pull hits the § 8.5.3 merge:
 #
 #   speed  - both sides have observedAt, CP1's is newer          → CP1 wins
 #   colour - neither has observedAt, CP1 was written later       → CP1 wins
@@ -24,7 +24,7 @@
 # REQUIRE_FEATURE: REGISTRATIONS
 #
 --NAME--
-EntityMap pagination assembles a split entity per § 4.5.5.3
+EntityMap pagination assembles a split entity per § 8.5.3
 
 --TAGS--
 entity entitymap pagination distops merge query

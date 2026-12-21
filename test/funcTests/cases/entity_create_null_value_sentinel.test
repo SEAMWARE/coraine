@@ -7,7 +7,7 @@
 #
 # The 'urn:ngsi-ld:null' sentinel is the NGSI-LD Null delete marker. On a create
 # it can delete nothing, so it is never valid data and must be rejected with 400
-# (§ 4.5.5) — for a Property value, a Relationship object, a VocabProperty vocab,
+# (§ 8.2.3) — for a Property value, a Relationship object, a VocabProperty vocab,
 # and as an element of a ListProperty/ListRelationship. The one exception is a
 # JsonProperty 'json' value, which is opaque (value-opaqueness): there the string
 # is literal JSON data, not a marker, and is accepted.

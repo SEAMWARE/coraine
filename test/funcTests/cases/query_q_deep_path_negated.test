@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 4.9 attrPath with a NEGATED operator, over a fixture that lacks the
+# § 7.2.3 attrPath with a NEGATED operator, over a fixture that lacks the
 # path at three different depths.
 #
 # This is an oracle test, and it needs no special machinery to be one: it
@@ -20,7 +20,7 @@
 # field is absent - so a pushdown that forgets $exists:true answers a
 # different question than the in-broker walk.
 #
-# § 4.9 is explicit that the comparison needs a target: "if the attribute
+# § 7.2.3 is explicit that the comparison needs a target: "if the attribute
 # path does not exist in the Entity, the term evaluates to false". An
 # Entity with no `a` at all does not satisfy `a.b.c!=1`; it has no
 # a.b.c to be unequal to anything.
@@ -35,7 +35,7 @@
 #   E5  (no a)           attribute missing entirely
 #
 --NAME--
-q on a deep attrPath with negated operators, over a fixture that lacks it (§ 4.9)
+q on a deep attrPath with negated operators, over a fixture that lacks it (§ 7.2.3)
 
 --TAGS--
 q query sub-attributes negation

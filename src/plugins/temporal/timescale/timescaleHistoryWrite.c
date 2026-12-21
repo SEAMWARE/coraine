@@ -6,8 +6,8 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// Direct write paths for the temporal-write endpoints (§ 5.6.11,
-// § 5.6.12, § 5.6.13, § 5.6.16). Bypass the current-state DB and
+// Direct write paths for the temporal-write endpoints (§ 11.2.2,
+// § 11.2.3, § 11.2.4, § 11.2.7). Bypass the current-state DB and
 // the event-deferral pipeline — the client is dictating history
 // directly, so we INSERT (or DELETE) into the TRoE tables under
 // one transaction on a connection from the tenant's pool.
@@ -148,7 +148,7 @@ int timescaleTenantDrop(Tenant* tenantP)
 
 // -----------------------------------------------------------------------------
 //
-// timescaleEntityTemporalDelete - § 5.6.16 Delete Temporal Evolution.
+// timescaleEntityTemporalDelete - § 11.2.7 Delete Temporal Evolution.
 //
 int timescaleEntityTemporalDelete(Tenant* tenantP, const char* entityId)
 {
@@ -230,7 +230,7 @@ int timescaleEntityTemporalDelete(Tenant* tenantP, const char* entityId)
 
 // -----------------------------------------------------------------------------
 //
-// timescaleEntityTemporalAttrDelete - § 5.6.13 Delete Attribute from Temporal.
+// timescaleEntityTemporalAttrDelete - § 11.2.4 Delete Attribute from Temporal.
 //
 // deleteAll==true → all instances of the attr regardless of datasetId.
 // deleteAll==false + datasetId==NULL → only the default dataset (dataset_id='').
@@ -406,7 +406,7 @@ static int insertInstanceRows(Tenant* tenantP, const char* entityId,
 
 // -----------------------------------------------------------------------------
 //
-// timescaleEntityTemporalCreate - § 5.6.11 / § 6.18.3.1 — Create or
+// timescaleEntityTemporalCreate - § 11.2.2 / TS 104-176 § 8.2.3.2 — Create or
 // Update Temporal Evolution of an Entity.
 //
 // Spec lets the client send an EntityTemporal Fragment representing the
@@ -439,9 +439,9 @@ int timescaleEntityTemporalCreate(Tenant* tenantP, CorNode* rootP)
   if (cP == NULL) return TROE_ERR;
   timescaleConn = cP->conn;
 
-  // § 5.6.11.4: if the temporal evolution already exists, the operation
+  // § 11.2.2.4: if the temporal evolution already exists, the operation
   // is an update — instances are appended. Pre-check so the service
-  // routine can return 204 (update) vs 201 (create) per § 6.18.3.1.
+  // routine can return 204 (update) vs 201 (create) per TS 104-176 § 8.2.3.2.
   bool existed = false;
   {
     const char* idParam[1] = { entityId };
@@ -503,7 +503,7 @@ int timescaleEntityTemporalCreate(Tenant* tenantP, CorNode* rootP)
 // -----------------------------------------------------------------------------
 //
 // extractInstanceFromBody - find the single instance object in the body of a
-// PATCH /attrs/{attr}/{instance} request (§ 5.6.14.3).
+// PATCH /attrs/{attr}/{instance} request (§ 11.2.5.3).
 //
 // Tolerate either:
 //   (a) { "speed": [ { "type":"Property","value":42, ... } ] }   — fragment
@@ -575,10 +575,10 @@ static bool instanceExists(const char* entityId,
 
 // -----------------------------------------------------------------------------
 //
-// timescaleEntityTemporalInstanceModify - § 5.6.14 / § 6.22.3.1.
+// timescaleEntityTemporalInstanceModify - § 11.2.5 / TS 104-176 § 8.6.3.1.
 //
 // Replaces the value-bearing columns of the row identified by instanceId
-// and bumps modified_at to now() per § 5.6.14.4 ("modifiedAt shall be set
+// and bumps modified_at to now() per § 11.2.5.4 ("modifiedAt shall be set
 // to the timestamp corresponding to this modification"). The PK is
 // instance_id, so modified_at is free to change.
 //
@@ -666,7 +666,7 @@ int timescaleEntityTemporalInstanceModify(Tenant* tenantP, const char* entityId,
 
   // Reset all value columns then apply the supplied ones — a Modify that
   // only carries "value" cleanly clears any prior compound/bool of that row.
-  // modified_at is bumped to the broker's request-start time per § 5.6.14.4
+  // modified_at is bumped to the broker's request-start time per § 11.2.5.4
   // (faster than a postgres-side now() and consistent with the INSERT path).
   char tsExpr[64];
   timescaleNsToSqlTimestamp(corRest.requestStartTime, tsExpr, sizeof(tsExpr));
@@ -704,7 +704,7 @@ int timescaleEntityTemporalInstanceModify(Tenant* tenantP, const char* entityId,
 
 // -----------------------------------------------------------------------------
 //
-// timescaleEntityTemporalInstanceDelete - § 5.6.15 / § 6.22.3.2.
+// timescaleEntityTemporalInstanceDelete - § 11.2.6 / TS 104-176 § 8.6.3.2.
 //
 int timescaleEntityTemporalInstanceDelete(Tenant* tenantP, const char* entityId,
                                           const char* attrName, const char* instanceId)
@@ -754,7 +754,7 @@ int timescaleEntityTemporalInstanceDelete(Tenant* tenantP, const char* entityId,
 
 // -----------------------------------------------------------------------------
 //
-// timescaleEntityTemporalAttrsAdd - § 5.6.12 / § 6.20.3.1 — Add Attributes
+// timescaleEntityTemporalAttrsAdd - § 11.2.3 / TS 104-176 § 8.4.3.1 — Add Attributes
 // to Temporal Evolution of an Entity.
 //
 // The target entity must already exist in TRoE (otherwise → TROE_NOT_FOUND).

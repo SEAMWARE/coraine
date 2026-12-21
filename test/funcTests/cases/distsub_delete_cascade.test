@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.8.1.4 — DELETE cascade for distributed subscriptions.
+# § 10.5.6.4 — DELETE cascade for distributed subscriptions.
 #
 # When a local subscription that has subordinate (derived) subs on
 # remote Context Sources is deleted, the broker must walk the

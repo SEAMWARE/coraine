@@ -7,7 +7,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // PUT /ngsi-ld/v1/entities/{entityId} — Replace Entity.
-// NGSI-LD v1.9.1 § 5.6.18 / § 5.5.12.
+// TS 104-175 § 10.2.10 / § 8.4.3.
 //
 
 #include <stddef.h>                                   // NULL
@@ -221,7 +221,7 @@ bool replaceEntity(void)
 
   //
   // Pre-retrieve local entity — used both to enforce the "type shall not
-  // change" guard (§ 5.6.18 local procedure) and to detect whether the
+  // change" guard (§ 10.2.10 local procedure) and to detect whether the
   // local path will run at all (if local entity doesn't exist, we skip
   // the local replace and rely on forwards succeeding).
   //
@@ -261,13 +261,13 @@ bool replaceEntity(void)
   }
 
   //
-  // Dispatch — § 5.6.18.4 Replace Entity. Skipped when:
+  // Dispatch — § 10.2.10.4 Replace Entity. Skipped when:
   //   - ?local=true;
   //   - no registration cache on tenant;
   //   - incoming Via already carries our own alias (loop — skip forwards,
   //     still run local replace).
   //
-  // Per § 5.6.18.4: "Attributes from matching input data are forwarded"
+  // Per § 10.2.10.4: "Attributes from matching input data are forwarded"
   // for each CSR. ldEntityFragmentForInfo extracts only the attrs from
   // entityP that the CSR's RegistrationInfo claims — id/type/@context
   // are cloned along so the forwarded body is a valid Replace Entity
@@ -289,7 +289,7 @@ bool replaceEntity(void)
                    && tenantP->regCacheP != NULL);
 
   // Loops handled in the dispatch block (builder marks loop-blocked CSRs; the
-  // chop loop turns excl/redirect ones into 508 per § 6.3.18).
+  // chop loop turns excl/redirect ones into 508 per TS 104-176 § 6.4.11).
 
   if (dispatch)
   {
@@ -318,7 +318,7 @@ bool replaceEntity(void)
     singleAuthoritative = ((exclN + redirN) == 1) && (inclN == 0);
 
     //
-    // Attribute chopping per mode (§ 4.3.6.3 / § 10.2.10.4):
+    // Attribute chopping per mode (§ 9.3.3 / § 10.2.10.4):
     //   * Exclusive: each CSR owns its claimed attrs uniquely, so detach as we
     //     go — no two exclusives claim the same attribute.
     //   * Redirect: multiple redirect CSRs covering the same entity are meant
@@ -350,14 +350,14 @@ bool replaceEntity(void)
                                               /*detach=*/isExclusive);
       if (fragP == NULL) continue;
 
-      // Loop-blocked forward (§ 6.3.18): the claimed attrs are chopped from
+      // Loop-blocked forward (TS 104-176 § 6.4.11): the claimed attrs are chopped from
       // entityP (exclusive in-loop, redirect post-loop) so they won't be
       // replaced locally — for excl/redirect that's 508; inclusive keeps its
       // clone and the local replace serves it, so just drop the forward.
       if (items[i].wouldLoop)
       {
         // Excl/redirect attrs are chopped (won't be replaced locally); flag so
-        // a fully-loop-blocked replace flattens its terminal 404 to 508 (§ 6.3.18).
+        // a fully-loop-blocked replace flattens its terminal 404 to 508 (TS 104-176 § 6.4.11).
         if (items[i].errorMode)
           corNgsild.loopBlocked508 = true;
         continue;
@@ -412,7 +412,7 @@ bool replaceEntity(void)
   }
 
   //
-  // Local replace — § 5.6.18.4: "If the target Entity exists locally,
+  // Local replace — § 10.2.10.4: "If the target Entity exists locally,
   // completely replace the existing Entity with the same Entity ID with
   // the new Entity content provided." "New Entity content" here means
   // the body AFTER exclusive/redirect chopping — so the local entity
@@ -431,7 +431,7 @@ bool replaceEntity(void)
 
   if (localExists)
   {
-    // § 6.5.3.3 — a Replace MUST preserve the entity's createdAt (set when the
+    // TS 104-176 § 7.3.3.3 — a Replace MUST preserve the entity's createdAt (set when the
     // entity first entered the system); only modifiedAt is bumped. Hand the
     // stored createdAt to ldApiEntityToDbModel so it stamps that instead of
     // 'now'. oldStored is non-NULL here (localExists implies it).
@@ -496,7 +496,7 @@ bool replaceEntity(void)
         // A Replace creates/updates/deletes attributes relative to the stored
         // entity. Build the per-attribute change-report (oldStored vs entityP,
         // both DB-model form) so attribute-level and default notificationTrigger
-        // subscriptions fire — not just entityUpdated. § 5.2 notificationTrigger.
+        // subscriptions fire — not just entityUpdated. § 5.2.6.5.2 notificationTrigger.
         LdMergeReport replaceReport;
         replaceReport.changes = NULL;
         ldEntityReplaceReport(oldStored, entityP, &replaceReport);

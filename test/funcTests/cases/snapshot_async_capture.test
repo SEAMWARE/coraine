@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.16.1.4 — "the following is executed in the background".
+# § 16.2.4 — "the following is executed in the background".
 #
 # Broker started with --asyncSnapshot. POST /snapshots returns 202
 # immediately with snapshotStatus="preparing"; a worker thread runs
@@ -14,7 +14,7 @@
 # terminal (or waits for a SnapshotNotification).
 #
 --NAME--
-Snapshot async background capture (§ 5.16.1.4 / Phase #144)
+Snapshot async background capture (§ 16.2.4 / Phase #144)
 
 --TAGS--
 snapshot

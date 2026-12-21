@@ -6,7 +6,7 @@
 # Copyright 2026 Seamware
 #
 --NAME--
-GET /jsonldContexts and /jsonldContexts/{id} (§ 5.13.4, 5.13.5)
+GET /jsonldContexts and /jsonldContexts/{id} (§ 13.4, 5.13.5)
 
 --TAGS--
 context
@@ -31,7 +31,7 @@ contextServerPush /jsonldContexts/ctxT '{
 # 02. POST an entity with Link header → broker downloads & caches the ref'd context
 # 03. GET /jsonldContexts — lists both core and the just-downloaded context
 # 04. GET /jsonldContexts?details=true — each entry carries id/kind/url/createdAt/lastUsage
-# 05. GET /jsonldContexts?kind=ImplicitlyCreated — empty (the core is Cached, § 5.13.1; ctxT is Cached)
+# 05. GET /jsonldContexts?kind=ImplicitlyCreated — empty (the core is Cached, § 13.1; ctxT is Cached)
 # 06. GET /jsonldContexts?kind=Hosted — empty array (no hosted contexts yet)
 # 07. GET /jsonldContexts/{ctxT-url} — returns the raw body, Content-Type application/ld+json
 # 08. GET /jsonldContexts/http://nope — 404

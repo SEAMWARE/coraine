@@ -16,7 +16,7 @@
 
 // -----------------------------------------------------------------------------
 //
-// mongocEntityBulkDelete - Batch Delete (§ 5.6.11) for mongoc.
+// mongocEntityBulkDelete - Batch Delete (§ 10.3.6) for mongoc.
 //
 // Two round-trips:
 //   1. find({_id: {$in: [ids]}}) — fetch full docs to populate

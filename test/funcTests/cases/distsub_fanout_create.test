@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.8.1.4 — distributed subscription fan-out at create time.
+# § 10.5.2.4 — distributed subscription fan-out at create time.
 #
 # When a local subscription's entity-filter overlaps a registered
 # Context Source whose operations[] include createSubscription, the

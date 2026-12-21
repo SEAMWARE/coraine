@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.11.7 — CSR-subscription notifications follow the same @context
+# § 12.4.7 — CSR-subscription notifications follow the same @context
 # discipline as entity notifications: the ContextSourceNotification
 # body speaks the SUBSCRIPTION's @context — not the context of the
 # registration that triggered it — and the Link header names the

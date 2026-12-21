@@ -291,7 +291,7 @@ CorRestServiceSimplified ngsildCoreServices[] =
   { CorVerbPut,    "/ngsi-ld/v1/entities/*", replaceEntity, LD_PARAMS_REPLACE_ENTITY, LdOpReplaceEntity },
   { CorVerbDelete, "/ngsi-ld/v1/entities",         purgeEntities,    LD_PARAMS_PURGE_ENTITIES,     LdOpPurgeEntity    },
 
-  // Discovery (§ 5.7.5 – § 5.7.10)
+  // Discovery (§ 10.6.3 – § 10.6.8)
   { CorVerbGet,    "/ngsi-ld/v1/types",            getTypes,         LD_PARAMS_GET_TYPES,          LdOpRetrieveEntityTypes       },
   { CorVerbGet,    "/ngsi-ld/v1/types/*",          getType,          LD_PARAMS_GET_TYPE,           LdOpRetrieveEntityTypeInfo    },
   { CorVerbGet,    "/ngsi-ld/v1/attributes",       getAttributes,    LD_PARAMS_GET_ATTRIBUTES,     LdOpRetrieveAttrTypes         },
@@ -303,7 +303,7 @@ CorRestServiceSimplified ngsildCoreServices[] =
   { CorVerbPatch,  "/ngsi-ld/v1/subscriptions/*", SUBS(patchSubscription),   LD_PARAMS_PATCH_SUBSCRIPTION,   LdOpUpdateSubscription   },
   { CorVerbDelete, "/ngsi-ld/v1/subscriptions/*", SUBS(deleteSubscription),  LD_PARAMS_DELETE_SUBSCRIPTION,  LdOpDeleteSubscription   },
 
-  // Distributed-subscription notification receiver (§ 5.8.1.4) — invoked
+  // Distributed-subscription notification receiver (§ 10.5.2.4) — invoked
   // by remote Context Sources when a derived sub fires; the body is
   // re-dispatched to the original local sub's notification endpoint.
   { CorVerbPost,   "/ngsi-ld/ex/v1/notifications/*", SUBS(postExNotification), 0, LdOpNone },
@@ -363,7 +363,7 @@ CorRestServiceSimplified ngsildCoreServices[] =
   { CorVerbPatch,  "/ngsi-ld/v1/csourceRegistrations/*", REGS(patchCsourceRegistration),  LD_PARAMS_PATCH_CSOURCE_REGISTRATION, LdOpUpdateRegistration   },
   { CorVerbDelete, "/ngsi-ld/v1/csourceRegistrations/*", REGS(deleteCsourceRegistration), LD_PARAMS_DELETE_CSOURCE_REGISTRATION, LdOpDeleteRegistration  },
 
-  // Context Source Registration Subscriptions (§ 5.11)
+  // Context Source Registration Subscriptions (§ 12.4)
   { CorVerbPost,   "/ngsi-ld/v1/csourceSubscriptions",   CSUBS(postCsourceSubscriptions),   LD_PARAMS_POST_CSOURCE_SUBSCRIPTIONS,   LdOpCreateCsourceSubscription   },
   { CorVerbGet,    "/ngsi-ld/v1/csourceSubscriptions",   CSUBS(getCsourceSubscriptions),    LD_PARAMS_GET_CSOURCE_SUBSCRIPTIONS,    LdOpQueryCsourceSubscription    },
   { CorVerbGet,    "/ngsi-ld/v1/csourceSubscriptions/*", CSUBS(getCsourceSubscription),     LD_PARAMS_GET_CSOURCE_SUBSCRIPTION,     LdOpRetrieveCsourceSubscription },
@@ -392,14 +392,14 @@ CorRestServiceSimplified ngsildCoreServices[] =
   { CorVerbPost,   "/ngsi-ld/ex/v1/executor/*",   SVCX(postServiceExecutor),   0,                                                                                    LdOpNone, .supportedExtParams = SE_PARAM_REPORT_TO },   // another broker's executor
   { CorVerbDelete, "/ngsi-ld/ex/v1/executor/*/*", SVCX(deleteServiceExecutor), 0,                                                                                    LdOpNone, .supportedExtParams = SE_PARAM_REPORT_TO },
 
-  // EntityMap CRUD (§ 5.14)
+  // EntityMap CRUD (§ 14)
   { CorVerbGet,    "/ngsi-ld/v1/entityMaps",    REGS(createEntityMap), LD_PARAMS_GET_ENTITIES, LdOpNone },
   { CorVerbPost,   "/ngsi-ld/v1/entityMaps",    REGS(postEntityMap),   0,                      LdOpNone },
   { CorVerbGet,    "/ngsi-ld/v1/entityMaps/*",  REGS(getEntityMap),    0,                      LdOpNone },
   { CorVerbDelete, "/ngsi-ld/v1/entityMaps/*",  REGS(deleteEntityMap), 0,                      LdOpNone },
   { CorVerbPatch,  "/ngsi-ld/v1/entityMaps/*",  REGS(patchEntityMap),  0,                      LdOpNone },
 
-  // Batch Operations (§ 5.6.7 – § 5.6.10, § 5.6.20, § 6.14 – § 6.17, § 6.31)
+  // Batch Operations (§ 10.3.2 – § 10.3.6, § 10.3.5, TS 104-176 § 7.7 – TS 104-176 § 7.11, TS 104-176 § 7.10)
   { CorVerbPost,   "/ngsi-ld/v1/entityOperations/create", postEntityBatchCreate, LD_PARAM_LOCAL,         LdOpBatchCreate, NULL, { .features.entityArrayBody = 1 } },
   { CorVerbPost,   "/ngsi-ld/v1/entityOperations/update", postEntityBatchUpdate, LD_PARAM_OPTIONS | LD_PARAM_LOCAL, LdOpBatchUpdate, NULL, { .features.entityArrayBody = 1 } },
   { CorVerbPost,   "/ngsi-ld/v1/entityOperations/upsert", postEntityBatchUpsert, LD_PARAM_OPTIONS | LD_PARAM_LOCAL, LdOpBatchUpsert, NULL, { .features.entityArrayBody = 1 } },
@@ -407,7 +407,7 @@ CorRestServiceSimplified ngsildCoreServices[] =
   { CorVerbPost,   "/ngsi-ld/v1/entityOperations/delete", postEntityBatchDelete, LD_PARAM_LOCAL,         LdOpBatchDelete },
   { CorVerbPost,   "/ngsi-ld/v1/entityOperations/query",  postEntityBatchQuery,  LD_PARAMS_GET_ENTITIES, LdOpBatchQuery, ldQueryBodyCheck },
 
-  // Context Source Identity (§ 5.15 / § 6.33)
+  // Context Source Identity (§ 15 / TS 104-176 § 12.2)
   { CorVerbGet,    "/ngsi-ld/v1/info/sourceIdentity", getSourceIdentity, 0, LdOpNone },
 
   // Broker product / version handshake (non-NGSI-LD).
@@ -438,7 +438,7 @@ CorRestServiceSimplified ngsildCoreServices[] =
   { CorVerbPost,   "/ngsi-ld/v1/temporal/timepoint/entityOperations/query",      postEntityBatchQueryTimepoint,  TIMEPOINT_PARAMS_GET_ENTITIES, LdOpQueryEntityTimepoint, ldQueryBodyCheck },
 #endif
 
-  // Temporal Operations (§ 5.6.11-§ 5.6.16, § 5.7.3, § 5.7.4).
+  // Temporal Operations (§ 11.2.2-§ 11.2.7, § 11.3.2, § 11.3.3).
   // More-specific routes first — the router matches in registration order.
   { CorVerbPatch,  "/ngsi-ld/v1/temporal/entities/*/attrs/*/*",      patchEntityTemporalInstance,   0,                                 LdOpUpdateAttrInstanceTemporal },
   { CorVerbDelete, "/ngsi-ld/v1/temporal/entities/*/attrs/*/*",      deleteEntityTemporalInstance,  0,                                 LdOpDeleteAttrInstanceTemporal },
@@ -456,7 +456,7 @@ CorRestServiceSimplified ngsildCoreServices[] =
   { CorVerbPost,   "/ngsi-ld/v1/temporal/entityMaps",                REGS(postTemporalEntityMap),   LD_PARAMS_QUERY_TEMPORAL_ENTITIES | LD_PARAM_SPLIT_ENTITIES, LdOpNone, ldQueryBodyCheck },
 #endif
 
-  // Snapshots — § 5.16
+  // Snapshots — § 16
   { CorVerbPost,   "/ngsi-ld/v1/snapshots",                          postSnapshot,                  LD_PARAMS_POST_SNAPSHOT,           LdOpCreateSnapshot   },
   { CorVerbGet,    "/ngsi-ld/v1/snapshots/*",                        getSnapshot,                   0,                                 LdOpRetrieveSnapshot },
   { CorVerbDelete, "/ngsi-ld/v1/snapshots/*",                        deleteSnapshot,                0,                                 LdOpDeleteSnapshot   },

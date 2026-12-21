@@ -6,7 +6,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// POST /ngsi-ld/v1/csourceSubscriptions  (NGSI-LD § 5.11.2)
+// POST /ngsi-ld/v1/csourceSubscriptions  (NGSI-LD § 12.4.2)
 //
 // Creates a CSR-subscription in the per-tenant regSubCacheP. Uses the
 // same Subscription data type as entity-subs but is routed to a
@@ -14,8 +14,8 @@
 // registration-subs (and vice versa).
 //
 // V1 scope: cache-only, no DB persistence. timeInterval -> 501.
-// Initial-on-subscribe notification is emitted from here (§ 5.11.2.4 /
-// § 5.11.7): a Context Source Notification with all currently
+// Initial-on-subscribe notification is emitted from here (§ 12.4.2.4 /
+// § 12.4.7): a Context Source Notification with all currently
 // matching CSRs and triggerReason="newlyMatching" is POSTed to the
 // subscription's endpoint.
 //
@@ -77,7 +77,7 @@ bool postCsourceSubscriptions(void)
   if (ldCheckSubscription(subP, LdOpCreateCsourceSubscription, /*merged*/false, &notifFormat, &corRest.kalloc) == false)
     return true;
 
-  // § 5.11.7 — timeInterval drives periodic CsourceNotifications.
+  // § 12.4.7 — timeInterval drives periodic CsourceNotifications.
   // Validate it here; it gets transferred to the cache item further
   // down, after the cache add.
   int timeIntervalSec = 0;
@@ -283,7 +283,7 @@ bool postCsourceSubscriptions(void)
   strcat(locBuf, idP->value.s);
   corRestOutHeaderAdd("Location", locBuf);
 
-  // § 6.3.6: no Link header on no-body responses.
+  // TS 104-176 § 6.2.3: no Link header on no-body responses.
 
 #if COR_FEATURE_SSE
   if (onStream)                                      // the 201 is the stream of its notifications
@@ -291,8 +291,8 @@ bool postCsourceSubscriptions(void)
 #endif
 
   //
-  // Initial-on-subscribe notification (§ 5.11.2.4 / § 5.11.7): walk the
-  // reg cache, find CSRs matching this sub per § 5.12, and fire a single
+  // Initial-on-subscribe notification (§ 12.4.2.4 / § 12.4.7): walk the
+  // reg cache, find CSRs matching this sub per § 9.4, and fire a single
   // CsourceNotification with triggerReason="newlyMatching". No-op when
   // no CSRs match. The 201 has already been committed to the client;
   // a notification-side failure must not flip the create result.

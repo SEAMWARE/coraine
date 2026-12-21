@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 4.9 attrPath in q: dots separate attribute / sub-attribute segments;
+# § 7.2.3 attrPath in q: dots separate attribute / sub-attribute segments;
 # IRI-internal dots travel %2E-encoded. Each segment is a context alias —
 # expanded segment-wise at parse, compacted (or %-encoded) segment-wise
 # at render — and the matcher descends into sub-attributes.
@@ -106,7 +106,7 @@ echo
 
 
 #
-# § 4.9 "[...]" — entering the VALUE. E3's m has an OBJECT value with
+# § 7.2.3 "[...]" — entering the VALUE. E3's m has an OBJECT value with
 # member path c.d; [] members are opaque (no context expansion).
 #
 

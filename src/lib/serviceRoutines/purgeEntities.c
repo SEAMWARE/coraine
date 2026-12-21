@@ -6,7 +6,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// DELETE /ngsi-ld/v1/entities — Purge Entities (§ 5.6.21 / § 6.4.3.3).
+// DELETE /ngsi-ld/v1/entities — Purge Entities (§ 10.2.12 / TS 104-176 § 7.2.3.3).
 //
 // Query-based deletion:
 //   - filters (type / id / idPattern / attrs / q / geoquery / scopeQ)
@@ -17,9 +17,9 @@
 //   - neither → whole entity is deleted.
 //
 // At least one non-trivial filter must be provided unless ?local=true
-// (§ 5.6.21.4). Distops: forward the same URL to every matching CSR
+// (§ 10.2.12.4). Distops: forward the same URL to every matching CSR
 // that supports the purgeEntity operation. Partial success → 207 with
-// BatchOperationResult (§ 5.2.17).
+// BatchOperationResult (§ 5.2.6.8.1).
 //
 
 #include <stddef.h>                                  // NULL
@@ -127,7 +127,7 @@ static char* rebuildQueryString(void)
 //
 // forwardUrl - "<endpoint>/ngsi-ld/v1/entities?<rebuilt-query>"
 //
-// Receiver applies § 5.6.21 semantics against its own local scope + CSRs.
+// Receiver applies § 10.2.12 semantics against its own local scope + CSRs.
 //
 static char* forwardUrl(const char* endpoint)
 {
@@ -384,7 +384,7 @@ bool purgeEntities(void)
   //
   // DistOps dispatch. Skipped when ?local=true or no regCache. Unlike
   // the write ops, purge forwards the *same URL* to each matching CSR:
-  // the receiver applies § 5.6.21 locally within its own registry scope.
+  // the receiver applies § 10.2.12 locally within its own registry scope.
   //
   CorNode* errorsArrayP = corTreeArray(corRest.kallocP, "errors");
   CorNode* successArrayP = corTreeArray(corRest.kallocP, "success");
@@ -436,7 +436,7 @@ bool purgeEntities(void)
         if (ldDistOpCsrWouldLoop(csr, ownAlias))    continue;
 
         //
-        // § 5.2.23 csf — the Context Source Filter picks the registrations the
+        // § 5.2.6.5.1 csf — the Context Source Filter picks the registrations the
         // purge reaches. It is matched against the registration itself, never
         // against the Entities, so a registration we cannot inspect is out.
         //

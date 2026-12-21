@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.6.2 / § 4.5.5 — the urn:ngsi-ld:null delete-sentinel works one level deeper
+# § 10.2.3 / § 5.4.2 — the urn:ngsi-ld:null delete-sentinel works one level deeper
 # than the top-level attribute: a sub-attribute set to the sentinel is deleted,
 # and deleting a NON-existing sub-attribute is a silent no-op (not an error). A
 # sibling invalid sub-attribute (bad observedAt) in the same fragment still

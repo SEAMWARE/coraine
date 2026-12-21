@@ -6,7 +6,7 @@
 # Copyright 2026 Seamware
 #
 --NAME--
-PATCH /entities/{id} - id/type/scope/timestamps in body (§ 5.6.17.4, § 5.2.2)
+PATCH /entities/{id} - id/type/scope/timestamps in body (§ 10.2.9.4, § 5.2.6.2)
 --INIT--
 corDbDrop
 coraineStart
@@ -19,10 +19,10 @@ entity patch
 #
 # Spec positions for Merge Entity (PATCH /entities/{id}):
 #   - id        : not covered by spec — we reject with 400 (URL is authoritative)
-#   - type      : § 5.6.17.4 — new type names are unioned into target.type
-#   - scope     : § 5.6.17.4 — overwrite allowed → replace (default for Merge)
+#   - type      : § 10.2.9.4 — new type names are unioned into target.type
+#   - scope     : § 10.2.9.4 — overwrite allowed → replace (default for Merge)
 #   - createdAt
-#     modifiedAt: § 5.2.2 common members — "shall be ignored"
+#     modifiedAt: § 5.2.6.2 common members — "shall be ignored"
 #
 
 echo "01. Create V1 with type=Vehicle, scope=/s1, speed=50"

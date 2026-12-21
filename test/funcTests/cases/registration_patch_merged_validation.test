@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# A CSourceRegistration PATCH re-validates the COMPLETE result (§ 5.9.3), not just the fragment - so
+# A CSourceRegistration PATCH re-validates the COMPLETE result (§ 12.2.3.4), not just the fragment - so
 # cross-member invariants that only become visible once the fragment is applied (auxiliary mode vs
 # write operations, exclusive mode vs the information[] structure) are caught with a 400 instead of
 # persisting an inconsistent reg. The fragment is applied as TS 104-175 § 8.4.2's partial update:

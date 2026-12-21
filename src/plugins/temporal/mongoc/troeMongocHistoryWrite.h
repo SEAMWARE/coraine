@@ -18,7 +18,7 @@
 
 // -----------------------------------------------------------------------------
 //
-// The temporal API's writes (§ 5.6.11 - § 5.6.16) - TroeDriver's entityTemporal*
+// The temporal API's writes (§ 11.2.2 - § 11.2.7) - TroeDriver's entityTemporal*
 //
 extern int troeMongocEntityTemporalCreate(Tenant* tenantP, CorNode* rootP);
 extern int troeMongocEntityTemporalAttrsAdd(Tenant* tenantP, const char* entityId, CorNode* rootP);

@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.16 Snapshot — distributed capture, no-split mode (Phase #141).
+# § 16 Snapshot — distributed capture, no-split mode (Phase #141).
 #
 # Two CPs each hold disjoint Vehicles. CB has CSRs to both. A snapshot
 # created on CB must capture entities from CB's local DB AND from the
@@ -19,7 +19,7 @@
 #
 # REQUIRE_FEATURE: REGISTRATIONS
 --NAME--
-Snapshot distributed capture, no-split (§ 5.16, Phase #141)
+Snapshot distributed capture, no-split (§ 16, Phase #141)
 
 --TAGS--
 snapshot distops

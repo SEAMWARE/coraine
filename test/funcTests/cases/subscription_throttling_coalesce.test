@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.2.x throttling — a throttled subscription emits at most one notification
+# § 5.2.6.5.2 throttling — a throttled subscription emits at most one notification
 # per window. Changes landing INSIDE the window are coalesced to the LATEST
 # state and delivered when the window elapses (NOT dropped — the old behaviour
 # tail-lost a burst's final value). So a burst of speed 1 -> 2 -> 3 within the
@@ -16,7 +16,7 @@
 # REQUIRE_FEATURE: SUBSCRIPTIONS
 #
 --NAME--
-Subscription throttling - coalesce-to-latest, no tail-loss (§ 5.2.x)
+Subscription throttling - coalesce-to-latest, no tail-loss (§ 5.2.6.5.2)
 
 --TAGS--
 subscription notification throttling

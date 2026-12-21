@@ -6,7 +6,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// PATCH /ngsi-ld/v1/entityMaps/{entityMapId} — Update EntityMap (§ 5.14.2).
+// PATCH /ngsi-ld/v1/entityMaps/{entityMapId} — Update EntityMap (§ 14.3).
 //
 // The spec (§ 14.3.4) says "Perform an update operation on the target
 // EntityMap using the fields specified within then JSON-LD document.

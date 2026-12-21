@@ -16,7 +16,7 @@
 
 // -----------------------------------------------------------------------------
 //
-// postEntityBatchCreate - POST /ngsi-ld/v1/entityOperations/create (§ 5.6.7)
+// postEntityBatchCreate - POST /ngsi-ld/v1/entityOperations/create (§ 10.3.2)
 //
 extern bool postEntityBatchCreate(void);
 

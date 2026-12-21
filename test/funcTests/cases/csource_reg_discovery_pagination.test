@@ -5,15 +5,15 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.5.9 / § 6.3.10 — discovery pagination must emit Link rel=next
+# § 7.4.2.2 / TS 104-176 § 6.4.7 — discovery pagination must emit Link rel=next
 # when more rows remain past skip+limit, and Link rel=prev/first when
-# offset > 0. § 6.3.5 — ?count=true emits NGSILD-Results-Count with
+# offset > 0. TS 104-176 § 6.4.6 — ?count=true emits NGSILD-Results-Count with
 # the total number of matches.
 #
 # REQUIRE_FEATURE: REGISTRATIONS
 #
 --NAME--
-CSR discovery pagination — Link header + count (§ 6.3.10 / § 6.3.5)
+CSR discovery pagination — Link header + count (TS 104-176 § 6.4.7 / TS 104-176 § 6.4.6)
 
 --TAGS--
 csr discovery pagination

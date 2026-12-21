@@ -8,7 +8,7 @@
 # REQUIRE_FEATURE: REGISTRATIONS
 #
 --NAME--
-DistOps - createEntity loop detection via Via header (§ 5.7.5)
+DistOps - createEntity loop detection via Via header (TS 104-176 § 6.4.11)
 
 --TAGS--
 create distops registration
@@ -24,7 +24,7 @@ coraineStart -dist
 # A POST carrying CB's own alias in the Via header is a loop (§ 9.7): the create
 # can neither be forwarded (it would loop) nor stored locally (the entity is
 # held by the redirect source), so it is answered with 508 Loop Detected
-# (TS 104-176 § 6.3.18).
+# (TS 104-176 § 6.3.5).
 #
 # We simulate the "second hop" by including a Via header matching the broker's
 # own alias in the initial POST, rather than arranging a full round-trip. The

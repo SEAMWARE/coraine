@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# Batch Entity Upsert (§ 5.6.9) with a subscription.
+# Batch Entity Upsert (§ 10.3.3) with a subscription.
 # Verifies:
 #   - Create branch: first fragment for a non-existing entity yields
 #     LdNotifyEntityCreate (data[] entry is the created state).

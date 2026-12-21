@@ -6,7 +6,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// § 5.9.2 / § 12.2.3.4 — registration mode-conflict checks, shared by the
+// § 12.2.2.4 / § 12.2.3.4 — registration mode-conflict checks, shared by the
 // Create (POST) and Update (PATCH) paths.
 //
 #include <string.h>                                  // strcmp
@@ -35,7 +35,7 @@
 // attrSetsOverlap - do two RegistrationInfo attr-sets share any attribute?
 //
 // An info element with no attributeNames means "all attributes" (per spec
-// § 5.2.10 the absence of attribute restrictions means the registration covers
+// § 5.2.6.6.5 the absence of attribute restrictions means the registration covers
 // any attribute). Wildcard always overlaps.
 //
 static bool attrSetsOverlap(char** attrsA, char** attrsB)
@@ -170,7 +170,7 @@ static const char* cacheConflict(LdRegCache* cacheP,
         if (eiP->type != NULL && entityType != NULL && strcmp(eiP->type, entityType) != 0)
           continue;
 
-        // Spec § 4.3.6.3: exclusive regs have specific entity ids (no idPattern).
+        // Spec § 9.3.3: exclusive regs have specific entity ids (no idPattern).
         // For the conflict check we only need exact-id intersection — pattern
         // matching is left to the dispatcher.
         if (eiP->id == NULL)

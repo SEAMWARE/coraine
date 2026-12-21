@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# Batch Entity Merge (§ 5.6.10) — exclusive CSR that doesn't declare
+# Batch Entity Merge (§ 10.3.5) — exclusive CSR that doesn't declare
 # mergeBatch in its operations. The chopped attrs have nowhere valid
 # to go, so they become Conflict entries in errors[] with the CSR's
 # registrationId. Locally-kept attrs still apply.

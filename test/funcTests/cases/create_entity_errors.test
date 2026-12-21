@@ -63,8 +63,8 @@ coraineStart
 #
 # 32. Multi-attr empty array
 # 33. Multi-attr element not an object (integer)
-# 34. Multi-attr two defaults (no datasetId) — § 4.5.5.3 dedup, last wins
-# 35. Multi-attr duplicate datasetId — § 4.5.5.3 dedup, last wins
+# 34. Multi-attr two defaults (no datasetId) — § 8.5.3 dedup, last wins
+# 35. Multi-attr duplicate datasetId — § 8.5.3 dedup, last wins
 #
 # 36. GeoProperty value not an object (string)
 # 37. GeoProperty missing type in GeoJSON

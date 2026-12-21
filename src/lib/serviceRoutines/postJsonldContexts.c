@@ -7,9 +7,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // POST /ngsi-ld/v1/jsonldContexts — Add JSON-LD Context.
-// NGSI-LD v1.9.1 § 5.13.2.
+// TS 104-175 § 13.2.
 //
-// Two body forms (§ 5.13.2.2):
+// Two body forms (§ 13.2.3):
 //   Hosted:  { "@context": { ... } }              → stored verbatim
 //   Cached:  { "url": "http://example/ctx.jsonld" } → broker downloads
 //
@@ -65,7 +65,7 @@ bool postJsonldContexts(void)
   //
   if (bodyP->type != CorObject)
   {
-    // § 5.13.2.4: structurally-wrong @context POST body → InvalidRequest.
+    // § 13.2.4: structurally-wrong @context POST body → InvalidRequest.
     ldError(400, LD_ERROR_INVALID_REQUEST, "Invalid Request", "payload must be a JSON object");
     return true;
   }
@@ -118,7 +118,7 @@ bool postJsonldContexts(void)
     }
 
     //
-    // § 5.13.2.5 (ETSI 050_04): "Implementations may also create new
+    // § 13.1 (ETSI 050_04): "Implementations may also create new
     // @context entries through references to other @contexts (using
     // @context arrays). When a referenced @context is not yet stored,
     // the broker downloads it and adds it as a Cached @context."
@@ -189,7 +189,7 @@ bool postJsonldContexts(void)
     const char* url = urlP->value.s;
 
     //
-    // If already in cache (as Implicit): upgrade to Cached per § 5.13.2.5.
+    // If already in cache (as Implicit): upgrade to Cached per § 13.1.
     // Otherwise download. Either way, location = url.
     //
     CorLdContext* existingP = corLdCacheLookup(url);
@@ -220,7 +220,7 @@ bool postJsonldContexts(void)
   }
   else
   {
-    // § 5.13.2.4: "If the payload is incorrect, an error of type
+    // § 13.2.4: "If the payload is incorrect, an error of type
     // InvalidRequest shall be raised." A body that's a JSON object but
     // carries neither '@context' nor 'url' is structurally wrong, not
     // bad data — InvalidRequest is the right type per ETSI 050_02_01.

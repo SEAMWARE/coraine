@@ -6,7 +6,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// POST /ngsi-ld/v1/snapshots — Create Snapshot (§ 5.16.1).
+// POST /ngsi-ld/v1/snapshots — Create Snapshot (§ 16.2).
 //
 // Phase 1: bare CRUD store (validation, id assignment, cache add).
 // Phase 2a (this revision): synchronous execution of snapshotQueries
@@ -16,9 +16,9 @@
 //
 // Deferred to later phases:
 //   - snapshotTemporalQueries (TRoE integration, Phase 4).
-//   - Distributed snapshotQueries (forward to CSRs per § 5.7.2.4).
+//   - Distributed snapshotQueries (forward to CSRs per § 10.4.3.4).
 //   - Background execution (so the create call returns before queries
-//     finish; § 5.16.1.4 says "executed in the background").
+//     finish; § 16.2.4 says "executed in the background").
 //   - SnapshotNotification on the endpoint URI.
 //
 #include <stdbool.h>                                     // bool
@@ -70,7 +70,7 @@ static char* snapshotIdGenerate(void)
 
 // -----------------------------------------------------------------------------
 //
-// validateSnapshot - § 5.2.41 cardinality / type checks.
+// validateSnapshot - § 5.2.6.5.4 cardinality / type checks.
 //
 // Phase 1: minimal — just ensure type=="Snapshot" and at least one of
 // snapshotQueries / snapshotTemporalQueries is present. Full schema
@@ -261,12 +261,12 @@ bool postSnapshot(void)
   }
 
   // System-generated members. Status starts as "preparing" per
-  // § 5.16.1.4; ldSnapshotExecQueries below transitions it to one of
+  // § 16.2.4; ldSnapshotExecQueries below transitions it to one of
   // success / partial / empty / failure once queries have run.
   uint64_t  now = corRest.requestStartTime;
   uint64_t  exp = now + 3600ULL * 1000000000ULL;  // default 1h
 
-  // § 5.2.41 snapshotLifetime → expiresAt. Already validated above.
+  // § 5.2.6.5.4 snapshotLifetime → expiresAt. Already validated above.
   CorNode* lifeP = corTreeLookup(snapP, "snapshotLifetime");
   if (lifeP != NULL && lifeP->type == CorString)
   {
@@ -336,7 +336,7 @@ bool postSnapshot(void)
     return true;
   }
 
-  // § 5.16 — temporal capture lives on the snap-tenant's TRoE store.
+  // § 16 — temporal capture lives on the snap-tenant's TRoE store.
   // Plugins that need per-tenant setup (timescale schemas, ...) hook
   // here; current plugins set tenantSetup=NULL and the call is a no-op.
   if (troe.tenantSetup != NULL)
@@ -368,7 +368,7 @@ bool postSnapshot(void)
 
   if (asyncSnapshot)
   {
-    // § 5.16.1.4 — "the following is executed in the background".
+    // § 16.2.4 — "the following is executed in the background".
     // Worker spawns, mutates itemP->tree + itemP->status, calls
     // db.snapshotUpdate, fires the notification. POST returns 202
     // immediately with snapshotStatus="preparing".
@@ -401,7 +401,7 @@ bool postSnapshot(void)
         db.snapshotUpdate(tenantP, itemP->id, fragment);
     }
 
-    // § 5.16.6 — fire SnapshotNotification after capture is fully done.
+    // § 16.8 — fire SnapshotNotification after capture is fully done.
     ldSnapshotNotify(itemP, false);
   }
 

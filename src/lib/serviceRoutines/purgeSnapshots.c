@@ -8,7 +8,7 @@
 //
 // DELETE /ngsi-ld/v1/snapshots?q=... — Purge Snapshots (§ 16.7).
 //
-// The q-filter (NGSI-LD § 4.9) matches against members of the Snapshot
+// The q-filter (NGSI-LD § 7.2.3) matches against members of the Snapshot
 // data type — typically snapshotStatus, snapshotPriority, expiresAt,
 // lastUsedAt. Snapshots whose stored tree satisfies the q-expression
 // are removed from the cache.
@@ -348,7 +348,7 @@ bool purgeSnapshots(void)
     if (victimP == NULL)
       continue;
 
-    // § 5.16.6 — deletion notification BEFORE the item is unlinked.
+    // § 16.8 — deletion notification BEFORE the item is unlinked.
     ldSnapshotNotify(victimP, true);
 
     ldSnapshotCacheItemDelete(cacheP, victims[i]);

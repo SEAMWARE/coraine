@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# A q term's attribute path has no length limit (TS 104 175 § 4.9 defines none): a value path 25 members deep and a
+# A q term's attribute path has no length limit (TS 104-175 § 7.2.3 defines none): a value path 25 members deep and a
 # sub-attribute path 20 Properties deep, each name 100 characters - both paths well over 2 KB once expanded and
 # escaped - select the entity that has them, and only that one.
 #

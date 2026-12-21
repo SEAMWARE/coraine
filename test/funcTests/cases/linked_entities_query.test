@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 4.5.23 — linked-entity expansion on the query side. Each result
+# § 7.7 — linked-entity expansion on the query side. Each result
 # entity is walked the same way as retrieveEntity. Flat dedupes the
 # shared-target case across the whole query (one entry in the array
 # regardless of how many primaries reference it); inline embeds the

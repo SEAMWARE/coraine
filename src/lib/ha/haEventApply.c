@@ -80,7 +80,7 @@ static void stateBind(Tenant* tenantP)
 // somebody persisted, and that persist raises its own event: a reference is not
 // something to go and fetch, it is something that arrives.
 //
-// ⚠️⚠️ AND IT NEVER NOTIFIES. An initial notification (§ 5.11.2.4 - a CSR
+// ⚠️⚠️ AND IT NEVER NOTIFIES. An initial notification (§ 12.4.2.4 - a CSR
 // subscription is answered with the registrations that already match it, and a
 // PATCH that widens one is answered again) belongs to the instance the REQUEST
 // landed on, and to that instance alone. Every other broker learns the same

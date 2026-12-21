@@ -6,7 +6,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// DELETE /ngsi-ld/v1/temporal/entities/{id}/attrs/{attr} (§ 5.6.13 / § 6.21.3.1).
+// DELETE /ngsi-ld/v1/temporal/entities/{id}/attrs/{attr} (§ 11.2.4 / TS 104-176 § 8.5.3.1).
 // URL params:
 //   ?datasetId=<uri>   — limit deletion to one dataset
 //   ?deleteAll=true    — every instance regardless of datasetId
@@ -126,7 +126,7 @@ bool deleteEntityTemporalAttr(void)
   {
     const char* ownAlias = ldCsourceAliasForTenant(tenantP->name, &corRest.kalloc);
 
-    // Always dispatch; the builder marks loop-blocked CSRs and ldDistOpLoopReap emits 508 (§ 6.3.18).
+    // Always dispatch; the builder marks loop-blocked CSRs and ldDistOpLoopReap emits 508 (TS 104-176 § 6.4.11).
     {
       LdRegMode modes[] = { LdRegModeExclusive, LdRegModeRedirect, LdRegModeInclusive };
       LdRegCacheItem** matchV[3] = { NULL, NULL, NULL };

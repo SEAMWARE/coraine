@@ -29,7 +29,7 @@ coraineStart -role CP1 -dist
 # Brand is unclaimed so it stays on CP1 only if we don't wipe it — but
 # the forward is slice-only (id/type/speed/color), and CP1's Replace
 # Entity semantic replaces the ENTIRE remote entity → brand at CP1 is
-# wiped. That's the spec-mandated behavior (§ 5.6.18.4).
+# wiped. That's the spec-mandated behavior (§ 10.2.10.4).
 #
 # There is no local V1 on CB; the remaining body after chop is {id, type,
 # <unclaimed-attrs>}. Local replace silently no-ops (local doesn't exist)

@@ -89,7 +89,7 @@ bool deleteSubscription(void)
 #endif
 
   //
-  // § 5.8.1.4 — DELETE cascade. Walk subordinateP and DELETE each
+  // § 10.5.6.4 — DELETE cascade. Walk subordinateP and DELETE each
   // remote derivative before freeing the cache item; failures don't
   // block the local delete.
   //

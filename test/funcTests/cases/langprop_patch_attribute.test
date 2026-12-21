@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.6.4 — PATCH /entities/{id}/attrs/{attr} on a LanguageProperty: replace the
+# § 10.2.5 — PATCH /entities/{id}/attrs/{attr} on a LanguageProperty: replace the
 # attribute's languageMap (object form, no ?lang needed). Plus validation:
 # languageMap must be an Object, and each item a String / Array-of-String.
 #

@@ -210,7 +210,7 @@ bool postSubscriptions(void)
   CorNode* expiresAtP = corTreeLookup(subP, LD_VOCAB_EXPIRES_AT);
   bool    isActive   = (isActiveP == NULL || isActiveP->type != CorBoolean || isActiveP->value.b == true);
 
-  // § 5.2.12 — `isActive` is cardinality 0..1 and "true by default". When
+  // § 5.2.6.5.2 — `isActive` is cardinality 0..1 and "true by default". When
   // the user creates a subscription WITHOUT isActive, do not synthesize a
   // default value into the stored subTree: the active/paused state is
   // already observable through `status`, and emitting isActive=true here
@@ -240,7 +240,7 @@ bool postSubscriptions(void)
   ldSysTimestampCreate(subP);
 
   //
-  // § 5.5.5 / § 5.8.1.4 — auto-populate `jsonldContext` when the user
+  // § 8.2.2 / § 10.5.2.4 — auto-populate `jsonldContext` when the user
   // didn't supply one. Three flavours, in priority order:
   //
   //   1. user already gave jsonldContext             → keep as-is
@@ -249,11 +249,11 @@ bool postSubscriptions(void)
   //      ImplicitlyCreated @context entry, persist it, use its served URL
   //
   // Without this, a notification fired by this subscription would carry
-  // a Link header (§ 6.3.19) pointing at a context the receiver can't
+  // a Link header (TS 104-176 § 6.5.2) pointing at a context the receiver can't
   // dereference (the inline body has no URL of its own).
   //
   //
-  // § 5.8.5 — when the user supplies `jsonldContext`, validate it
+  // § 10.5.2.4 — when the user supplies `jsonldContext`, validate it
   // is dereferenceable up front. If the URL can't be fetched, the
   // notification renderer will fail later with no good way to
   // report it; surface the failure now as 504 (matches
@@ -322,7 +322,7 @@ bool postSubscriptions(void)
       // Mint an Implicit entry from the inline body. The same plumbing
       // that POST /jsonldContexts uses (id generation, body persistence,
       // cache insert), but with kind=ImplicitlyCreated since the broker
-      // is the originator, not a client request. Per § 5.13 the
+      // is the originator, not a client request. Per § 13 the
       // resulting URL is the SPEC-visible `jsonldContext` on the
       // subscription (clients use it to dereference the minted
       // @context) — not the internal `_jcResolved` alias used by the
@@ -492,7 +492,7 @@ bool postSubscriptions(void)
     ldSubCacheUnlock(subCacheP);
 
     //
-    // § 5.8.1.4 — fan derived subs out to matching CSRs.
+    // § 10.5.2.4 — fan derived subs out to matching CSRs.
     // Skipped silently when --httpEndpoint is unset (ldBrokerHttpEndpoint == NULL),
     // when the tenant has no reg cache, or with --distributed off.
     //
@@ -522,7 +522,7 @@ bool postSubscriptions(void)
   strcat(locBuf, idP->value.s);
   corRestOutHeaderAdd("Location", locBuf);
 
-  // § 6.3.6: no Link header on no-body responses.
+  // TS 104-176 § 6.2.3: no Link header on no-body responses.
 
 #if COR_FEATURE_SSE
   if (onStream)                                      // the 201 is the stream of its notifications

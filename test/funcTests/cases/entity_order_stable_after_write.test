@@ -7,7 +7,7 @@
 #
 # A Replace Entity, batch Update or batch Upsert must not change an entity's
 # position in a subsequent GET /entities (no orderBy). Replace/Update preserve
-# createdAt (§ 4.8), so the entity keeps its creation-order slot; only a freshly
+# createdAt (§ 5.2.4), so the entity keeps its creation-order slot; only a freshly
 # created entity is appended. Regression: the in-memory store used to re-append
 # the replacement, moving the entity to the end — exposed via batch Upsert
 # (update one + create one) by langprop_batch.

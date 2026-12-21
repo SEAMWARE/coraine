@@ -9,7 +9,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// PATCH /ngsi-ld/v1/csourceSubscriptions/{id}  (NGSI-LD § 5.11.3)
+// PATCH /ngsi-ld/v1/csourceSubscriptions/{id}  (NGSI-LD § 12.4.3)
 //
 #include <stdbool.h>
 

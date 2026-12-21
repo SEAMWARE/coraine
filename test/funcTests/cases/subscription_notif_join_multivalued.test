@@ -5,15 +5,15 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.2.14 notification.join with a MULTIVALUED Relationship (its `object`
+# § 5.2.6.7.3 notification.join with a MULTIVALUED Relationship (its `object`
 # is an array of URIs). inline adds an `entity` ARRAY on the Relationship
-# instance (§ 4.5.23.2 / annex C.2.2.1.2); flat appends each linked entity
-# to the notification data[] array (§ 4.5.23.3).
+# instance (§ 7.7.2 / annex C.2.2.1.2); flat appends each linked entity
+# to the notification data[] array (§ 7.7.3).
 #
 # REQUIRE_FEATURE: SUBSCRIPTIONS
 #
 --NAME--
-Subscription notification - join over a multivalued relationship (§ 5.2.14, § 4.5.23)
+Subscription notification - join over a multivalued relationship (§ 5.2.6.7.3, § 7.7)
 
 --TAGS--
 subscription notification linked-entities

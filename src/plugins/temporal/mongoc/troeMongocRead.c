@@ -6,7 +6,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// The read path: an entity's temporal representation (§ 5.7.3) and a query of them (§ 5.7.4).
+// The read path: an entity's temporal representation (§ 11.3.2) and a query of them (§ 11.3.3).
 //
 // MongoDB selects - an entity's instances, in the window of the query, of the attributes it asks for
 // (and of those q and the geo-query look at); the entities of a type, an id, an id pattern; the entities
@@ -61,7 +61,7 @@
 
 // -----------------------------------------------------------------------------
 //
-// Axis - the timestamp ?timeproperty filters and orders on (§ 4.11, default observedAt)
+// Axis - the timestamp ?timeproperty filters and orders on (§ 7.2.6, default observedAt)
 //
 // createdAt: the instances that CREATED their attribute, deletedAt: the deletions - timescale's op
 // restriction; modifiedAt and observedAt: every instance.
@@ -95,7 +95,7 @@ static int64_t axisNs(const TroeMongocInst* iP, Axis axis)
 
 // -----------------------------------------------------------------------------
 //
-// Window - ?timerel on the axis (§ 4.11.4): before is exclusive, after inclusive, between [timeAt, endTimeAt)
+// Window - ?timerel on the axis (§ 7.2.6): before is exclusive, after inclusive, between [timeAt, endTimeAt)
 //
 // An instance without the axis' timestamp is in no window - and, with no window, after every instance
 // that has one, in either direction.
@@ -2797,7 +2797,7 @@ static void datasetFilterAppend(bson_t* filterP, TroeQueryFilter* fP)
 //
 // The bucket as its start: timeAt + (t - timeAt) - (t - timeAt) mod period, all of it int64 nanoseconds (a
 // double holds 2^53, a timestamp in ns needs 61 bits); no period: timeAt, one bucket. num: the value as the
-// broker's numeric accumulator takes it - a Boolean as 1 / 0 (§ 4.5.19.1). ok: the instance is one of those.
+// broker's numeric accumulator takes it - a Boolean as 1 / 0 (§ 5.3.2.7). ok: the instance is one of those.
 // The distinct values only when distinctCount is asked for (else $$REMOVE: an empty set).
 //
 // *rowNP = -1: the read failed (the log says why).
@@ -3205,7 +3205,7 @@ static bool chunkRead(TroeMongocConn* cP, Candidate* candV, int from, int to, Tr
 
 // -----------------------------------------------------------------------------
 //
-// aggregatedDocs - the page's entities, aggregated by MongoDB (§ 4.5.20)
+// aggregatedDocs - the page's entities, aggregated by MongoDB (§ 5.3.2.7)
 //
 // One aggregation for the whole page, where the instances' answer reads every instance of every entity and
 // the broker then aggregates them: only the accumulators of each bucket - count, sum, sum of squares, min,

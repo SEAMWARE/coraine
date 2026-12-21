@@ -12,7 +12,7 @@
 # String, not a one-element Array. A union of two distinct scopes stays an Array.
 #
 --NAME--
-Scope union collapsing to a single value renders as a String (§ 5.2.5)
+Scope union collapsing to a single value renders as a String (§ 5.2.6.4.1)
 
 --TAGS--
 scope append noOverwrite

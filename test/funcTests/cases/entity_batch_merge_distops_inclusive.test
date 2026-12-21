@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# Batch Entity Merge (§ 5.6.10) — inclusive CSR mode.
+# Batch Entity Merge (§ 10.3.5) — inclusive CSR mode.
 #
 # An inclusive registration mirrors every merge to the registered
 # Context Source. The forward is a SINGLE POST /entityOperations/merge

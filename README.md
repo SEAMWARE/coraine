@@ -329,7 +329,7 @@ Selected common options (`--usage` for the full list):
 | `--localOnly` / `-local` | off | disable distributed operations |
 | `--defaultUserContext` / `-duc` | — | default user `@context`: a URL, or a file - read at start and hosted |
 | `--corsOrigin` | — | enable CORS (`__ALL` for any origin) |
-| `--maxRequestSize` / `-mrs` | 2 | max body MiB (§ 6.3.2; 0 = no cap) |
+| `--maxRequestSize` / `-mrs` | 2 | max body MiB (TS 104-176 § 6.3.2; 0 = no cap) |
 
 ---
 

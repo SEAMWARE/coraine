@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# Batch Entity Upsert (§ 5.6.9) — inclusive CSR mode.
+# Batch Entity Upsert (§ 10.3.3) — inclusive CSR mode.
 #
 # An inclusive registration mirrors every upsert to the registered
 # Context Source. The forward is a SINGLE POST /entityOperations/upsert
@@ -111,7 +111,7 @@ echo
 echo
 
 
-echo "11. Multi-instance same id V3 (new) — first creates, rest fully REPLACE (§ 5.5.11.2)"
+echo "11. Multi-instance same id V3 (new) — first creates, rest fully REPLACE (§ 10.3.3.3)"
 echo "======================================================================================"
 corCurl --url /ngsi-ld/v1/entityOperations/upsert --payload '[
   {"id":"urn:V3","type":"Vehicle","speed":{"type":"Property","value":100}},
@@ -277,7 +277,7 @@ Content-Length: 76
 
 
 
-11. Multi-instance same id V3 (new) — first creates, rest fully REPLACE (§ 5.5.11.2)
+11. Multi-instance same id V3 (new) — first creates, rest fully REPLACE (§ 10.3.3.3)
 ======================================================================================
 HTTP/1.1 201 Created
 Date: REGEX(.*)

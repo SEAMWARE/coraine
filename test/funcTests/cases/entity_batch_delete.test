@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# Batch Entity Delete (§ 5.6.11). Local-only semantics covering:
+# Batch Entity Delete (§ 10.3.6). Local-only semantics covering:
 #
 #   - all-existing              -> 204 No Content
 #   - mix existing + missing    -> 207 Multi-Status
@@ -15,7 +15,7 @@
 #   - empty array / null entry / non-array body -> 400
 #
 --NAME--
-POST /entityOperations/delete — Batch Entity Delete (§ 5.6.11)
+POST /entityOperations/delete — Batch Entity Delete (§ 10.3.6)
 
 --TAGS--
 batch delete entity

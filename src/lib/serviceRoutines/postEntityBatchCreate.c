@@ -6,11 +6,11 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// POST /ngsi-ld/v1/entityOperations/create — Batch Entity Creation (§ 5.6.7).
+// POST /ngsi-ld/v1/entityOperations/create — Batch Entity Creation (§ 10.3.2).
 //
-// Flow (§ 5.6.7.4):
+// Flow (§ 10.3.2.4):
 //
-//   Pass 1 — validation + normalisation + § 5.5.11.1 first-wins dedup.
+//   Pass 1 — validation + normalisation + § 10.3.2.4 first-wins dedup.
 //            Produces `eligibleP`, a CorArray of API-form entities that
 //            passed per-entity validation. `eligIdV[i]` holds the id of
 //            eligibleP's i-th child.
@@ -26,7 +26,7 @@
 //   Pass 3 — bulk local create on whatever remains in eligibleP. Uses
 //            db.entityBulkCreate → one insert_many for mongoc.
 //
-//   Pass 4 — response assembly. A BatchOperationResult (§ 5.2.17):
+//   Pass 4 — response assembly. A BatchOperationResult (§ 5.2.6.8.1):
 //            201 Created all-OK, 207 Multi-Status partial, 409 Conflict
 //            none-succeeded.
 //
@@ -92,7 +92,7 @@
 
 // -----------------------------------------------------------------------------
 //
-// addBatchError - append a BatchEntityError (§ 5.2.17) to errors[].
+// addBatchError - append a BatchEntityError (§ 5.2.6.8.2) to errors[].
 //
 static void addBatchError(CorNode* errorsP, const char* entityId, int statusCode,
                           const char* errType, const char* title,
@@ -155,15 +155,15 @@ static char** typeVecOf(CorNode* entityP, char* slot[2])
 //
 // renderBatchBody - serialise the CorArray of fragments for forwarding.
 //
-// Two modes per § 4.3.6.6 + § 6.3.19:
+// Two modes per § 9.5.2 + TS 104-176 § 6.5.4:
 //
 //   - CSR has no "jsonldContext" in contextSourceInfo:
 //       Each fragment gets a per-element @context (core context URL).
-//       The request goes out as application/ld+json (per § 6.3.5's
+//       The request goes out as application/ld+json (per TS 104-176 § 6.2.4's
 //       per-element ld+json rule — see spec-doubts #15).
 //
 //   - CSR has "jsonldContext":
-//       Broker MUST (§ 4.3.6.6) compact the body against that context
+//       Broker MUST (§ 9.5.2) compact the body against that context
 //       AND strip every @context from the body, AND set Content-Type
 //       to application/json. The Link header emitted by buildHeaders
 //       then carries the context URL. This function handles the body
@@ -172,7 +172,7 @@ static char** typeVecOf(CorNode* entityP, char* slot[2])
 static char* renderBatchBody(LdRegCacheItem* csr, CorNode* batchArr)
 {
   //
-  // § 4.3.6.6: compact every fragment against the effective forward
+  // § 9.5.2: compact every fragment against the effective forward
   // context — csi.jsonldContext > incoming request @context > core
   // (ldDistOpForwardContext: the same context buildHeaders names in the
   // Link header) — and strip in-body @context (the forward goes out as
@@ -714,7 +714,7 @@ bool postEntityBatchCreate(void)
   }
 
   //
-  // Pass 2 — distops forwarding (§ 5.6.7.4). Group-by-CSR + one batch
+  // Pass 2 — distops forwarding (§ 10.3.2.4). Group-by-CSR + one batch
   // forward per CSR.
   //
   bool* anySuccessV = (bool*) corAlloc(&corRest.kalloc, sizeof(bool) * eligN);
@@ -977,7 +977,7 @@ bool postEntityBatchCreate(void)
   int errorCount = 0;
   for (CorNode* p = errorsP->value.head; p != NULL; p = p->next) errorCount++;
 
-  // § 6.14.3.1 — Batch Entity Creation response shape:
+  // TS 104-176 § 7.7.3.1 — Batch Entity Creation response shape:
   //   201 Created: body is String[] (URIs of successfully-created entities).
   //   207 Multi-Status: body is BatchOperationResult { success, errors }.
   //   All-failed: collapse to plain status when uniform (e.g. all-409 from

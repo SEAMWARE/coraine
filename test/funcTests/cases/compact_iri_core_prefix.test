@@ -11,7 +11,7 @@
 #   geojson  ->  https://purl.org/geojson/vocab#
 #
 # so `ngsi-ld:speed` is a perfectly ordinary JSON-LD spelling of
-# `https://uri.etsi.org/ngsi-ld/speed`, and TS 104-175 § 4.6.2 names the
+# `https://uri.etsi.org/ngsi-ld/speed`, and TS 104-175 § 5.2.2.3 names the
 # `prefix:name` form explicitly.
 #
 # They were SILENTLY CORRUPTED. corLdPrefixExpand builds its result as

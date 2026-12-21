@@ -9,7 +9,7 @@
 #   - queryEntity-supporting CSR  → GET /entities forward, narrowed with the
 #     CSR's pinned entity id (id=) and the claimed attrs (pick=)
 #   - queryBatch-only CSR         → POST /entityOperations/query forward
-#     carrying the same selectors + projection as a § 5.2.23 Query body
+#     carrying the same selectors + projection as a § 5.2.6.5.1 Query body
 #   - a CSR supporting neither query op is skipped entirely
 # Also: ?attrs= is attribute SELECTION + projection — local entities with
 # none of the listed attributes do not match the query.

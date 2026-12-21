@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.7.2.4 — split-mode pick narrowing on the discovery dispatch.
+# § 10.4.3.4 — split-mode pick narrowing on the discovery dispatch.
 #
 # In split-entities mode the broker MUST strip filters (q/geoQ/scopeQ/
 # type) before forwarding to each CSR — a single source can't evaluate

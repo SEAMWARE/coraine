@@ -7,7 +7,7 @@
 #
 # REQUIRE_FEATURE: REGISTRATIONS
 #
-# TS 104-175 § 4.3.6 / § 9: auxiliary distributed operations are limited to context information consumption
+# TS 104-175 § 9.3.2 / § 9: auxiliary distributed operations are limited to context information consumption
 # (§ 10.4). Discovery (§ 10.6) is not one of them, so an auxiliary Context Source is never forwarded a /types or
 # /attributes request - even with no `operations` (the default op set, federationOps, has the discovery ops).
 # What the registration DECLARES is still listed (the Context Registry, § 10.6.2): Sensor is in /types, while

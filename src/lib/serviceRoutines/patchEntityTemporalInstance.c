@@ -7,7 +7,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // PATCH /ngsi-ld/v1/temporal/entities/{id}/attrs/{attr}/{instance}
-// (§ 5.6.14 / § 6.22.3.1) — Modify a single Attribute instance.
+// (§ 11.2.5 / TS 104-176 § 8.6.3.1) — Modify a single Attribute instance.
 //
 // Distops: broadcast PATCH to CSRs that cover the attr and support
 // updateAttrInstanceTemporal.
@@ -234,7 +234,7 @@ bool patchEntityTemporalInstance(void)
   {
     const char* ownAlias = ldCsourceAliasForTenant(tenantP->name, &corRest.kalloc);
 
-    // Always dispatch; the builder marks loop-blocked CSRs and ldDistOpLoopReap emits 508 (§ 6.3.18).
+    // Always dispatch; the builder marks loop-blocked CSRs and ldDistOpLoopReap emits 508 (TS 104-176 § 6.4.11).
     {
       char* fwdBody    = renderBodyWithContext(bodyP);
       int   fwdBodyLen = strlen(fwdBody);

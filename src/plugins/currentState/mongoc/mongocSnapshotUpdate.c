@@ -8,7 +8,7 @@
 //
 // Snapshot patch — JSON Merge Patch semantics, parallel to
 // mongocSubscriptionUpdate. Used by patchSnapshot for priority/lifetime
-// changes (the only mutable members per § 5.16.4 / § 5.2.41), and by
+// changes (the only mutable members per § 16.5 / § 5.2.6.5.4), and by
 // the future async-exec hook to persist a status transition.
 //
 #include <string.h>                                  // strcmp

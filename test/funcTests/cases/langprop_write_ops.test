@@ -9,7 +9,7 @@
 # /entities/{id} (merge), PATCH /entities/{id}/attrs/{attr}, POST
 # /entities/{id}/attrs (append), PUT /entities/{id} (replace) — and round-trips.
 # A languageMap that is not an object, or whose value is not a string, is
-# rejected with 400 (checkLanguageMap, § 5.2.6).
+# rejected with 400 (checkLanguageMap, § 5.2.6.4.6).
 #
 --NAME--
 LanguageProperty through PATCH entity / PATCH attr / POST attrs / PUT entity

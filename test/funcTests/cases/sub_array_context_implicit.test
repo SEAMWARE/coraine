@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.5.5 / § 5.8.1.4 — a Subscription created with an ARRAY (or inline
+# § 8.2.5 / § 10.5.2.4 — a Subscription created with an ARRAY (or inline
 # object) @context gets an ImplicitlyCreated @context: the broker hosts
 # the array under a served URL and auto-populates the subscription's
 # jsonldContext with it. Notifications carry that URL in their Link

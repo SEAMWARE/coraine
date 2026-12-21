@@ -7,7 +7,7 @@
 #
 # q over a LanguageProperty needs no type-specific handling: a languageMap is
 # stored under the universal `value` key like every other attribute value, so
-# the §4.9 value-path syntax q=L[es]==... resolves to ...value.es and matches the
+# the §7.2.3 value-path syntax q=L[es]==... resolves to ...value.es and matches the
 # chosen language's string (or any element of its array). Combined with a ?lang
 # filter, the matched entities are reduced to the requested language.
 #

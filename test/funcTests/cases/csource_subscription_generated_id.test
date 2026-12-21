@@ -7,7 +7,7 @@
 #
 # A CSourceSubscription created without an `id` gets one from the broker.
 #
-# § 5.10.2: the id is optional on creation, and when it is absent the broker
+# § 12.4.2: the id is optional on creation, and when it is absent the broker
 # assigns one. Every CSourceSubscription in the suite supplied its own id, so
 # the generator had never run - and an id-less create is the ordinary case for
 # a client that has no naming scheme of its own.

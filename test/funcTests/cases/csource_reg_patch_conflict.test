@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.9.4 / § 12.2.3.4 — Update ContextSourceRegistration (PATCH) re-runs the
+# § 12.2.3.4 / § 12.2.3.4 — Update ContextSourceRegistration (PATCH) re-runs the
 # exclusive/redirect mode-conflict check that Create enforces. A registration
 # that is created as inclusive (no creation-time conflict) and then PATCHed to
 # exclusive or redirect must collide — with an overlapping registration or with

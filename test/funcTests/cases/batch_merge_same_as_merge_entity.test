@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# Each entity of a Batch Merge IS a Merge Entity (§ 5.6.17 / Batch Entity Merge),
+# Each entity of a Batch Merge IS a Merge Entity (§ 10.2.9 / Batch Entity Merge),
 # so the two must leave an entity in the same state. Every step here sends ONE
 # body twice - to PATCH /entities/{id} on urn:S:n and inside a Batch Merge on
 # urn:B:n, two entities created identical - and then reads both back: they must

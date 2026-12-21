@@ -36,7 +36,7 @@ char*            timescaleSqlIndexes     = NULL;   // the optional indexes (--tr
 #if COR_FEATURE_DB_INDEXES
 char*            timescaleValueIndexes   = NULL;   // the declared indexes (--troeValueIndexes) - timescaleValueIndexes.c
 #endif
-int              timescaleInstanceCap = 1000000;  // § 6.3.10 default temporal-instance cap
+int              timescaleInstanceCap = 1000000;  // TS 104-176 § 6.4.7.3 default temporal-instance cap
                                                   //
                                                   // Effectively a safety upper bound, not a working
                                                   // truncation knob — 100 was too small (any modest

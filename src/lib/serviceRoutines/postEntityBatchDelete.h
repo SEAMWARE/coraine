@@ -15,7 +15,7 @@
 
 // -----------------------------------------------------------------------------
 //
-// postEntityBatchDelete - POST /entityOperations/delete (§ 5.6.11)
+// postEntityBatchDelete - POST /entityOperations/delete (§ 10.3.6)
 //
 extern bool postEntityBatchDelete(void);
 

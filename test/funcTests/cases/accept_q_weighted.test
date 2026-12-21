@@ -5,12 +5,12 @@
 #
 # Copyright 2026 Seamware
 #
-# § 6.3.4 — Accept-header negotiation across the three NGSI-LD media
+# TS 104-176 § 6.2.2 — Accept-header negotiation across the three NGSI-LD media
 # types: application/json, application/ld+json, application/geo+json.
 # Highest q wins; equal q → first-listed wins; q=0 means not-acceptable.
 #
 --NAME--
-HTTP: q-weighted Accept negotiation (§ 6.3.4)
+HTTP: q-weighted Accept negotiation (TS 104-176 § 6.2.2)
 
 --TAGS--
 http accept
@@ -67,7 +67,7 @@ echo
 echo
 
 
-echo "06. Accept: application/xml only → 406 (§ 6.3.4)"
+echo "06. Accept: application/xml only → 406 (TS 104-176 § 6.2.2)"
 echo "================================================"
 corCurl --url /ngsi-ld/v1/entities/urn:V1 -H "Accept: application/xml" 2>&1 | grep -E "^HTTP" | head -1
 echo
@@ -88,7 +88,7 @@ echo
 echo
 
 
-echo "09. Accept: geo+json only on Retrieve Entity → 200 (§ 6.3.4 carve-out)"
+echo "09. Accept: geo+json only on Retrieve Entity → 200 (TS 104-176 § 6.2.2 carve-out)"
 echo "======================================================================"
 corCurl --url /ngsi-ld/v1/entities/urn:V1 -H "Accept: application/geo+json" 2>&1 | grep -E "^HTTP" | head -1
 echo
@@ -126,7 +126,7 @@ Content-Type: application/geo+json
 Content-Type: application/ld+json
 
 
-06. Accept: application/xml only → 406 (§ 6.3.4)
+06. Accept: application/xml only → 406 (TS 104-176 § 6.2.2)
 ================================================
 HTTP/1.1 406 Not Acceptable
 
@@ -141,7 +141,7 @@ HTTP/1.1 406 Not Acceptable
 HTTP/1.1 406 Not Acceptable
 
 
-09. Accept: geo+json only on Retrieve Entity → 200 (§ 6.3.4 carve-out)
+09. Accept: geo+json only on Retrieve Entity → 200 (TS 104-176 § 6.2.2 carve-out)
 ======================================================================
 HTTP/1.1 200 OK
 

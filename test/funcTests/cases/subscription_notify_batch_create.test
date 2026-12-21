@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# Batch Entity Create (§ 5.6.7) with active subscriptions.
+# Batch Entity Create (§ 10.3.2) with active subscriptions.
 # Verifies:
 #   - ONE notification per matching subscription (data[] batched).
 #   - Filter by type: non-matching entities don't appear in data[].

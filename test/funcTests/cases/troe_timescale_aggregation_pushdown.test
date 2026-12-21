@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 4.5.20 aggregatedValues on a multi-entity query is aggregated IN SQL (one
+# § 5.3.2.7 aggregatedValues on a multi-entity query is aggregated IN SQL (one
 # GROUP BY entity, attribute, bucket for the whole page) instead of by the
 # renderHook over every raw instance. The answer must not change: every query
 # here is run twice, the second time with firstN = the default instance cap,

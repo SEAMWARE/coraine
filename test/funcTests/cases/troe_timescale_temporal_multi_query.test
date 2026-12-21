@@ -48,7 +48,7 @@ echo
 echo
 
 
-echo "04. idPattern=urn:V1.* + type → only V1 (idPattern needs a selector, § 5.7.2.4)"
+echo "04. idPattern=urn:V1.* + type → only V1 (idPattern needs a selector, § 10.4.3.4)"
 echo "==============================================================================="
 corCurl --url '/ngsi-ld/v1/temporal/entities?type=Vehicle&timerel=after&timeAt=2026-04-28T00:00:00Z&idPattern=urn:V1&lastN=1'
 echo
@@ -159,7 +159,7 @@ Content-Length: 387
 
 
 
-04. idPattern=urn:V1.* + type → only V1 (idPattern needs a selector, § 5.7.2.4)
+04. idPattern=urn:V1.* + type → only V1 (idPattern needs a selector, § 10.4.3.4)
 ===============================================================================
 HTTP/1.1 200 OK
 Date: REGEX(.*)

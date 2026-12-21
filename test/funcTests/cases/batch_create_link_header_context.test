@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 6.3.5 — POST /entityOperations/create with Content-Type:
+# TS 104-176 § 6.2.4 — POST /entityOperations/create with Content-Type:
 # application/json must apply the @context from the Link header to
 # every element of the array body. The bug: the request-parse hook
 # resolved the Link-header @context only for single-object bodies;
@@ -16,7 +16,7 @@
 # the batch path never picked up the Link header.
 #
 --NAME--
-POST /entityOperations/create + Content-Type json + Link header applies @context per element (§ 6.3.5)
+POST /entityOperations/create + Content-Type json + Link header applies @context per element (TS 104-176 § 6.2.4)
 
 --TAGS--
 batch

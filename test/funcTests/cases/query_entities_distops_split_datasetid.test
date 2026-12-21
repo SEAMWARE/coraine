@@ -6,7 +6,7 @@
 # Copyright 2026 Seamware
 #
 # A split-entities query (the default) assembles an entity from the parts its Context Sources answer with, per
-# § 4.5.5.3 - an attribute's instances keyed by their datasetId. CP1 holds temperature with datasetId urn:ds:A,
+# § 8.5.3 - an attribute's instances keyed by their datasetId. CP1 holds temperature with datasetId urn:ds:A,
 # CP2 temperature with datasetId urn:ds:B: two instances of one attribute, and the assembled entity has both.
 #
 # REQUIRE_FEATURE: REGISTRATIONS

@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.8.1.4 — PATCH on a parent sub recomputes overlap with every CSR.
+# § 10.5.3.4 — PATCH on a parent sub recomputes overlap with every CSR.
 # When entities[] changes, derivatives whose CSR no longer matches are
 # DELETE'd remotely + unlinked locally; CSRs that newly match get a
 # fresh fanout. Still-matching CSRs receive the merge-patch verbatim.

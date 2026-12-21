@@ -518,7 +518,7 @@ static char* patternSql(LdQTerm* tP, const char* path, CorAlloc* allocP)
 
 // -----------------------------------------------------------------------------
 //
-// jsonbPath - render a JSONB path expression for a § 4.9 attrPath term.
+// jsonbPath - render a JSONB path expression for a § 7.2.3 attrPath term.
 //
 // The row's own columns only describe the ATTRIBUTE. Everything below it lives
 // in the sub_attrs JSONB, which holds each sub-attribute verbatim in NGSI-LD
@@ -533,7 +533,7 @@ static char* patternSql(LdQTerm* tP, const char* path, CorAlloc* allocP)
 //    a.b[x.y]  → sub_attrs -> 'b' -> 'value' -> 'x' -> 'y'
 //
 // Written with #> and a text[] of SQL literals - ARRAY['b','value','x'] - each member name through sqlLit: a
-// member name is opaque (§ 4.9) and any text, a "'" included; written as it is, a "'" ended the literal and what
+// member name is opaque (§ 7.2.3) and any text, a "'" included; written as it is, a "'" ended the literal and what
 // followed it was SQL. Allocated at its size, as long as the path; NULL: no room in the allocator.
 //
 static char* jsonbPath(LdQTerm* tP, CorAlloc* allocP)
@@ -671,7 +671,7 @@ static const char* termToSql(LdQTerm* tP, int mode, TroeServedFunc servedF, void
   // column on the way in. A path of exactly ".observedAt" is therefore a
   // column comparison, and the only one of the timestamps that q can reach:
   // createdAt/modifiedAt/datasetId are dropped from sub_attrs the same way,
-  // but § 4.9 does not put them in an attrPath.
+  // but § 7.2.3 does not put them in an attrPath.
   //
   bool observedAtPath = (tP->subPathN == 1) && (tP->valuePathN == 0) &&
                         (strcmp(tP->subPathV[0], "observedAt") == 0);
@@ -857,7 +857,7 @@ static const char* termToSql(LdQTerm* tP, int mode, TroeServedFunc servedF, void
     cond = (char*) timeCond;
   else if ((tP->valueType == LdQRange) || (tP->valueType == LdQDateRange))
   {
-    // § 4.9: a range is only meaningful for equality and its negation.
+    // § 7.2.3: a range is only meaningful for equality and its negation.
     if ((tP->op != LdQEqual) && (tP->op != LdQUnequal))
       return NULL;
 

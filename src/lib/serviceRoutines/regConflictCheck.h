@@ -16,7 +16,7 @@
 
 // -----------------------------------------------------------------------------
 //
-// regModeOf - resolve a registration document's mode (default = inclusive, § 5.2.9)
+// regModeOf - resolve a registration document's mode (default = inclusive, § 5.2.6.5.3)
 //
 extern LdRegMode regModeOf(CorNode* regP);
 
@@ -24,7 +24,7 @@ extern LdRegMode regModeOf(CorNode* regP);
 
 // -----------------------------------------------------------------------------
 //
-// regConflictCheck - run the § 5.9.2 / § 12.2.3.4 creation/update conflict checks
+// regConflictCheck - run the § 12.2.2.4 / § 12.2.3.4 creation/update conflict checks
 //
 // Shared by the Create (POST) and Update (PATCH) registration paths so the same
 // exclusive/redirect overlap rule is enforced on every write — a PATCH that

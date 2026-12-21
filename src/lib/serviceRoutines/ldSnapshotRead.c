@@ -161,7 +161,7 @@ bool snapshotGetEntities(LdSnapshotCacheItem* itemP)
   }
 
   // Reuse the same filter the live path builds in getEntities, just
-  // re-pointed at the snap tenant. No distop fan-out (§ 5.5.15 forces
+  // re-pointed at the snap tenant. No distop fan-out (§ 7.9.2 forces
   // local scope), so this is a single db.entityQuery call.
   DbQueryFilter filter = {0};
   filter.idV       = corNgsild.idV;

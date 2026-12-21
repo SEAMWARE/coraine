@@ -5,8 +5,8 @@
 #
 # Copyright 2026 Seamware
 #
-# geo+json notification with notification.format = simplified (§ 5.2.14 +
-# § 4.5.5). The entity is simplified BEFORE the FeatureCollection is built,
+# geo+json notification with notification.format = simplified (§ 5.2.6.7.3 +
+# § 5.3.2.4). The entity is simplified BEFORE the FeatureCollection is built,
 # so each Feature's `properties` are flat scalars (GIS-friendly attribute
 # table) — and the geometry must STILL be extracted correctly even though
 # the GeoProperty has collapsed to its bare value. The notification carries
@@ -15,7 +15,7 @@
 # REQUIRE_FEATURE: SUBSCRIPTIONS
 #
 --NAME--
-Subscription notification — geo+json + format simplified (§ 5.2.14)
+Subscription notification — geo+json + format simplified (§ 5.2.6.7.3)
 
 --TAGS--
 subscription notification geojson simplified

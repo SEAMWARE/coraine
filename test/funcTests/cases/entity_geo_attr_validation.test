@@ -5,13 +5,13 @@
 #
 # Copyright 2026 Seamware
 #
-# § 4.7 — `location`, `observationSpace`, `operationSpace` are well-known
+# § 5.2.3 — `location`, `observationSpace`, `operationSpace` are well-known
 # GeoProperty names. Entities MUST NOT use them for any other attribute
 # type. The validator runs always, independently of the build-time
 # feature flags that gate the dispatch-side use of these attributes.
 #
 --NAME--
-Entity attribute validation — location/observationSpace/operationSpace must be GeoProperty (§ 4.7)
+Entity attribute validation — location/observationSpace/operationSpace must be GeoProperty (§ 5.2.3)
 
 --TAGS--
 entity error validation
@@ -126,10 +126,10 @@ echo
 HTTP/1.1 400 Bad Request
 Date: REGEX(.*)
 Content-Type: application/json
-Content-Length: 226
+Content-Length: 232
 
 {
-  "detail": "Attribute 'location' is reserved by spec § 4.7 and must be of type GeoProperty (got Property)",
+  "detail": "Attribute 'location' is reserved by spec § 5.2.6.4.1 and must be of type GeoProperty (got Property)",
   "status": 400,
   "title": "Invalid Attribute",
   "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
@@ -142,10 +142,10 @@ Content-Length: 226
 HTTP/1.1 400 Bad Request
 Date: REGEX(.*)
 Content-Type: application/json
-Content-Length: 230
+Content-Length: 236
 
 {
-  "detail": "Attribute 'location' is reserved by spec § 4.7 and must be of type GeoProperty (got Relationship)",
+  "detail": "Attribute 'location' is reserved by spec § 5.2.6.4.1 and must be of type GeoProperty (got Relationship)",
   "status": 400,
   "title": "Invalid Attribute",
   "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
@@ -168,10 +168,10 @@ Content-Length: 0
 HTTP/1.1 400 Bad Request
 Date: REGEX(.*)
 Content-Type: application/json
-Content-Length: 234
+Content-Length: 240
 
 {
-  "detail": "Attribute 'observationSpace' is reserved by spec § 4.7 and must be of type GeoProperty (got Property)",
+  "detail": "Attribute 'observationSpace' is reserved by spec § 5.2.6.4.1 and must be of type GeoProperty (got Property)",
   "status": 400,
   "title": "Invalid Attribute",
   "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
@@ -184,10 +184,10 @@ Content-Length: 234
 HTTP/1.1 400 Bad Request
 Date: REGEX(.*)
 Content-Type: application/json
-Content-Length: 236
+Content-Length: 242
 
 {
-  "detail": "Attribute 'operationSpace' is reserved by spec § 4.7 and must be of type GeoProperty (got JsonProperty)",
+  "detail": "Attribute 'operationSpace' is reserved by spec § 5.2.6.4.1 and must be of type GeoProperty (got JsonProperty)",
   "status": 400,
   "title": "Invalid Attribute",
   "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
@@ -220,10 +220,10 @@ Content-Length: 0
 HTTP/1.1 400 Bad Request
 Date: REGEX(.*)
 Content-Type: application/json
-Content-Length: 226
+Content-Length: 232
 
 {
-  "detail": "Attribute 'location' is reserved by spec § 4.7 and must be of type GeoProperty (got Property)",
+  "detail": "Attribute 'location' is reserved by spec § 5.2.6.4.1 and must be of type GeoProperty (got Property)",
   "status": 400,
   "title": "Invalid Attribute",
   "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"

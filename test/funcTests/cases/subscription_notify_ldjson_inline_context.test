@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.8.6 / § 6.3.5 — for an application/ld+json notification, the @context is
+# TS 104-176 § 6.5.2 / TS 104-176 § 6.2.4 — for an application/ld+json notification, the @context is
 # carried INLINE in the body (on each entity in data[]) and NO Link header is
 # emitted (the json case puts it in the Link header instead — see
 # notif_context_of_subscription). The @context is the SUBSCRIPTION's (ctxA),
@@ -19,7 +19,7 @@
 # REQUIRE_FEATURE: SUBSCRIPTIONS
 #
 --NAME--
-Subscription notification — ld+json carries @context inline in body, no Link (§ 5.8.6)
+Subscription notification — ld+json carries @context inline in body, no Link (TS 104-176 § 6.5.2)
 
 --TAGS--
 context subscription notification ldjson

@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 4.9 — numeric literals in a q filter: integer / decimal forms compare across
+# § 7.2.3 — numeric literals in a q filter: integer / decimal forms compare across
 # the stored representation (5 matches 5.0 and vice versa), decimals compare
 # exactly, and negative numbers (integer and floating point) are accepted both
 # as an operand value and in a relational comparison.

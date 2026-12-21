@@ -1,5 +1,5 @@
 #
-# § 4.5.4 — a sub-attribute (metadata) value may itself be a compound JSON object
+# § 5.2.6.4.3 — a sub-attribute (metadata) value may itself be a compound JSON object
 # (and may contain arrays). It round-trips verbatim on GET.
 #
 --NAME--

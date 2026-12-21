@@ -168,16 +168,16 @@ static void applyLinkedQPostFilter(CorNode* arrayP)
 // applyResultFilters - apply type/q/scopeQ/geoQ on assembled entities
 //
 // Used by:
-//   * split-mode post-aggregation (§ 5.7.2.4 — filters were stripped before
+//   * split-mode post-aggregation (§ 10.4.3.4 — filters were stripped before
 //     forwarding, must re-evaluate on the merged entity)
-//   * entityMap-paginated path (§ 5.7.2.4 — the map fixes which sources hold
+//   * entityMap-paginated path (§ 10.4.3.4 — the map fixes which sources hold
 //     each entity, but the current request's filters still apply per the
 //     conditions list at lines 5586-5599 of the spec)
 //
 // A POST Query's EntitySelectors (several) are matched here too: a source is asked for
 // their types in OR, the set they narrow.
 //
-// q is evaluated with the linkedFetcher so § 4.9 sub-queries (q=rel{...})
+// q is evaluated with the linkedFetcher so § 7.2.3 sub-queries (q=rel{...})
 // resolve their Relationship target correctly. Entities are in storage
 // shape on entry (post-merge / post-apiAttrToStorageWrap).
 //
@@ -290,7 +290,7 @@ static void applyResultFilters(CorNode* arrayP)
 //   geo property (if hasGeoQ)      ∪   (so a local re-eval of geoQ stays sound)
 //   geometry property (if Accept   )   (so the geo+json renderer has the geometry)
 //      application/geo+json
-//   orderBy attrs                  ∪   (sort runs locally on the merged result, § 4.23 /
+//   orderBy attrs                  ∪   (sort runs locally on the merged result, § 7.6 /
 //                                       line 1651 — without these the merged entity
 //                                       lacks the sort key and order is non-deterministic)
 //
@@ -389,7 +389,7 @@ static char** computeWantedAttrs(CorAlloc* kaP)
 // Allocates in kaP.
 //
 // Always appends id,type,scope so the upstream CSR returns those Entity
-// members alongside the requested Attributes — § 6.3.6 pick strips
+// members alongside the requested Attributes — § 7.3.2 pick strips
 // non-listed members, including id+type, which would leave us unable to
 // aggregate the response by entity id.
 //
@@ -612,7 +612,7 @@ static CorNode* retrieveEntityFromCSR(LdRegCacheItem* csr,
   int         respBodyLen = 0;
   const char* errDetail   = NULL;
 
-  // § 5.14.4.4: when paginating from a local EntityMap that has a
+  // § 14.5.4: when paginating from a local EntityMap that has a
   // linkedMaps entry for this CSR, forward the corresponding remote map
   // URI as NGSILD-EntityMap so the CP serves from its frozen snapshot.
   CorRestKeyValue extraH;
@@ -643,7 +643,7 @@ static CorNode* retrieveEntityFromCSR(LdRegCacheItem* csr,
   ldStripAtContext(treeP);
   apiAttrToStorageWrap(treeP, corRest.kallocP);
 
-  // § 4.5.5.2 — entity-level expiresAt cascades to each Attribute, with
+  // § 8.5.2 — entity-level expiresAt cascades to each Attribute, with
   // attr-level values further in the future shortened to entity-level.
   ldExpiresAtPropagate(treeP, corRest.kallocP);
   return treeP;
@@ -658,7 +658,7 @@ static CorNode* retrieveEntityFromCSR(LdRegCacheItem* csr,
 //
 // ForwardUnit - one forward to a Context Source, cut from one part of its registration
 //
-// A forward never asks a source for more than its registration covers (TS 104-175 § 4.3.6.2): the
+// A forward never asks a source for more than its registration covers (TS 104-175 § 9.3.2): the
 // types, the entities and the attributes of one RegistrationInfo. One query string cannot say
 // "Vehicle:2 or any OffStreetParking", so a registration whose parts differ in what they pin is
 // asked once per part:
@@ -955,7 +955,7 @@ static ForwardUnit* csrForwardUnits(LdRegCacheItem* csr, int* unitNP, CorAlloc* 
 
 // -----------------------------------------------------------------------------
 //
-// buildQueryBodyFromQs - translate a forward query string into a § 5.2.23
+// buildQueryBodyFromQs - translate a forward query string into a § 5.2.6.5.1
 //                        Query body (the queryBatch form of the same ask)
 //
 // The query string is already CSR-compacted (type/pick values rendered via
@@ -987,7 +987,7 @@ static const char* buildQueryBodyFromQs(const char* qs, CorAlloc* kaP)
 
     //
     // DECODED again on the way into the body. `qs` is a URL query string and
-    // its values are percent-encoded; a § 5.2.23 Query is JSON, where they must
+    // its values are percent-encoded; a § 5.2.6.5.1 Query is JSON, where they must
     // not be - a `q` of `name=="a%26b"` in the body would be a filter looking
     // for the literal characters '%', '2', '6'.
     //
@@ -1229,7 +1229,7 @@ static const char* buildQueryString(CorLdContext* csrCtx, char** typeV, bool cli
 
   //
   // sysAttrs. This is the NON-split forward, where nothing is assembled from
-  // several versions and § 4.5.5.3 never runs - so the sources are asked for
+  // several versions and § 8.5.3 never runs - so the sources are asked for
   // System Attributes only when the CLIENT wants them in the response.
   //
   // Emitted from the parsed flag rather than passed through raw, because the
@@ -1269,7 +1269,7 @@ static const char* buildQueryString(CorLdContext* csrCtx, char** typeV, bool cli
 // receiver may hold partial entities: id, idPattern, type. q/geoQ/scopeQ
 // are NOT forwarded — they may reference sharded attributes the receiver
 // can't fully evaluate. No local=true: snapshot federation should be
-// transitive (loop detection in § 5.12 keeps it bounded).
+// transitive (loop detection in § 9.7 keeps it bounded).
 //
 // Last-resort fallback: when the request carries none of id/idPattern/
 // type, we have to send local=true to satisfy the receiver's too-wide-
@@ -1353,7 +1353,7 @@ static const char* buildSplitForwardQueryString(CorLdContext* csrCtx, char** typ
   }
 
   //
-  // sysAttrs=true is what makes § 4.5.5.3 rule 3 work at all.
+  // sysAttrs=true is what makes § 8.5.3 rule 3 work at all.
   //
   // When the same (attrName, datasetId) arrives from several sources and NO
   // candidate carries observedAt, the tiebreaker is the newest modifiedAt.
@@ -1517,7 +1517,7 @@ bool bindEntityMapFilters(LdEntityMap* mapP)
 // offsetPastEnd - an offset at or past the end of a result set of 'n' (> 0) entities: the page is the last
 // entity (TS 104-176 § 6.4.7.2), and an NGSILD-Warning says so - an answer that looks like a page at
 // 'offset' is not one. 199 (Miscellaneous Warning): the spec has no code of its own for this, and its
-// warnings (§ 6.3.17) are the distributed operations'. The warn-agent is the broker's pseudonym, coraine.
+// warnings (TS 104-176 § 6.3.5) are the distributed operations'. The warn-agent is the broker's pseudonym, coraine.
 // corNgsild.offset becomes the last entity's, so the Link header's prev is the page before that one.
 //
 static void offsetPastEnd(int64_t n)
@@ -1925,7 +1925,7 @@ static MapSource* mapSourcesFetch(LdEntityMapEntry** sliceV, int sliceN, const c
         corLdExpandTree(eP, respCtxP, &corRest.kalloc);
         ldStripAtContext(eP);
         apiAttrToStorageWrap(eP, corRest.kallocP);
-        ldExpiresAtPropagate(eP, corRest.kallocP);   // § 4.5.5.2, as the retrieve of one did
+        ldExpiresAtPropagate(eP, corRest.kallocP);   // § 8.5.2, as the retrieve of one did
         corTreeChildAdd(msP->arrayP, eP);
 
         eP = nextP;
@@ -1965,7 +1965,7 @@ static void mapSourcesUnpin(MapSource* srcV, int srcN)
 //
 // mapSliceAssemble - the entities of a slice of an EntityMap, each assembled from the places the map records
 //
-// mergedV[i] is the entity of sliceV[i]: its local part and the parts of its Context Sources merged (§ 4.5.5.3),
+// mergedV[i] is the entity of sliceV[i]: its local part and the parts of its Context Sources merged (§ 8.5.3),
 // NULL where no place has it any more. What a page of the map is made of (entityMapServe), and what the
 // candidates of a new map are checked with (mapCandidatesMatch).
 //
@@ -2092,7 +2092,7 @@ static CorNode** mapSliceAssemble(LdEntityMap* mapP, LdEntityMapEntry** sliceV, 
 
         if (csr != NULL)
         {
-          // § 5.14.4.4: forward the CP's own EntityMap id (from linkedMaps)
+          // § 14.5.4: forward the CP's own EntityMap id (from linkedMaps)
           // so the CP serves from its frozen snapshot.
           const char* remoteMapId = ldEntityMapLinkedMapLookup(mapP, src);
           partialP = retrieveEntityFromCSR(csr, entryP->entityId, ownAlias, remoteMapId);
@@ -2116,7 +2116,7 @@ static CorNode** mapSliceAssemble(LdEntityMap* mapP, LdEntityMapEntry** sliceV, 
       else
       {
         //
-        // The same § 4.5.5.3 merge the unpaginated query does. It used to be a
+        // The same § 8.5.3 merge the unpaginated query does. It used to be a
         // local first-wins graft on the grounds that both versions came out of
         // the map's snapshot anyway - but "which value does this attribute
         // have" must not depend on whether the client paginated, and the
@@ -2155,7 +2155,7 @@ LdEntityMapEntry* mapEntryLive(LdEntityMapEntry* entryP)
 
 // -----------------------------------------------------------------------------
 //
-// attrsSelect - the deprecated `attrs` (§ 6.4.3.2), selection and projection: the entity projected on the
+// attrsSelect - the deprecated `attrs` (§ 7.3.3), selection and projection: the entity projected on the
 // listed attributes, false when it has none of them (it does not match the query). Only without pick/omit,
 // which replace it.
 //
@@ -2327,7 +2327,7 @@ static bool entityMapServe(LdEntityMap* mapP)
     for (CorNode* ep = arrayP->value.head; ep != NULL; ep = ep->next)
       ldPickOmit(ep, corNgsild.pickV, corNgsild.omitV);
 
-    // Drop entities reduced to empty by pick — § 4.21 / § 5.7.2 are
+    // Drop entities reduced to empty by pick — § 7.3.2 / § 10.4.3 are
     // silent on this case (spec only mandates "reduce to specified
     // members"). ETSI agreed in plenary to filter out empty objects
     // rather than return an array of `{}` placeholders that carry no
@@ -2949,7 +2949,7 @@ bool getEntities(void)
   geoJsonGeomProtectSetup();
 
   //
-  // § 6.3.22 / § 5.5.15 — snapshot-aware read. NGSILD-Snapshot header
+  // TS 104-176 § 6.4.9 / § 7.9.2 — snapshot-aware read. NGSILD-Snapshot header
   // routes the query to the named snapshot's frozen entity store and
   // forces local-only behaviour (no distop forwarding).
   //
@@ -3005,7 +3005,7 @@ bool getEntities(void)
   }
 
   //
-  // § 4.5.23 / § 5.7 — a q sub-query over a Relationship (q=rel{...}) FOLLOWS
+  // § 7.7 / § 10.4 — a q sub-query over a Relationship (q=rel{...}) FOLLOWS
   // the link, and that follow-depth is bounded by joinLevel (default 1). A q
   // nested deeper than joinLevel cannot be evaluated → BadRequestData. (The
   // spec ties joinLevel to `join`; applying the same limit to a q sub-query is
@@ -3029,7 +3029,7 @@ bool getEntities(void)
 
 // -----------------------------------------------------------------------------
 //
-// attrsSelection - the deprecated `attrs` (§ 6.4.3.2) as the store's selection: an entity with none of the listed
+// attrsSelection - the deprecated `attrs` (§ 7.3.3) as the store's selection: an entity with none of the listed
 // attributes does not match - an existence term per attribute, in OR, AND the query's own q. The store selects
 // before it cuts the page; selected after the page was cut (the projection below), an entity with one of them past
 // the first page was lost: `?attrs=A` answered [] while A was on the 21st entity.
@@ -3110,7 +3110,7 @@ static bool queryEntities(PagePosition* posP)
   filter.typeV         = corNgsild.typeV;
   filter.typeExpr      = corNgsild.typeExpr;
   filter.scopeExpr     = corNgsild.scopeExpr;
-  // The storage layer can only evaluate "layer 0" of the q — a § 4.9 linked
+  // The storage layer can only evaluate "layer 0" of the q — a § 7.2.3 linked
   // sub-query (q=rel{...}) needs the broker to follow the link (distops). Hand
   // the DB the linked-stripped tree so it returns an inclusive candidate set;
   // applyLinkedQPostFilter then resolves the linked layers against corNgsild.qExpr.
@@ -3126,7 +3126,7 @@ static bool queryEntities(PagePosition* posP)
   filter.coordinates = corNgsild.coordinates;
   filter.geoproperty = corNgsild.geoproperty ? corNgsild.geoproperty : corLdExpand(corNgsild.contextP, "location", &corRest.kalloc, NULL, NULL);
   //
-  // orderBy and DB-side pagination are mutually exclusive (§ 4.23).
+  // orderBy and DB-side pagination are mutually exclusive (§ 7.6).
   //
   // The DB orders by createdAt/_id - the total order pagination needs - and
   // ldOrderSort re-orders what comes back. Push limit down as well and the DB
@@ -3430,7 +3430,7 @@ static bool queryEntities(PagePosition* posP)
 #endif
 
   //
-  // Source-provenance map (§ 5.2.39) — built only when an EntityMap is
+  // Source-provenance map (§ 5.2.6.5.5) — built only when an EntityMap is
   // being created. Each entityId maps to the list of sources that
   // contributed to it: "@none" for local, a CSR regId otherwise. Without
   // this, paged follow-up via ?entityMap=<id> cannot route to the right
@@ -3452,7 +3452,7 @@ static bool queryEntities(PagePosition* posP)
   //
   CorHashTable* idHashP = NULL;
 
-  // Linked-maps tracker (§ 5.14.4.4) — CorObject keyed by CSR regId, value =
+  // Linked-maps tracker (§ 14.5.4) — CorObject keyed by CSR regId, value =
   // remote EntityMap id. Populated as each per-CSR forward returns its
   // own EntityMap; flushed into mapP after the local map is created.
   CorNode* linkedMapsTracker = corNgsild.entityMapCreate ? corTreeObject(corRest.kallocP, NULL) : NULL;
@@ -3474,7 +3474,7 @@ static bool queryEntities(PagePosition* posP)
 
     // Match all four CSR modes with per-RegistrationInfo dispatch.
     // Each info entry is a separate (type, attr-set) coverage unit.
-    // Processing order per § 4.3.6: exclusive → redirect → inclusive → auxiliary.
+    // Processing order per § 9.3.4: exclusive → redirect → inclusive → auxiliary.
     //
     if (tP != NULL && tP->regCacheP != NULL)
     {
@@ -3498,7 +3498,7 @@ static bool queryEntities(PagePosition* posP)
         // across sources) AND the entity type — for every mode except auxiliary
         // (gap-filler, queried broadly). Same as the temporal query path. This
         // is the spec-compliant behavior: a query must carry type/q/etc
-        // (§ 5.7.2.4), so we honour the type and forward only to type-matching
+        // (§ 10.4.3.4), so we honour the type and forward only to type-matching
         // sources. Pinned-id registrations that cannot provide any queried id
         // are excluded; regs constrained only by idPattern always match a query
         // ?idPattern= (regex-vs-regex is not computable — ETSI agreement).
@@ -3635,7 +3635,7 @@ static bool queryEntities(PagePosition* posP)
           bool postForward = incomingBatch ? csrQB : !csrQE;
 
           //
-          // § 5.2.23 csf — the Context Source Filter selects which Context
+          // § 5.2.6.5.1 csf — the Context Source Filter selects which Context
           // Source Registrations may serve the query. It is matched against
           // the registration itself (its user-Properties), never against the
           // Entities; a registration we cannot inspect cannot satisfy it.
@@ -3708,14 +3708,14 @@ static bool queryEntities(PagePosition* posP)
 
           if (postForward && !corNgsild.entityMapCreate)
           {
-            // queryBatch form: POST /entityOperations/query with a § 5.2.23
+            // queryBatch form: POST /entityOperations/query with a § 5.2.6.5.1
             // Query body carrying the same selectors + projection as the
             // GET form's query string.
             // sysAttrs=true for the same reason the GET form carries it (see
             // buildSplitForwardQueryString): without modifiedAt on the
-            // forwarded instances, § 4.5.5.3 rule 3 has nothing to compare.
+            // forwarded instances, § 8.5.3 rule 3 has nothing to compare.
             // It rides the URL, not the Query body - buildQueryBodyFromQs
-            // maps only the § 5.2.23 body members and drops everything else.
+            // maps only the § 5.2.6.5.1 body members and drops everything else.
             //
             // The page and the count ride the URL, as on the GET form - count and pagination are URL
             // parameters of the POST form too (TS 104-176 § 6.4.6, § 6.4.7.2) - except in split mode,
@@ -3963,7 +3963,7 @@ static bool queryEntities(PagePosition* posP)
 
           if (corNgsild.entityMapCreate && isEntityMapTree(results[i].responseTree))
           {
-            // § 5.14.4.4: response is a single EntityMap object. Pull out
+            // § 14.5.4: response is a single EntityMap object. Pull out
             // remote map id + synthesise an array of { "id": <entityId> }
             // entries so the dedup loop below stays format-agnostic.
             CorNode* mapTreeP = results[i].responseTree;
@@ -4085,7 +4085,7 @@ static bool queryEntities(PagePosition* posP)
               continue;
             }
 
-            // § 4.5.5.2 — this version's entity-level expiresAt cascades onto
+            // § 8.5.2 — this version's entity-level expiresAt cascades onto
             // each of its Attributes (shortening any attr-level value further
             // in the future) BEFORE the entity-level values are reconciled
             // across versions below. Same as the retrieve-one path.
@@ -4095,7 +4095,7 @@ static bool queryEntities(PagePosition* posP)
             // registration is authoritative from that (exclusive) source alone. Discard any
             // colliding copy arriving from THIS non-exclusive source — otherwise the timestamp
             // tiebreaker in the merge below could let a newer inclusive value overwrite the
-            // exclusive one (§ 4.5.5 / mode semantics). Sources are fanned out exclusive-first,
+            // exclusive one (§ 8.5 / mode semantics). Sources are fanned out exclusive-first,
             // so the exclusive copy is already in place by the time inclusive results merge.
             if (csr->mode != LdRegModeExclusive)
             {
@@ -4125,7 +4125,7 @@ static bool queryEntities(PagePosition* posP)
               srcMapAdd(srcMap, remoteIdP->value.s, csr->regId);
 
               //
-              // § 4.5.5.3 - one more version of this Entity. Everything the
+              // § 8.5.3 - one more version of this Entity. Everything the
               // merge consists of (entity-level expiresAt, § 5.2.7 Scopes,
               // per-(attr, dsKey) conflict resolution) lives in one shared
               // function, so the query path and the retrieve-one path cannot
@@ -4157,7 +4157,7 @@ static bool queryEntities(PagePosition* posP)
     }
 
     //
-    // Split mode post-assembly filters (§ 5.7.2.4). Not on the candidates of an EntityMap: they are
+    // Split mode post-assembly filters (§ 10.4.3.4). Not on the candidates of an EntityMap: they are
     // ids - assembled and filtered when the map is created (mapCandidatesMatch), and again on each page,
     // on the entities assembled for it (entityMapServe).
     //
@@ -4185,7 +4185,7 @@ static bool queryEntities(PagePosition* posP)
 #endif
 
   //
-  // Sort by orderBy before pagination (§ 4.23)
+  // Sort by orderBy before pagination (§ 7.6)
   //
   if (corNgsild.orderByV != NULL && corNgsild.orderByCount > 0)
     ldOrderSort(arrayP, corNgsild.orderByV, corNgsild.orderByCount, corNgsild.collation);
@@ -4272,7 +4272,7 @@ static bool queryEntities(PagePosition* posP)
       }
 
       //
-      // GET / POST /entityMaps (§ 6.34.3): return the EntityMap itself
+      // GET / POST /entityMaps (TS 104-176 § 11.2.3): return the EntityMap itself
       // (201 Created) instead of the matching entities array. rawResponse
       // lets ldEntityMapToTree's JSON flow unchanged through renderHook.
       //
@@ -4536,10 +4536,10 @@ static bool queryEntities(PagePosition* posP)
     }
   }
 
-  // § 4.9 LinkedEntityRelation — post-filter when q contains a sub-q.
+  // § 7.2.3 LinkedEntityRelation — post-filter when q contains a sub-q.
   applyLinkedQPostFilter(arrayP);
 
-  // § 4.5.23 — linked-entity expansion of each result.
+  // § 7.7 — linked-entity expansion of each result.
   if (corNgsild.join != NULL)
   {
     int level = (corNgsild.joinLevel > 0) ? corNgsild.joinLevel : 1;

@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 4.9 — a q-filter term over a Relationship matches against the Relationship's
+# § 7.2.3 — a q-filter term over a Relationship matches against the Relationship's
 # object (URI). q=R100=="urn:..." selects entities whose Relationship R100 points
 # at that object; a non-matching object yields no match.
 #

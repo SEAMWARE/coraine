@@ -6,10 +6,10 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// POST /ngsi-ld/v1/temporal/entityOperations/query — § 5.7.4 / § 6.24.3.1.
+// POST /ngsi-ld/v1/temporal/entityOperations/query — § 11.3.3 / TS 104-176 § 8.7.3.1.
 // Mirrors the GET /temporal/entities behaviour but moves all filter
-// parameters from the URL into a § 5.2.23 Query object in the body
-// (with a § 5.2.21 TemporalQuery sub-object). Useful when the query
+// parameters from the URL into a § 5.2.6.5.1 Query object in the body
+// (with a § 5.2.6.7.4 TemporalQuery sub-object). Useful when the query
 // is too big to fit in a URL.
 //
 // The route's payload check (ldQueryBodyCheck) validates the body and makes it the request's params, temporalQ

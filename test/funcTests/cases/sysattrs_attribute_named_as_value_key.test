@@ -6,7 +6,7 @@
 # Copyright 2026 Seamware
 # SPDX-License-Identifier: Apache-2.0
 #
-# createdAt and modifiedAt are given only with options=sysAttrs (§ 6.3.11) - also for an attribute whose name is a
+# createdAt and modifiedAt are given only with options=sysAttrs (TS 104-176 § 6.4.5) - also for an attribute whose name is a
 # value key's (json, vocab). The strip took every member of that name for a value, at every level, and left the
 # attribute's timestamps in. Inside an attribute such a member IS the value: a JsonProperty's json keeps a member
 # named createdAt - it is the user's.

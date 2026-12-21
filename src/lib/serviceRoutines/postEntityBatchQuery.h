@@ -16,7 +16,7 @@
 
 // -----------------------------------------------------------------------------
 //
-// postEntityBatchQuery - POST /ngsi-ld/v1/entityOperations/query (§ 6.23)
+// postEntityBatchQuery - POST /ngsi-ld/v1/entityOperations/query (TS 104-176 § 7.12)
 //
 extern bool postEntityBatchQuery(void);
 

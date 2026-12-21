@@ -19,7 +19,7 @@
 #                  the target GeoProperty of the query shall be considered as
 #                  non-matching."
 #
-#   REGISTRATION   the CSR's operationSpace, which § 5.2.9 defines as the area
+#   REGISTRATION   the CSR's operationSpace, which § 5.2.6.5.3 defines as the area
 #     LEVEL        that "includes the operation spaces of all entities ... for
 #                  which the Context Source may be able to provide information".
 #

@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.7.1.4 / § 6.4.3.2 / § 6.5.3.1 — `?containedBy=` is a comma-separated
+# § 10.4.2.4 / TS 104-176 § 7.2.3.1 / TS 104-176 § 7.3.3.1 — `?containedBy=` is a comma-separated
 # list of entity ids already encountered while traversing the linked-
 # entity graph. The broker pre-seeds the visited-set with these ids so
 # they're not added to the result and their relationships are not
@@ -14,7 +14,7 @@
 # Spec: "Empty array (0 length) is not allowed".
 #
 --NAME--
-URL param ?containedBy= seeds the visited-set on linked-entity retrieval (§ 5.7.1.4)
+URL param ?containedBy= seeds the visited-set on linked-entity retrieval (§ 10.4.2.4)
 
 --TAGS--
 retrieve linked-entities url-param
@@ -70,7 +70,7 @@ echo
 echo
 
 
-echo "07. GET V1 with empty containedBy= — 400 BadRequestData (spec § 5.7.1.4)"
+echo "07. GET V1 with empty containedBy= — 400 BadRequestData (spec § 10.4.2.4)"
 echo "========================================================================"
 corCurl --url '/ngsi-ld/v1/entities/urn:V1?join=flat&joinLevel=10&containedBy='
 echo
@@ -187,7 +187,7 @@ Content-Length: 131
 
 
 
-07. GET V1 with empty containedBy= — 400 BadRequestData (spec § 5.7.1.4)
+07. GET V1 with empty containedBy= — 400 BadRequestData (spec § 10.4.2.4)
 ========================================================================
 HTTP/1.1 400 Bad Request
 Date: REGEX(.*)

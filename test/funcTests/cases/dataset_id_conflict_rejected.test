@@ -6,7 +6,7 @@
 # Copyright 2026 Seamware
 #
 # A single local-write payload whose multi-instance attribute carries
-# conflicting instance identities is rejected (400). Per § 4.5.5, an
+# conflicting instance identities is rejected (400). Per § 8.5, an
 # attribute may have at most ONE default instance (no datasetId) and its
 # datasetIds must be UNIQUE. The § 8.5.3 tiebreaker ("processing of
 # conflicting Attributes") is for instances assembled from MULTIPLE

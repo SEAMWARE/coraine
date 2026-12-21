@@ -108,7 +108,7 @@ static void* snapshotWorkerThread(void* arg)
       db.snapshotUpdate(ctx->tenantP, ctx->itemP->id, fragment);
   }
 
-  // § 5.16.6 — fire SnapshotNotification on capture completion.
+  // § 16.8 — fire SnapshotNotification on capture completion.
   ldSnapshotNotify(ctx->itemP, false);
 
   // The worker's pin (taken by ldSnapshotCaptureAsync before the spawn). If the snapshot was

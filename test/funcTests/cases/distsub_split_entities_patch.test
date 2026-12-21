@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# PATCH of a distributed subscription and splitEntities (TS 104-175 § 5.2.12, § 10.5.x): what a subordinate
+# PATCH of a distributed subscription and splitEntities (TS 104-175 § 5.2.6.5.2, § 10.5.x): what a subordinate
 # carries depends on it - with split entities no q, geoQ, scopeQ, notification attributes/pick/omit, and
 # notified normalized with sysAttrs. A PATCH cannot take a member away from a subordinate, so a PATCH that
 # changes splitEntities deletes each subordinate and creates it again. A PATCH of the q of a split subscription

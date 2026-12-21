@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.2.39 EntityMap — per-entity source list records which broker (local
+# § 5.2.6.5.5 EntityMap — per-entity source list records which broker (local
 # "@none" or CSR regId) holds each entity. This is what makes paged
 # ?entityMap=<id> follow-ups routable in a distributed setup. Without it,
 # all IDs would be stamped "@none" and pagination would silently mis-route
@@ -14,7 +14,7 @@
 # REQUIRE_FEATURE: REGISTRATIONS
 #
 --NAME--
-EntityMap source tracking — per-entity regIds (§ 5.2.39)
+EntityMap source tracking — per-entity regIds (§ 5.2.6.5.5)
 
 --TAGS--
 entity entitymap query

@@ -6,7 +6,7 @@
 # Copyright 2026 Seamware
 #
 --NAME--
-PATCH /entities/{id}/attrs - id/type/scope/timestamps in body (§ 5.6.2.4, § 5.2.2)
+PATCH /entities/{id}/attrs - id/type/scope/timestamps in body (§ 10.2.3.4, § 5.2.6.2)
 --INIT--
 corDbDrop
 coraineStart
@@ -19,11 +19,11 @@ entity patch
 #
 # Spec positions for Update Attributes:
 #   - id        : not covered by spec — we reject with 400 (URL is authoritative)
-#   - type      : § 5.6.2.4 — new type names are unioned into target.type
-#   - scope     : § 5.6.2.4 — replace ONLY if target already has scope;
+#   - type      : § 10.2.3.4 — new type names are unioned into target.type
+#   - scope     : § 10.2.3.4 — replace ONLY if target already has scope;
 #                             otherwise ignore
 #   - createdAt
-#     modifiedAt: § 5.2.2 common members — "shall be ignored"
+#     modifiedAt: § 5.2.6.2 common members — "shall be ignored"
 #
 
 echo "01. Create V1 with type=Vehicle, scope=/s1, speed=50"

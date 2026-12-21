@@ -6,7 +6,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// POST /ngsi-ld/v1/entityOperations/delete — Batch Entity Delete (§ 5.6.11).
+// POST /ngsi-ld/v1/entityOperations/delete — Batch Entity Delete (§ 10.3.6).
 //
 // Body: JSON array of URI strings (entity ids). No fragments.
 //
@@ -23,7 +23,7 @@
 //            pre-delete snapshots for notifications.
 //   Pass 5 — per successful id: defer one EntityDelete notification
 //            with the pre-delete snapshot.
-//   Pass 6 — response: BatchOperationResult (§ 5.2.17), 204 all-OK,
+//   Pass 6 — response: BatchOperationResult (§ 5.2.6.8.1), 204 all-OK,
 //            207 partial, 409 all-failed.
 //
 
@@ -560,7 +560,7 @@ bool postEntityBatchDelete(void)
     return true;
   }
 
-  // § 5.6.10 / § 6.13.x: full failure with one common error status
+  // § 10.3.6 / TS 104-176 § 7.11: full failure with one common error status
   // collapses to that status + bare ProblemDetails (so deleting only
   // missing entities surfaces 404 with the proper body, not a 409
   // wrapper). Mixed / multi-status results stay 207 + {success, errors}.

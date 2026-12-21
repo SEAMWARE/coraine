@@ -91,7 +91,7 @@ static CorNode* fragmentAt(CorNode* arrP, int ix)
 // fragments in `fragmentsArr`. Each slot receives the request-arena tree of the
 // fetched document, or stays NULL when the id was not found. Fragments that
 // share an id share ONE target tree so the broker's sequential merges see each
-// other's results (§ 5.6.10 array-order semantics).
+// other's results (§ 10.3.5.3 array-order semantics).
 //
 int mongocEntityBulkRetrieve(Tenant* tenantP, CorNode* fragmentsArr, CorNode** targetsV)
 {

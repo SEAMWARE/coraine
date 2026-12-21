@@ -6,7 +6,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// DELETE /ngsi-ld/v1/snapshots/{id} — Delete Snapshot (§ 5.16.5).
+// DELETE /ngsi-ld/v1/snapshots/{id} — Delete Snapshot (§ 16.6).
 //
 #include <stdbool.h>                                     // bool
 #include <string.h>                                      // strrchr
@@ -56,7 +56,7 @@ bool deleteSnapshot(void)
     return true;
   }
 
-  // § 5.16.6 — fire deletion notification (expiresAt forced to past)
+  // § 16.8 — fire deletion notification (expiresAt forced to past)
   // BEFORE the cache item is unlinked (it is pinned).
   ldSnapshotNotify(itemP, true);
 

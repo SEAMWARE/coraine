@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# Distop dispatch on POST /temporal/entities (§ 5.6.11 / § 4.3.6.2).
+# Distop dispatch on POST /temporal/entities (§ 11.2.2 / § 9.3.2).
 #
 # CB has an INCLUSIVE registration pointing at CP1 covering Vehicle's
 # upsertTemporal op. POSTing an EntityTemporal to CB:

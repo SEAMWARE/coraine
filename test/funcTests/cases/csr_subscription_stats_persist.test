@@ -5,11 +5,11 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.2.14 notification counters on /csourceSubscriptions must persist
+# § 5.2.6.7.3 notification counters on /csourceSubscriptions must persist
 # across broker restart, same as for entity subs.
 #
 # A CSR-sub fires when a matching registration is created/updated/
-# deleted (§ 5.11.7). Test flow:
+# deleted (§ 12.4.7). Test flow:
 #  - Create CSR-sub C1 matching Vehicle-type regs, endpoint=ftClient
 #  - Create 2 matching CSRs → 2 notifications fired to ftClient
 #  - timesSent = 2

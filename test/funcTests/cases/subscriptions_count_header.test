@@ -8,7 +8,7 @@
 # TS 104-175 § 7.5 / HTTP binding TS 104-176 § 6.4.6 — when a client requests
 # ?count=true on a paginated query, the total element count is relayed in the
 # NGSILD-Results-Count response header. This applies to the Query Subscriptions
-# (§ 5.9.3) and Query Context Source Registration Subscriptions collections too,
+# (§ 10.5.5) and Query Context Source Registration Subscriptions collections too,
 # not only entities. § 6.4.6 also defines limit=0 (valid only with count=true)
 # as "give me just the count" — an empty page, NOT the whole set.
 #

@@ -5,15 +5,15 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.2.9 / § 4.20 — `operations` is an array of strings; each item must
-# be either an individual operation (Table 4.20-1) or an operation group
-# (Table 4.20-2). Auxiliary registrations are further restricted by
-# § 5.9.2 to retrieve-only.
+# § 5.2.6.5.3 / § 9.2 — `operations` is an array of strings; each item must
+# be either an individual operation (Table 9.2-1) or an operation group
+# (Table 9.2-2). Auxiliary registrations are further restricted by
+# § 12.2.2.4 to retrieve-only.
 #
 # REQUIRE_FEATURE: REGISTRATIONS
 #
 --NAME--
-CSourceRegistration validation — operations (§ 5.2.9 / § 4.20)
+CSourceRegistration validation — operations (§ 5.2.6.5.3 / § 9.2)
 
 --TAGS--
 registration error validation
@@ -168,10 +168,10 @@ Content-Length: 171
 HTTP/1.1 400 Bad Request
 Date: REGEX(.*)
 Content-Type: application/json
-Content-Length: 225
+Content-Length: 224
 
 {
-  "detail": "'operations' contains unknown operation or operation-group name 'frobnicate' (see § 4.20)",
+  "detail": "'operations' contains unknown operation or operation-group name 'frobnicate' (see § 9.2)",
   "status": 400,
   "title": "Invalid Registration",
   "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"

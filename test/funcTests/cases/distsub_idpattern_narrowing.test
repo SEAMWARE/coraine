@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.8.1.4 — narrowing for idPattern on either side.
+# § 10.5.2.4 — narrowing for idPattern on either side.
 #
 # narrowEntities now respects regex restrictions:
 #   * parent type-only  + reg idPattern → derived carries reg's pattern

@@ -6,11 +6,11 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// DELETE /ngsi-ld/v1/temporal/entities/{id} — § 5.6.16 / § 6.19.3.2.
+// DELETE /ngsi-ld/v1/temporal/entities/{id} — § 11.2.7 / TS 104-176 § 8.3.3.2.
 // Removes the complete temporal evolution of one entity.
 //
-// Distops (§ 4.3.6 / § 5.6.16.4): broadcast DELETE to every CSR that
-// matches by id and supports deleteTemporal. Per § 4.20 Table 4.20-2,
+// Distops (§ 9 / § 11.2.7.4): broadcast DELETE to every CSR that
+// matches by id and supports deleteTemporal. Per § 9.2 Table 9.2-2,
 // deleteTemporal is NOT in any default group — CSRs must opt in.
 //
 
@@ -72,7 +72,7 @@ bool deleteEntityTemporal(void)
   {
     const char* ownAlias = ldCsourceAliasForTenant(tenantP->name, &corRest.kalloc);
 
-    // Always dispatch; the builder marks loop-blocked CSRs and ldDistOpLoopReap emits 508 (§ 6.3.18).
+    // Always dispatch; the builder marks loop-blocked CSRs and ldDistOpLoopReap emits 508 (TS 104-176 § 6.4.11).
     {
       LdRegMode modes[] = { LdRegModeExclusive, LdRegModeRedirect, LdRegModeInclusive };
       LdRegCacheItem** matchV[3] = { NULL, NULL, NULL };

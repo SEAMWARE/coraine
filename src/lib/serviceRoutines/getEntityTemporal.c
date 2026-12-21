@@ -7,7 +7,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // GET /ngsi-ld/v1/temporal/entities/{id}
-// NGSI-LD § 5.7.3 — Retrieve Temporal Evolution of an Entity (§ 6.19.3.1).
+// NGSI-LD § 11.3.2 — Retrieve Temporal Evolution of an Entity (TS 104-176 § 8.3.3.1).
 //
 // Filtering supported in this slice:
 //   ?timerel + ?timeAt (+ ?endTimeAt for between)
@@ -16,7 +16,7 @@
 //   ?lastN (per-attribute instance cap)
 //   ?datasetId
 //
-// Distops (§ 4.3.6 / § 5.7.5): forward to CSRs whose operations[] include
+// Distops (§ 9 / § 9.3): forward to CSRs whose operations[] include
 // "retrieveTemporal". Local TRoE result is merged with each CSR response
 // — for the temporal API "merge" means concatenating per-attr instance
 // arrays (each attr is an array of instances, not a single attribute
@@ -118,7 +118,7 @@ static void stripInfoAttrsFromTemporal(CorNode* localP, LdRegInfo* riP)
 // to destP's same-named attr (creating it if absent)".
 //
 // keepOnlyMissing = true → auxiliary mode: only copy attrs that destP doesn't
-// already have. Per § 4.3.6.2 auxiliary registrations fill gaps; they never
+// already have. Per § 9.3.2 auxiliary registrations fill gaps; they never
 // overwrite or augment data already present locally.
 //
 static void mergeTemporalInto(CorNode* destP, CorNode* upP, bool keepOnlyMissing)
@@ -235,7 +235,7 @@ static const char* buildTemporalForwardQuery(CorAlloc* kaP)
   //
   // sysAttrs is not in forwardKeys because it is not a filter - it shapes the
   // response. A temporal retrieve merges per-instance time series rather than
-  // resolving § 4.5.5.3 conflicts, so the sources need it only when the CLIENT
+  // resolving § 8.5.3 conflicts, so the sources need it only when the CLIENT
   // asked - but then they do need it, and the parsed flag is the only place
   // that knows: the client can spell it `sysAttrs=true` or `options=sysAttrs`.
   //
@@ -330,7 +330,7 @@ bool getEntityTemporal(void)
   if (temporalFormatRefused())                        // an Entity representation (normalized, concise, simplified): 400
     return true;
 
-  // § 4.21 / § 6.4.3 — cross-parameter projection validation
+  // § 7.3.2 / § 6.4.3 — cross-parameter projection validation
   // (pick ∩ omit, pick + attrs, omit + attrs, etc).
   if (ldParamsValidate())
     return true;
@@ -381,7 +381,7 @@ bool getEntityTemporal(void)
   }
 
   // timerel — optional for the single-entity GET (mandatory only for the
-  // multi-entity GET /temporal/entities, per § 6.18.3.2). When present,
+  // multi-entity GET /temporal/entities, per TS 104-176 § 8.2.3.1). When present,
   // timeAt is mandatory; when timerel=between, endTimeAt is too.
   if (corNgsild.timerel != NULL)
   {
@@ -409,7 +409,7 @@ bool getEntityTemporal(void)
     return true;
   }
 
-  // § 3.2.7: aggrMethods is a closed enum. An unrecognised method would be
+  // § 5.3.2.7: aggrMethods is a closed enum. An unrecognised method would be
   // silently dropped (empty aggregation), so reject it with 400 BadRequestData.
   if (corNgsild.format == LdFormatAggregatedValues)
   {
@@ -418,7 +418,7 @@ bool getEntityTemporal(void)
       if (!ldAggrMethodValid(corNgsild.aggrMethodsV[i]))
       {
         ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid URL Parameter",
-                "'%s' is not a valid aggregation method (§ 3.2.7)", corNgsild.aggrMethodsV[i]);
+                "'%s' is not a valid aggregation method (§ 5.3.2.7)", corNgsild.aggrMethodsV[i]);
         return true;
       }
     }
@@ -430,7 +430,7 @@ bool getEntityTemporal(void)
     return true;
   }
 
-  // § 6.3.22 / § 5.5.15 — NGSILD-Snapshot routes the temporal retrieve
+  // TS 104-176 § 6.4.9 / § 7.9.2 — NGSILD-Snapshot routes the temporal retrieve
   // to the snap-tenant's frozen TRoE store. Distop dispatch is bypassed
   // entirely (the snap-tenant already holds the captured federated view).
   bool                 snapSeen = false;
@@ -467,7 +467,7 @@ bool getEntityTemporal(void)
 
   // Distop dispatch: match CSRs that advertise retrieveTemporal. Default
   // operationsMask (federationOps) does NOT include retrieveTemporal per
-  // § 4.20 Table 4.20-2 — CSRs must opt in explicitly.
+  // § 9.2 Table 9.2-2 — CSRs must opt in explicitly.
   LdRegCacheItem** exclV  = NULL;
   LdRegCacheItem** redirV = NULL;
   LdRegCacheItem** inclV  = NULL;
@@ -542,7 +542,7 @@ bool getEntityTemporal(void)
   {
     const char* fwdQuery = buildTemporalForwardQuery(&corRest.kalloc);
 
-    // Pre-strip excl/redir locally-registered attrs (§ 4.3.6.3) regardless
+    // Pre-strip excl/redir locally-registered attrs (§ 9.3.3) regardless
     // of forward outcome — claim invariant wins.
     LdRegCacheItem** stripV[2] = { exclV, redirV };
     int              stripN[2] = { exclN, redirN };
@@ -591,7 +591,7 @@ bool getEntityTemporal(void)
         if (csr->endpoint == NULL || !ldRegOpSupported(csr, LdOpRetrieveTemporal)) continue;
         if (ldDistOpCsrWouldLoop(csr, ownAlias))
         {
-          if (g < 2)                                // exclusive / redirect: out of reach through a loop (§ 6.3)
+          if (g < 2)                                // exclusive / redirect: out of reach through a loop (TS 104-176 § 6.3.5)
             corNgsild.loopBlocked508 = true;
           continue;
         }
@@ -761,10 +761,10 @@ bool getEntityTemporal(void)
       emptyAttrsNote(result, attrsHad(tenantP, entityId));
   }
 
-  // § 4.5.4 / § 4.5.5: pick/omit attribute projection (lang reduction
+  // § 7.3.2 / § 7.3.2: pick/omit attribute projection (lang reduction
   // and ?format=temporalValues run in renderHook, see ldHooks.c).
   //
-  // § 6.3.6: "If the resulting Entity contains no members, the operation
+  // § 7.3.2: "If the resulting Entity contains no members, the operation
   // shall return ResourceNotFound." Members are id / type / optional
   // scope / user attributes; @context is JSON-LD aux. createdAt /
   // modifiedAt are SystemAttributes and only present with ?sysAttrs=true.

@@ -11,7 +11,7 @@
 # shape regardless of the attribute type must still be validated, or an invalid
 # value grafts unchecked onto the stored instance and is silently coerced (a bad
 # observedAt used to become 1970-01-01T00:00:00Z). § 5.2.4 observedAt is a
-# DateTime; § 5.2.6 unitCode is a string. Both the Merge Entity path
+# DateTime; § 5.2.6.4.3 unitCode is a string. Both the Merge Entity path
 # (PATCH /entities/{id}) and the Partial Attribute Update path
 # (PATCH /entities/{id}/attrs/{attr}) are covered. A valid observedAt update
 # still succeeds and the stored value is preserved.

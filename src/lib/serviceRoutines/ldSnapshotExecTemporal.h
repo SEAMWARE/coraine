@@ -9,13 +9,13 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// Snapshot temporal-query execution (§ 5.16.1.4 / Phase #146b).
+// Snapshot temporal-query execution (§ 16.2.4 / Phase #146b).
 //
 // Walks `snapshotTemporalQueries` on itemP->tree, runs each Query
 // against the live tenant's TRoE store via troe.entityTemporalQuery,
 // streams matched EntityTemporal trees into the snap-tenant's TRoE
 // store via troe.entityTemporalCreate, and builds
-// `snapshotTemporalQueriesDetails` (§ 5.2.42) on itemP->tree.
+// `snapshotTemporalQueriesDetails` (§ 5.2.6.8.3) on itemP->tree.
 //
 // After running, re-computes snapshotStatus by aggregating the
 // per-query result-status across BOTH snapshotQueriesDetails and

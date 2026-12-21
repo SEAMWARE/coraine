@@ -5,10 +5,10 @@
 #
 # Copyright 2026 Seamware
 #
-# Batch Entity Creation (§ 5.6.7) with distops forwarding.
+# Batch Entity Creation (§ 10.3.2) with distops forwarding.
 #
 # Verifies that CSR-matching entities in a batch are forwarded to the
-# target CSR via a SINGLE POST /entityOperations/create (§ 5.6.7.4),
+# target CSR via a SINGLE POST /entityOperations/create (§ 10.3.2.4),
 # independent of batch size — per the "group by CSR" optimisation.
 #
 # REQUIRE_FEATURE: REGISTRATIONS

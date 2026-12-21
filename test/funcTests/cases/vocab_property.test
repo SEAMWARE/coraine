@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 4.5.x / § 5.2.6 — VocabProperty: an attribute whose value ("vocab") is a
+# § 5.3.2 / § 5.2.6.4.7 — VocabProperty: an attribute whose value ("vocab") is a
 # term (or array of terms) that is @vocab-expanded against the @context, like an
 # Entity-Type, rather than kept verbatim. Covers create, GET (normalized +
 # simplified), array value, array-of-one reduction to a scalar, notification

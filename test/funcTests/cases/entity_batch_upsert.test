@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# Batch Entity Upsert (§ 5.6.9). Local-only semantics covering:
+# Batch Entity Upsert (§ 10.3.3). Local-only semantics covering:
 #
 #   - all-new entities         → 201 Created
 #   - all-existing + replace   → 204 (existing entirely replaced by the
@@ -19,7 +19,7 @@
 #   - body validation (empty / null / non-array) → 400
 #
 --NAME--
-POST /entityOperations/upsert — Batch Entity Upsert (§ 5.6.9)
+POST /entityOperations/upsert — Batch Entity Upsert (§ 10.3.3)
 
 --TAGS--
 batch entity
@@ -107,7 +107,7 @@ echo
 echo
 
 
-echo "10. Multi-instance new entity V5 — first creates, rest fully REPLACE (§ 5.5.11.2)"
+echo "10. Multi-instance new entity V5 — first creates, rest fully REPLACE (§ 10.3.3.3)"
 echo "==================================================================================="
 # V5 doesn't exist. Default-mode (replace). Array-order: first creates V5
 # with speed=100, second REPLACES with color=pink (speed gone), third
@@ -128,7 +128,7 @@ echo
 echo
 
 
-echo "12. Multi-instance existing V1 — every fragment REPLACES (§ 5.5.11.2 default)"
+echo "12. Multi-instance existing V1 — every fragment REPLACES (§ 10.3.3.3 default)"
 echo "============================================================================="
 # V1 currently {speed:99}. Array: frag1 {foo:1} → V1 = {foo:1};
 # frag2 {bar:2} → V1 = {bar:2} (foo gone). Final V1 has only bar.
@@ -295,7 +295,7 @@ Content-Length: 57
 
 
 
-10. Multi-instance new entity V5 — first creates, rest fully REPLACE (§ 5.5.11.2)
+10. Multi-instance new entity V5 — first creates, rest fully REPLACE (§ 10.3.3.3)
 ===================================================================================
 HTTP/1.1 201 Created
 Date: REGEX(.*)
@@ -324,7 +324,7 @@ Content-Length: 58
 
 
 
-12. Multi-instance existing V1 — every fragment REPLACES (§ 5.5.11.2 default)
+12. Multi-instance existing V1 — every fragment REPLACES (§ 10.3.3.3 default)
 =============================================================================
 HTTP/1.1 204 No Content
 Date: REGEX(.*)

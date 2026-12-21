@@ -8,11 +8,11 @@
 //
 // PATCH /ngsi-ld/v1/entities/{entityId}/attrs/{attrId}
 //
-// § 5.6.4 Partial Attribute Update. The request body is an Attribute
+// § 10.2.5 Partial Attribute Update. The request body is an Attribute
 // Fragment (not an Entity Fragment) — only the sub-fields named by the
 // fragment change on the target attribute. Sub-attributes may be deleted
 // via the "urn:ngsi-ld:null" marker, but the whole attribute itself
-// cannot (§ 5.6.4.1).
+// cannot (§ 10.2.5.1).
 //
 
 #include <stddef.h>                                  // NULL
@@ -166,7 +166,7 @@ bool patchEntityAttr(void)
   //
   // Wrapped-fragment form — {"<attrName>": {...}}: the ETSI suite (and
   // forwards built from such requests) sends the name-keyed form rather
-  // than the bare Attribute Fragment of § 5.3. Accept it: unwrap for
+  // than the bare Attribute Fragment of § 5.4.2. Accept it: unwrap for
   // local processing. Forwards mirror the incoming shape (fwdSrcP).
   //
   CorNode* fwdSrcP = bodyP;
@@ -369,7 +369,7 @@ bool patchEntityAttr(void)
       }
       else
       {
-        // § 5.6.4.4: "If present in the provided NGSI-LD Entity Fragment,
+        // § 10.2.5.4: "If present in the provided NGSI-LD Entity Fragment,
         // the type of the Attribute has to be the same as the type of
         // the targeted Attribute fragment". Storage form puts the type
         // on each instance object — check the first instance we find.
@@ -422,7 +422,7 @@ bool patchEntityAttr(void)
         if (instanceHeld)
         {
           // The attribute already exists, so its type is fixed by the stored
-          // entity (a Partial Attribute Update must not change it, § 5.6.4.4). A
+          // entity (a Partial Attribute Update must not change it, § 10.2.5.4). A
           // bare value-only fragment carries no type, so the earlier ldCheckEntity
           // validated it as a plain Property and skipped the type-specific value
           // check (e.g. ldCheckGeo for a GeoProperty). Resolve the type from the

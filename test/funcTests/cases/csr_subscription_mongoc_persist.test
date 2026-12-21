@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.11 CSR-subs share the mongo `subscriptions` collection with
+# § 12.4 CSR-subs share the mongo `subscriptions` collection with
 # entity-subs (tagged internally via _subKind). On restart, the
 # subscription cache loader routes each stored sub into either
 # subCacheP (entity) or regSubCacheP (csr) based on the tag. After

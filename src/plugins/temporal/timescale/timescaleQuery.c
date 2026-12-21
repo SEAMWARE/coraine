@@ -15,7 +15,7 @@
 // service routine emits Link rel="intervalafter"/"intervalbefore"
 // page pointers.
 //
-// Result tree shape (NGSI-LD § 5.7.4 TemporalEntity):
+// Result tree shape (NGSI-LD § 11.3.3 TemporalEntity):
 //   {
 //     "id": "urn:V1",
 //     "type": "Vehicle",
@@ -446,7 +446,7 @@ static int buildEntityTemporalDocLocked(const char* entityId,
                               : (timescaleInstanceCap > 0 ? timescaleInstanceCap : TROE_DEFAULT_INSTANCE_CAP);
 
   const char* tCol          = timeColumn(timeProp);
-  // § 5.7.3 / § 4.5.x — when timeproperty selects a system temporal
+  // § 11.3.2 / § 5.3.2.5 — when timeproperty selects a system temporal
   // property, the query is restricted to the rows that *carry* that
   // property: createdAt → only the creation row, deletedAt → only the
   // deletion row. modifiedAt and observedAt match every row.
@@ -508,7 +508,7 @@ static int buildEntityTemporalDocLocked(const char* entityId,
 
   if (timerel != NULL)
   {
-    // § 4.11.4 timerel bounds:
+    // § 7.2.6 timerel bounds:
     //   before  — timeAt is EXCLUSIVE (strict less-than)
     //   after   — timeAt is INCLUSIVE (≥)
     //   between — [timeAt, endTimeAt): lower inclusive, upper exclusive
@@ -709,7 +709,7 @@ static int buildEntityTemporalDocLocked(const char* entityId,
   if (typeNodeP != NULL)
     corTreeChildAdd(root, typeNodeP);
 
-  // § 4.5.2 / § 4.5.6 createdAt / modifiedAt at the entity level. createdAt =
+  // § 5.2.4 / § 5.3.2.5 createdAt / modifiedAt at the entity level. createdAt =
   // the modified_at of the earliest 'created' row of troe_entities; modifiedAt =
   // the most recent write to the entity, its attributes' included - an
   // attribute update writes a troe_attrs row and no troe_entities row, so
@@ -846,14 +846,14 @@ static int buildEntityTemporalDocLocked(const char* entityId,
         corTreeChildAdd(inst, vNode);
     }
 
-    // § 6.3.11: createdAt / modifiedAt are sysAttrs and stripped by the
+    // TS 104-176 § 6.4.5: createdAt / modifiedAt are sysAttrs and stripped by the
     // common renderHook when ?sysAttrs is not requested. We populate them
     // unconditionally so anything that runs BEFORE the strip — orderBy on
     // ?orderBy=name.createdAt, for instance — actually has values to sort
     // on. ldStripSysAttrs recurses into per-attribute instance arrays, so
     // these get cleaned up for non-sysAttr clients.
     // deletedAt is the marker that distinguishes a deletion-instance from
-    // a regular one (§ 4.5.4) — it travels with the deleted row regardless
+    // a regular one (§ 5.3.2.5) — it travels with the deleted row regardless
     // of sysAttrs (it's not in the strip list).
     if (crAtIso != NULL)
       corTreeChildAdd(inst, corTreeString(corRest.kallocP, "createdAt", isoTrim(corAllocStrdup(&corRest.kalloc, crAtIso))));
@@ -925,7 +925,7 @@ static int buildEntityTemporalDocLocked(const char* entityId,
 
 // -----------------------------------------------------------------------------
 //
-// timescaleEntityTemporalRetrieve - § 5.7.3 single-entity retrieve.
+// timescaleEntityTemporalRetrieve - § 11.3.2 single-entity retrieve.
 //
 int timescaleEntityTemporalRetrieve(Tenant* tenantP, const char* entityId,
                                     TroeQueryFilter* fP, CorNode** resultPP,
@@ -1253,7 +1253,7 @@ static const char* qWindowLiteral(const char* timerel, const char* timeAt, const
 
   if ((timerel != NULL) && (timeAt != NULL))
   {
-    // § 4.11.4: before - timeAt exclusive; after - inclusive; between - [timeAt, endTimeAt)
+    // § 7.2.6: before - timeAt exclusive; after - inclusive; between - [timeAt, endTimeAt)
     if (strcmp(timerel, "before") == 0)
       corStrAppendf(buf, sz, &p, " AND %s < '", tCol);
     else
@@ -1667,7 +1667,7 @@ static int aggregatedDocsLocked(PGresult*        pageRes,
 
   //
   // num: the value as the renderHook's numeric accumulator sees it - a Boolean
-  // counts as 1 / 0 (§ 4.5.19.1). ok: the instance is one of those two kinds.
+  // counts as 1 / 0 (§ 5.3.2.7). ok: the instance is one of those two kinds.
   // The distinct count is capped at 64, the renderHook's distinct-set size.
   //
   // SUM adds in whatever order the scan (or the parallel workers) deliver, the
@@ -1830,7 +1830,7 @@ static int aggregatedDocsLocked(PGresult*        pageRes,
 
 // -----------------------------------------------------------------------------
 //
-// timescaleEntityTemporalQuery - § 5.7.4 multi-entity query.
+// timescaleEntityTemporalQuery - § 11.3.3 multi-entity query.
 //
 // One set query selects exactly the matching entities — entity-level
 // selectors (id / idPattern / type), a correlated EXISTS that the entity
@@ -2010,7 +2010,7 @@ int timescaleEntityTemporalQuery(Tenant* tenantP, TroeQueryFilter* fP,
   int pageN = (rowN > limit) ? limit : rowN;     // the extra row only signals "more"
   rangeOut->moreEntities = (rowN > limit);
 
-  // § 4.5.20 aggregatedValues aggregated here, in SQL - else the raw instances, one Entity at a time
+  // § 5.3.2.7 aggregatedValues aggregated here, in SQL - else the raw instances, one Entity at a time
   int aggrRc = AGGR_DECLINED;
 
   if (aggrPushdownOk(fP))

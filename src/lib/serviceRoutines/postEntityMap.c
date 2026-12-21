@@ -6,8 +6,8 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// POST /ngsi-ld/v1/entityMaps — § 5.14.4 / § 6.34.3.2. Accepts a Query
-// object (§ 5.2.23). Translation to the query pipeline is shared with
+// POST /ngsi-ld/v1/entityMaps — § 14.5 / TS 104-176 § 11.2.3.2. Accepts a Query
+// object (§ 5.2.6.5.1). Translation to the query pipeline is shared with
 // POST /entityOperations/query via ldQueryBodyToParams.
 //
 

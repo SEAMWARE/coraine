@@ -6,7 +6,7 @@
 # Copyright 2026 Seamware
 #
 --NAME--
-POST /entityOperations/query — Batch Query (§ 6.23)
+POST /entityOperations/query — Batch Query (TS 104-176 § 7.12)
 
 --TAGS--
 batch entity

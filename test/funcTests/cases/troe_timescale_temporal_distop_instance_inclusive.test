@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# Distop dispatch on the per-instance temporal writes (§ 5.6.14 / § 5.6.15
+# Distop dispatch on the per-instance temporal writes (§ 11.2.5 / § 11.2.6
 # — updateAttrInstanceTemporal / deleteAttrInstanceTemporal).
 #
 # CB has an INCLUSIVE registration to CP1 covering Vehicle/speed for the

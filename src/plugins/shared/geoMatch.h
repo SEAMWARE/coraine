@@ -47,7 +47,7 @@ extern bool geoEntityValidateAttrs(CorNode* entityP, const char** nameV, int nam
 
 // -----------------------------------------------------------------------------
 //
-// csrGeoMatchOverlap - geoQ ↔ CSR geo-coverage overlap (§ 5.10.2.4)
+// csrGeoMatchOverlap - geoQ ↔ CSR geo-coverage overlap (§ 12.3.3.4)
 //
 // `csrGeoP` is the CSR's stored GeoJSON geometry — `location`,
 // `observationSpace`, or `operationSpace`. NULL = CSR has no constraint

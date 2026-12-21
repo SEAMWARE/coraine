@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.8.1.4 — entity-sub side reactions to CSR create/delete.
+# § 10.5.2.4 — entity-sub side reactions to CSR create/delete.
 #
 # Sister of csr_subscription_on_create_notif.test (which covers the
 # CSR-sub side). Two scenarios in one file:

@@ -278,10 +278,10 @@ int            corsMaxAge   = 86400;
 char*          defaultUserContext  = NULL;
 char*          csourceAlias = NULL;
 char*          httpEndpoint = NULL;
-char*          contextSourceExtras = NULL;  // path to a JSON file (§ 5.2.40)
+char*          contextSourceExtras = NULL;  // path to a JSON file (§ 5.2.6.5.6)
 char*          traceLevels  = NULL;
 bool           noSplitEntities = false;
-bool           subSplitEntities = false;    // --subSplitEntities: a Subscription's splitEntities default (§ 5.2.12)
+bool           subSplitEntities = false;    // --subSplitEntities: a Subscription's splitEntities default (§ 5.2.6.5.2)
 bool           orderDistributed = false;
 bool           distributed     = false;     // --distributed: opt-in distributed operations (like TRoE)
 bool           highPrecision   = false;     // --high-precision/-hp: 9-digit (ns) timestamps vs default 6 (µs, §5.2.2.4)
@@ -358,14 +358,14 @@ static CorArg kargV[] =
   { "--defaultUserContext", "-duc",         CorArgString, _vp &defaultUserContext, CorArgOpt, _vp NULL, NULL,  NULL,      "default user @context: a URL, or a file (hosted, as /ngsi-ld/v1/jsonldContexts/defaultUserContext)" },
   { "--csourceAlias",       "-csourceAlias",CorArgString, _vp &csourceAlias, CorArgOpt, _vp NULL,  NULL,  NULL,      "contextSourceAlias base for Via headers (default: the advertised endpoint authority)" },
   { "--httpEndpoint",       "-he",          CorArgString, _vp &httpEndpoint, CorArgOpt, _vp NULL,  NULL,  NULL,      "externally-reachable HTTP base URL (default: auto-detected LAN IP, else http://localhost:<port> - https:// with --https)" },
-  { "--contextSourceExtras","-csx",         CorArgString, _vp &contextSourceExtras, CorArgOpt, _vp NULL, NULL, NULL,  "a JSON file rendered verbatim as contextSourceExtras on /info/sourceIdentity (§ 5.2.40); default $SEAMWARE_ETC_DIR/contextSourceExtras.json - missing, nothing is rendered" },
+  { "--contextSourceExtras","-csx",         CorArgString, _vp &contextSourceExtras, CorArgOpt, _vp NULL, NULL, NULL,  "a JSON file rendered verbatim as contextSourceExtras on /info/sourceIdentity (§ 5.2.6.5.6); default $SEAMWARE_ETC_DIR/contextSourceExtras.json - missing, nothing is rendered" },
   { "--distributed",        "-dist",        CorArgBool,   _vp &distributed, CorArgOpt, _vp false, _vp false, _vp true, "enable distributed operations (forward to registered Context Sources); off by default — the Registry API works either way" },
   { "--noSplitEntities",    "-noSplitEntities",CorArgBool, _vp &noSplitEntities,CorArgOpt, _vp false, _vp false, _vp true, "disable split entities — each entity fully at one source" },
   { "--subSplitEntities",   "-sse",         CorArgBool,   _vp &subSplitEntities, CorArgOpt, _vp false, _vp false, _vp true, "a Subscription without splitEntities has split entities: its Context Sources get no q/geoQ/scopeQ and no notification attributes/pick/omit, and each entity they notify is assembled from every source before it is filtered; default: not split" },
   { "--orderDistributed",   "-od",          CorArgBool,   _vp &orderDistributed, CorArgOpt, _vp false, _vp false, _vp true, "accept orderBy on a query without local=true, and order the merged results of the Context Sources; default: such a query is 400 BadRequestData (TS 104-175 § 10.4.3.4, § 11.3.3.4)" },
   { "--high-precision",     "-hp",          CorArgBool,   _vp &highPrecision, CorArgOpt, _vp false, _vp false, _vp true, "render DateTime values (createdAt/modifiedAt/observedAt/expiresAt) at full nanosecond precision (9 digits); default is 6 (§5.2.2.4 µs)" },
   { "--asyncSnapshot",      "-asyncSnapshot",  CorArgBool, _vp &asyncSnapshot, CorArgOpt, _vp false, _vp false, _vp true, "run a Snapshot's queries on a thread of their own: the POST's 201 comes at once and the Snapshot reads snapshotStatus 'preparing' until they are done; default: the 201 comes once they are" },
-  { "--maxRequestSize",     "-mrs",            CorArgInt,  _vp &maxRequestSize, CorArgOpt, _vp 2,    _vp 0,    _vp 4096,  "max request body size in MiB (0 = no cap; § 6.3.2 413 threshold)" },
+  { "--maxRequestSize",     "-mrs",            CorArgInt,  _vp &maxRequestSize, CorArgOpt, _vp 2,    _vp 0,    _vp 4096,  "max request body size in MiB (0 = no cap; TS 104-176 § 6.3.2 413 threshold)" },
 #if COR_FEATURE_RESPONSE_BUDGET
   { "--maxResponseSize",    "-maxResponseSize", CorArgInt, _vp &maxResponseSize, CorArgOpt, _vp -1, _vp -1,   _vp 4096,  "byte budget of an entity query in MiB - a page ends before the entity that would pass it, a query that needs more at once (orderBy) gets 403 TooManyResults (0 = no budget; -1 = 1/16 of the memory budget, none without one)" },
 #endif
@@ -1116,7 +1116,7 @@ static CorNode* pernotQueryCallback(void* tenantP, LdPernotItem* itemP, void* al
 
     if ((typeP != NULL) && (typeP->type == CorString))
     {
-      if (strpbrk(typeP->value.s, "|&!(),;") != NULL)   // a type-selection expression (§ 4.17)
+      if (strpbrk(typeP->value.s, "|&!(),;") != NULL)   // a type-selection expression (§ 7.2.2)
         filter.typeExpr = ldTypeExprParse(typeP->value.s, &corRest.kalloc);
       else
       {
@@ -1286,7 +1286,7 @@ static void brokerPernotCaches(LdPernotCacheVisitFn visit, void* arg)
 // -----------------------------------------------------------------------------
 //
 // entityReadLocal - one entity's latest LOCAL state by id, from a tenant (storage shape; NULL if there is none), for
-// the notifier: the § 5.2.x throttling flush (ldThrottleFlushStart: the coalesce-to-latest flush materializes the
+// the notifier: the § 5.2.6.5.2 throttling flush (ldThrottleFlushStart: the coalesce-to-latest flush materializes the
 // current state at flush time) and an entity read while a notification is built (ldNotifyEntityReadSet: NGSIv2's
 // contextReferences).
 //
@@ -1670,7 +1670,7 @@ static void brokerLinkedEntitiesHook(CorNode* dataArrayP, const char* mode, int 
 
 // -----------------------------------------------------------------------------
 //
-// contextSourceExtrasLoad - parse the file into ldContextSourceExtras (§ 5.2.40)
+// contextSourceExtrasLoad - parse the file into ldContextSourceExtras (§ 5.2.6.5.6)
 //
 // `cliPath` is the value of --contextSourceExtras (NULL if not supplied).
 // On no CLI override, falls back to the install-time default at
@@ -2058,7 +2058,7 @@ int main(int argC, char* argV[])
 
   //
   // Externally-reachable HTTP base URL — embedded in forwarded Link headers,
-  // the callback root of derived (distributed) subscriptions (§ 5.8.1.4), and
+  // the callback root of derived (distributed) subscriptions (§ 10.5.2.4), and
   // served @context URLs. Peers on other hosts must be able to reach it, so the
   // default is auto-discovered from the LAN interfaces (httpEndpointDetect);
   // --httpEndpoint overrides, and http://localhost:<port> is the last-resort
@@ -2085,7 +2085,7 @@ int main(int argC, char* argV[])
 
   //
   // contextSourceAlias base for Via headers and /info/sourceIdentity
-  // (NGSI-LD § 5.7.5, § 9.7). It has to be UNIQUE PER BROKER: loop detection
+  // (NGSI-LD TS 104-176 § 6.4.11, § 9.7). It has to be UNIQUE PER BROKER: loop detection
   // treats a registration whose probed alias equals ours as pointing back at
   // us, and drops the forward — silently, for an inclusive registration.
   //
@@ -2523,11 +2523,11 @@ int main(int argC, char* argV[])
   // engine. The engine itself is launched once below.
   ldPernotLoopStart(brokerPernotCaches, pernotQueryCallback);   // every tenant, not only tenant0
 
-  // § 5.2.x throttling — register the coalesce-to-latest flush (sole sender for
+  // § 5.2.6.5.2 throttling — register the coalesce-to-latest flush (sole sender for
   // throttled subs; the synchronous path only buffers into the dirty set).
   ldThrottleFlushStart(brokerTenantCaches, entityReadLocal);   // every tenant, not only tenant0
 
-  // § 5.11.7 — register the CSR-Sub periodic ticker. Skips items with
+  // § 12.4.7 — register the CSR-Sub periodic ticker. Skips items with
   // timeInterval == 0 (change-driven) by design.
   ldCsrSubPeriodicLoopRegister(brokerTenantCaches);   // every tenant, not only tenant0
 

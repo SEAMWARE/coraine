@@ -7,7 +7,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // DELETE /ngsi-ld/v1/temporal/entities/{id}/attrs/{attr}/{instance}
-// (§ 5.6.15 / § 6.22.3.2). Drops a single TRoE row identified by
+// (§ 11.2.6 / TS 104-176 § 8.6.3.2). Drops a single TRoE row identified by
 // instanceId.
 //
 // Distops: broadcast DELETE to CSRs that cover the attr and support
@@ -103,7 +103,7 @@ bool deleteEntityTemporalInstance(void)
   {
     const char* ownAlias = ldCsourceAliasForTenant(tenantP->name, &corRest.kalloc);
 
-    // Always dispatch; the builder marks loop-blocked CSRs and ldDistOpLoopReap emits 508 (§ 6.3.18).
+    // Always dispatch; the builder marks loop-blocked CSRs and ldDistOpLoopReap emits 508 (TS 104-176 § 6.4.11).
     {
       LdRegMode modes[] = { LdRegModeExclusive, LdRegModeRedirect, LdRegModeInclusive };
       LdRegCacheItem** matchV[3] = { NULL, NULL, NULL };

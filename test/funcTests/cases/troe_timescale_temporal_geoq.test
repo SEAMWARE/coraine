@@ -6,7 +6,7 @@
 # Copyright 2026 Seamware
 #
 # ?georel + ?geometry + ?coordinates on the multi-entity temporal GET
-# (§ 4.10 / § 6.18.3.2). Per § 11.3.3 the geospatial restrictions "shall be
+# (§ 7.2.4 / TS 104-176 § 8.2.3.1). Per § 11.3.3 the geospatial restrictions "shall be
 # checked against the GeoProperty instances that are within the interval
 # defined by the temporal query" — ANY in-window instance matching the
 # geoquery keeps the entity. The current state is never consulted, so
@@ -14,7 +14,7 @@
 # and instances outside the window can't match. The geoproperty is fetched
 # for the filter even when ?attrs= excludes it, then stripped again.
 #
-# geoQ is NOT in § 6.19.3.1's URL-param table (single-entity retrieve)
+# geoQ is NOT in TS 104-176 § 8.3.3.1's URL-param table (single-entity retrieve)
 # so this test only covers the multi-entity GET.
 #
 # REQUIRE_FEATURE: GEOQ

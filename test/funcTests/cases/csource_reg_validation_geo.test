@@ -5,14 +5,14 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.2.9 / § 4.7 — `location`, `observationSpace`, `operationSpace` are
+# § 5.2.6.5.3 / § 5.2.6.4.5 — `location`, `observationSpace`, `operationSpace` are
 # GeoJSON geometries: type ∈ Point/LineString/Polygon/Multi*,
 # coordinates shape per type, lat/lon ranges, polygon ring closure.
 #
 # REQUIRE_FEATURE: REGISTRATIONS
 #
 --NAME--
-CSourceRegistration validation — location / observationSpace / operationSpace (§ 5.2.9 / § 4.7)
+CSourceRegistration validation — location / observationSpace / operationSpace (§ 5.2.6.5.3 / § 5.2.6.4.5)
 
 --TAGS--
 registration error validation

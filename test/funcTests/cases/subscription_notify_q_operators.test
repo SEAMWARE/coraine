@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# A subscription's `q` gates its notifications (§ 5.8). subscription_notify_q
+# A subscription's `q` gates its notifications (§ 10.5). subscription_notify_q
 # already covers EQ / OR / AND / exists / not-exists; this adds the relational
 # operators and non-value targets at notification time, all sharing the same q
 # engine as the query path:

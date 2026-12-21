@@ -5,13 +5,13 @@
 #
 # Copyright 2026 Seamware
 #
-# § 6.3.6 — when the client sends "Prefer: ngsi-ld=<x>", the broker
+# TS 104-176 § 6.2.3 — when the client sends "Prefer: ngsi-ld=<x>", the broker
 # replies with "Preference-Applied: ngsi-ld=<conformant-version>".
 # We respond with our supported version, major.minor (1.9), regardless of <x>;
-# full version-degradation per § 4.3.6.8 is not implemented.
+# full version-degradation per § 9.5.3 is not implemented.
 #
 --NAME--
-HTTP: Prefer / Preference-Applied (§ 6.3.6)
+HTTP: Prefer / Preference-Applied (TS 104-176 § 6.2.3)
 
 --TAGS--
 http prefer

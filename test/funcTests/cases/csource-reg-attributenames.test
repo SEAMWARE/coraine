@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# RegistrationInfo attributeNames (§ 5.2.10) — the single attribute-name list
+# RegistrationInfo attributeNames (§ 5.2.6.6.5) — the single attribute-name list
 # that supersedes the deprecated propertyNames / relationshipNames split.
 # Covers:
 #   - attributeNames (new form)                  -> 201, rendered as attributeNames

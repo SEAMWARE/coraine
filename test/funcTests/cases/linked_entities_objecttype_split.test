@@ -5,11 +5,11 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.7.1.4 + § 7.7.1 — a linked entity may live PART on one broker, PART on
+# § 10.4.2.4 + § 7.7.1 — a linked entity may live PART on one broker, PART on
 # another. When a join follows a Relationship (gated by objectType), the
 # target is assembled exactly like a top-level retrieveEntity: the local
 # copy is merged with every type-matched registration's contribution
-# (§ 4.5.5.3). Here urn:X is split — attr "local" on CB, attr "remote" on
+# (§ 8.5.3). Here urn:X is split — attr "local" on CB, attr "remote" on
 # CP1 (inclusive registration) — and the inlined entity must carry BOTH.
 #
 # REQUIRE_FEATURE: REGISTRATIONS

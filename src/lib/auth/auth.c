@@ -391,7 +391,7 @@ static void answer(AuthVerdict verdict, AuthAnswer* answerP)
     title = answerP->title;
 
   //
-  // RFC 9457 § 4.2.1 "about:blank": NGSI-LD has no error type for either (TS 104 175 § 5.5.2 lists none
+  // RFC 9457 § 4.2.1 "about:blank": NGSI-LD has no error type for either (TS 104-176 § 6.3.2 lists none
   // bound to 401, and 403 only for OperationNotSupported and TooManyResults)
   //
   corRestProblem(status, "about:blank", title, "%s", (answerP->detail != NULL) ? answerP->detail : title);

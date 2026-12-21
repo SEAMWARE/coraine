@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# Batch Entity Delete (§ 5.6.11) — exclusive CSR without deleteBatch op.
+# Batch Entity Delete (§ 10.3.6) — exclusive CSR without deleteBatch op.
 # The covered id's forward cannot proceed; errors[] carries a Conflict
 # with the reg id and the CS copy stays untouched (exclusive = chopped
 # and forwarded, never local). Uncovered ids delete locally as usual.

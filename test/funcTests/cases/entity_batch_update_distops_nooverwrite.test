@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# Batch Entity Update (§ 5.6.8) — ?options=noOverwrite must propagate on
+# Batch Entity Update (§ 10.3.4) — ?options=noOverwrite must propagate on
 # the distops forward.
 #
 # An exclusive CSR owns 'speed'. The CP already has a value for it. A

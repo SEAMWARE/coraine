@@ -6,7 +6,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// GET /ngsi-ld/v1/csourceSubscriptions/{id}  (NGSI-LD § 5.11.4)
+// GET /ngsi-ld/v1/csourceSubscriptions/{id}  (NGSI-LD § 12.4.4)
 //
 #include <stddef.h>                                  // NULL
 
@@ -78,7 +78,7 @@ bool getCsourceSubscription(void)
   if (kindP != NULL)
     corTreeChildRemove(subP, kindP);
 
-  // § 5.2 Subscription table: `notificationTrigger` is "not applicable
+  // § 5.2.6.5.2 Subscription table: `notificationTrigger` is "not applicable
   // and shall be ignored" for CSR-sub. The lib's ldCheckSubscription
   // strips it on create/update, so it's never stored — no work to do
   // here. The entity-sub GET in getSubscription.c still default-emits.
@@ -107,7 +107,7 @@ bool getCsourceSubscription(void)
   }
 
   //
-  // § 5.2.12: `status` is read-only and computed. It was stored as
+  // § 5.2.6.5.2: `status` is read-only and computed. It was stored as
   // "active" / "paused" at create time and never updated. Override
   // it here when `expiresAt` is in the past so retrieve reflects
   // the current lifecycle state.

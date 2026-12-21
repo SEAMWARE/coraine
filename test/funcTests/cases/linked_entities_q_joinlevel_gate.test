@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 4.5.23 / § 5.7 — a q sub-query over a Relationship (q=rel{...}) FOLLOWS the
+# § 7.7 / § 10.4 — a q sub-query over a Relationship (q=rel{...}) FOLLOWS the
 # link to evaluate the predicate, and that follow-depth must be bounded — the
 # recursion can't be infinite. joinLevel (default 1) is that bound, shared with
 # the `join` parameter. A q whose linked-sub-query nesting is DEEPER than
@@ -14,7 +14,7 @@
 # spec-doubt #104.)
 #
 --NAME--
-Linked entities — q sub-query nesting bounded by joinLevel, else 400 (§ 4.5.23)
+Linked entities — q sub-query nesting bounded by joinLevel, else 400 (§ 7.7.4)
 
 --TAGS--
 query linked-entities join

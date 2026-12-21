@@ -163,7 +163,7 @@ bool putEntityAttrValue(void)
   // sub-attribute, the value-only set updates it to the ?observedAt param when
   // supplied (handled by the merge's observedAt injection) or REMOVES it when no
   // ?observedAt is given. The removal is expressed with the NGSI-LD Null marker on
-  // the synthesized fragment (§ 4.5.5.9).
+  // the synthesized fragment (§ 5.4).
   bool hadObservedAt = (targetInstP != NULL) && (corTreeLookup(targetInstP, LD_VOCAB_OBSERVED_AT) != NULL);
 
   // § 10.2.6.4 — a null value (or the urn:ngsi-ld:null sentinel) is invalid,

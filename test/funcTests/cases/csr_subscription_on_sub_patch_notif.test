@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# § 5.11.3.4 — after a CSR-sub PATCH the broker MUST send "a
+# § 12.4.3.4 — after a CSR-sub PATCH the broker MUST send "a
 # notification with all currently matching Context Source
 # Registrations". Reuses the initial-notify code path with
 # triggerReason="newlyMatching".

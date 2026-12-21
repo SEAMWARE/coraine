@@ -9,7 +9,7 @@
 #
 # § 10.2.7.4 (Delete Attribute): "If the target Attribute is scope, remove the
 # scope Attribute from the target Entity." Scope is deletable - id and type are
-# not: they are mandatory Entity members (§ 5.2.4), never Attributes, so the
+# not: they are mandatory Entity members (§ 5.2.6.4.1), never Attributes, so the
 # request is refused with BadRequestData rather than answered with a 404 that
 # would read as "this Entity happens not to carry it".
 #

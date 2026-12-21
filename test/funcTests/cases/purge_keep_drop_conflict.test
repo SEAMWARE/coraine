@@ -5,7 +5,7 @@
 #
 # Copyright 2026 Seamware
 #
-# Purge Entities (§ 5.6.21) — the `keep` and `drop` query parameters are
+# Purge Entities (§ 10.2.12) — the `keep` and `drop` query parameters are
 # mutually exclusive: `drop` reduces each entity to NOT contain the listed
 # members, `keep` reduces it down to ONLY those members. A request carrying
 # both is contradictory -> 400 BadRequestData. Each on its own is accepted.
