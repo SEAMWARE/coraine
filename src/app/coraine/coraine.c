@@ -311,7 +311,7 @@ int            entityMapMemory = 64;         // MiB; the memory all EntityMaps m
 int            subStatsFlushInterval = 60;   // seconds; 0 disables the timer
 int            executionRetention = 3600;    // seconds an ended Service Execution is kept
 int            executionMaxEnded  = 1000;    // ended Service Executions kept per tenant, at most (0: no cap)
-int            cooldownMillis        = 30000; // --cooldownMillis; default endpoint cooldown after failure (0 = off)
+int            cooldownMillis        = 0;     // --cooldownMillis; default endpoint cooldown after failure (0: none - the spec has no default)
 
 static CorArg kargV[] =
 {
@@ -377,7 +377,7 @@ static CorArg kargV[] =
   { "--executionRetention", "-executionRetention", CorArgInt, _vp &executionRetention, CorArgOpt, _vp 3600, _vp 1, _vp 2592000, "seconds an ended Service Execution is kept (a combined or grouped one with its children) - then deleted" },
   { "--executionMaxEnded",  "-executionMaxEnded",  CorArgInt, _vp &executionMaxEnded,  CorArgOpt, _vp 1000, _vp 0, _vp 10000000, "ended Service Executions kept per tenant, at most - one more ends, the oldest to end is deleted (a combined or grouped one with its children; 0: no cap, only --executionRetention)" },
   { "--distOpTimeout",      "-dtmo",        CorArgInt,    _vp &corRestClientDefaultRequestTimeoutMs, CorArgOpt, _vp 5000, _vp 1, _vp 600000, "timeout (ms) of a request forwarded to a Context Source whose registration has none of its own, and of any other outgoing request that sets none - not notifications (10 s) nor @context downloads (10 s)" },
-  { "--cooldownMillis",     "-cms",         CorArgInt,    _vp &cooldownMillis, CorArgOpt, _vp 30000, _vp 0, _vp 86400000, "default cooldown (ms) of a subscription's endpoint after a failed notification - its notifications in that window are dropped (0: none, unless the subscription has one); forwards cool down only by the registration's own" },
+  { "--cooldownMillis",     "-cms",         CorArgInt,    _vp &cooldownMillis, CorArgOpt, _vp 0,     _vp 0, _vp 86400000, "default cooldown (ms) of a subscription's endpoint after a failed notification - its notifications in that window are dropped (default 0: none, unless the subscription has one, as the spec has it); forwards cool down only by the registration's own" },
   { "--version",            "-V",           CorArgBool,   _vp &versionOnly,  CorArgOpt, _vp false,    _vp false, _vp true, "print version and exit" },
   { "--foreground",         "-fg",          CorArgBool,   _vp &fg,           CorArgHid, _vp false,    _vp false, _vp true, "removed in 0.8.0: the broker runs in the foreground by default - refused at start, with the reason" },
   { "--daemon",             "-bg",          CorArgBool,   _vp &daemonMode,   CorArgOpt, _vp false,    _vp false, _vp true, "run in the background: detach from the terminal (fork, setsid, chdir /, stdin/stdout/stderr on /dev/null), no pid file - the log says the pid; needs --logTo file, refused with --logTo stdout or both" },
