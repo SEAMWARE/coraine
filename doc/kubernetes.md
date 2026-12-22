@@ -128,10 +128,30 @@ and `ngsild_requests_refused_store_paused_total` counts the 503s; `/ready` answe
 ## mongoc - a Deployment
 
 The store is MongoDB, outside the pod; the broker keeps no state of its own that a restart loses. More
-than one replica needs a MongoDB replica set and `--high-availability mongo`, which keeps the
-instances' caches of subscriptions, registrations and @contexts in step - see
-[High Availability](high-availability.md). Without it, a subscription created through one instance is
-unknown to the others.
+than one replica needs `--high-availability`, which keeps the instances' caches of subscriptions,
+registrations and @contexts in step - see [High Availability](high-availability.md). Without it, a
+subscription created through one instance is unknown to the others. Two channels:
+
+- `mongo` - MongoDB's change streams; needs a replica set, and nothing else in the Deployment.
+- `peers` - the pods push their changes to each other over cor://; any MongoDB. Each pod needs a name of
+  its own and an address the other pods reach - its pod name and pod IP, from the downward API - and a
+  cor:// port open between the pods. `--httpEndpoint` stays what the clients use (the Service):
+
+  ```yaml
+            args:
+              # ... as below, and:
+              - --high-availability
+              - peers
+              - --corPort
+              - "2026"
+            env:
+              - name: CORAINE_CSOURCEALIAS
+                valueFrom: { fieldRef: { fieldPath: metadata.name } }
+              - name: CORAINE_HAHOST
+                valueFrom: { fieldRef: { fieldPath: status.podIP } }
+            ports:
+              - { name: cor, containerPort: 2026 }
+  ```
 
 ```yaml
 apiVersion: v1

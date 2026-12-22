@@ -125,7 +125,7 @@ bool haInit(unsigned short corPort)
   if (peers == true)
   {
 #if COR_FEATURE_HA_PEERS
-    if (haPeersInit(ldCsourceAliasBase, ldBrokerHttpEndpoint, corPort) == false)
+    if (haPeersInit(ldCsourceAliasBase, (haHost != NULL)? haHost : ldBrokerHttpEndpoint, corPort) == false)
       return false;
     COR_T(CtHa, "HA: the brokers of the group push their changes to each other");
 #else

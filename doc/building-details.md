@@ -583,7 +583,7 @@ Transport plugins - the API over another protocol (`--transports`; `ws.so`, WebS
 
 #### `HA_RUNS`
 
-Under `--high-availability mongo`, the beat of each instance's run in the shared database every 10 s, and
+Under `--high-availability` (any channel), the beat of each instance's run in the shared database every 10 s, and
 the WebSocket subscriptions of a run with no beat for 60 s deleted by the instances alive
 ([High Availability](high-availability.md#websocket-subscriptions-of-an-instance-gone)). Off: no beats; the
 WebSocket subscriptions of an instance killed stay. Off by itself when `TRANSPORTS` is. Size: -3,545 bytes
@@ -663,7 +663,7 @@ at a time and comparing the result against a full build.
 | `COR_FEATURE_REGISTRATIONS=OFF` | 23,936 bytes | 15 routes answer 501 |
 | `COR_FEATURE_SUBSCRIPTIONS=OFF` | 18,880 bytes | 7 routes answer 501 |
 | `COR_FEATURE_TRANSPORTS=OFF` | 11,348 bytes, and `ws.so` is not built | no `--transports`; `GET /ngsi-ld/ex/v1/ws` is no upgrade |
-| `COR_FEATURE_HA_RUNS=OFF` | 3,545 bytes (release build) | no beats under `--high-availability mongo`: the WebSocket subscriptions of an instance killed stay |
+| `COR_FEATURE_HA_RUNS=OFF` | 3,545 bytes (release build) | no beats under `--high-availability`: the WebSocket subscriptions of an instance killed stay |
 | `COR_FEATURE_HA_PEERS=OFF` | 17,873 bytes, and 3,897 in `mongoc.so` (release build) | no `--high-availability peers`, no `--haAckTimeout`; `/ngsi-ld/ex/v1/ha/*` answer 501 |
 | `COR_FEATURE_AUTH=OFF` | 6,313 bytes (release build), and `fdsc.so` is not built | no `--auth` - every request is let in ([Authorization](authorization.md)) |
 | `COR_FEATURE_POLICY_API=OFF` | 6,528 bytes (release build) | no `--policyApiPort` - the broker serves no `/policy` API ([Authorization § 7](authorization.md#7-the-policy-api---the-broker-as-its-own-pap)) |

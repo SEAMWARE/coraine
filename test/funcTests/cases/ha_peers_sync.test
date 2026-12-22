@@ -26,6 +26,15 @@ ftClientStart
 coraineStart --high-availability peers --corPort $((CB_PORT + 1000)) -dist
 coraineStart -role CB2 --dbName corTest --high-availability peers --corPort $((CB2_PORT + 1000)) -dist
 coraineStart -role CB3 --dbName corTest --high-availability mongo,peers --corPort $((CB3_PORT + 1000)) -dist
+#
+# CB4: its --httpEndpoint is on 192.0.2.1 (TEST-NET-1, never routed), so the group reaches it only at --haHost.
+# Started here rather than by coraineStart, which sets --httpEndpoint itself.
+#
+$COR_BROKER --port $CB4_PORT --corPort $((CB4_PORT + 1000)) --httpEndpoint http://192.0.2.1:$CB4_PORT --haHost localhost --csourceAlias cb4 \
+  --database mongoc --dbName corTest --dbHost $COR_MONGO_HOST --dbPort $COR_MONGO_PORT --high-availability peers > /tmp/coraine.CB4.log 2>&1 &
+echo $! > /tmp/coraine_CB4.pid
+corAwaitPort $CB4_PORT 10
+corAwaitPort $((CB4_PORT + 1000)) 10
 
 --RUN--
 
@@ -37,6 +46,8 @@ coraineStart -role CB3 --dbName corTest --high-availability mongo,peers --corPor
 # /csourceRegistrations the reg cache, GET /jsonldContexts the @context cache. So a subscription visible on CB2 is
 # a subscription CB2 can notify from.
 #
+# 00. A member CB can never reach ('ghost', on 192.0.2.1 - TEST-NET-1) joins the group: CB's pushes to it hang on the
+#     connect until --haAckTimeout, and the other brokers' acknowledgements, there long before, must still count
 # 01. Create a subscription on CB
 # 02. CB2 has it, at once
 # 03. PATCH the subscription on CB
@@ -56,10 +67,21 @@ coraineStart -role CB3 --dbName corTest --high-availability mongo,peers --corPor
 # 17. A registration + a CSR-subscription on CB - ONE initial notification
 # 18. CB2 has the CSR-subscription, at once - and there is still only ONE notification
 # 19. CB3 (mongo,peers - the push AND the change stream) has every subscription, each of them once
+# 20. CB4 (its --httpEndpoint unreachable, --haHost localhost) has every subscription too
 #
 # CB3 runs both channels: a replica set (the suite's MongoDB is one), --high-availability mongo,peers. Each change
 # reaches it twice; each is a re-read of the same item, so it holds every item once.
 #
+
+echo "00. A member CB can never reach ('ghost') joins the group"
+echo "=========================================================="
+mongosh --host $COR_MONGO_HOST --port $COR_MONGO_PORT --quiet coraine --eval \
+  'db.haMembers.insertOne({ _id: "ghost", url: "cor://192.0.2.1:2099", bootId: NumberLong(1), leaseUntil: new Date(Date.now() + 3600000) })' > /dev/null
+curl -s -o /dev/null -w '%{http_code}\n' localhost:$CB_PORT/ngsi-ld/ex/v1/ha/members -H 'Content-Type: application/json' \
+  -d '{ "alias": "ghost", "url": "cor://192.0.2.1:2099", "bootId": "1" }'
+echo
+echo
+
 
 echo "01. Create a subscription on CB"
 echo "==============================="
@@ -242,6 +264,14 @@ echo
 echo
 
 
+echo "20. CB4 (its --httpEndpoint unreachable, --haHost localhost) has every subscription too"
+echo "======================================================================================"
+corCurl --port $CB4_PORT --url /ngsi-ld/v1/subscriptions | grep -E '^HTTP|"id"'
+corCurl --port $CB4_PORT --url /ngsi-ld/v1/subscriptions -H "NGSILD-Tenant: t1" | grep -E '^HTTP|"id"'
+echo
+echo
+
+
 --TEARDOWN--
 ftClientStop
 coraineStop -all
@@ -250,6 +280,11 @@ corDbDrop -db coraine
 corDbDrop -tenant t1
 
 --EXPECT--
+00. A member CB can never reach ('ghost') joins the group
+==========================================================
+204
+
+
 01. Create a subscription on CB
 ===============================
 HTTP/1.1 201 Created
@@ -579,6 +614,14 @@ notifications so far:
 
 19. CB3 (mongo,peers - the push AND the change stream) has every subscription, each of them once
 =================================================================================================
+HTTP/1.1 200 OK
+    "id": "urn:ngsi-ld:subscription:S2",
+HTTP/1.1 200 OK
+    "id": "urn:ngsi-ld:subscription:T1S",
+
+
+20. CB4 (its --httpEndpoint unreachable, --haHost localhost) has every subscription too
+======================================================================================
 HTTP/1.1 200 OK
     "id": "urn:ngsi-ld:subscription:S2",
 HTTP/1.1 200 OK

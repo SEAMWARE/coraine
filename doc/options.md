@@ -44,7 +44,7 @@ options, and its options are also documented with the plugin.
 - [Subscriptions and notifications](#subscriptions-and-notifications) - 6
 - [Service Execution](#service-execution) - 2
 - [Distributed operations](#distributed-operations) - 7
-- [High availability](#high-availability) - 2
+- [High availability](#high-availability) - 3
 - [Bridges](#bridges) - 5
 - [The database and the history - choosing the plugins](#the-database-and-the-history-choosing-the-plugins) - 5
 - [Choosing the auth plugin](#choosing-the-auth-plugin) - 1
@@ -1227,8 +1227,9 @@ not synchronised.
   instance and reads on another at once sees its write. Each instance needs:
   - a [`--corPort`](#--corport) - the other ones reach it there;
   - its own [`--csourceAlias`](#--csourcealias) - its name in the group;
-  - an [`--httpEndpoint`](#--httpendpoint) whose host the others can reach - its cor:// address is that host and
-    the `--corPort`.
+  - an address the others reach it at - its cor:// address is that host and the `--corPort`: the host of
+    [`--haHost`](#--hahost), else the host of [`--httpEndpoint`](#--httpendpoint) (by default the LAN address
+    the broker detects).
 
   The group is kept in the MongoDB collection `haMembers` of the [`--globalDb`](#--globaldb) database: each instance
   holds a 30 s lease there, renewed every 10 s. Entity writes are never pushed - they are not cached.
@@ -1250,8 +1251,12 @@ Refused at start:
 
       X: ... haPeersInit: -ha peers: the brokers of the group reach each other over cor:// - give this one a --corPort
 
-- `peers` where another member of the group already has this instance's address, or its `--csourceAlias`
-  (the second is refused by the others, and logged by both).
+- `peers` where another member of the group already has this instance's address - two instances with the same
+  `--httpEndpoint` host (a Service URL) need a `--haHost` each:
+
+      X: ... haPeersInit: -ha peers: 'b1' and this broker ('b2') have the same address, cor://coraine.example.com:2026 - each broker of the group needs its own (--haHost)
+
+  or its `--csourceAlias` (refused by the others, and logged by both).
 - for `mongo`: a MongoDB that is not a replica set, or a change stream that cannot be opened (the privileges -
   [High Availability - Requirements](high-availability.md#requirements)), then
   `X: ... main: unable to start the HA channel 'mongo'`.
@@ -1268,6 +1273,18 @@ Three instances on one host, sharing a MongoDB that is not a replica set:
 On a replica set, the change stream as the only channel:
 
     coraine --dbURI "mongodb://db1,db2,db3/?replicaSet=rs0" --high-availability mongo
+
+### `--haHost`
+
+`-haHost` · `CORAINE_HAHOST` · String · default: the host of `--httpEndpoint` · plugin: core
+(with `--high-availability peers`; not in a build with `COR_FEATURE_HA_PEERS=OFF`)
+
+The host - a name or an address, IPv4 or IPv6 (with or without brackets) - the other brokers of the `peers` group reach
+this one at, on its [`--corPort`](#--corport). Needed where `--httpEndpoint` names what the clients use, the
+same for every instance - a load balancer, a Kubernetes Service - rather than the instance itself: the
+instances would all have one address, and the second to start is refused.
+
+    coraine --httpEndpoint https://coraine.example.com --haHost 10.0.0.6 --corPort 2026 --csourceAlias b2 --high-availability peers
 
 ### `--haAckTimeout`
 

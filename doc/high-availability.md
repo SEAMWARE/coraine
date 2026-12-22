@@ -68,7 +68,7 @@ so a third instance costs no more than the second.
 | MongoDB (`peers`) | Any MongoDB. |
 | MongoDB version | 4.0 or later (`mongo`: a change stream over the whole deployment). |
 | MongoDB privileges (`mongo`) | `find` and `changeStream` on **all** databases - see [below](#mongodb-privileges). |
-| Each instance (`peers`) | A [`--corPort`](options.md#--corport) the others can reach, its own [`--csourceAlias`](options.md#--csourcealias), and an [`--httpEndpoint`](options.md#--httpendpoint) with a host the others can reach. |
+| Each instance (`peers`) | A [`--corPort`](options.md#--corport) the others can reach, its own [`--csourceAlias`](options.md#--csourcealias), and a host of its own the others can reach: [`--haHost`](options.md#--hahost), by default the host of [`--httpEndpoint`](options.md#--httpendpoint). |
 | Temporal history (TRoE) | `--troe timescale` (one PostgreSQL shared by every instance) or `--troe none`. A history kept inside the process (`ramDB`, `corDB`) would hold, in each instance, only the writes that instance served; the broker refuses it with `--high-availability mongo`. See [Temporal history](#temporal-history). |
 | Coraine | The same version on every instance. |
 
@@ -224,20 +224,43 @@ subscription created through instance 1 is known to instance 1 only, one created
 to instance 2 only, and the rest know neither. Clients that list subscriptions to "reconcile" them
 then see different answers depending on which instance replies, and create duplicates.
 
-1. **Is `--high-availability mongo` set on every instance?** Without it there is no synchronisation at
-   all, and this is exactly what that looks like.
-2. **Is the change stream working?** Grep every instance's log for `HA: change stream error`. A
+1. **Is `--high-availability` set on every instance?** Without it there is no synchronisation at
+   all, and this is exactly what that looks like. An instance with `mongo` alone is not in a `peers`
+   group: it gets no pushes.
+2. **`peers`: is every instance in the group?** At start each one logs the group it joined, and each
+   other member logs it in:
+
+   ```
+   I: ... HA peers: 'b2' (cor://10.0.0.6:2026) joined a group of 3 broker(s)
+   I: ... HA peers: 'b2' (cor://10.0.0.6:2026) is in the group
+   ```
+
+   The group is the collection `haMembers` of the [`--globalDb`](options.md#--globaldb) database (`coraine`
+   by default): one document per instance, `_id` its `--csourceAlias`, `url` its cor:// address. Then, by
+   what the logs say:
+
+   - `HA peers: 'b2' (cor://...) did not acknowledge (...)` on every write - the others cannot reach b2 at
+     that address: its host (`--haHost`, else the `--httpEndpoint` host) is not one they can reach
+     (`localhost`, a name only the clients resolve), or its `--corPort` is closed between them. The changes are kept for it and sent when it answers.
+   - `HA peers: cor://.../ngsi-ld/ex/v1/ha/members answered 400` - the member answering does not find the
+     one saying hello in `haMembers` under that address and boot id: the two are not on the same MongoDB or
+     `--globalDb`.
+   - `HA peers: a broker at ... says it is 'b1' - this broker's own --csourceAlias` - two instances have the
+     same `--csourceAlias`.
+   - `HA peers: the lease of 'b1' could not be renewed` - that instance does not reach MongoDB; the others
+     drop it from the group 30 s later, and take it back, resynchronising, when it says hello again.
+3. **`mongo`: is the change stream working?** Grep every instance's log for `HA: change stream error`. A
    `not authorized ... $changeStream ... allChangesForCluster` there means the
    [privileges](#mongodb-privileges) are missing. (Versions that refuse to start in that case show it
    as a failed start instead.)
-3. **Grant the privileges**, then **restart the instances** - a rolling restart is fine. A running
+4. **`mongo`: grant the privileges**, then **restart the instances** - a rolling restart is fine. A running
    instance retries the stream every 5 seconds, so once the privileges are in place it starts receiving
    changes by itself, but changes made before that are **not** replayed. A restart makes every instance
    load the complete state from MongoDB and watch from there.
-4. **Check**: create a subscription through the load balancer, then ask **each instance directly**
+5. **Check**: create a subscription through the load balancer, then ask **each instance directly**
    (not through the load balancer) for `GET /ngsi-ld/v1/subscriptions/<id>`. Every instance must answer
    `200`.
-5. **Clean up duplicates** created while the instances disagreed - synchronising does not remove them;
+6. **Clean up duplicates** created while the instances disagreed - synchronising does not remove them;
    they are real subscriptions. `GET /ngsi-ld/v1/subscriptions` answers from the instance's cache, so to
    see what is really stored, look in MongoDB (the `subscriptions` collection of the tenant's
    database), or ask each instance once it has been restarted, and `DELETE` the extras.
