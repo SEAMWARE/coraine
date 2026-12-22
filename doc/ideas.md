@@ -50,14 +50,13 @@ as with `mongoc`. A query by type, a `q` and a geo-query walk the tenant. A **ty
 order (with persistence), **attribute-value** indexes for `q`, an **R-tree** for `georel` - each a
 declaration kept with the tenant's data, rebuilt at load, measured before it stays.
 
-<a id="cordb-standalone---and-as-haaux"></a>
+### corDB standalone
 
-### corDB standalone - and as haaux
-
-corDB as a process of its own, beside the brokers, for high availability: already connected to every
-broker of the group, it is what haaux needs (below). One codebase, built as the in-broker plugin (the
-default) or the server, with a remote-corDB plugin as the broker's client of it; backups of current
-state and history. (corDB already is a repository of its own, SEAMWARE-cor/corDB.)
+corDB as a process of its own, beside the brokers: a database they share, so the HA channels work on
+it as on MongoDB. One codebase, built as the in-broker plugin (the default) or the server, with a
+remote-corDB plugin as the broker's client of it; backups of current state and history. (corDB already
+is a repository of its own, SEAMWARE-cor/corDB.) Reached over the network it loses most of what makes
+corDB fast: [two corDB brokers per shard](#extreme-availability-two-cordb-brokers-per-shard) keep it linked.
 
 ### A smaller CorNode
 
@@ -236,16 +235,42 @@ Scaling out instead keeps corDB linked into each broker and splits the data betw
 - **One type too big for one broker** - split it by id range or hash, several registrations for the
   same type with an `idPattern` each.
 
-Sharding is scale; availability is separate - each shard has its replica (haaux). The routing
+Sharding is scale; availability is separate - a shard on linked corDB is one process, and HA needs
+a second broker holding the same data ([below](#extreme-availability-two-cordb-brokers-per-shard)). The routing
 build's feature set is decided together with the rest of conditional compilation. First
 measurement: the router-to-shard hop over cor://.
 
-### haaux
+### Extreme availability: two corDB brokers per shard
 
-High-availability cache synchronisation without a shared database: brokers register with each other
-at startup, keep the connection, and sync subscriptions, registrations and contexts interrupt-driven.
-No polling. With a shared MongoDB that is `--high-availability peers` today
-([High availability](high-availability.md#the-peers-channel)); haaux is the same without one.
+For loads no deployment has today - 100 million requests a second, the whole picture in
+[100 million requests a second, and HA](extreme-scale.md) - sharded by type over brokers with corDB linked in:
+corDB's speed, and HA from a second broker per shard. HA means a shared
+database, so the two brokers of a shard must hold the same data. Two ways to get there.
+
+**Log shipping.** The broker that writes streams corDB's append log - the persistence log it already
+writes - to the other one over cor://, which applies it. The write is answered once the other has
+acknowledged it: no data lost on a failover, at a LAN round trip per write. The log is streamed in
+batches, many writes to an acknowledgement, so the round trip costs latency, not throughput. To be
+measured first against MongoDB: if the round trip eats corDB's lead, the rest is not worth building.
+
+**Shared files.** Both brokers' corDB on the same files: the shared log on the disk is the shared
+database.
+
+- corDB's state is in RAM; the files are its log and snapshots. Each broker reads what the other
+  appends and applies it - the way HA applies a change: a re-read, never a notification. On a local
+  disk inotify says when the log grew: no polling.
+- A write takes a lock (fcntl) over the whole of it - apply the log up to its end, decide, append,
+  release - or a PATCH decided on RAM the other broker has just made stale loses an update. Writes
+  from the two brokers are serialised; reads stay local, at corDB speed.
+- Snapshots and log truncation: by one broker, under the lock; the other reloads.
+- One host, one local disk: locks of microseconds, inotify - but a host failure takes both brokers.
+  HA across hosts needs shared storage, and there it is hard: fcntl locks over NFS are unreliable and
+  inotify does not see a remote append; a broker hung with the lock held needs fencing, or both
+  write (split brain). A clustered file system (GFS2, OCFS2) and its lock manager solve it, at
+  milliseconds a lock and the operation of such a file system.
+
+Routing is the [sharding](#scaling-out-sharding-by-tenant-and-by-entity-type) item's: the load balancer
+alone cannot tell a type from a request by id, routing coraines can.
 
 ## Build, distribution and footprint
 
