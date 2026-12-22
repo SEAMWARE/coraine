@@ -242,8 +242,9 @@ measurement: the router-to-shard hop over cor://.
 
 ### Extreme availability: two corDB brokers per shard
 
-For loads no deployment has today - 100 million requests a second - sharded by type over brokers
-with corDB linked in: corDB's speed, and HA from a second broker per shard. HA means a shared
+For loads no deployment has today - 100 million requests a second, the whole picture in
+[100 million requests a second, and HA](extreme-scale.md) - sharded by type over brokers with corDB linked in:
+corDB's speed, and HA from a second broker per shard. HA means a shared
 database, so the two brokers of a shard must hold the same data. Two ways to get there.
 
 **Log shipping.** The broker that writes streams corDB's append log - the persistence log it already
