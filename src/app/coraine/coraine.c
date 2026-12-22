@@ -406,6 +406,7 @@ static CorArg kargV[] =
 #endif
   { "--high-availability",  "-ha",          CorArgString, _vp &haChannel,    CorArgOpt, _vp NULL,  NULL,  NULL,      "keep the caches in sync with the other broker instances: 'mongo' (MongoDB change streams - a replica set), 'peers' (the broker that writes pushes the change to the others over cor://, and answers once they have it - any MongoDB, --corPort needed), or both: 'mongo,peers'" },
 #if COR_FEATURE_HA_PEERS
+  { "--haHost",             "-haHost",       CorArgString, _vp &haHost,        CorArgOpt, _vp NULL,  NULL,   NULL,       "the host (a name or an address, IPv4 or IPv6) the other brokers of the -ha peers group reach this one at, on its --corPort - default: the host of --httpEndpoint" },
   { "--haAckTimeout",       "-haAckTimeout", CorArgInt,   _vp &haAckTimeoutMs, CorArgOpt, _vp 100,   _vp 1,  _vp 60000,  "milliseconds a write waits, with -ha peers, for the other brokers to acknowledge its change before it answers its client anyway (a broker that did not is sent the change again when it answers)" },
 #endif
   CORARGS_END

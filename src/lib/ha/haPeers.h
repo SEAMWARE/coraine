@@ -45,6 +45,14 @@ extern int haAckTimeoutMs;
 
 // -----------------------------------------------------------------------------
 //
+// haHost - --haHost: the host the other brokers of the group reach this one at; NULL: the --httpEndpoint host
+//
+extern char* haHost;
+
+
+
+// -----------------------------------------------------------------------------
+//
 // haPeersInit - join the group: put ourselves in, say hello to the others, start the thread; before the cache load
 //
 // alias: --csourceAlias (the broker's name in the group); endpoint: the advertised HTTP endpoint, whose host the

@@ -46,6 +46,14 @@ int haAckTimeoutMs = 100;
 
 // -----------------------------------------------------------------------------
 //
+// haHost - --haHost: the host the other brokers of the group reach this one at; NULL: the --httpEndpoint host
+//
+char* haHost = NULL;
+
+
+
+// -----------------------------------------------------------------------------
+//
 // HaChange - "this item changed", as a push carries it and as a backlog keeps it
 //
 typedef struct HaChange
@@ -972,6 +980,18 @@ static void dbWrap(void)
 //
 static bool selfUrlBuild(const char* endpoint, unsigned short corPort)
 {
+  //
+  // A bare IPv6 address (--haHost from a Kubernetes downward API: status.podIP) - two colons or more, no scheme, no
+  // brackets - is the host as a whole
+  //
+  const char* firstColon = strchr(endpoint, ':');
+
+  if ((endpoint[0] != '[') && (strstr(endpoint, "://") == NULL) && (firstColon != NULL) && (strchr(firstColon + 1, ':') != NULL))
+  {
+    snprintf(selfUrl, sizeof(selfUrl), "cor://[%s]:%u", endpoint, corPort);
+    return true;
+  }
+
   const char* hostP = strstr(endpoint, "://");
   hostP = (hostP != NULL)? hostP + 3 : endpoint;
 
@@ -1014,7 +1034,7 @@ bool haPeersInit(const char* alias, const char* endpoint, unsigned short corPort
     COR_X(1, "-ha peers: the brokers of the group reach each other over cor:// - give this one a --corPort");
 
   if ((alias == NULL) || (alias[0] == 0) || (endpoint == NULL) || (selfUrlBuild(endpoint, corPort) == false))
-    COR_X(1, "-ha peers: no name (--csourceAlias) or no address (--httpEndpoint) for this broker in the group");
+    COR_X(1, "-ha peers: no name (--csourceAlias) or no address (--haHost, --httpEndpoint) for this broker in the group");
 
   snprintf(selfAlias, sizeof(selfAlias), "%s", alias);
 
@@ -1047,7 +1067,7 @@ bool haPeersInit(const char* alias, const char* endpoint, unsigned short corPort
       continue;
 
     if (strcmp(memberV[ix].url, selfUrl) == 0)
-      COR_X(1, "-ha peers: '%s' and this broker ('%s') have the same address, %s - each broker of the group needs its own",
+      COR_X(1, "-ha peers: '%s' and this broker ('%s') have the same address, %s - each broker of the group needs its own (--haHost)",
             memberV[ix].alias, selfAlias, selfUrl);
 
     pthread_mutex_lock(&peerMutex);

@@ -101,6 +101,7 @@ AUTH_OIDC                requires ["AUTH"]                         requiresAny [
 BRIDGE_CRUD              requires ["CHANNEL_CRUD"]                 requiresAny []
 BRIDGE_INVENTORY         requires ["ADMIN_API"]                    requiresAny []
 CHANNEL_WRITE_BACK       requires []                               requiresAny ["DATA_CHANNELS", "ASSET_CHANNELS"]
+HA_PEERS                 requires ["COR_PROTOCOL", "MONGOC"]       requiresAny []
 HA_RUNS                  requires ["TRANSPORTS"]                   requiresAny []
 LOG_LINES                requires ["ADMIN_API"]                    requiresAny []
 METRICS                  requires ["ADMIN_API"]                    requiresAny []
