@@ -16,8 +16,7 @@
 #   - one more failed forward: 3/3
 #
 # REQUIRE_FEATURE: REGISTRATIONS
-# REQUIRE_DB: mongoc
-#   (corDB too, once corDB#69 is merged: it needs this PR's DbDriver field, so it comes after)
+# REQUIRE_DB: mongoc corDB
 #
 --NAME--
 A registration's counters survive a restart; a client's are ignored (TS 104-175 5.2.6.5.3)
