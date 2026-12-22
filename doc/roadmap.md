@@ -250,7 +250,7 @@ typically within the subsequent release(s) generated in the next **9 months**:
     durable, replicated log between producer and broker, its throughput from batching, not a request/response path.
 -   **NGSIv2 support** - the NGSIv2 API as an API plugin beside NGSI-LD, on the same stores: a way off Orion (NGSIv2) for deployments that cannot change their clients at once, and the other half of migrating from Orion beside the NGSIv2 reader (`tools/migrate/orionExport.py`, [migration](migration.md#reading-an-orion-ngsiv2-database)), which migrates the entities and the subscriptions today. NGSIv2 subscriptions are NGSI-LD Subscriptions: they notify in NGSIv2's formats today (`notification.format` `x-ngsiv2-*`), custom notifications included (`x-ngsiv2-httpCustom`), select types by a regular expression (`x-ngsiv2-typePattern`), notify only the updates that changed something (`x-ngsiv2-notifyOn`, NGSIv2's `entityChange`) and carry only the attributes the update wrote (`x-ngsiv2-onlyChangedAttrs`), show the attributes an entity has not, null (`x-ngsiv2-covered`), show the metadata asked for, `previousValue` and `actionType` included (`x-ngsiv2-metadata`), stop after so many failed notifications in a row (`x-ngsiv2-maxFailsLimit`) and notify once (`oneshot`); filter entities by a JEXL expression (`x-ngsiv2-jexlExpression`); the reader migrates them, `exceptAttrs`, MQTT notifications, `mqttCustom`, MQTT retain, JEXL and `contextReferences` included (not yet: Kafka notifications). The plugin serves NGSIv2's routes, writes and `/v2/subscriptions` included (corNgsiV2's README); left: Kafka notifications, once the ETSI proposal for them is accepted. ([more](ideas.md#transports-as-plugins))
 -   **Aligning Bridges and Channels with ETSI** - 2027, after the Athens face-to-face. ([more](ideas.md#aligning-bridges-and-channels-with-etsi))
--   **haaux** - high-availability cache sync without a shared database. ([more](ideas.md#haaux))
+-   **Extreme availability: two corDB brokers per shard** - corDB replicated within each pair, by log shipping or shared files, for corDB speed with HA. ([more](ideas.md#extreme-availability-two-cordb-brokers-per-shard))
 -   **Scaling out: sharding by tenant, then by entity type** - corDB stays linked into every broker; tenants routed by APISIX on `NGSILD-Tenant`, types by routing coraines over distributed operations - no load balancer of our own. ([more](ideas.md#scaling-out-sharding-by-tenant-and-by-entity-type))
 -   **Bridges and Channels over the API** - Channels, DataChannels and AssetChannels have it (create, update, delete, stored - [bridge-channels.md](bridge-channels.md#creating-changing-and-deleting-channels)); left: Bridges, and the configuration file's Channels stored in the database as well. ([more](ideas.md#bridges-and-channels-over-the-api))
 -   **One compound geo index** - one index for every GeoProperty, both variants prototyped and measured.
@@ -273,8 +273,8 @@ Take into account that there is no commitment to deliver them in a specific
 timeframe; they are provided so that potential contributors can see where the
 product is heading and may wish to get involved.
 
--   **[corDB](https://github.com/SEAMWARE-cor/corDB) standalone** - corDB as a server of its own beside the brokers, for high availability (the
-    haaux role), with backups of current state and history. ([more](ideas.md#cordb-standalone---and-as-haaux))
+-   **[corDB](https://github.com/SEAMWARE-cor/corDB) standalone** - corDB as a server of its own beside the brokers: a shared database
+    for HA, with backups of current state and history. ([more](ideas.md#cordb-standalone))
 -   **Array reduction for API objects** - subscriptions, registrations, ... - once the core context has
     `@set` for their arrays (entity data is done). ([more](ideas.md#array-reduction-in-corjsonld))
 -   **Embedded deployment** - constrained hardware as a build configuration. ([more](ideas.md#embedded-deployment))
@@ -569,44 +569,29 @@ broker pushes over the standing connection.
   WebSockets, not only notifications — that is the interesting question for a UI
   that wants live state without polling.
 
-### 5. haaux — the HA sync auxiliary
+### 5. High availability — a shared database, and beyond it
 
-The second channel for keeping several broker instances' caches in step.
+HA is several brokers behind a load balancer, any of them answering any request: they hold the
+same data, so they share the database. With MongoDB that is built - the change stream
+(`--high-availability mongo`) and the brokers' own pushes (`peers`,
+[High Availability](high-availability.md)). The peers group holds up to 64 brokers; the network and
+the load balancer give out long before that, so a hub between the brokers would add a hop and
+nothing else.
 
-**The reason is coverage.** `--high-availability mongo` and `peers` both need the
-current state in one MongoDB shared by the instances. Run the in-memory store and
-there is no shared store at all: such a deployment has **no HA whatsoever** today.
-That is what haaux is for.
+Beyond that is corDB: far faster than MongoDB, linked into one broker - scale (sharding,
+[ideas](ideas.md#scaling-out-sharding-by-tenant-and-by-entity-type)), but no HA, as a shard is one
+process. Two brokers per shard make it HA, and they must then hold the same data: corDB
+replicated within the pair, either by shipping its log or by sharing its files
+([ideas](ideas.md#extreme-availability-two-cordb-brokers-per-shard)). Not needed by any deployment known
+today; the design is kept for the day one is.
 
-Settled already: brokers **register at startup and the connection is
-maintained**; **no polling, interrupt driven**; REST endpoints
-`/subscriptions`, `/registrations`, `/contexts`, `/admin`.
-
-⭐ **It is a helper executable OF THE BROKER, and its notes live here** (KZ,
-2026-09-22) - not a project of its own with a repository and a README of its
-own. There was a `~/git/haaux` holding one; it is superseded by this section.
-
-#### 5.1 Peer push over a shared database - built
-
-`--high-availability peers` ([High Availability - The peers channel](high-availability.md#the-peers-channel)):
-the broker that writes a subscription, registration or @context pushes it to the others over cor://
-and answers its client once they have it. haaux takes over its push and its group from there - what it
-adds is the store: no shared database.
-
-⏳ **Not this year, and not next in line either.** haaux is not needed until
-**corDB is a real persisting database** (item 15), because until then the
-deployment that has no HA at all is the in-memory one, and an in-memory store
-losing its state on restart is the larger half of that problem. corDB
-persistence should land this year; haaux is not a priority.
-
-The seam is in place: `HaEvent::apiP`
-already carries the API representation so a payload-carrying channel needs no
-database hop — `haEventApply()` refuses a non-NULL `apiP` on purpose, so the day
-it arrives is a decision and not an accident. Blocked on the binary API (item 6).
+The seam is in place: `HaEvent::apiP` already carries the API representation, so a
+payload-carrying channel needs no database hop — `haEventApply()` refuses a non-NULL `apiP` on
+purpose, so the day it arrives is a decision and not an accident.
 
 #### The fourth cache: bridge Channels
 
-The three caches haaux was designed around — subscriptions, registrations,
+The three caches HA keeps in step — subscriptions, registrations,
 @contexts — are all the same kind of thing: state one instance learned that the
 others need to know. The **Channel cache** is a fourth, it belongs here, and it
 is **not** the same kind of thing.
@@ -652,7 +637,7 @@ built. REST/HTTP is compiled into the broker.
   `apiRegister`. Nothing else can move until the seam exists.
 - **Add a binary IPC plugin.** The ad-hoc binary wire protocol — TLV framing,
   no JSON parse on the hot path — running alongside or instead of REST.
-- **Unblocks haaux** (item 5) and every bridged transport — DDS, OPC UA,
+- **Unblocks** every bridged transport — DDS, OPC UA,
   WebSockets (items 2-4). None of them can start before this seam exists.
 
 ### 7. corDB — an NGSI-LD-aware database
