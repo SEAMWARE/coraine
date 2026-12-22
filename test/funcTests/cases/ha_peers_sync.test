@@ -1,0 +1,587 @@
+#
+# FILE            ha_peers_sync.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# REQUIRE_FEATURE: REGISTRATIONS SUBSCRIPTIONS HA_PEERS
+#
+# MongoDB-only: two brokers sharing ONE MongoDB database - corDB has no shared database. Any mongod: no replica set
+# needed, the brokers push their changes to each other.
+# REQUIRE_DB: mongoc
+#
+--NAME--
+HA - the broker that writes pushes the change to the other one before it answers (--high-availability peers)
+
+--TAGS--
+ha mongoc subscription registration context tenant cor
+
+--INIT--
+corDbDrop
+corDbDrop -role CB2
+corDbDrop -db coraine
+corDbDrop -tenant t1
+ftClientStart
+coraineStart --high-availability peers --corPort $((CB_PORT + 1000)) -dist
+coraineStart -role CB2 --dbName corTest --high-availability peers --corPort $((CB2_PORT + 1000)) -dist
+coraineStart -role CB3 --dbName corTest --high-availability mongo,peers --corPort $((CB3_PORT + 1000)) -dist
+
+--RUN--
+
+#
+# Two brokers, ONE database (CB2 is started with CB's --dbName), both with --high-availability peers and a cor://
+# port. Everything is created on one broker and read back from the other AT ONCE - no waiting, no polling: with
+# peers, the broker that writes answers its client only once the other one has the change. And what the reading
+# broker answers with comes from its CACHE, not from the database: GET /subscriptions walks the sub cache, GET
+# /csourceRegistrations the reg cache, GET /jsonldContexts the @context cache. So a subscription visible on CB2 is
+# a subscription CB2 can notify from.
+#
+# 01. Create a subscription on CB
+# 02. CB2 has it, at once
+# 03. PATCH the subscription on CB
+# 04. CB2 has the patched version, at once
+# 05. Delete the subscription on CB
+# 06. CB2 no longer has it, at once
+# 07. Create a registration on CB
+# 08. CB2 has it, at once
+# 09. Delete the registration on CB
+# 10. CB2 no longer has it, at once
+# 11. Host an @context on CB
+# 12. CB2 serves it, at once
+# 13. Create a subscription on a tenant CB2 has never heard of
+# 14. CB2 has the tenant, and the subscription in it, at once
+# 15. The other way round: a subscription created on CB2
+# 16. CB has it, at once
+# 17. A registration + a CSR-subscription on CB - ONE initial notification
+# 18. CB2 has the CSR-subscription, at once - and there is still only ONE notification
+# 19. CB3 (mongo,peers - the push AND the change stream) has every subscription, each of them once
+#
+# CB3 runs both channels: a replica set (the suite's MongoDB is one), --high-availability mongo,peers. Each change
+# reaches it twice; each is a re-read of the same item, so it holds every item once.
+#
+
+echo "01. Create a subscription on CB"
+echo "==============================="
+payload='{
+  "id": "urn:ngsi-ld:subscription:S1",
+  "type": "Subscription",
+  "entities": [ { "type": "T" } ],
+  "watchedAttributes": [ "a" ],
+  "notification": {
+    "endpoint": {
+      "uri": "http://localhost:9788/notify"
+    }
+  }
+}'
+corCurl --url /ngsi-ld/v1/subscriptions --payload "$payload"
+echo
+echo
+
+
+echo "02. CB2 has it, at once"
+echo "======================="
+corCurl --port $CB2_PORT --url /ngsi-ld/v1/subscriptions
+echo
+echo
+
+
+echo "03. PATCH the subscription on CB"
+echo "================================"
+corCurl --url /ngsi-ld/v1/subscriptions/urn:ngsi-ld:subscription:S1 -X PATCH --payload '{"watchedAttributes": ["a", "b"]}'
+echo
+echo
+
+
+echo "04. CB2 has the patched version, at once"
+echo "========================================"
+corCurl --port $CB2_PORT --url /ngsi-ld/v1/subscriptions
+echo
+echo
+
+
+echo "05. Delete the subscription on CB"
+echo "================================="
+corCurl --url /ngsi-ld/v1/subscriptions/urn:ngsi-ld:subscription:S1 -X DELETE
+echo
+echo
+
+
+echo "06. CB2 no longer has it, at once"
+echo "================================="
+corCurl --port $CB2_PORT --url /ngsi-ld/v1/subscriptions
+echo
+echo
+
+
+echo "07. Create a registration on CB"
+echo "==============================="
+payload='{
+  "id": "urn:ngsi-ld:registration:R1",
+  "type": "ContextSourceRegistration",
+  "information": [ { "entities": [ { "type": "T" } ] } ],
+  "endpoint": "http://localhost:'$CP1_PORT'"
+}'
+corCurl --url /ngsi-ld/v1/csourceRegistrations --payload "$payload"
+echo
+echo
+
+
+echo "08. CB2 has it, at once"
+echo "======================="
+corCurl --port $CB2_PORT --url /ngsi-ld/v1/csourceRegistrations --urlParams 'type=T'
+echo
+echo
+
+
+echo "09. Delete the registration on CB"
+echo "================================="
+corCurl --url /ngsi-ld/v1/csourceRegistrations/urn:ngsi-ld:registration:R1 -X DELETE
+echo
+echo
+
+
+echo "10. CB2 no longer has it, at once"
+echo "================================="
+corCurl --port $CB2_PORT --url /ngsi-ld/v1/csourceRegistrations --urlParams 'type=T'
+echo
+echo
+
+
+echo "11. Host an @context on CB"
+echo "=========================="
+corCurl --url /ngsi-ld/v1/jsonldContexts --payload '{"@context":{"haTerm":"https://example.org/ha/term"}}'
+echo
+echo
+
+
+echo "12. CB2 serves it, at once"
+echo "=========================="
+corCurl --port $CB2_PORT --url /ngsi-ld/v1/jsonldContexts
+echo
+echo
+
+
+echo "13. Create a subscription on a tenant CB2 has never heard of"
+echo "==========================================================="
+payload='{
+  "id": "urn:ngsi-ld:subscription:T1S",
+  "type": "Subscription",
+  "entities": [ { "type": "T" } ],
+  "notification": {
+    "endpoint": {
+      "uri": "http://localhost:9788/notify"
+    }
+  }
+}'
+corCurl --url /ngsi-ld/v1/subscriptions --payload "$payload" -H "NGSILD-Tenant: t1"
+echo
+echo
+
+
+echo "14. CB2 has the tenant, and the subscription in it, at once"
+echo "==========================================================="
+corCurl --port $CB2_PORT --url /ngsi-ld/v1/subscriptions -H "NGSILD-Tenant: t1"
+echo
+echo
+
+
+echo "15. The other way round: a subscription created on CB2"
+echo "======================================================"
+payload='{
+  "id": "urn:ngsi-ld:subscription:S2",
+  "type": "Subscription",
+  "entities": [ { "type": "T2" } ],
+  "notification": {
+    "endpoint": {
+      "uri": "http://localhost:9788/notify"
+    }
+  }
+}'
+corCurl --port $CB2_PORT --url /ngsi-ld/v1/subscriptions --payload "$payload"
+echo
+echo
+
+
+echo "16. CB has it, at once"
+echo "======================"
+corCurl --url /ngsi-ld/v1/subscriptions
+echo
+echo
+
+
+echo "17. A registration + a CSR-subscription on CB - ONE initial notification"
+echo "======================================================================="
+corCurl --url /ngsi-ld/v1/csourceRegistrations --payload '{"id":"urn:ngsi-ld:registration:R2","type":"ContextSourceRegistration","endpoint":"http://localhost:'$CP1_PORT'","mode":"inclusive","information":[{"entities":[{"type":"Truck"}]}]}'
+echo
+corCurl --url /ngsi-ld/v1/csourceSubscriptions --payload '{"id":"urn:ngsi-ld:subscription:CS1","type":"Subscription","entities":[{"type":"Truck"}],"notification":{"endpoint":{"uri":"http://localhost:'$FT_CLIENT_PORT'/notify"}}}'
+echo
+echo
+
+
+echo "18. CB2 has the CSR-subscription, at once - and there is still only ONE notification"
+echo "===================================================================================="
+corCurl --port $CB2_PORT --url /ngsi-ld/v1/csourceSubscriptions/urn:ngsi-ld:subscription:CS1
+echo
+#
+# ⭐ ONE notification, from CB - the broker the request landed on. CB2 applied the very same CSR-subscription
+# before CB answered step 17, and an apply never notifies: an initial notification belongs to the instance that
+# was asked. The push's own completion is the barrier - no settling needed.
+#
+echo "notifications so far:"
+ftClientCount
+echo
+echo
+
+
+echo "19. CB3 (mongo,peers - the push AND the change stream) has every subscription, each of them once"
+echo "================================================================================================="
+corCurl --port $CB3_PORT --url /ngsi-ld/v1/subscriptions | grep -E '^HTTP|"id"'
+corCurl --port $CB3_PORT --url /ngsi-ld/v1/subscriptions -H "NGSILD-Tenant: t1" | grep -E '^HTTP|"id"'
+echo
+echo
+
+
+--TEARDOWN--
+ftClientStop
+coraineStop -all
+corDbDrop
+corDbDrop -db coraine
+corDbDrop -tenant t1
+
+--EXPECT--
+01. Create a subscription on CB
+===============================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/subscriptions/urn:ngsi-ld:subscription:S1
+Content-Length: 0
+
+
+
+
+02. CB2 has it, at once
+=======================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 488
+
+[
+  {
+    "entities": [
+      {
+        "type": "T"
+      }
+    ],
+    "id": "urn:ngsi-ld:subscription:S1",
+    "jsonldContext": "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld",
+    "notification": {
+      "endpoint": {
+        "uri": "http://localhost:9788/notify"
+      }
+    },
+    "notificationTrigger": [
+      "attributeCreated",
+      "attributeUpdated"
+    ],
+    "status": "active",
+    "type": "Subscription",
+    "watchedAttributes": [
+      "a"
+    ]
+  }
+]
+
+
+
+03. PATCH the subscription on CB
+================================
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+
+
+04. CB2 has the patched version, at once
+========================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 499
+
+[
+  {
+    "entities": [
+      {
+        "type": "T"
+      }
+    ],
+    "id": "urn:ngsi-ld:subscription:S1",
+    "jsonldContext": "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld",
+    "notification": {
+      "endpoint": {
+        "uri": "http://localhost:9788/notify"
+      }
+    },
+    "notificationTrigger": [
+      "attributeCreated",
+      "attributeUpdated"
+    ],
+    "status": "active",
+    "type": "Subscription",
+    "watchedAttributes": [
+      "a",
+      "b"
+    ]
+  }
+]
+
+
+
+05. Delete the subscription on CB
+=================================
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+
+
+06. CB2 no longer has it, at once
+=================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 3
+
+[]
+
+
+
+07. Create a registration on CB
+===============================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/csourceRegistrations/urn:ngsi-ld:registration:R1
+Content-Length: 0
+
+
+
+
+08. CB2 has it, at once
+=======================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 258
+
+[
+  {
+    "endpoint": "http://localhost:1027",
+    "id": "urn:ngsi-ld:registration:R1",
+    "information": [
+      {
+        "entities": [
+          {
+            "type": "T"
+          }
+        ]
+      }
+    ],
+    "type": "ContextSourceRegistration"
+  }
+]
+
+
+
+09. Delete the registration on CB
+=================================
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+
+
+10. CB2 no longer has it, at once
+=================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 3
+
+[]
+
+
+
+11. Host an @context on CB
+==========================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: REGEX(/ngsi-ld/v1/jsonldContexts/urn:ngsi-ld:Context:1-[0-9]+)
+Content-Length: 0
+
+
+
+
+12. CB2 serves it, at once
+==========================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: REGEX(\d+)
+
+[
+REGEX(  "http://localhost:1032/ngsi-ld/v1/jsonldContexts/urn:ngsi-ld:Context:1-[0-9]+",)
+  "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld"
+]
+
+
+
+13. Create a subscription on a tenant CB2 has never heard of
+===========================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+NGSILD-Tenant: t1
+Location: /ngsi-ld/v1/subscriptions/urn:ngsi-ld:subscription:T1S
+Content-Length: 0
+
+
+
+
+14. CB2 has the tenant, and the subscription in it, at once
+===========================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+NGSILD-Tenant: t1
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 445
+
+[
+  {
+    "entities": [
+      {
+        "type": "T"
+      }
+    ],
+    "id": "urn:ngsi-ld:subscription:T1S",
+    "jsonldContext": "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld",
+    "notification": {
+      "endpoint": {
+        "uri": "http://localhost:9788/notify"
+      }
+    },
+    "notificationTrigger": [
+      "attributeCreated",
+      "attributeUpdated"
+    ],
+    "status": "active",
+    "type": "Subscription"
+  }
+]
+
+
+
+15. The other way round: a subscription created on CB2
+======================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/subscriptions/urn:ngsi-ld:subscription:S2
+Content-Length: 0
+
+
+
+
+16. CB has it, at once
+======================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 445
+
+[
+  {
+    "entities": [
+      {
+        "type": "T2"
+      }
+    ],
+    "id": "urn:ngsi-ld:subscription:S2",
+    "jsonldContext": "https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld",
+    "notification": {
+      "endpoint": {
+        "uri": "http://localhost:9788/notify"
+      }
+    },
+    "notificationTrigger": [
+      "attributeCreated",
+      "attributeUpdated"
+    ],
+    "status": "active",
+    "type": "Subscription"
+  }
+]
+
+
+
+17. A registration + a CSR-subscription on CB - ONE initial notification
+=======================================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/csourceRegistrations/urn:ngsi-ld:registration:R2
+Content-Length: 0
+
+
+
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/csourceSubscriptions/urn:ngsi-ld:subscription:CS1
+Content-Length: 0
+
+
+
+
+18. CB2 has the CSR-subscription, at once - and there is still only ONE notification
+====================================================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 239
+
+{
+  "entities": [
+    {
+      "type": "Truck"
+    }
+  ],
+  "id": "urn:ngsi-ld:subscription:CS1",
+  "notification": {
+    "endpoint": {
+      "uri": "http://localhost:7701/notify"
+    }
+  },
+  "status": "active",
+  "type": "Subscription"
+}
+
+
+notifications so far:
+1
+
+
+19. CB3 (mongo,peers - the push AND the change stream) has every subscription, each of them once
+=================================================================================================
+HTTP/1.1 200 OK
+    "id": "urn:ngsi-ld:subscription:S2",
+HTTP/1.1 200 OK
+    "id": "urn:ngsi-ld:subscription:T1S",
+
+

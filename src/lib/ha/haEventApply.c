@@ -27,7 +27,7 @@
 
 // -----------------------------------------------------------------------------
 //
-// stateBind - bring this thread's request state up to working order
+// haStateBind - bring this thread's request state up to working order
 //
 // A channel runs in a thread of its own, with no request behind it, and the DB
 // driver allocates what it reads through corRest.corAlloc/kallocP. Both are __thread
@@ -38,7 +38,7 @@
 // the cache's own malloc'd storage by then, so nothing outside this call holds a
 // pointer into it.
 //
-static void stateBind(Tenant* tenantP)
+void haStateBind(Tenant* tenantP)
 {
   static __thread bool inited = false;
 
@@ -104,6 +104,26 @@ bool haEventApply(HaEvent* eventP)
   //
   haApplyWait();
 
+  if ((eventP->id == NULL) || ((eventP->kind != HaContext) && (eventP->tenantP == NULL)))
+    return false;
+
+  haStateBind(eventP->tenantP);
+
+  return haEventApplyHere(eventP);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// haEventApplyHere - haEventApply's work, on a thread whose request state is already in order
+//
+// What a peer's push is applied with (--high-availability peers): it arrives as a request, on a thread
+// serving requests, whose allocator and tenant are that request's - haStateBind would reset the one under
+// the request's feet. The same invariants as haEventApply, above: it reads, and it never notifies.
+//
+bool haEventApplyHere(HaEvent* eventP)
+{
   if (eventP->id == NULL)
     return false;
 
@@ -126,8 +146,6 @@ bool haEventApply(HaEvent* eventP)
     COR_E("HA: '%s' arrived with a payload - not implemented yet (haaux)", eventP->id);
     return false;
   }
-
-  stateBind(eventP->tenantP);
 
   //
   // A delete of something we never had in the cache is not a failure - it is the

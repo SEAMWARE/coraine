@@ -146,7 +146,8 @@ Usage: coraine  [--usage/-u (usage)]
                 [--memoryLimit/-memoryLimit <memory budget in MiB - over 90% of it writes are refused (503), over all of it everything but deletes and monitoring (0: 85% of the container's memory limit, none outside a container)>]
                 [--healthPort/-healthPort <TCP port for the health probes - GET /live, GET /ready and a JSON report, served outside the HTTP server (0: off)>]
                 [--healthStallTimeout/-healthStallTimeout <seconds a request may be in flight, with no request finishing, before GET /live on the health port answers 503>]
-                [--high-availability/-ha <keep the caches in sync with the other broker instances: 'mongo' (MongoDB change streams - needs mongoc on a replica set); an <ip:port> (the haaux server) is refused - not implemented yet>]
+                [--high-availability/-ha <keep the caches in sync with the other broker instances: 'mongo' (MongoDB change streams - a replica set), 'peers' (the broker that writes pushes the change to the others over cor://, and answers once they have it - any MongoDB, --corPort needed), or both: 'mongo,peers'>]
+                [--haAckTimeout/-haAckTimeout <milliseconds a write waits, with -ha peers, for the other brokers to acknowledge its change before it answers its client anyway (a broker that did not is sent the change again when it answers)>]
 
                 Database (corDB) plugin options:
                 [--dbDir/-dbDir <the store's directory (RAM only: --database ramDB)>]
@@ -228,7 +229,8 @@ Usage: coraine  [--usage/-u (usage)]
                 [--memoryLimit/-memoryLimit <memory budget in MiB - over 90% of it writes are refused (503), over all of it everything but deletes and monitoring (0: 85% of the container's memory limit, none outside a container)>]
                 [--healthPort/-healthPort <TCP port for the health probes - GET /live, GET /ready and a JSON report, served outside the HTTP server (0: off)>]
                 [--healthStallTimeout/-healthStallTimeout <seconds a request may be in flight, with no request finishing, before GET /live on the health port answers 503>]
-                [--high-availability/-ha <keep the caches in sync with the other broker instances: 'mongo' (MongoDB change streams - needs mongoc on a replica set); an <ip:port> (the haaux server) is refused - not implemented yet>]
+                [--high-availability/-ha <keep the caches in sync with the other broker instances: 'mongo' (MongoDB change streams - a replica set), 'peers' (the broker that writes pushes the change to the others over cor://, and answers once they have it - any MongoDB, --corPort needed), or both: 'mongo,peers'>]
+                [--haAckTimeout/-haAckTimeout <milliseconds a write waits, with -ha peers, for the other brokers to acknowledge its change before it answers its client anyway (a broker that did not is sent the change again when it answers)>]
 
                 Database (mongoc) plugin options:
                 [--dbHost/-dbHost <database server host>]
@@ -313,7 +315,8 @@ Usage: coraine  [--usage/-u (usage)]
                 [--memoryLimit/-memoryLimit <memory budget in MiB - over 90% of it writes are refused (503), over all of it everything but deletes and monitoring (0: 85% of the container's memory limit, none outside a container)>]
                 [--healthPort/-healthPort <TCP port for the health probes - GET /live, GET /ready and a JSON report, served outside the HTTP server (0: off)>]
                 [--healthStallTimeout/-healthStallTimeout <seconds a request may be in flight, with no request finishing, before GET /live on the health port answers 503>]
-                [--high-availability/-ha <keep the caches in sync with the other broker instances: 'mongo' (MongoDB change streams - needs mongoc on a replica set); an <ip:port> (the haaux server) is refused - not implemented yet>]
+                [--high-availability/-ha <keep the caches in sync with the other broker instances: 'mongo' (MongoDB change streams - a replica set), 'peers' (the broker that writes pushes the change to the others over cor://, and answers once they have it - any MongoDB, --corPort needed), or both: 'mongo,peers'>]
+                [--haAckTimeout/-haAckTimeout <milliseconds a write waits, with -ha peers, for the other brokers to acknowledge its change before it answers its client anyway (a broker that did not is sent the change again when it answers)>]
 
                 Plugins are loaded from /opt/seamware/plugins
 
@@ -387,6 +390,7 @@ Usage: coraine  [--usage/-u (usage)]
   --healthPort            (-healthPort)         CORAINE_HEALTHPORT            Optional   UShort   0
   --healthStallTimeout    (-healthStallTimeout) CORAINE_HEALTHSTALLTIMEOUT    Optional   Int      30
   --high-availability     (-ha)                 CORAINE_HIGH_AVAILABILITY     Optional   String   -
+  --haAckTimeout          (-haAckTimeout)       CORAINE_HAACKTIMEOUT          Optional   Int      100
   --dbDir                 (-dbDir)              CORAINE_DBDIR                 Optional   String   /var/lib/coraine/db
   --dbSync                (-dbSync)             CORAINE_DBSYNC                Optional   String   interval
   --dbSyncInterval        (-dbSyncInterval)     CORAINE_DBSYNCINTERVAL        Optional   Int      100

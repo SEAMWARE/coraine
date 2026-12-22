@@ -70,6 +70,10 @@
 #include "serviceRoutines/deleteBridge.h"        // deleteBridge
 #endif
 #endif
+#if COR_FEATURE_HA_PEERS
+#include "serviceRoutines/postHaMembers.h"       // postHaMembers
+#include "serviceRoutines/postHaChanges.h"       // postHaChanges
+#endif
 #include "serviceRoutines/getChannelGoals.h"     // getChannelGoals
 #include "serviceRoutines/getChannelGoal.h"      // getChannelGoal
 #include "serviceRoutines/deleteChannelGoal.h"   // deleteChannelGoal
@@ -248,6 +252,12 @@
 // Context Source Registration Subscriptions are subscriptions ON registrations,
 // so they need both features - as does the CMakeLists that builds them.
 //
+#if COR_FEATURE_HA_PEERS
+#  define HAP(handler)    handler
+#else
+#  define HAP(handler)    corNotInThisBuild
+#endif
+
 #if COR_FEATURE_REGISTRATIONS && COR_FEATURE_SUBSCRIPTIONS
 #  define CSUBS(handler)  handler
 #else
@@ -307,6 +317,15 @@ CorRestServiceSimplified ngsildCoreServices[] =
   // by remote Context Sources when a derived sub fires; the body is
   // re-dispatched to the original local sub's notification endpoint.
   { CorVerbPost,   "/ngsi-ld/ex/v1/notifications/*", SUBS(postExNotification), 0, LdOpNone },
+
+  //
+  // --high-availability peers - the brokers of an HA group: a broker saying it exists, and the changes another one
+  // pushes (doc/high-availability.md). Not for clients - only what the shared database lists as a member is let in,
+  // and a change names an item to re-read from that database, nothing more.
+  // Their bodies are the brokers' own JSON, not JSON-LD: not expanded (plainJsonBody).
+  //
+  { CorVerbPost,   "/ngsi-ld/ex/v1/ha/members",       HAP(postHaMembers),     0, LdOpNone, NULL, { .features = { .plainJsonBody = 1 } } },
+  { CorVerbPost,   "/ngsi-ld/ex/v1/ha/changes",       HAP(postHaChanges),     0, LdOpNone, NULL, { .features = { .plainJsonBody = 1 } } },
 
   //
   // ContextBridges and Channels - not in the NGSI-LD API (proposed to ETSI): under /ngsi-ld/ex/v1, as everything

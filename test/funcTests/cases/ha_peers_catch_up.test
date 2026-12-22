@@ -1,0 +1,189 @@
+#
+# FILE            ha_peers_catch_up.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# REQUIRE_FEATURE: SUBSCRIPTIONS HA_PEERS
+#
+# MongoDB-only: two brokers sharing ONE MongoDB database - corDB has no shared database. Any mongod.
+# REQUIRE_DB: mongoc
+#
+--NAME--
+HA peers - a broker that did not answer catches up: what it missed is sent again, and a broker started again makes the others resynchronise
+
+--TAGS--
+ha mongoc subscription cor
+
+--INIT--
+corDbDrop
+corDbDrop -role CB2
+corDbDrop -db coraine
+coraineStart --high-availability peers --corPort $((CB_PORT + 1000))
+coraineStart -role CB2 --dbName corTest --high-availability peers --corPort $((CB2_PORT + 1000))
+
+--RUN--
+
+#
+# Two brokers, ONE database, --high-availability peers. CB2 is FROZEN (SIGSTOP) - alive, holding its connections,
+# answering nothing - which is what a broker in a long GC-like pause, or behind a stalled network, looks like to CB.
+#
+# 01. Freeze CB2
+# 02. Create two subscriptions on CB - CB answers, after at most --haAckTimeout (100 ms) for the first one
+# 03. CB2 thawed: CB sends it what it missed - both subscriptions
+# 04. Freeze CB2 again, create a third subscription on CB, and stop CB: what CB2 missed is lost with CB
+# 05. CB2 thawed: it has not heard of the third subscription
+# 06. CB started again - a new boot id: CB2 resynchronises its caches with the database, and has all three
+#
+
+#
+# haAwait <port> <url> <needle> - poll until <needle> is in what the broker answers (to 20 s). The catch-up is
+# asynchronous - CB tries a broker that did not answer again after 1 s, 2 s, 4 s, 8 s - so this one step polls.
+# Nothing is printed: the step after it does the reading.
+#
+haAwait()
+{
+  local port="$1" url="$2" needle="$3"
+  local i
+
+  for i in $(seq 1 1000)   # 1000 x 20 ms = 20 s
+  do
+    curl -s "http://localhost:${port}${url}" | grep -q "$needle" && return 0
+    sleep 0.02
+  done
+
+  echo "haAwait: '$needle' never showed up on port $port$url"
+  return 1
+}
+
+subCreate()
+{
+  corCurl --url /ngsi-ld/v1/subscriptions --payload '{
+    "id": "'$1'",
+    "type": "Subscription",
+    "entities": [ { "type": "T" } ],
+    "notification": { "endpoint": { "uri": "http://localhost:9788/notify" } }
+  }'
+}
+
+CB2_PID=$(cat /tmp/coraine_CB2.pid)
+
+
+echo "01. Freeze CB2"
+echo "=============="
+kill -STOP $CB2_PID
+echo "frozen"
+echo
+echo
+
+
+echo "02. Create two subscriptions on CB - CB answers, after at most --haAckTimeout (100 ms) for the first one"
+echo "========================================================================================================"
+subCreate urn:ngsi-ld:subscription:S1
+echo
+subCreate urn:ngsi-ld:subscription:S2
+echo
+echo
+
+
+echo "03. CB2 thawed: CB sends it what it missed - both subscriptions"
+echo "==============================================================="
+kill -CONT $CB2_PID
+haAwait $CB2_PORT /ngsi-ld/v1/subscriptions "urn:ngsi-ld:subscription:S2"
+corCurl --port $CB2_PORT --url /ngsi-ld/v1/subscriptions | grep -E '^HTTP|"id"'
+echo
+echo
+
+
+echo "04. Freeze CB2 again, create a third subscription on CB, and stop CB: what CB2 missed is lost with CB"
+echo "====================================================================================================="
+kill -STOP $CB2_PID
+subCreate urn:ngsi-ld:subscription:S3
+echo
+coraineStop
+kill -CONT $CB2_PID
+echo "CB stopped, CB2 thawed"
+echo
+echo
+
+
+echo "05. CB2 thawed: it has not heard of the third subscription"
+echo "=========================================================="
+corCurl --port $CB2_PORT --url /ngsi-ld/v1/subscriptions | grep -E '^HTTP|"id"'
+echo
+echo
+
+
+echo "06. CB started again - a new boot id: CB2 resynchronises its caches with the database, and has all three"
+echo "========================================================================================================"
+coraineStart --high-availability peers --corPort $((CB_PORT + 1000))
+haAwait $CB2_PORT /ngsi-ld/v1/subscriptions "urn:ngsi-ld:subscription:S3"
+corCurl --port $CB2_PORT --url /ngsi-ld/v1/subscriptions | grep -E '^HTTP|"id"'
+echo
+echo
+
+
+--TEARDOWN--
+kill -CONT $(cat /tmp/coraine_CB2.pid) 2>/dev/null
+coraineStop -all
+corDbDrop
+corDbDrop -db coraine
+
+--EXPECT--
+01. Freeze CB2
+==============
+frozen
+
+
+02. Create two subscriptions on CB - CB answers, after at most --haAckTimeout (100 ms) for the first one
+========================================================================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/subscriptions/urn:ngsi-ld:subscription:S1
+Content-Length: 0
+
+
+
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/subscriptions/urn:ngsi-ld:subscription:S2
+Content-Length: 0
+
+
+
+
+03. CB2 thawed: CB sends it what it missed - both subscriptions
+===============================================================
+HTTP/1.1 200 OK
+    "id": "urn:ngsi-ld:subscription:S1",
+    "id": "urn:ngsi-ld:subscription:S2",
+
+
+04. Freeze CB2 again, create a third subscription on CB, and stop CB: what CB2 missed is lost with CB
+=====================================================================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/subscriptions/urn:ngsi-ld:subscription:S3
+Content-Length: 0
+
+
+
+CB stopped, CB2 thawed
+
+
+05. CB2 thawed: it has not heard of the third subscription
+==========================================================
+HTTP/1.1 200 OK
+    "id": "urn:ngsi-ld:subscription:S1",
+    "id": "urn:ngsi-ld:subscription:S2",
+
+
+06. CB started again - a new boot id: CB2 resynchronises its caches with the database, and has all three
+========================================================================================================
+HTTP/1.1 200 OK
+    "id": "urn:ngsi-ld:subscription:S1",
+    "id": "urn:ngsi-ld:subscription:S2",
+    "id": "urn:ngsi-ld:subscription:S3",
+
+

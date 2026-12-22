@@ -252,7 +252,6 @@ typically within the subsequent release(s) generated in the next **9 months**:
 -   **Aligning Bridges and Channels with ETSI** - 2027, after the Athens face-to-face. ([more](ideas.md#aligning-bridges-and-channels-with-etsi))
 -   **haaux** - high-availability cache sync without a shared database. ([more](ideas.md#haaux))
 -   **Scaling out: sharding by tenant, then by entity type** - corDB stays linked into every broker; tenants routed by APISIX on `NGSILD-Tenant`, types by routing coraines over distributed operations - no load balancer of our own. ([more](ideas.md#scaling-out-sharding-by-tenant-and-by-entity-type))
--   **HA peer push** - with a shared database, the broker that changes a subscription, registration or @context pushes the change to the other brokers itself (cor://) and answers the client once they have it - the window in which an update reaching another broker misses a notification shrinks from the change stream's ~50 ms to a LAN round trip. The cluster's members in a collection of the shared database. ([more](ideas.md#ha-peer-push-over-a-shared-database))
 -   **Bridges and Channels over the API** - Channels, DataChannels and AssetChannels have it (create, update, delete, stored - [bridge-channels.md](bridge-channels.md#creating-changing-and-deleting-channels)); left: Bridges, and the configuration file's Channels stored in the database as well. ([more](ideas.md#bridges-and-channels-over-the-api))
 -   **One compound geo index** - one index for every GeoProperty, both variants prototyped and measured.
 -   **`geoproperty=*` on the temporal API** - a temporal query on any GeoProperty, as an entity query has it ([geo-queries](geo-queries.md)); a temporal query answers 400 to it today. Each history store (corDB, timescale, mongoc) finds an entity's GeoProperty instances by name.
@@ -574,17 +573,10 @@ broker pushes over the standing connection.
 
 The second channel for keeping several broker instances' caches in step.
 
-**The first reason is not latency, it is coverage.** `--high-availability mongo`
-works only when the current-state DB *is* mongo **and** that mongo is a **replica
-set** — a change stream needs an oplog. Run the in-memory store and there is no
-shared store to listen to at all: such a deployment has **no HA whatsoever** today.
-That, far more than the milliseconds, is what haaux is for.
-
-Latency comes second, and is still real: the mongo channel measures **~50 ms**, with
-two costs that cannot be tuned away — a change stream only delivers
-majority-committed events, and the event carries no payload, so the receiver
-re-reads the document before applying it. haaux has neither: the instance that made
-the change pushes the change itself. **Single-digit milliseconds** is the target.
+**The reason is coverage.** `--high-availability mongo` and `peers` both need the
+current state in one MongoDB shared by the instances. Run the in-memory store and
+there is no shared store at all: such a deployment has **no HA whatsoever** today.
+That is what haaux is for.
 
 Settled already: brokers **register at startup and the connection is
 maintained**; **no polling, interrupt driven**; REST endpoints
@@ -594,30 +586,12 @@ maintained**; **no polling, interrupt driven**; REST endpoints
 2026-09-22) - not a project of its own with a repository and a README of its
 own. There was a `~/git/haaux` holding one; it is superseded by this section.
 
-#### 5.1 Peer push over a shared database (KZ, 2026-10-09)
+#### 5.1 Peer push over a shared database - built
 
-haaux's push, without haaux, where there IS a shared database. The window it closes: a client
-creates a subscription on broker A and then updates an entity; the load balancer sends the update to
-broker B, which has not yet received the subscription through the change stream (~50 ms) - and the
-notification is never sent.
-
-- **Membership**: a collection of the shared database, outside every tenant (as the @contexts are),
-  holds the cluster: each broker's endpoint and a lease it renews; a TTL index removes dead members.
-  A starting broker reads it, connects to the others (cor://, persistent), then loads its caches - in
-  that order, as `haInit` does with the change stream, so nothing falls between the two.
-- **Push**: the broker that makes a change writes it to the database, pushes it to every peer in
-  parallel, and answers the client when they have acknowledged it (one LAN round trip). After the
-  201, every broker knows the subscription: an update that comes causally after it (the same client,
-  or one told of the subscription) cannot miss it, wherever it lands. Between independent clients
-  there is no before and after - an update a few microseconds earlier would not have matched
-  either - so there the gain is the size of the window: the change stream's ~50 ms down to the push.
-  A peer that does not acknowledge within a short timeout does not hold up the client.
-- **The change stream stays**, as the safety net for a lost push (a peer restarting, a partition);
-  a version per object (`modifiedAt`) makes applying a change twice harmless.
-- **Scale**: every broker connects to every other - right for the 3-10 brokers of an HA deployment;
-  beyond that, haaux as a hub.
-
-It does not replace the standalone haaux: that one is for deployments with **no** shared database.
+`--high-availability peers` ([High Availability - The peers channel](high-availability.md#the-peers-channel)):
+the broker that writes a subscription, registration or @context pushes it to the others over cor://
+and answers its client once they have it. haaux takes over its push and its group from there - what it
+adds is the store: no shared database.
 
 ⏳ **Not this year, and not next in line either.** haaux is not needed until
 **corDB is a real persisting database** (item 15), because until then the
@@ -625,8 +599,7 @@ deployment that has no HA at all is the in-memory one, and an in-memory store
 losing its state on restart is the larger half of that problem. corDB
 persistence should land this year; haaux is not a priority.
 
-The seam is in place: `--high-availability <ip:port>` parses and refuses with *"the haaux
-server, which is not implemented yet"* (`src/lib/ha/haInit.c`), and `HaEvent::apiP`
+The seam is in place: `HaEvent::apiP`
 already carries the API representation so a payload-carrying channel needs no
 database hop — `haEventApply()` refuses a non-NULL `apiP` on purpose, so the day
 it arrives is a decision and not an accident. Blocked on the binary API (item 6).
