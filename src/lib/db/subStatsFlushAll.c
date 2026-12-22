@@ -11,7 +11,8 @@
 
 #include "corNgsild/LdSubCache.h"                      // LdSubCache
 #include "corNgsild/LdPernotCache.h"                   // LdPernotCache
-#include "corNgsild/ldSubStatsFlush.h"                 // ldSubStatsFlush, ldPernotStatsFlush
+#include "corNgsild/LdRegCache.h"                      // LdRegCache
+#include "corNgsild/ldSubStatsFlush.h"                 // ldSubStatsFlush, ldPernotStatsFlush, ldRegStatsFlush
 
 #include "db/DbDriver.h"                              // db (DbDriver)
 #include "db/Tenant.h"                                // tenant0, tenantList
@@ -45,6 +46,19 @@ static int dbFlushAdapter(void*        tenantP,
 
 // -----------------------------------------------------------------------------
 //
+// regFlushAdapter - the same for a registration's counters (db.registrationStatsFlush)
+//
+static int regFlushAdapter(void* tenantP, const char* regId, int deltaSent, int deltaFailed, uint64_t lastNotification, uint64_t lastSuccess, uint64_t lastFailure)
+{
+  if (db.registrationStatsFlush == NULL)
+    return -1;
+  return db.registrationStatsFlush((Tenant*) tenantP, regId, deltaSent, deltaFailed, lastNotification, lastSuccess, lastFailure);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // tenantStatsFlush - one tenant's caches
 //
 static void tenantStatsFlush(Tenant* tP, void* arg)
@@ -59,6 +73,9 @@ static void tenantStatsFlush(Tenant* tP, void* arg)
 
   if (tP->pernotCacheP != NULL)
     ldPernotStatsFlush(tP, (LdPernotCache*) tP->pernotCacheP, dbFlushAdapter);
+
+  if (tP->regCacheP != NULL)
+    ldRegStatsFlush(tP, (LdRegCache*) tP->regCacheP, regFlushAdapter);
 }
 
 

@@ -24,7 +24,7 @@
 #include "corNgsild/ldCheckRegistration.h"            // ldCheckRegistration
 #include "corNgsild/LdOp.h"                           // LdOpCreateRegistration
 #include "corNgsild/LdRegCache.h"                     // LdRegCache, LdRegCacheItem, LdRegMode
-#include "corNgsild/ldRegCache.h"                     // ldRegCacheItemAdd
+#include "corNgsild/ldRegCache.h"                     // ldRegCacheItemAdd, ldRegCountersStrip
 #include "corNgsild/LdSubCache.h"                     // LdSubCache
 #include "corNgsild/ldCsrSubNotify.h"                 // ldCsrSubOnRegCreate
 #include "corNgsild/ldDistSub.h"                      // ldDistSubOnRegCreate
@@ -59,6 +59,13 @@ static char* regIdGenerate(CorAlloc* allocP)
 bool postCsourceRegistration(void)
 {
   CorNode* regP = corRest.in.requestTree;
+
+  //
+  // The read-only members of § 5.2.6.5.3 (status, timesSent, ...) a client sent: ignored ("shall ignore them") - the
+  // stored ones are this broker's counters (ldRegStatsFlush), loaded with the registration
+  //
+  if ((regP != NULL) && (regP->type == CorObject))
+    ldRegCountersStrip(regP);
 
   // Validate the registration
   if (ldCheckRegistration(regP, LdOpCreateRegistration, /*merged*/false, &corRest.kalloc) == false)

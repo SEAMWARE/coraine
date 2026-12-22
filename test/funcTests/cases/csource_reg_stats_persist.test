@@ -1,0 +1,160 @@
+#
+# FILE            csource_reg_stats_persist.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# A registration's read-only members of TS 104-175 clause 5.2.6.5.3 - timesSent, timesFailed, lastSuccess,
+# lastFailure, status - survive a restart, as a subscription's counters do: written with the registration at the
+# periodic stats flush and at a graceful stop, loaded with it at the start, counting going on from there.
+# Members a client sends are ignored ("shall ignore them"), on a create and on a PATCH.
+#   - a redirect CSR on an endpoint nobody listens on, no cooldown: two forwards fail (502)
+#   - a PATCH carrying timesSent/timesFailed/status: ignored, the counters stay 2/2
+#   - the broker restarted (graceful stop: the counters written)
+#   - the counters are back, 2/2, lastFailure the same instant as before
+#   - one more failed forward: 3/3
+#
+# REQUIRE_FEATURE: REGISTRATIONS
+# REQUIRE_DB: mongoc
+#   (corDB too, once corDB#69 is merged: it needs this PR's DbDriver field, so it comes after)
+#
+--NAME--
+A registration's counters survive a restart; a client's are ignored (TS 104-175 5.2.6.5.3)
+
+--TAGS--
+csource registration distops stats persist
+
+--INIT--
+corDbDrop
+coraineStart -dist
+
+--RUN--
+
+echo "01. Redirect CSR for urn:V1 on an endpoint nobody listens on - the client's counters ignored"
+echo "============================================================================================"
+payload='{
+  "id": "urn:CSR:Stats",
+  "type": "ContextSourceRegistration",
+  "endpoint": "http://localhost:9788",
+  "mode": "redirect",
+  "operations": ["createEntity"],
+  "timesSent": 100,
+  "timesFailed": 50,
+  "status": "ok",
+  "information": [{"entities": [{"id": "urn:V1", "type": "Vehicle"}]}]
+}'
+corCurl --url /ngsi-ld/v1/csourceRegistrations --payload "$payload" | head -1
+corCurl --url /ngsi-ld/v1/csourceRegistrations/urn:CSR:Stats | grep -E '"(status|timesSent|timesFailed|lastSuccess|lastFailure)"'
+echo "(no counters)"
+echo
+echo
+
+
+echo "02. POST urn:V1 twice - both forwards fail: 502, 502"
+echo "===================================================="
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:V1","type":"Vehicle","speed":{"type":"Property","value":1}}' | head -1
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:V1","type":"Vehicle","speed":{"type":"Property","value":2}}' | head -1
+echo
+echo
+
+
+echo "03. PATCH with timesSent, timesFailed and status - ignored, the counters stay 2/2"
+echo "================================================================================="
+corCurl --url /ngsi-ld/v1/csourceRegistrations/urn:CSR:Stats -X PATCH --payload '{"description":"patched","timesSent":7,"timesFailed":0,"status":"ok"}' | head -1
+corCurl --url /ngsi-ld/v1/csourceRegistrations/urn:CSR:Stats | grep -E '"(description|status|timesSent|timesFailed|lastSuccess)"'
+lastFailureBefore=$(corCurl --url /ngsi-ld/v1/csourceRegistrations/urn:CSR:Stats | sed -n 's/.*"lastFailure": "\(.*\)".*/\1/p')
+echo
+echo
+
+
+echo "04. Restart the broker"
+echo "======================"
+coraineStop
+coraineStart -dist
+echo "restarted"
+echo
+echo
+
+
+echo "05. The counters after the restart - 2/2, lastFailure the instant it was"
+echo "========================================================================"
+# corCurl's own line kept: a request that failed shows as such, not as missing data
+corCurl --url /ngsi-ld/v1/csourceRegistrations/urn:CSR:Stats | grep -E '^corCurl:|"(description|status|timesSent|timesFailed|lastSuccess)"'
+lastFailureAfter=$(corCurl --url /ngsi-ld/v1/csourceRegistrations/urn:CSR:Stats | sed -n 's/.*"lastFailure": "\(.*\)".*/\1/p')
+if [ -n "$lastFailureBefore" ] && [ "$lastFailureBefore" == "$lastFailureAfter" ]; then echo "lastFailure: the same"; else echo "lastFailure: '$lastFailureBefore' before, '$lastFailureAfter' after"; fi
+echo
+echo
+
+
+echo "06. POST urn:V1 - one more failed forward: 502, the counters 3/3"
+echo "================================================================"
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:V1","type":"Vehicle","speed":{"type":"Property","value":3}}' | head -1
+corCurl --url /ngsi-ld/v1/csourceRegistrations/urn:CSR:Stats | grep -E '"(status|timesSent|timesFailed)"'
+echo
+echo
+
+
+echo "07. Restart again - 3/3 (the new failure written at the stop too)"
+echo "================================================================="
+coraineStop
+coraineStart -dist
+corCurl --url /ngsi-ld/v1/csourceRegistrations/urn:CSR:Stats | grep -E '^corCurl:|"(status|timesSent|timesFailed)"'
+echo
+echo
+
+
+--EXPECT--
+01. Redirect CSR for urn:V1 on an endpoint nobody listens on - the client's counters ignored
+============================================================================================
+HTTP/1.1 201 Created
+(no counters)
+
+
+02. POST urn:V1 twice - both forwards fail: 502, 502
+====================================================
+HTTP/1.1 502 Bad Gateway
+HTTP/1.1 502 Bad Gateway
+
+
+03. PATCH with timesSent, timesFailed and status - ignored, the counters stay 2/2
+=================================================================================
+HTTP/1.1 204 No Content
+  "description": "patched",
+  "status": "failed",
+  "timesFailed": 2,
+  "timesSent": 2,
+
+
+04. Restart the broker
+======================
+restarted
+
+
+05. The counters after the restart - 2/2, lastFailure the instant it was
+========================================================================
+  "description": "patched",
+  "status": "failed",
+  "timesFailed": 2,
+  "timesSent": 2,
+lastFailure: the same
+
+
+06. POST urn:V1 - one more failed forward: 502, the counters 3/3
+================================================================
+HTTP/1.1 502 Bad Gateway
+  "status": "failed",
+  "timesFailed": 3,
+  "timesSent": 3,
+
+
+07. Restart again - 3/3 (the new failure written at the stop too)
+=================================================================
+  "status": "failed",
+  "timesFailed": 3,
+  "timesSent": 3,
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop

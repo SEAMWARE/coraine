@@ -45,7 +45,7 @@
 #include "currentState/mongoc/mongocSubscriptionUpdate.h"           // mongocSubscriptionUpdate
 #include "currentState/mongoc/mongocSubscriptionReplace.h"          // mongocSubscriptionReplace
 #include "currentState/mongoc/mongocSubscriptionDelete.h"           // mongocSubscriptionDelete
-#include "currentState/mongoc/mongocSubscriptionStatsFlush.h"       // mongocSubscriptionStatsFlush
+#include "currentState/mongoc/mongocSubscriptionStatsFlush.h"       // mongocSubscriptionStatsFlush, mongocRegistrationStatsFlush
 #endif
 #if COR_FEATURE_REGISTRATIONS
 #include "currentState/mongoc/mongocRegistrationCreate.h"           // mongocRegistrationCreate
@@ -139,6 +139,7 @@ void dbRegister(DbDriver* driverP)
   driverP->subscriptionReplace   = mongocSubscriptionReplace;
   driverP->subscriptionDelete    = mongocSubscriptionDelete;
   driverP->subscriptionStatsFlush = mongocSubscriptionStatsFlush;
+  driverP->registrationStatsFlush = mongocRegistrationStatsFlush;
 #endif
   driverP->geoMatchFunc          = mongocGeoMatchCb;
   driverP->csrGeoMatchFunc       = csrGeoMatchOverlap;

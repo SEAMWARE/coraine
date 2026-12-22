@@ -992,10 +992,15 @@ notifications alone. With `--bridges mqtt` it also accepts the certificate of an
 The delivery statistics of every subscription (`timesSent`, `timesFailed`, `lastNotification`,
 `lastSuccess`, `lastFailure`) are counted in RAM and written to the database every this many seconds,
 for every tenant - the regular subscriptions, the subscriptions on Context Source registrations, the
-periodic ones, and the subscriptions on Snapshots. `0` writes them only when asked:
-`POST /admin/subStats/flush` (`--apiPlugins admin`) does it at any time. A `GET` of a subscription
-answers from RAM, so it is always current; the interval decides how much of the counting a restart
-loses - the shutdown does not write them.
+periodic ones, and the subscriptions on Snapshots. So are the counters of every Context Source
+registration (`timesSent`, `timesFailed`, `lastSuccess`, `lastFailure`: the requests forwarded to it,
+TS 104-175 clause 5.2.6.5.3), stored with the registration. `0` writes them only when asked:
+`POST /admin/subStats/flush` (`--apiPlugins admin`) does it at any time. A graceful stop (`SIGTERM`,
+`SIGINT`) always writes them, after the last notification and forward, so a restart loses none of
+them; the interval decides how much a crash (`SIGKILL`, power loss) loses. A `GET` of a subscription
+or a registration answers from RAM, so it is always current; a broker that starts goes on counting
+from the stored values. With MongoDB the counts are added (`$inc`), not overwritten, so brokers that
+share the database (HA) add theirs up.
 
     coraine --database corDB --subStatsFlushInterval 10
 

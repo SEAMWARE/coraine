@@ -423,12 +423,14 @@ typedef struct DbDriver
   DbSubscriptionReplaceFunc  subscriptionReplace;  // full-document store (user PATCH; broker owns the merge)
   DbSubscriptionDeleteFunc   subscriptionDelete;
   DbSubscriptionListFunc     subscriptionList;
-  DbSubscriptionStatsFlushFunc subscriptionStatsFlush; // NULL-allowed (e.g. corDB)
+  DbSubscriptionStatsFlushFunc subscriptionStatsFlush; // NULL-allowed (ramDB: nothing to keep)
   DbRegistrationCreateFunc   registrationCreate;
   DbRegistrationRetrieveFunc registrationRetrieve;
   DbRegistrationQueryFunc    registrationQuery;
   DbRegistrationUpdateFunc   registrationUpdate;
   DbRegistrationDeleteFunc   registrationDelete;
+  DbSubscriptionStatsFlushFunc registrationStatsFlush; // NULL-allowed: a registration's § 5.2.6.5.3 counters (timesSent, timesFailed
+                                                      // at the top of its document, $inc; lastSuccess, lastFailure, ns), lastNotification 0
   DbRegistrationListFunc     registrationList;
   DbSnapshotCreateFunc       snapshotCreate;       // NULL-allowed (corDB)
   DbSnapshotQueryFunc        snapshotQuery;        // NULL-allowed
