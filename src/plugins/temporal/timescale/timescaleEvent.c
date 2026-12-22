@@ -40,6 +40,7 @@
 #include "corNgsild/ldTermId.h"                            // ldTermId, CorTerm*
 
 #include "troe/TroeDriver.h"                              // TroeEvent, TroeOp*
+#include "troe/troeFromMerge.h"                           // troeScopeSnapshot
 
 #include "temporal/timescale/timescaleGlobals.h"          // timescaleConn
 #include "temporal/timescale/timescalePool.h"             // timescaleConnGet, timescaleConnRelease
@@ -513,8 +514,9 @@ static void attrRowAdd(TsUnit* uP, const TroeEvent* evP, const char* typeLitP)
     // deletes, attrSnapshot is the PRE-delete wrapper ({dsKey: instance}),
     // shared with the notification renderer (showChanges previousValue), so
     // detect the kind without extractCols' destructive sub-attr migration.
-    // (For a deleted scope the snapshot is a bare string/array — kind stays
-    // 0 and renders as Property, which is what § 5.3.2.5 mandates for scope.)
+    // (A deleted scope's snapshot is troeScopeSnapshot's Property, or the bare
+    // string/array - kind 0: either way it renders as a Property, which is
+    // what § 5.3.2.5 mandates for scope.)
     memset(&cols, 0, sizeof(cols));
     CorNode* wrapP = (CorNode*) evP->attrSnapshot;
     CorNode* instP = (wrapP != NULL && wrapP->type == CorObject) ? wrapP->value.head : NULL;
@@ -660,9 +662,17 @@ static void fanOutAttrsFromEntity(TsUnit* uP, const TroeEvent* evP)
     if (ldTermId(attrP) == CorTermId)  continue;
     if (strcmp(attrP->name, "_id")        == 0)    continue;
     if (ldTermId(attrP) == CorTermType)        continue;
-    if (ldTermId(attrP) == CorTermScope)       continue;
     if (ldTermId(attrP) == CorTermCreatedAt)   continue;
     if (ldTermId(attrP) == CorTermModifiedAt)  continue;
+
+    CorNode* snapshotP = attrP;
+
+    if (ldTermId(attrP) == CorTermScope)                   // the Scope's first instance, a Property's (§ 5.3.2.5)
+    {
+      snapshotP = troeScopeSnapshot(attrP, evP->modifiedAtNs);
+      if (snapshotP == NULL)
+        continue;
+    }
 
     TroeEvent attrEv;
     memset(&attrEv, 0, sizeof(attrEv));
@@ -672,7 +682,7 @@ static void fanOutAttrsFromEntity(TsUnit* uP, const TroeEvent* evP)
     attrEv.entityType     = evP->entityType;
     attrEv.attrName       = attrP->name;
     attrEv.modifiedAtNs   = evP->modifiedAtNs;
-    attrEv.attrSnapshot   = attrP;
+    attrEv.attrSnapshot   = snapshotP;
     attrEv.entitySnapshot = evP->entitySnapshot;
 
     attrRowAdd(uP, &attrEv, typeLit);

@@ -141,6 +141,39 @@ static void instanceEvents(Tenant* tenantP, const char* entityId, const char* en
 
 // -----------------------------------------------------------------------------
 //
+// troeScopeSnapshot -
+//
+CorNode* troeScopeSnapshot(CorNode* scopeP, uint64_t atNs)
+{
+  if ((scopeP == NULL) || ((scopeP->type != CorString) && (scopeP->type != CorArray)))
+    return NULL;
+
+  CorNode* wrapperP = corTreeObject(corRest.kallocP, "scope");
+  CorNode* instP    = corTreeObject(corRest.kallocP, "@none");
+  CorNode* typeP    = corTreeString(corRest.kallocP, "type", "Property");
+  CorNode* valueP   = corTreeClone(corRest.kallocP, scopeP);
+  CorNode* obsP     = corTreeInteger(corRest.kallocP, "observedAt", (long long) atNs);
+
+  if ((wrapperP == NULL) || (instP == NULL) || (typeP == NULL) || (valueP == NULL) || (obsP == NULL))
+    return NULL;
+
+  valueP->name   = (char*) "value";
+  typeP->termId  = CorTermType;
+  valueP->termId = CorTermValue;
+  obsP->termId   = CorTermObservedAt;
+
+  corTreeChildAdd(instP, typeP);
+  corTreeChildAdd(instP, valueP);
+  corTreeChildAdd(instP, obsP);
+  corTreeChildAdd(wrapperP, instP);
+
+  return wrapperP;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // troeDeferAttrEventsFromMerge -
 //
 void troeDeferAttrEventsFromMerge(Tenant*         tenantP,
@@ -187,6 +220,38 @@ void troeDeferAttrEventsFromMerge(Tenant*         tenantP,
     // Attribute's type).
     if (attrSnapshot == NULL)
       attrSnapshot = corTreeLookup(changeP, "preValue");
+
+    //
+    // The Scope is a plain member, a string or an array: its history is a Property's (§ 5.3.2.5) - an event with no
+    // instance recorded none of it, no value
+    //
+    if (term == CorTermScope)
+    {
+      TroeOp   op             = reasonToOp(reason);
+      CorNode* scopeSnapshotP = troeScopeSnapshot(attrSnapshot, modifiedAtNs);
+
+      //
+      // A deleted Scope: the report has no value of it - a tombstone needs none, only that it is a Property
+      //
+      if ((scopeSnapshotP == NULL) && (op == TroeOpAttrDeleted))
+        scopeSnapshotP = troeScopeSnapshot(corTreeString(corRest.kallocP, "scope", "urn:ngsi-ld:null"), modifiedAtNs);
+
+      if (scopeSnapshotP == NULL)
+        continue;
+
+      TroeEvent* sevP = (TroeEvent*) corAlloc(&corRest.kalloc, sizeof(TroeEvent));
+      memset(sevP, 0, sizeof(*sevP));
+      sevP->op             = op;
+      sevP->tenantP        = tenantP;
+      sevP->entityId       = entityId;
+      sevP->entityType     = entityType;
+      sevP->attrName       = attrName;
+      sevP->modifiedAtNs   = modifiedAtNs;
+      sevP->attrSnapshot   = scopeSnapshotP;
+      sevP->entitySnapshot = mergedEntity;
+      troeDeferAttrEvent(sevP);
+      continue;
+    }
 
     //
     // An Attribute with several instances: a row for each instance the write
