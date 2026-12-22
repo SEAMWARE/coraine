@@ -18,8 +18,9 @@
 // haChannel - the --high-availability (-ha) option: how the broker instances tell each other
 //
 // NULL or empty: HA is off, and this broker's caches are its own business.
-// "mongo":       the database's change feed, produced by the DB plugin.
-// <ip:port>:     the haaux server (not implemented yet).
+// "mongo":       the database's change feed, produced by the DB plugin (a replica set).
+// "peers":       the broker that writes pushes the change to the others itself (haPeers.h) - any MongoDB.
+// "mongo,peers": both - the push, and the change feed behind it.
 //
 extern char* haChannel;
 
@@ -39,7 +40,9 @@ extern char* haChannel;
 //
 // Refuses to start rather than run with a sync that silently never fires.
 //
-extern bool haInit(void);
+// corPort: --corPort - where the other brokers reach this one with "peers".
+//
+extern bool haInit(unsigned short corPort);
 
 
 

@@ -54,6 +54,7 @@
 #include "currentState/mongoc/mongocRegistrationUpdate.h"           // mongocRegistrationUpdate
 #include "currentState/mongoc/mongocRegistrationDelete.h"           // mongocRegistrationDelete
 #endif
+#include "currentState/mongoc/mongocHaMember.h"                     // mongocHaMemberPut, ...
 #include "currentState/mongoc/mongocDoc.h"                          // mongocDocCreate, ...
 #include "currentState/mongoc/mongocSnapshotCreate.h"               // mongocSnapshotCreate
 #include "currentState/mongoc/mongocSnapshotQuery.h"                // mongocSnapshotQuery
@@ -118,6 +119,11 @@ void dbRegister(DbDriver* driverP)
   driverP->attrList        = mongocAttrList;
   driverP->tenantSetup     = mongocTenantSetup;
   driverP->haWatchStart    = mongocHaWatchStart;
+#if COR_FEATURE_HA_PEERS
+  driverP->haMemberPut     = mongocHaMemberPut;
+  driverP->haMemberList    = mongocHaMemberList;
+  driverP->haMemberDelete  = mongocHaMemberDelete;
+#endif
   driverP->versionInfo     = mongocVersionInfo;
 #if COR_FEATURE_DB_INDEXES && COR_FEATURE_Q_PREFILTER
   driverP->indexList       = mongocIndexList;

@@ -5,16 +5,20 @@
 #
 # Copyright 2026 Seamware
 #
-# --high-availability mongo keeps several broker instances' caches in sync through the change feed of
-# the database they share. It only means something when everything they hold is shared: the
-# current state (mongoc, a replica set) AND the history. A broker that cannot be what HA promises does
+# REQUIRE_FEATURE: HA_PEERS
+#
+# --high-availability mongo|peers keeps several broker instances' caches in sync, through the change feed of
+# the database they share (mongo) or by pushing their changes to each other (peers). It only means something
+# when everything they hold is shared: the current state (mongoc) AND the history. A broker that cannot be what HA promises does
 # not start:
 #
 #   - a current-state store inside the process (corDB): no other instance sees its writes
 #   - a temporal store inside the process (--troe ramDB): every instance would hold only the history of
 #     the writes it served, and a temporal query would answer with that share. (--troe corDB never gets
 #     that far: it needs --database corDB, which step 01 refuses.)
-#   - an address instead of 'mongo': the haaux server, not implemented yet
+#   - an address instead of 'mongo' or 'peers': not an HA channel
+#   - 'peers' without a --corPort: the brokers of the group reach each other over cor://
+#   - 'peers' on corDB: the group's members are kept in the database the brokers share
 #
 # A standalone mongod is refused too - mongocHaWatch.c asks it for its replica set. Not a step here: the
 # suite runs against a replica set in CI and often a standalone on a laptop, and each refusal above is
@@ -51,7 +55,7 @@ run() {
     echo "--- broker still running with: $*" >&2
     grep -v '^ *\[' /tmp/haRefused.$$ | tail -8 >&2
   fi
-  grep -o -m1 -E "it needs --database corDB \\(not 'mongoc'\\)|needs a database plugin that can report what another broker instance wrote|needs a temporal store shared by every broker instance; '--troe [a-zA-Z]+' keeps the history inside each broker|an address means the haaux server, which is not implemented yet" /tmp/haRefused.$$
+  grep -o -m1 -E "it needs --database corDB \\(not 'mongoc'\\)|needs a database plugin that can report what another broker instance wrote|needs a temporal store shared by every broker instance; '--troe [a-zA-Z]+' keeps the history inside each broker|'[^']+' is not an HA channel|the brokers of the group reach each other over cor:// - give this one a --corPort|keeps the group's members in the database the brokers share, and the '[a-zA-Z]+' plugin keeps none" /tmp/haRefused.$$
   rm -f /tmp/haRefused.$$
 }
 
@@ -77,9 +81,23 @@ echo
 echo
 
 
-echo "04. --high-availability 10.0.0.1:7000 - exit 1: the haaux server does not exist yet"
-echo "==================================================================================="
+echo "04. --high-availability 10.0.0.1:7000 - exit 1: not an HA channel"
+echo "==================================================================="
 run --database mongoc --dbHost $COR_MONGO_HOST --dbPort $COR_MONGO_PORT --high-availability 10.0.0.1:7000
+echo
+echo
+
+
+echo "05. --high-availability peers without --corPort - exit 1: the group talks cor://"
+echo "================================================================================"
+run --database mongoc --dbHost $COR_MONGO_HOST --dbPort $COR_MONGO_PORT --csourceAlias b1 --high-availability peers
+echo
+echo
+
+
+echo "06. --database corDB --high-availability peers - exit 1: corDB keeps no group members"
+echo "====================================================================================="
+run --database corDB --dbDir /tmp/corTest-ha_refused-db --corPort $((CB_PORT + 4100)) --csourceAlias b1 --high-availability peers
 echo
 echo
 
@@ -107,9 +125,21 @@ exit: 1
 it needs --database corDB (not 'mongoc')
 
 
-04. --high-availability 10.0.0.1:7000 - exit 1: the haaux server does not exist yet
-===================================================================================
+04. --high-availability 10.0.0.1:7000 - exit 1: not an HA channel
+===================================================================
 exit: 1
-an address means the haaux server, which is not implemented yet
+'10.0.0.1:7000' is not an HA channel
+
+
+05. --high-availability peers without --corPort - exit 1: the group talks cor://
+================================================================================
+exit: 1
+the brokers of the group reach each other over cor:// - give this one a --corPort
+
+
+06. --database corDB --high-availability peers - exit 1: corDB keeps no group members
+=====================================================================================
+exit: 1
+keeps the group's members in the database the brokers share, and the 'corDB' plugin keeps none
 
 

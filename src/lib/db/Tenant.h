@@ -165,6 +165,17 @@ extern Tenant* tenantGetOrCreate(const char* name);
 
 // -----------------------------------------------------------------------------
 //
+// tenantCacheResync - make the tenant's subscription and registration caches match the database (HA: changes missed)
+//
+// Every id in the caches and every id in the database refreshed, nothing emptied first. Uses corRest.kalloc: the
+// calling thread's request state must be in order (an HA channel's thread binds its own).
+//
+extern void tenantCacheResync(Tenant* tP);
+
+
+
+// -----------------------------------------------------------------------------
+//
 // tenantFromRequest - resolve tenant from NGSILD-Tenant request header
 //
 // autoCreate == true:  write operations (POST) — create tenant if new

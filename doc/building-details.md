@@ -43,11 +43,11 @@ coraine/
 | Geo | `GEOQ`, `GEOPROPERTY_ANY` |
 | Security | `AUTH`, `AUTH_OIDC`, `AUTH_METADATA`, `POLICY_API` |
 | Beyond NGSI-LD | `SERVICE_EXECUTION`, `DATA_CHANNELS`, `ASSET_CHANNELS`, `ASSET_CHANNEL_SERVICES`, `CHANNEL_STATUS_IN`, `CHANNEL_CHECKS`, `CHANNEL_CRUD`, `BRIDGE_CRUD`, `ADMIN_CONFIG`, `BRIDGE_INVENTORY`, `CHANNEL_WRITE_BACK`, `BRIDGE_HTTP_LISTEN`, `TEMPORAL_PROPERTY` |
-| Protocols | `COR_PROTOCOL`, `TRANSPORTS`, `HA_RUNS`, `SSE` |
+| Protocols | `COR_PROTOCOL`, `TRANSPORTS`, `HA_RUNS`, `HA_PEERS`, `SSE` |
 | Operations | `ADMIN_API`, `METRICS`, `HEALTH` |
 | Stores and tools | `MONGOC`, `CORDB`, `TROE_CORDB`, `TROE_TIMESCALE`, `TROE_MONGOC`, `Q_PREFILTER`, `DB_INDEXES`, `MIGRATE` |
 
-All default ON except `ICU_COLLATION`. Twelve are turned off
+All default ON except `ICU_COLLATION`. Thirteen are turned off
 by what they need - `coraine-build --list-features --json` gives them as `requires` (each one is needed) and,
 `CHANNEL_WRITE_BACK`'s, as `requiresAny` (one of them is enough):
 
@@ -55,6 +55,7 @@ by what they need - `coraine-build --list-features --json` gives them as `requir
 |---|---|---|
 | `SNAPSHOT_SUBSCRIPTIONS` | `SUBSCRIPTIONS` or `SNAPSHOT_WRITE` is off | a subscription, notified by a Snapshot's writes |
 | `HA_RUNS` | `TRANSPORTS` is off | the runs' beats are there for the subscriptions of the WebSocket connections |
+| `HA_PEERS` | `COR_PROTOCOL` or `MONGOC` is off | the brokers push to each other over cor://, and the group is kept in MongoDB |
 | `SSE` | `SUBSCRIPTIONS` is off | a subscription made on its own event stream |
 | `METRICS` | `ADMIN_API` is off | the admin API plugin serves them (`/admin/metrics`, `/metrics`), nothing else does |
 | `ADMIN_CONFIG` | `ADMIN_API` is off | `GET /admin/config` is the admin API plugin's |
@@ -582,11 +583,20 @@ Transport plugins - the API over another protocol (`--transports`; `ws.so`, WebS
 
 #### `HA_RUNS`
 
-Under `--high-availability mongo`, the beat of each instance's run in the shared database every 10 s, and
+Under `--high-availability` (any channel), the beat of each instance's run in the shared database every 10 s, and
 the WebSocket subscriptions of a run with no beat for 60 s deleted by the instances alive
 ([High Availability](high-availability.md#websocket-subscriptions-of-an-instance-gone)). Off: no beats; the
 WebSocket subscriptions of an instance killed stay. Off by itself when `TRANSPORTS` is. Size: -3,545 bytes
 (release build).
+
+#### `HA_PEERS`
+
+`--high-availability peers`: the broker that writes a subscription, registration or @context pushes it to
+the other brokers of the group over cor:// and answers once they have it; the group in the MongoDB
+collection `haMembers` ([High Availability](high-availability.md#the-peers-channel)). Off: `-ha peers` is
+refused ("not in this build"), no `--haAckTimeout`, the routes `/ngsi-ld/ex/v1/ha/*` answer 501;
+`-ha mongo` stays. Off by itself when `COR_PROTOCOL` or `MONGOC` is. Size: -17,873 bytes of `.text` and
+-38,048 of `.bss` (the group's table) in the broker, -3,897 bytes in `mongoc.so` (release build, 2026-12-22).
 
 #### `SSE`
 
@@ -653,7 +663,8 @@ at a time and comparing the result against a full build.
 | `COR_FEATURE_REGISTRATIONS=OFF` | 23,936 bytes | 15 routes answer 501 |
 | `COR_FEATURE_SUBSCRIPTIONS=OFF` | 18,880 bytes | 7 routes answer 501 |
 | `COR_FEATURE_TRANSPORTS=OFF` | 11,348 bytes, and `ws.so` is not built | no `--transports`; `GET /ngsi-ld/ex/v1/ws` is no upgrade |
-| `COR_FEATURE_HA_RUNS=OFF` | 3,545 bytes (release build) | no beats under `--high-availability mongo`: the WebSocket subscriptions of an instance killed stay |
+| `COR_FEATURE_HA_RUNS=OFF` | 3,545 bytes (release build) | no beats under `--high-availability`: the WebSocket subscriptions of an instance killed stay |
+| `COR_FEATURE_HA_PEERS=OFF` | 17,873 bytes, and 3,897 in `mongoc.so` (release build) | no `--high-availability peers`, no `--haAckTimeout`; `/ngsi-ld/ex/v1/ha/*` answer 501 |
 | `COR_FEATURE_AUTH=OFF` | 6,313 bytes (release build), and `fdsc.so` is not built | no `--auth` - every request is let in ([Authorization](authorization.md)) |
 | `COR_FEATURE_POLICY_API=OFF` | 6,528 bytes (release build) | no `--policyApiPort` - the broker serves no `/policy` API ([Authorization § 7](authorization.md#7-the-policy-api---the-broker-as-its-own-pap)) |
 | `COR_FEATURE_SERVICE_EXECUTION=OFF` | 77,410 bytes | 17 routes answer 501 |

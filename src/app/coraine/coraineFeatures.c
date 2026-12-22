@@ -44,6 +44,7 @@ const CoraineFeature coraineFeatures[] =
   { "COR_PROTOCOL",      COR_FEATURE_COR_PROTOCOL      },
   { "TRANSPORTS",        COR_FEATURE_TRANSPORTS        },
   { "HA_RUNS",           COR_FEATURE_HA_RUNS           },
+  { "HA_PEERS",          COR_FEATURE_HA_PEERS          },
   { "SSE",               COR_FEATURE_SSE               },
   { "NOTIFY_ASYNC",      COR_FEATURE_NOTIFY_ASYNC      },
   { "SERVICE_EXECUTION", COR_FEATURE_SERVICE_EXECUTION },

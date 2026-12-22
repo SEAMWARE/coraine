@@ -339,6 +339,35 @@ typedef void (*DbVersionInfoFunc)(CorAlloc* allocP, CorNode* root);
 typedef int  (*DbHaWatchStartFunc)(HaApplyFunc applyF);
 
 //
+// DbHaMember - one broker instance of an HA group (--high-availability peers), as the shared store keeps it
+//
+// alias:        the broker's --csourceAlias - its name in the group, unique per broker
+// url:          where its peers reach it: cor://<host>:<--corPort>
+// bootId:       a random number drawn at every start: the same alias with another bootId is the broker started again
+// leaseUntilMs: until when the entry counts (epoch ms) - the broker renews it while it runs
+//
+typedef struct DbHaMember
+{
+  char*    alias;
+  char*    url;
+  uint64_t bootId;
+  int64_t  leaseUntilMs;
+} DbHaMember;
+
+//
+// DbHaMemberPutFunc / DbHaMemberListFunc / DbHaMemberDeleteFunc - the members of the HA group, kept in the store
+// the brokers share, outside every tenant (as the @contexts are)
+//
+// What a starting broker reads to find the others (--high-availability peers): it puts itself in, lists the rest,
+// and connects to them - its connection then tells each of them it exists, so nobody reads the list again to learn
+// of a new member. The list holds only the members whose lease has not run out. NULL means a store the brokers do not
+// share (corDB), and '-ha peers' then refuses to start.
+//
+typedef int  (*DbHaMemberPutFunc)(const char* alias, const char* url, uint64_t bootId, int64_t leaseUntilMs);
+typedef int  (*DbHaMemberListFunc)(CorAlloc* allocP, DbHaMember** membersPP, int* countP);
+typedef int  (*DbHaMemberDeleteFunc)(const char* alias);
+
+//
 // DbPingFunc - is the store reachable? DB_OK if it answered within timeoutMs, else DB_ERR
 //
 // For the health port (src/app/coraine/health.h): called once a second from a thread of its own, never
@@ -441,6 +470,9 @@ typedef struct DbDriver
   DbTenantSetupFunc       tenantSetup;
   DbVersionInfoFunc       versionInfo;
   DbHaWatchStartFunc      haWatchStart;    // NULL-allowed (e.g. corDB) — see the typedef
+  DbHaMemberPutFunc       haMemberPut;     // NULL-allowed (e.g. corDB) — see the typedef
+  DbHaMemberListFunc      haMemberList;    // NULL-allowed
+  DbHaMemberDeleteFunc    haMemberDelete;  // NULL-allowed
   LdGeoMatchFunc       geoMatchFunc;    // geo match callback for subscription notifications
   LdCsrGeoMatchFunc    csrGeoMatchFunc; // geoQ ↔ CSR geo-coverage, CONSERVATIVE - for dispatch
   //

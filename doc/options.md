@@ -44,7 +44,7 @@ options, and its options are also documented with the plugin.
 - [Subscriptions and notifications](#subscriptions-and-notifications) - 6
 - [Service Execution](#service-execution) - 2
 - [Distributed operations](#distributed-operations) - 7
-- [High availability](#high-availability) - 1
+- [High availability](#high-availability) - 3
 - [Bridges](#bridges) - 5
 - [The database and the history - choosing the plugins](#the-database-and-the-history-choosing-the-plugins) - 5
 - [Choosing the auth plugin](#choosing-the-auth-plugin) - 1
@@ -1211,32 +1211,96 @@ instances write. Everything about the setup is in [High Availability](high-avail
 ### `--high-availability`
 
 `-ha` · `CORAINE_HIGH_AVAILABILITY` · String · no default - off: each instance knows only what it wrote itself and what it loaded at start
-· values: `mongo` (an `<ip:port>` is accepted by the parser and refused at start) · plugin: core (`mongo` needs the `mongoc` database plugin)
+· values: `mongo`, `peers`, `mongo,peers` · plugin: core (both need the `mongoc` database plugin; `peers` also a cor:// port)
 
-`mongo`: the instance watches the whole MongoDB deployment with one change stream, opened at start
-before the caches are loaded, and applies every subscription, registration and @context change it
-reports. Snapshots are not synchronised.
+How the instances learn of each other's subscription, registration and @context changes. Snapshots are
+not synchronised.
+
+- `mongo`: the instance watches the whole MongoDB deployment with one change stream, opened at start
+  before the caches are loaded, and applies every subscription, registration and @context change it
+  reports. Needs a replica set. A client that writes on one instance and reads on another at once may
+  not see its write there yet.
+- `peers`: the instances push their changes to each other. The one that writes sends the id of what it
+  wrote to every other one over cor://, in parallel, and answers its client once they have
+  acknowledged, or after [`--haAckTimeout`](#--haacktimeout). Each re-reads the item from the shared
+  database: a push carries no content. Any MongoDB, a replica set or not. A client that writes on one
+  instance and reads on another at once sees its write. Each instance needs:
+  - a [`--corPort`](#--corport) - the other ones reach it there;
+  - its own [`--csourceAlias`](#--csourcealias) - its name in the group;
+  - an address the others reach it at - its cor:// address is that host and the `--corPort`: the host of
+    [`--haHost`](#--hahost), else the host of [`--httpEndpoint`](#--httpendpoint) (by default the LAN address
+    the broker detects).
+
+  The group is kept in the MongoDB collection `haMembers` of the [`--globalDb`](#--globaldb) database: each instance
+  holds a 30 s lease there, renewed every 10 s. Entity writes are never pushed - they are not cached.
+- `mongo,peers`: both. Each change arrives twice, and each arrival is a re-read of the same item.
 
 Refused at start:
 
 - a database plugin that cannot report another instance's writes (`corDB`, `ramDB`):
 
-      X: ... haInit: -ha mongo needs a database plugin that can report what another broker instance wrote; the 'corDB' plugin cannot. Point the broker at a shared database, or use '-ha <ip:port>' once the haaux server exists
+      X: ... haInit: -ha mongo needs a database plugin that can report what another broker instance wrote; the 'corDB' plugin cannot. Point the broker at a shared database
+      X: ... haPeersInit: -ha peers keeps the group's members in the database the brokers share, and the 'corDB' plugin keeps none - use '--database mongoc'
 
 - a temporal store inside the process (`--troe corDB`, `--troe ramDB`); `--troe timescale` and
   `--troe none` are accepted:
 
-      X: ... haInit: -ha mongo needs a temporal store shared by every broker instance; '--troe corDB' keeps the history inside each broker, ...
+      X: ... haInit: -ha peers needs a temporal store shared by every broker instance; '--troe corDB' keeps the history inside each broker, ...
 
-- a MongoDB that is not a replica set, or a change stream that cannot be opened (the privileges -
+- `peers` without a `--corPort`:
+
+      X: ... haPeersInit: -ha peers: the brokers of the group reach each other over cor:// - give this one a --corPort
+
+- `peers` where another member of the group already has this instance's address - two instances with the same
+  `--httpEndpoint` host (a Service URL) need a `--haHost` each:
+
+      X: ... haPeersInit: -ha peers: 'b1' and this broker ('b2') have the same address, cor://coraine.example.com:2026 - each broker of the group needs its own (--haHost)
+
+  or its `--csourceAlias` (refused by the others, and logged by both).
+- for `mongo`: a MongoDB that is not a replica set, or a change stream that cannot be opened (the privileges -
   [High Availability - Requirements](high-availability.md#requirements)), then
   `X: ... main: unable to start the HA channel 'mongo'`.
+- any other value:
 
-Any other value is taken as the address of a haaux server, which does not exist yet, and is refused:
+      X: ... haInit: -ha 10.0.0.1:7000: '10.0.0.1:7000' is not an HA channel - 'mongo' (MongoDB change streams, a replica set), 'peers' (...), or both: 'mongo,peers'
 
-    X: ... haInit: -ha 10.0.0.1:7000: an address means the haaux server, which is not implemented yet. Use '-ha mongo'
+Three instances on one host, sharing a MongoDB that is not a replica set:
+
+    coraine --port 1026 --corPort 2026 --csourceAlias b1 --httpEndpoint http://10.0.0.5:1026 --high-availability peers
+    coraine --port 1027 --corPort 2027 --csourceAlias b2 --httpEndpoint http://10.0.0.5:1027 --high-availability peers
+    coraine --port 1028 --corPort 2028 --csourceAlias b3 --httpEndpoint http://10.0.0.5:1028 --high-availability peers
+
+On a replica set, the change stream as the only channel:
 
     coraine --dbURI "mongodb://db1,db2,db3/?replicaSet=rs0" --high-availability mongo
+
+### `--haHost`
+
+`-haHost` · `CORAINE_HAHOST` · String · default: the host of `--httpEndpoint` · plugin: core
+(with `--high-availability peers`; not in a build with `COR_FEATURE_HA_PEERS=OFF`)
+
+The host - a name or an address, IPv4 or IPv6 (with or without brackets) - the other brokers of the `peers` group reach
+this one at, on its [`--corPort`](#--corport). Needed where `--httpEndpoint` names what the clients use, the
+same for every instance - a load balancer, a Kubernetes Service - rather than the instance itself: the
+instances would all have one address, and the second to start is refused.
+
+    coraine --httpEndpoint https://coraine.example.com --haHost 10.0.0.6 --corPort 2026 --csourceAlias b2 --high-availability peers
+
+### `--haAckTimeout`
+
+`-haAckTimeout` · `CORAINE_HAACKTIMEOUT` · Int (milliseconds) · default `100` · range 1-60000 · plugin: core
+(with `--high-availability peers`; not in a build with `COR_FEATURE_HA_PEERS=OFF`)
+
+How long an instance that wrote a subscription, registration or @context waits for the others to acknowledge
+the change before it answers its client anyway. An instance that did not acknowledge in time is marked
+down: what it misses from then on is kept for it (up to 1024 changes, past that a full resynchronisation)
+and sent when it answers again - it is tried again after 1 s, 2 s, 4 s, then every 8 s.
+
+The timeout is the most a write waits for a group member in trouble; a healthy group acknowledges in far
+less. A short timeout keeps the writes fast while one instance is in trouble, and marks an instance down
+sooner when it is only slow.
+
+    coraine --corPort 2026 --csourceAlias b1 --high-availability peers --haAckTimeout 250
 
 ## Bridges
 

@@ -16,6 +16,8 @@
 
 #include "corBase/corCrc32c.h"                           // corCrc32c
 #include "corLog/corLog.h"                               // COR_I
+#include "corAlloc/corAlloc.h"                           // corAlloc
+#include "corAlloc/corAllocStrdup.h"                     // corAllocStrdup
 #include "corRest/CorRestState.h"                          // corRest
 #include "corNgsild/CorNgsild.h"                           // corNgsild
 #include "corNgsild/ldExpandParams.h"                     // ldExpandParams
@@ -1132,6 +1134,142 @@ bool tenantRegCacheItemRefresh(Tenant* tP, const char* regId)
   ldRegCacheUnlock((LdRegCache*) tP->regCacheP);
 
   return true;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// idCollect - append a copy of 'id' to the vector, grown in kaP (a duplicate is harmless: refreshed twice)
+//
+static void idCollect(CorAlloc* kaP, char*** idVP, int* nP, int* sizeP, const char* id)
+{
+  if (id == NULL)
+    return;
+
+  if (*nP == *sizeP)
+  {
+    int    newSize = (*sizeP == 0)? 64 : *sizeP * 2;
+    char** newV    = (char**) corAlloc(kaP, newSize * sizeof(char*));
+
+    if (*nP > 0)
+      memcpy(newV, *idVP, *nP * sizeof(char*));
+
+    *idVP  = newV;
+    *sizeP = newSize;
+  }
+
+  (*idVP)[(*nP)++] = corAllocStrdup(kaP, id);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// idsOfArray - the ids of the items of a query's array
+//
+static void idsOfArray(CorAlloc* kaP, CorNode* arrayP, char*** idVP, int* nP, int* sizeP)
+{
+  for (CorNode* itemP = (arrayP != NULL)? arrayP->value.head : NULL; itemP != NULL; itemP = itemP->next)
+  {
+    CorNode* idP = corTreeLookup(itemP, "id");
+
+    if (idP == NULL)
+      idP = corTreeLookup(itemP, "_id");
+
+    if ((idP != NULL) && (idP->type == CorString))
+      idCollect(kaP, idVP, nP, sizeP, idP->value.s);
+  }
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// tenantCacheResync - make the tenant's subscription and registration caches match the database
+//
+// For a broker that may have missed changes another one made (--high-availability peers: a push that never arrived,
+// from a broker that died between its write and its push). Every id the caches hold and every id the database holds
+// is refreshed - the same refresh an HA apply does: an item the database has is read into the cache, one it no longer
+// has is dropped from it. Nothing is emptied first, so the caches are never without what they should have.
+//
+void tenantCacheResync(Tenant* tP)
+{
+  CorAlloc* kaP   = &corRest.kalloc;
+  char**    subV  = NULL;
+  int       subN  = 0;
+  int       subSz = 0;
+  char**    regV  = NULL;
+  int       regN  = 0;
+  int       regSz = 0;
+
+  //
+  // What the caches hold
+  //
+  LdSubCache* subCacheV[2] = { (LdSubCache*) tP->subCacheP, (LdSubCache*) tP->regSubCacheP };
+
+  for (int ix = 0; ix < 2; ix++)
+  {
+    if (subCacheV[ix] == NULL)
+      continue;
+
+    ldSubCacheRdLock(subCacheV[ix]);
+    for (LdSubCacheItem* itemP = subCacheV[ix]->itemList; itemP != NULL; itemP = itemP->next)
+      idCollect(kaP, &subV, &subN, &subSz, itemP->subId);
+    ldSubCacheUnlock(subCacheV[ix]);
+  }
+
+  if (tP->pernotCacheP != NULL)
+  {
+    LdPernotCache* pernotP = (LdPernotCache*) tP->pernotCacheP;
+
+    ldPernotCacheRdLock(pernotP);
+    for (LdPernotItem* itemP = pernotP->head; itemP != NULL; itemP = itemP->next)
+      idCollect(kaP, &subV, &subN, &subSz, itemP->subId);
+    ldPernotCacheUnlock(pernotP);
+  }
+
+  if (tP->regCacheP != NULL)
+  {
+    LdRegCache* regCacheP = (LdRegCache*) tP->regCacheP;
+
+    ldRegCacheRdLock(regCacheP);
+    for (LdRegCacheItem* itemP = regCacheP->itemList; itemP != NULL; itemP = itemP->next)
+      idCollect(kaP, &regV, &regN, &regSz, itemP->regId);
+    ldRegCacheUnlock(regCacheP);
+  }
+
+  //
+  // What the database holds
+  //
+  CorNode* arrayP = NULL;
+
+  if ((db.subscriptionQuery != NULL) && (db.subscriptionQuery(tP, 0, 0, &arrayP) == DB_OK))
+    idsOfArray(kaP, arrayP, &subV, &subN, &subSz);
+
+  arrayP = NULL;
+  if ((tP->regCacheP != NULL) && (db.registrationQuery != NULL) && (db.registrationQuery(tP, 0, 0, &arrayP) == DB_OK))
+    idsOfArray(kaP, arrayP, &regV, &regN, &regSz);
+
+  //
+  // Each of them refreshed
+  //
+  int failed = 0;
+
+  for (int ix = 0; ix < subN; ix++)
+  {
+    if (tenantSubCacheItemRefresh(tP, subV[ix]) == false)
+      ++failed;
+  }
+
+  for (int ix = 0; ix < regN; ix++)
+  {
+    if (tenantRegCacheItemRefresh(tP, regV[ix]) == false)
+      ++failed;
+  }
+
+  COR_I("tenant '%s': caches resynchronised with the database - %d subscription and %d registration id(s) refreshed%s",
+        tP->name[0] ? tP->name : "(default)", subN, regN, (failed > 0)? " (some could not be read - see the warnings)" : "");
 }
 
 

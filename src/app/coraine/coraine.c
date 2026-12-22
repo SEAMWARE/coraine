@@ -94,6 +94,7 @@
 #include "db/Tenant.h"                            // tenantPreServiceHook, tenantApiName
 #include "db/contextCache.h"                      // contextCacheReload
 #include "ha/haInit.h"                            // haInit, haChannel
+#include "ha/haPeers.h"                           // haAckTimeoutMs, haPeersStop
 #include "serviceRoutines/ldSnapshotRead.h"       // ldSnapshotWriteGuard
 
 #include "troe/TroeDriver.h"                      // troe
@@ -403,7 +404,11 @@ static CorArg kargV[] =
   { "--healthPort",         "-healthPort",  CorArgUShort, _vp &healthPort,   CorArgOpt, _vp 0,     _vp 0,     _vp 65535, "TCP port for the health probes - GET /live, GET /ready and a JSON report, served outside the HTTP server (0: off)" },
   { "--healthStallTimeout", "-healthStallTimeout", CorArgInt, _vp &healthStallTimeout, CorArgOpt, _vp 30, _vp 1, _vp 3600, "seconds a request may be in flight, with no request finishing, before GET /live on the health port answers 503" },
 #endif
-  { "--high-availability",  "-ha",          CorArgString, _vp &haChannel,    CorArgOpt, _vp NULL,  NULL,  NULL,      "keep the caches in sync with the other broker instances: 'mongo' (MongoDB change streams - needs mongoc on a replica set); an <ip:port> (the haaux server) is refused - not implemented yet" },
+  { "--high-availability",  "-ha",          CorArgString, _vp &haChannel,    CorArgOpt, _vp NULL,  NULL,  NULL,      "keep the caches in sync with the other broker instances: 'mongo' (MongoDB change streams - a replica set), 'peers' (the broker that writes pushes the change to the others over cor://, and answers once they have it - any MongoDB, --corPort needed), or both: 'mongo,peers'" },
+#if COR_FEATURE_HA_PEERS
+  { "--haHost",             "-haHost",       CorArgString, _vp &haHost,        CorArgOpt, _vp NULL,  NULL,   NULL,       "the host (a name or an address, IPv4 or IPv6) the other brokers of the -ha peers group reach this one at, on its --corPort - default: the host of --httpEndpoint" },
+  { "--haAckTimeout",       "-haAckTimeout", CorArgInt,   _vp &haAckTimeoutMs, CorArgOpt, _vp 100,   _vp 1,  _vp 60000,  "milliseconds a write waits, with -ha peers, for the other brokers to acknowledge its change before it answers its client anyway (a broker that did not is sent the change again when it answers)" },
+#endif
   CORARGS_END
 };
 
@@ -529,6 +534,14 @@ static void shutdownInOrder(void)
   //
   ldStatsFlushLoopStop();
   subStatsFlushAll();
+
+#if COR_FEATURE_HA_PEERS
+  //
+  // Out of the HA group (--high-availability peers): after everything that may still write a subscription (the
+  // transports delete theirs - pushed to the others), before dbClose - the entry in the members is removed with it
+  //
+  haPeersStop();
+#endif
 
 #if COR_FEATURE_HEALTH
   healthStop();       // the pingers stopped: they ping with what dbClose frees
@@ -2497,7 +2510,7 @@ int main(int argC, char* argV[])
   // reading the database leaves a window whose changes are missed for good.
   // Nothing is applied until haApplyEnable() below.
   //
-  if (haInit() == false)
+  if (haInit(corPort) == false)
     COR_X(1, "unable to start the HA channel '%s'", haChannel);
 
   tenantSubCacheReload();
