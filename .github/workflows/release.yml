@@ -477,13 +477,14 @@ jobs:
           VERSION: ${{ needs.release.outputs.version }}
         run: |
           for img in "$IMG:$VERSION-arm64" "$IMG:$VERSION-arm64-debug"; do
-            docker run --rm -d --name coraine-smoke -p 1026:1026 "$img" --database corDB --apiPlugins admin
+            docker run --rm -d --name coraine-smoke -p 1026:1026 "$img" --database corDB --apiPlugins admin,ngsiv2
             for i in $(seq 1 20); do
               curl -sf http://localhost:1026/ngsi-ld/v1/types >/dev/null && break
               [ "$i" = 20 ] && { echo "::error::$img never answered"; docker logs coraine-smoke; exit 1; }
               sleep 1
             done
             curl -sf http://localhost:1026/admin/version
+            curl -sf http://localhost:1026/v2/entities || { echo "::error::$img: the NGSIv2 API plugin does not answer"; docker logs coraine-smoke; exit 1; }
             docker rm -f coraine-smoke
           done
 

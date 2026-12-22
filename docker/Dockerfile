@@ -202,6 +202,14 @@ RUN if [ "$BUILD" = debug ]; then make di; \
       && test/perf/tune/tuneEnv.py tune-result.json > /opt/seamware/etc/tune.env && cat /opt/seamware/etc/tune.env; \
     else make pgo PGO_RESTORE_DEBUG=0 && make install_pgo; fi
 
+#
+# The NGSIv2 API plugin, ngsiv2.so (--apiPlugins ngsiv2; corNgsiV2, vendored beside the cor-libs): built here, after
+# the broker, because it compiles against coraine's own headers (src/lib, and the API plugin interface stamp of
+# tools/dbAbiStamp.sh --api) - a plugin and a broker built from different headers refuse each other at the start.
+# Into /opt/seamware/plugins/api, which stage 2 copies wholesale. Same BUILD as the broker.
+#
+RUN make -C /root/git/corNgsiV2 install BUILD=$BUILD
+
 # Stamp real provenance. The makefile regenerates etc/contextSourceExtras.json on every
 # build, but .git is out of the build context, so its `git rev-parse` yields "unknown"
 # in here. Without this step the image serves gitSha "unknown" on sourceIdentity and bug

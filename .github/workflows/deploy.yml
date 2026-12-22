@@ -228,16 +228,19 @@ jobs:
           # and the CMD is where the admin plugin was selected. Without it the
           # broker starts and serves NGSI-LD perfectly well, /admin/version
           # answers 404, and the check below fails - after the push, at the last
-          # hurdle. corDB so the check needs no database container.
+          # hurdle. corDB so the check needs no database container. ngsiv2 too: the
+          # NGSIv2 API plugin ships in the image, and /v2/entities answering shows that
+          # it loads - its interface stamp matches the broker's.
           #
           docker run --rm -d --name coraine-smoke -p 1026:1026 "$img" \
-                     --database corDB --apiPlugins admin
+                     --database corDB --apiPlugins admin,ngsiv2
           for i in $(seq 1 20); do
             curl -sf http://localhost:1026/ngsi-ld/v1/types >/dev/null && break
             [ "$i" = 20 ] && { echo "::error::published image never answered"; docker logs coraine-smoke; exit 1; }
             sleep 1
           done
           curl -sf http://localhost:1026/admin/version
+          curl -sf http://localhost:1026/v2/entities || { echo "::error::$img: the NGSIv2 API plugin does not answer"; docker logs coraine-smoke; exit 1; }
           docker rm -f coraine-smoke
           done
 
