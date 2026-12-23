@@ -16,6 +16,7 @@
 #include "corTree/corTreeLookup.h"                    // corTreeLookup
 #include "corTree/corTreeBuilder.h"                   // corTreeChildAdd
 #include "corTree/corTreeClone.h"                     // corTreeClone
+#include "corTree/corTreeEqual.h"                     // corTreeEqual
 
 #include "corRest/CorRestState.h"                       // corRest
 #include "corNgsild/ldInstanceWritten.h"              // ldInstanceWritten
@@ -141,6 +142,29 @@ static void instanceEvents(Tenant* tenantP, const char* entityId, const char* en
 
 // -----------------------------------------------------------------------------
 //
+// scopeEventDefer - an event of the Scope's history, its snapshot from troeScopeSnapshot
+//
+static void scopeEventDefer(TroeOp op, Tenant* tenantP, const char* entityId, const char* entityType, const char* attrName,
+                            CorNode* scopeSnapshotP, CorNode* entitySnapshotP, uint64_t modifiedAtNs)
+{
+  TroeEvent* sevP = (TroeEvent*) corAlloc(&corRest.kalloc, sizeof(TroeEvent));
+
+  memset(sevP, 0, sizeof(*sevP));
+  sevP->op             = op;
+  sevP->tenantP        = tenantP;
+  sevP->entityId       = entityId;
+  sevP->entityType     = entityType;
+  sevP->attrName       = attrName;
+  sevP->modifiedAtNs   = modifiedAtNs;
+  sevP->attrSnapshot   = scopeSnapshotP;
+  sevP->entitySnapshot = entitySnapshotP;
+  troeDeferAttrEvent(sevP);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // troeScopeSnapshot -
 //
 CorNode* troeScopeSnapshot(CorNode* scopeP, uint64_t atNs)
@@ -210,6 +234,13 @@ void troeDeferAttrEventsFromMerge(Tenant*         tenantP,
     if ((term == CorTermId) || (term == CorTermType) || (term == CorTermCreatedAt) || (term == CorTermModifiedAt) || (attrName[0] == '@') || (strcmp(attrName, "_id") == 0))
       continue;
 
+    //
+    // The entity's expiresAt is no Attribute either (a DateTime, no instance): an event of it was a row named
+    // expiresAt with no value
+    //
+    if (term == CorTermExpiresAt)
+      continue;
+
     CorNode* attrSnapshot = NULL;
     if (mergedEntity != NULL)
       attrSnapshot = corTreeLookup(mergedEntity, attrName);
@@ -236,20 +267,8 @@ void troeDeferAttrEventsFromMerge(Tenant*         tenantP,
       if ((scopeSnapshotP == NULL) && (op == TroeOpAttrDeleted))
         scopeSnapshotP = troeScopeSnapshot(corTreeString(corRest.kallocP, "scope", "urn:ngsi-ld:null"), modifiedAtNs);
 
-      if (scopeSnapshotP == NULL)
-        continue;
-
-      TroeEvent* sevP = (TroeEvent*) corAlloc(&corRest.kalloc, sizeof(TroeEvent));
-      memset(sevP, 0, sizeof(*sevP));
-      sevP->op             = op;
-      sevP->tenantP        = tenantP;
-      sevP->entityId       = entityId;
-      sevP->entityType     = entityType;
-      sevP->attrName       = attrName;
-      sevP->modifiedAtNs   = modifiedAtNs;
-      sevP->attrSnapshot   = scopeSnapshotP;
-      sevP->entitySnapshot = mergedEntity;
-      troeDeferAttrEvent(sevP);
+      if (scopeSnapshotP != NULL)
+        scopeEventDefer(op, tenantP, entityId, entityType, attrName, scopeSnapshotP, mergedEntity, modifiedAtNs);
       continue;
     }
 
@@ -306,5 +325,56 @@ void troeDeferRemovedByReplace(Tenant* tenantP, const char* entityId, const char
     CorNode* newAttrP = (newEntity != NULL) ? corTreeLookup(newEntity, oldAttrP->name) : NULL;
 
     removedInstances(tenantP, entityId, entityType, oldAttrP->name, newEntity, oldAttrP, newAttrP, modifiedAtNs);
+  }
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// scopeOf - an entity's Scope member, NULL if it has none
+//
+static CorNode* scopeOf(CorNode* entityP)
+{
+  if ((entityP == NULL) || (entityP->type != CorObject))
+    return NULL;
+
+  for (CorNode* memberP = entityP->value.head; memberP != NULL; memberP = memberP->next)
+  {
+    if ((memberP->name != NULL) && (ldTermId(memberP) == CorTermScope))
+      return memberP;
+  }
+
+  return NULL;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// troeDeferScopeReplaced -
+//
+void troeDeferScopeReplaced(Tenant* tenantP, const char* entityId, const char* entityType, CorNode* oldEntity, CorNode* newEntity, uint64_t modifiedAtNs)
+{
+  if (troeEventsOn() == false)
+    return;
+
+  CorNode* oldScopeP = scopeOf(oldEntity);
+  CorNode* newScopeP = scopeOf(newEntity);
+
+  if ((newScopeP != NULL) && ((oldScopeP == NULL) || (corTreeEqual(oldScopeP, newScopeP) == false)))
+  {
+    CorNode* snapshotP = troeScopeSnapshot(newScopeP, modifiedAtNs);
+    TroeOp   op        = (oldScopeP == NULL) ? TroeOpAttrCreated : TroeOpAttrModified;
+
+    if (snapshotP != NULL)
+      scopeEventDefer(op, tenantP, entityId, entityType, newScopeP->name, snapshotP, newEntity, modifiedAtNs);
+  }
+  else if ((newScopeP == NULL) && (oldScopeP != NULL))
+  {
+    CorNode* snapshotP = troeScopeSnapshot(corTreeString(corRest.kallocP, "scope", "urn:ngsi-ld:null"), modifiedAtNs);
+
+    if (snapshotP != NULL)
+      scopeEventDefer(TroeOpAttrDeleted, tenantP, entityId, entityType, oldScopeP->name, snapshotP, newEntity, modifiedAtNs);
   }
 }

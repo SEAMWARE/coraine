@@ -1030,11 +1030,12 @@ static bool entityRetrieve(const char* entityId, RetrieveMap* rmP)
   //
   //   pick / omit (§ 10.4.2.4): "If the resulting Entity contains no
   //     members, the operation shall return ResourceNotFound." Members
-  //     are id / type / optional scope / user attributes. @context is a
-  //     JSON-LD expansion aux (not a member). createdAt / modifiedAt /
-  //     expiresAt are SystemAttributes — included only when
+  //     are id / type / optional scope / expiresAt / user attributes.
+  //     @context is a JSON-LD expansion aux (not a member). createdAt /
+  //     modifiedAt are SystemAttributes — included only when
   //     ?sysAttrs=true, so without that flag they'd be stripped before
-  //     render and don't count.
+  //     render and don't count. expiresAt is set by the user and always
+  //     rendered: it counts.
   //
   //   attrs (TS 104-176 § 7.2.3.1 / § 7.3.3): the deprecated alias is "show only
   //     the listed attributes AND only on entities that have at least
@@ -1055,8 +1056,7 @@ static bool entityRetrieve(const char* entityId, RetrieveMap* rmP)
       if (strcmp(c->name, "@context")        == 0)  continue;
       if (!corNgsild.sysAttrs &&
           (ldTermId(c) == CorTermCreatedAt ||
-           ldTermId(c) == CorTermModifiedAt ||
-           ldTermId(c) == CorTermExpiresAt))
+           ldTermId(c) == CorTermModifiedAt))
         continue;
       hasMembers = true;
       break;

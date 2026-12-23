@@ -54,6 +54,21 @@ extern void troeDeferRemovedByReplace(Tenant*      tenantP,
 
 // -----------------------------------------------------------------------------
 //
+// troeDeferScopeReplaced - the Scope's history for a Replace that took the entity from oldEntity to newEntity
+//
+// A Replace's change report has no entity members, so the Scope it set, changed or removed is no event of it: a new
+// or changed Scope is an instance (troeScopeSnapshot), a removed one a deletion (value urn:ngsi-ld:null), the same
+// as a merge makes of it. An unchanged Scope: nothing.
+//
+extern void troeDeferScopeReplaced(Tenant*      tenantP,
+                                   const char*  entityId,
+                                   const char*  entityType,
+                                   CorNode*     oldEntity,
+                                   CorNode*     newEntity,
+                                   uint64_t     modifiedAtNs);
+
+// -----------------------------------------------------------------------------
+//
 // troeScopeSnapshot - the Scope as its temporal evolution records it, an attribute snapshot (DB model, the instance
 // under "@none") of a Property (TS 104-175 § 5.3.2.5) whose value is the Scope (a string or an array), its observedAt
 // a copy of the write's time, atNs ("should be set as a copy of the modifiedAt"). NULL: scopeP is no Scope.

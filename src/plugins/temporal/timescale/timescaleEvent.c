@@ -664,6 +664,7 @@ static void fanOutAttrsFromEntity(TsUnit* uP, const TroeEvent* evP)
     if (ldTermId(attrP) == CorTermType)        continue;
     if (ldTermId(attrP) == CorTermCreatedAt)   continue;
     if (ldTermId(attrP) == CorTermModifiedAt)  continue;
+    if (ldTermId(attrP) == CorTermExpiresAt)   continue;   // the entity's, no Attribute
 
     CorNode* snapshotP = attrP;
 
