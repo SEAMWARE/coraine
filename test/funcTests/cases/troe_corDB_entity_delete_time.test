@@ -1,0 +1,125 @@
+#
+# FILE            troe_corDB_entity_delete_time.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# An entity's deletion carries one time: the notification's deletedAt and the history's are the same instant.
+# With --troe corDB the history recorded a deletion at a second clock read, taken in the store a few microseconds
+# after the request's time - the one the notification carries - so a client that keys a deletion on deletedAt
+# (filling a gap from /temporal) saw two different deletions. Both a single DELETE and a batch delete.
+#
+# --troe corDB is the history inside the corDB store:
+# REQUIRE_DB: corDB
+# REQUIRE_FEATURE: SUBSCRIPTIONS
+#
+--NAME--
+Entity deletion: the notification's deletedAt and the history's (--troe corDB) are the same instant
+
+--TAGS--
+troe delete notification deletedAt
+
+--INIT--
+corDbDrop
+ftClientStart
+coraineStart --troe corDB
+
+--RUN--
+
+#
+# deletedAt of each entity in the notifications, beside the deletedAt of the same entity in its history
+#
+deletedAtCompare() {
+  ftClientDump > /tmp/troe_corDB_entity_delete_time.notifs
+  corCurl --url '/ngsi-ld/v1/temporal/entities?type=T&options=sysAttrs&timerel=after&timeproperty=modifiedAt&timeAt=2000-01-01T00:00:00Z' \
+    | python3 -c "
+import sys, json
+temporal = json.loads(sys.stdin.read().split('\n\n', 1)[-1])
+notifs   = json.load(open('/tmp/troe_corDB_entity_delete_time.notifs'))
+notified = {}
+for n in notifs:
+  for e in n['body']['data']:
+    if 'deletedAt' in e:
+      notified[e['id']] = e['deletedAt']
+for e in sorted(temporal, key=lambda e: e['id']):
+  h = e.get('deletedAt')
+  n = notified.get(e['id'])
+  print(e['id'] + ': notified', 'yes' if n else 'no', '- history', 'yes' if h else 'no', '- same instant:', (n is not None) and (n == h))
+"
+  \rm -f /tmp/troe_corDB_entity_delete_time.notifs
+}
+
+echo "01. Subscribe to deletions of entities of type T"
+echo "================================================"
+corCurl --url /ngsi-ld/v1/subscriptions --payload '{"id":"urn:S1","type":"Subscription","entities":[{"type":"T"}],"notificationTrigger":["entityDeleted"],"notification":{"endpoint":{"uri":"http://localhost:'$FT_CLIENT_PORT'/notify"}}}' | head -1
+echo
+echo
+
+
+echo "02. POST urn:E1, urn:E2, urn:E3"
+echo "==============================="
+for id in urn:E1 urn:E2 urn:E3
+do
+  corCurl --url /ngsi-ld/v1/entities --payload '{"id":"'$id'","type":"T","a":{"type":"Property","value":1}}' | head -1
+done
+echo
+echo
+
+
+echo "03. DELETE urn:E1"
+echo "================="
+corCurl --url /ngsi-ld/v1/entities/urn:E1 -X DELETE | head -1
+echo
+echo
+
+
+echo "04. Batch delete urn:E2 and urn:E3"
+echo "=================================="
+corCurl --url /ngsi-ld/v1/entityOperations/delete --payload '["urn:E2","urn:E3"]' | head -1
+sleep 0.5
+echo
+echo
+
+
+echo "05. Each deletion: notified, in the history, and at the same instant in both"
+echo "============================================================================"
+deletedAtCompare
+echo
+echo
+
+
+--EXPECT--
+01. Subscribe to deletions of entities of type T
+================================================
+HTTP/1.1 201 Created
+
+
+02. POST urn:E1, urn:E2, urn:E3
+===============================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+03. DELETE urn:E1
+=================
+HTTP/1.1 204 No Content
+
+
+04. Batch delete urn:E2 and urn:E3
+==================================
+HTTP/1.1 204 No Content
+
+
+05. Each deletion: notified, in the history, and at the same instant in both
+============================================================================
+urn:E1: notified yes - history yes - same instant: True
+urn:E2: notified yes - history yes - same instant: True
+urn:E3: notified yes - history yes - same instant: True
+
+
+--TEARDOWN--
+coraineStop
+ftClientStop
+corDbDrop
