@@ -29,6 +29,7 @@
 #include "corNgsild/ldTermId.h"                           // ldTermId, CorTerm*
 
 #include "troe/TroeDriver.h"                              // TroeEvent, TroeOp*, TROE_*
+#include "troe/troeFromMerge.h"                           // troeScopeSnapshot
 
 #include "currentState/mongoc/mongocArrayBegin.h"         // mongocArrayBegin
 #include "temporal/mongoc/troeMongocDoc.h"                // TroeMongocInst, troeMongocInst*
@@ -290,8 +291,9 @@ static void attrInstancesAdd(TroeMongocDocs* dP, const TroeEvent* evP)
   {
     //
     // A deletion: no value - but the attribute's kind, the instance it names when it names one (the
-    // read side gives it its type and its value member, § 5.3.2.5). A deleted scope's snapshot is a
-    // bare string or array: no kind, rendered as a Property, as § 5.3.2.5 has it for scope.
+    // read side gives it its type and its value member, § 5.3.2.5). A deleted scope's snapshot is
+    // troeScopeSnapshot's Property, or a bare string or array (no kind): a Property either way, as
+    // § 5.3.2.5 has it for scope.
     //
     if ((evP->datasetId != NULL) && (wrapperP != NULL) && (wrapperP->type == CorObject))
     {
@@ -342,14 +344,20 @@ static void attrsOfCreatedEntity(TroeMongocDocs* dP, const TroeEvent* evP)
     if ((attrP->name == NULL) || (attrP->name[0] == '@') || (strcmp(attrP->name, "_id") == 0))
       continue;
 
+    CorNode* snapshotP = attrP;
+
     switch (ldTermId(attrP))
     {
     case CorTermId:
     case CorTermType:
-    case CorTermScope:
     case CorTermCreatedAt:
     case CorTermModifiedAt:
       continue;
+    case CorTermScope:                                     // the Scope's first instance, a Property's (§ 5.3.2.5)
+      snapshotP = troeScopeSnapshot(attrP, evP->modifiedAtNs);
+      if (snapshotP == NULL)
+        continue;
+      break;
     default:
       break;
     }
@@ -363,7 +371,7 @@ static void attrsOfCreatedEntity(TroeMongocDocs* dP, const TroeEvent* evP)
     attrEv.entityType     = evP->entityType;
     attrEv.attrName       = attrP->name;
     attrEv.modifiedAtNs   = evP->modifiedAtNs;
-    attrEv.attrSnapshot   = attrP;
+    attrEv.attrSnapshot   = snapshotP;
     attrEv.entitySnapshot = evP->entitySnapshot;
 
     attrInstancesAdd(dP, &attrEv);

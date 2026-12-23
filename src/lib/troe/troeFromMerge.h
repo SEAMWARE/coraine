@@ -52,4 +52,14 @@ extern void troeDeferRemovedByReplace(Tenant*      tenantP,
                                       CorNode*     newEntity,
                                       uint64_t     modifiedAtNs);
 
+// -----------------------------------------------------------------------------
+//
+// troeScopeSnapshot - the Scope as its temporal evolution records it, an attribute snapshot (DB model, the instance
+// under "@none") of a Property (TS 104-175 § 5.3.2.5) whose value is the Scope (a string or an array), its observedAt
+// a copy of the write's time, atNs ("should be set as a copy of the modifiedAt"). NULL: scopeP is no Scope.
+//
+extern CorNode* troeScopeSnapshot(CorNode* scopeP, uint64_t atNs);
+
+
+
 #endif  // TROE_TROEFROMMERGE_H_

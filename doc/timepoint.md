@@ -46,10 +46,9 @@ lacks (422 OperationNotSupported). A timepoint request is local: no registration
 | `--troe mongoc` (the MongoDB history, any `--database`) | yes | yes |
 | `--troe timescale`, `--troe ramDB`, `--troe none` | no | no |
 
-What the two histories keep differs in three ways:
+What the two histories keep differs in two ways:
 - **The entity's types.** corDB: its current ones, because the history does not keep a change of types.
   mongoc: those of its last event at or before `timeAt` (every event keeps them).
-- **Its Scope.** corDB: as it was at `timeAt`. mongoc: none, because the MongoDB history does not keep it.
 - **The order of an attribute's instances** (a default instance and those of datasetIds). corDB: the order they
   were written in. mongoc: the default instance first, then by datasetId. An entity's attributes are rendered
   by name by both.
@@ -57,7 +56,7 @@ What the two histories keep differs in three ways:
 A query is answered the same way by both: every entity of the history that existed at `timeAt` (only those of
 `id`, when it names them) is rebuilt as it was then, and corDB's query - its filters, order and page - is applied
 to them (on mongoc: `src/plugins/shared/dbEntityQuery.c`, corDB's code). Without an order, the entities come in the order they came into the
-history. With no Scope in it, a `scopeQ` matches nothing on mongoc. The MongoDB history is read twice per entity
+history. The entity's Scope is the one it had at `timeAt`, on both. The MongoDB history is read twice per entity
 rebuilt (its events, its instances), plus one aggregation for the list of entities.
 
 ## Build

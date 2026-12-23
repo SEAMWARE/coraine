@@ -1,0 +1,279 @@
+#
+# FILE            troe_timescale_temporal_scope_history.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# The Scope's temporal evolution (TS 104-175 § 5.3.2.5): a Property whose instances are the Scopes the entity had,
+# each "valid from the time it has been set until the time it has been explicitly removed" (§ 5.2.7), with
+# observedAt "set as a copy of the modifiedAt sub-Property" - so it has a time on the default axis (observedAt) and
+# a timerel query keeps it. The Scope set at create is its first instance; a change, the next. A deleted Scope is a
+# tombstone (value urn:ngsi-ld:null, deletedAt), with no observedAt, like any deleted instance.
+#
+# The aggregated representation (§ 5.3.2.7) has id, type and an aggregated member per Property and Relationship:
+# no Scope.
+#
+# --troe timescale; the harness runs it on corDB and mongoc as well (COR_TROE_DB_TYPE): the same answers.
+#
+--NAME--
+TRoE - the Scope's history: an instance per Scope, observedAt its modifiedAt, none in aggregated answers
+
+--TAGS--
+troe timescale postgres temporal scope
+
+--INIT--
+corDbDrop
+corTroeInit
+coraineStart --troe timescale --troeSync
+
+--RUN--
+
+echo "01. Create urn:R1 with scope /floor1, then PATCH scope /floor2"
+echo "=============================================================="
+payload='{
+  "id":    "urn:R1",
+  "type":  "Room",
+  "scope": "/floor1",
+  "temperature": {"type":"Property","value":21,"observedAt":"2026-12-22T10:00:00Z"}
+}'
+corCurl --url /ngsi-ld/v1/entities --payload "$payload" >/dev/null
+sleep 0.01
+payload='{
+  "scope": "/floor2",
+  "temperature": {"type":"Property","value":22,"observedAt":"2026-12-22T10:05:00Z"}
+}'
+corCurl --url /ngsi-ld/v1/entities/urn:R1 -X PATCH --payload "$payload"
+echo
+echo
+
+
+echo "02. GET temporal urn:R1 - two scope instances, each with value and observedAt"
+echo "============================================================================="
+corCurl --url '/ngsi-ld/v1/temporal/entities/urn:R1?pick=id,scope'
+echo
+echo
+
+
+echo "03. GET temporal urn:R1, temporalValues - the scope pairs have times"
+echo "===================================================================="
+corCurl --url '/ngsi-ld/v1/temporal/entities/urn:R1?format=temporalValues&pick=id,scope'
+echo
+echo
+
+
+echo "04. Query, timerel=after (on observedAt) - the scope is kept"
+echo "============================================================"
+corCurl --url '/ngsi-ld/v1/temporal/entities?type=Room&timerel=after&timeAt=2026-01-01T00:00:00Z&format=temporalValues&pick=id,scope'
+echo
+echo
+
+
+echo "05. aggregatedValues, no timerel - no scope"
+echo "==========================================="
+corCurl --url '/ngsi-ld/v1/temporal/entities/urn:R1?format=aggregatedValues&aggrMethods=max&aggrPeriodDuration=PT0S'
+echo
+echo
+
+
+echo "06. aggregatedValues, query with timerel - no scope"
+echo "==================================================="
+corCurl --url '/ngsi-ld/v1/temporal/entities?type=Room&timerel=after&timeAt=2026-01-01T00:00:00Z&format=aggregatedValues&aggrMethods=max&aggrPeriodDuration=PT0S'
+echo
+echo
+
+
+echo "07. PATCH scope urn:ngsi-ld:null (merge-patch delete), GET temporal urn:R1 - a tombstone, no observedAt"
+echo "========================================================================================================="
+sleep 0.01
+corCurl --url /ngsi-ld/v1/entities/urn:R1 -X PATCH --payload '{"scope": "urn:ngsi-ld:null"}'
+corCurl --url '/ngsi-ld/v1/temporal/entities/urn:R1?pick=id,scope'
+echo
+echo
+
+
+--EXPECT--
+01. Create urn:R1 with scope /floor1, then PATCH scope /floor2
+==============================================================
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+
+
+02. GET temporal urn:R1 - two scope instances, each with value and observedAt
+=============================================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: REGEX(\d+)
+
+{
+  "id": "urn:R1",
+  "scope": [
+    {
+      "instanceId": "urn:ngsi-ld:Instance:REGEX(([0-9a-f-]{36}|[0-9a-f]+:[0-9a-f]{4,}))",
+      "observedAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "type": "Property",
+      "value": "/floor1"
+    },
+    {
+      "instanceId": "urn:ngsi-ld:Instance:REGEX(([0-9a-f-]{36}|[0-9a-f]+:[0-9a-f]{4,}))",
+      "observedAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "type": "Property",
+      "value": "/floor2"
+    }
+  ]
+}
+
+
+
+03. GET temporal urn:R1, temporalValues - the scope pairs have times
+====================================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: REGEX(\d+)
+
+{
+  "id": "urn:R1",
+  "scope": {
+    "type": "Property",
+    "values": [
+      [
+        "/floor1",
+        "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)"
+      ],
+      [
+        "/floor2",
+        "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)"
+      ]
+    ]
+  }
+}
+
+
+
+04. Query, timerel=after (on observedAt) - the scope is kept
+============================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: REGEX(\d+)
+
+[
+  {
+    "id": "urn:R1",
+    "scope": {
+      "type": "Property",
+      "values": [
+        [
+          "/floor1",
+          "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)"
+        ],
+        [
+          "/floor2",
+          "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)"
+        ]
+      ]
+    }
+  }
+]
+
+
+
+05. aggregatedValues, no timerel - no scope
+===========================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 197
+
+{
+  "id": "urn:R1",
+  "temperature": {
+    "max": [
+      [
+        22,
+        "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+        "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)"
+      ]
+    ],
+    "type": "Property"
+  },
+  "type": "Room"
+}
+
+
+
+06. aggregatedValues, query with timerel - no scope
+===================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 229
+
+[
+  {
+    "id": "urn:R1",
+    "temperature": {
+      "max": [
+        [
+          22,
+          "2026-01-01T00:00:00Z",
+          "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)"
+        ]
+      ],
+      "type": "Property"
+    },
+    "type": "Room"
+  }
+]
+
+
+
+07. PATCH scope urn:ngsi-ld:null (merge-patch delete), GET temporal urn:R1 - a tombstone, no observedAt
+=========================================================================================================
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: REGEX(\d+)
+
+{
+  "id": "urn:R1",
+  "scope": [
+    {
+      "instanceId": "urn:ngsi-ld:Instance:REGEX(([0-9a-f-]{36}|[0-9a-f]+:[0-9a-f]{4,}))",
+      "observedAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "type": "Property",
+      "value": "/floor1"
+    },
+    {
+      "instanceId": "urn:ngsi-ld:Instance:REGEX(([0-9a-f-]{36}|[0-9a-f]+:[0-9a-f]{4,}))",
+      "observedAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "type": "Property",
+      "value": "/floor2"
+    },
+    {
+      "deletedAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "instanceId": "urn:ngsi-ld:Instance:REGEX(([0-9a-f-]{36}|[0-9a-f]+:[0-9a-f]{4,}))",
+      "type": "Property",
+      "value": "urn:ngsi-ld:null"
+    }
+  ]
+}
+
+
+
+--TEARDOWN--
+coraineStop
