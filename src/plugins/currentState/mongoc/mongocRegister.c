@@ -113,6 +113,7 @@ void dbRegister(DbDriver* driverP)
   driverP->entityQuery     = mongocEntityQuery;
   driverP->entityDelete    = mongocEntityDelete;
   driverP->entityChangesApply = mongocEntityChangesApply;
+  driverP->entityChangesApplyIf = mongocEntityChangesApplyIf;
   driverP->entityReplace   = mongocEntityReplace;
   driverP->entityAttrsSet  = mongocEntityAttrsSet;
   driverP->typeList        = mongocTypeList;

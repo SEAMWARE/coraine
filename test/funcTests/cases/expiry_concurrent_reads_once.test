@@ -1,0 +1,115 @@
+#
+# FILE            expiry_concurrent_reads_once.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# Two reads that find the same expired Attribute instance at the same moment remove it - and report it - once.
+# Each read queues the removal; after the response each re-reads the entity and writes it without the instance.
+# Both used to write, and both reported the deletion, with two different times. A client keying deletions on
+# deletedAt (concord) recorded two. The write is now conditional: only while the entity's modifiedAt is still
+# the one that read saw (KZ 2026-12-23), so the second one finds it changed and neither writes nor reports.
+#
+# CORAINE_TEST_EXPIRY_WRITE_DELAY_MS (a test build's hook) holds each removal between its read and its write, so
+# that the two reads really decide on the same copy.
+#
+# The conditional write (entityChangesApplyIf) is mongoc's here; corDB's follows (SEAMWARE-cor/corDB):
+# REQUIRE_DB: mongoc
+# REQUIRE_FEATURE: SUBSCRIPTIONS
+#
+--NAME--
+Two concurrent reads finding one expired Attribute instance: removed and notified once
+
+--TAGS--
+expiry notification delete
+
+--INIT--
+corDbDrop
+ftClientStart
+export CORAINE_TEST_EXPIRY_WRITE_DELAY_MS=300
+coraineStart
+
+--RUN--
+
+echo "01. Subscribe to attribute deletions of entities of type T"
+echo "=========================================================="
+corCurl --url /ngsi-ld/v1/subscriptions --payload '{"id":"urn:S1","type":"Subscription","entities":[{"type":"T"}],"notificationTrigger":["attributeDeleted"],"notification":{"sysAttrs":true,"endpoint":{"uri":"http://localhost:'$FT_CLIENT_PORT'/notify"}}}' | head -1
+echo
+echo
+
+
+echo "02. POST urn:X1 - a: a live default instance and an expired urn:ds1 one"
+echo "======================================================================="
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:X1","type":"T","a":[{"type":"Property","value":1},{"type":"Property","value":2,"datasetId":"urn:ds1","expiresAt":"2020-01-01T00:00:00Z"}]}' | head -1
+echo
+echo
+
+
+echo "03. Two GETs of urn:X1 at the same time: both find urn:ds1 expired"
+echo "=================================================================="
+curl -s -o /dev/null -w '%{http_code}\n' "http://localhost:$CB_PORT/ngsi-ld/v1/entities/urn:X1" &
+curl -s -o /dev/null -w '%{http_code}\n' "http://localhost:$CB_PORT/ngsi-ld/v1/entities/urn:X1" &
+wait
+sleep 1.5
+echo
+echo
+
+
+echo "04. urn:X1 keeps a's default instance"
+echo "====================================="
+corCurl --url /ngsi-ld/v1/entities/urn:X1 | grep -E '"datasetId"|"value"'
+echo
+echo
+
+
+echo "05. One notification of the deletion of a (urn:ds1)"
+echo "==================================================="
+ftClientDump | python3 -c "
+import sys, json
+n = 0
+for notif in json.load(sys.stdin):
+  for e in notif['body']['data']:
+    v = e.get('a')
+    for inst in (v if isinstance(v, list) else [v]):
+      if isinstance(inst, dict) and inst.get('value') == 'urn:ngsi-ld:null':
+        n += 1
+        print(e['id'], 'a', inst.get('datasetId', '(default)'), 'deleted')
+print('deletions notified:', n)
+"
+echo
+echo
+
+
+--EXPECT--
+01. Subscribe to attribute deletions of entities of type T
+==========================================================
+HTTP/1.1 201 Created
+
+
+02. POST urn:X1 - a: a live default instance and an expired urn:ds1 one
+=======================================================================
+HTTP/1.1 201 Created
+
+
+03. Two GETs of urn:X1 at the same time: both find urn:ds1 expired
+==================================================================
+200
+200
+
+
+04. urn:X1 keeps a's default instance
+=====================================
+    "value": 1
+
+
+05. One notification of the deletion of a (urn:ds1)
+===================================================
+urn:X1 a urn:ds1 deleted
+deletions notified: 1
+
+
+--TEARDOWN--
+coraineStop
+ftClientStop
+corDbDrop

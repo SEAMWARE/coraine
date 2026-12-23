@@ -35,6 +35,10 @@
 
 #include <stddef.h>                                  // NULL
 #include <string.h>                                  // strcmp, memset
+#ifdef COR_T_ON
+#include <stdlib.h>                                  // getenv, atoi
+#include <unistd.h>                                  // usleep
+#endif
 
 #include "corLog/corLog.h"                           // COR_E, COR_T
 #include "corAlloc/corAlloc.h"                       // corAlloc
@@ -192,6 +196,22 @@ static const char* entityTypeOf(CorNode* entityP)
 
 // -----------------------------------------------------------------------------
 //
+// modifiedAtOf - the entity's modifiedAt as read (the store's ns), its createdAt without one; 0 with neither
+//
+static int64_t modifiedAtOf(CorNode* entityP)
+{
+  CorNode* tP = corTreeLookup(entityP, "modifiedAt");
+
+  if ((tP == NULL) || (tP->type != CorInt))
+    tP = corTreeLookup(entityP, "createdAt");
+
+  return ((tP != NULL) && (tP->type == CorInt)) ? (int64_t) tP->value.i : 0;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // expiredEntityReport - an expired entity deleted: its subscribers notified and its history told, as for a DELETE
 //
 static void expiredEntityReport(Tenant* tenantP, const char* entityId, CorNode* entityP)
@@ -257,6 +277,29 @@ static void expiredAttrsReport(Tenant* tenantP, const char* entityId, CorNode* e
 
 
 
+#ifdef COR_T_ON
+// -----------------------------------------------------------------------------
+//
+// testWriteDelay - a test build's (traces compiled in) way to hold the removal between its read and its write:
+// CORAINE_TEST_EXPIRY_WRITE_DELAY_MS, so that a test can make two requests decide on the same read
+//
+static void testWriteDelay(void)
+{
+  static int delayMs = -1;                                   // read once; a race on it writes the same value
+
+  if (delayMs < 0)
+  {
+    const char* envP = getenv("CORAINE_TEST_EXPIRY_WRITE_DELAY_MS");
+    delayMs = (envP != NULL) ? atoi(envP) : 0;
+  }
+
+  if (delayMs > 0)
+    usleep(delayMs * 1000);
+}
+#endif
+
+
+
 // -----------------------------------------------------------------------------
 //
 // dbExpiredEntityDispatchPending -
@@ -308,10 +351,22 @@ void dbExpiredEntityDispatchPending(void)
     if (expiredAttrsPrune(entityP, (int64_t) corRest.requestStartTime, report.changes, notifyReport.changes) == false)
       continue;
 
+    //
+    // Two requests can find the same instance expired, each on its own read: written only while the entity is
+    // still as this one read it, so that one of them removes - and reports - it (the other gets DB_CHANGED)
+    //
+    int64_t readModifiedAt = modifiedAtOf(entityP);
+
+#ifdef COR_T_ON
+    testWriteDelay();
+#endif
+
     // Removing an Attribute modifies the Entity (as a Delete Attribute does)
     ldSysTimestampModify(entityP);
 
-    if (db.entityChangesApply != NULL)
+    if ((db.entityChangesApplyIf != NULL) && (readModifiedAt != 0))
+      r = db.entityChangesApplyIf(tenantP, entityId, entityP, &report, readModifiedAt);
+    else if (db.entityChangesApply != NULL)
       r = db.entityChangesApply(tenantP, entityId, entityP, &report);
     else if (db.entityReplace != NULL)
     {
