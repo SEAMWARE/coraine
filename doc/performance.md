@@ -1329,6 +1329,27 @@ An `opUpdate` or `opAppend` request writes 10 entities: entities a second are te
   them in one bulk write (NGSI-LD's Batch Entity Update, or Upsert for `append`): 83-89 times Orion; corDB 970-1 099
   times.
 
+
+### Updates that keep metadata
+
+An NGSIv2 update keeps the metadata it does not name: the plugin reads the attribute's sub-attributes from the store
+and writes them back with the new value. They are written back with their times as stored, to the nanosecond, so a
+sub-attribute's times that are the entity's `createdAt` stay out of the document
+([one system timestamp per entity](cor-protocol-details.md#410a-system-timestamps---one-per-created-entity)). A document is the same size after any number of updates.
+
+`test/perf/v2KeptMetadata.sh` (2026-12-23; release builds, coraine `77f10422`, corNgsild `3b9f361`, corNgsiV2
+`bbfa050`; mongoc on MongoDB 9.0, a one-member replica set, not pinned; the broker on 4 physical cores, wrk on 4
+others, 32 connections; idle states deep, Chrome closed). 1 000 entities of 5 attributes with 3 metadata each; a
+request changes 2 values of a random entity. Three consecutive 10 s windows per broker start, two starts:
+
+| | window 1 | window 2 | window 3 | document after (average, largest) | broker RSS |
+|---|---:|---:|---:|---:|---:|
+| `PATCH /v2/entities/{id}/attrs` | 17 223 - 17 514 | 17 111 - 17 556 | 16 791 - 16 793 req/s | 1 478 B, 1 478 B | 36 MB |
+| `PATCH /ngsi-ld/v1/entities/{id}/attrs` | 15 000 - 15 723 | 14 629 - 14 633 | 14 344 - 14 675 req/s | 1 124 B, 1 124 B | 36 MB |
+
+NGSI-LD's PATCH replaces each attribute whole: the two attributes it writes lose their metadata at the first request
+(the smaller document). That the NGSIv2 update, which reads the entity first, is the faster of the two: not explained.
+
 ### Subscriptions
 
 PATCH as above (a value no other write writes, so each update changes it and notifies), while 10 or 100 NGSIv2
