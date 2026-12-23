@@ -4,6 +4,28 @@ What was tried for speed and dropped, regressions and how they were found, and t
 of the changes behind today's numbers. The numbers as they are now are in
 [Performance and footprint](../performance.md). Newest first.
 
+## 2026-12-23 - NGSIv2 updates that keep metadata: a document grew with every update
+
+An NGSIv2 update keeps the metadata it does not name. Until corNgsild#206 and corNgsiV2#61 the plugin read them back
+in API form - their times ISO text, 6 fractional digits - and the write stamped a pair of its own beside them: every
+kept metadata got one more `createdAt` and `modifiedAt` per update, stored as text, which the
+[one-timestamp-per-entity](../cor-protocol-details.md#410a-system-timestamps---one-per-created-entity) rule never
+leaves out. Now the times are read and written back as stored, to the nanosecond; repeated pairs already stored are
+dropped at the attribute's next NGSIv2 update.
+
+`test/perf/v2KeptMetadata.sh`, the setup of [the current figures](../performance.md#updates-that-keep-metadata); A
+= the libraries' `main` before the two (corNgsild `8e54978^`, corNgsiV2 `main`), B = with them. Starts A B B A:
+
+| `PATCH /v2/entities/{id}/attrs` | window 1 | window 2 | window 3 | document after (average, largest) | broker RSS |
+|---|---:|---:|---:|---:|---:|
+| A | 11 868 - 12 234 | 6 613 - 6 626 | 4 760 - 4 809 req/s | 79 KB, 129 KB | 44 MB |
+| B | 17 223 - 17 514 | 17 111 - 17 556 | 16 791 - 16 793 req/s | 1 478 B, 1 478 B | 36 MB |
+
+About 230 000 updates a start, 230 an entity: on A each kept metadata carried some 230 pairs at the end, and the rate
+kept falling with the documents' size. The NGSI-LD PATCH of the same entities, the control: A 14 215 - 15 518 req/s,
+B 14 344 - 15 723; the broker's CPU time 151.2 against 150.9 µs a request (`/proc`, A B B A twice, a run of its
+own) - no difference.
+
 ## 2026-12-17 - Every documented current figure measured again, one night
 
 All the figures of [performance.md](../performance.md) that a script on `main` reproduces, measured again in one night
