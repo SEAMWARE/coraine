@@ -26,6 +26,9 @@ ETSI specification.
 
 A goal's `Location` (201 to `POST .../goals`) is under `/ngsi-ld/ex/v1`.
 
+Not a resource but a member: a temporal entity's `expiresAtHistory`, the history of its `expiresAt`
+([expiresAtHistory](expiresat-history.md)).
+
 ## The paths before 0.11.0 - deprecated
 
 Up to 0.10.0 the Bridges, the Channels and their goals, the DataChannels, the AssetChannels, the timepoint resources
