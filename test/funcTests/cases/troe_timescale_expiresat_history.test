@@ -1,0 +1,500 @@
+#
+# FILE            troe_timescale_expiresat_history.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# The history of an entity's expiresAt: the temporal member expiresAtHistory. expiresAt in a temporal entity stays
+# the spec's DateTime (TS 104-175 § 5.2.4) - its history is a member of its own, an instance per value expiresAt had:
+# a Property whose value is the DateTime, its observedAt a copy of the write's modifiedAt (as the Scope's, § 5.3.2.5),
+# so a timerel query on the default axis keeps it. A removed expiresAt is a tombstone (value urn:ngsi-ld:null,
+# deletedAt). expiresAt is the user's, no system attribute: expiresAtHistory is in the answer without sysAttrs,
+# createdAt and modifiedAt of its instances too.
+#
+# Not in the aggregated representation (§ 5.3.2.7: an aggregated member per Property and Relationship).
+#
+# --troe timescale; the harness runs it on corDB and mongoc as well (COR_TROE_DB_TYPE): the same answers.
+#
+--NAME--
+TRoE - expiresAtHistory: an instance per expiresAt the entity had, a tombstone for its removal
+
+--TAGS--
+troe timescale postgres temporal expiresAt
+
+--INIT--
+corDbDrop
+corTroeInit
+coraineStart --troe timescale --troeSync
+
+--RUN--
+
+echo "01. Create urn:E1 with expiresAt 2099-01-01, PATCH expiresAt 2099-02-01"
+echo "========================================================================="
+payload='{
+  "id":        "urn:E1",
+  "type":      "T",
+  "expiresAt": "2099-01-01T00:00:00Z",
+  "P1":        {"type":"Property","value":1}
+}'
+corCurl --url /ngsi-ld/v1/entities --payload "$payload" >/dev/null
+sleep 0.01
+corCurl --url /ngsi-ld/v1/entities/urn:E1 -X PATCH --payload '{"expiresAt": "2099-02-01T00:00:00.5Z"}'
+echo
+echo
+
+
+echo "02. GET temporal urn:E1 - expiresAtHistory: two instances, createdAt and modifiedAt without sysAttrs"
+echo "====================================================================================================="
+corCurl --url '/ngsi-ld/v1/temporal/entities/urn:E1'
+echo
+echo
+
+echo "03. GET temporal urn:E1, options=sysAttrs - the same instances"
+echo "=============================================================="
+corCurl --url '/ngsi-ld/v1/temporal/entities/urn:E1?options=sysAttrs&pick=id,expiresAtHistory'
+echo
+echo
+
+
+echo "04. GET temporal urn:E1, temporalValues - the expiresAtHistory pairs have times (observedAt)"
+echo "============================================================================================"
+corCurl --url '/ngsi-ld/v1/temporal/entities/urn:E1?format=temporalValues'
+echo
+echo
+
+
+echo "05. Query, timerel=after (on observedAt) - expiresAtHistory kept"
+echo "================================================================"
+corCurl --url '/ngsi-ld/v1/temporal/entities?type=T&timerel=after&timeAt=2026-01-01T00:00:00Z&pick=id,expiresAtHistory'
+echo
+echo
+
+
+echo "06. aggregatedValues - no expiresAtHistory"
+echo "=========================================="
+corCurl --url '/ngsi-ld/v1/temporal/entities/urn:E1?format=aggregatedValues&aggrMethods=max&aggrPeriodDuration=PT0S'
+echo
+echo
+
+
+echo "07. attrs=P1 - attrs selects Attributes: no expiresAtHistory"
+echo "============================================================"
+corCurl --url '/ngsi-ld/v1/temporal/entities/urn:E1?attrs=P1'
+echo
+echo
+
+
+echo "08. PATCH expiresAt urn:ngsi-ld:null, then PUT with expiresAt 2099-03-01 - a tombstone, then a third value"
+echo "=========================================================================================================="
+sleep 0.01
+corCurl --url /ngsi-ld/v1/entities/urn:E1 -X PATCH --payload '{"expiresAt": "urn:ngsi-ld:null"}'
+sleep 0.01
+payload='{
+  "id":        "urn:E1",
+  "type":      "T",
+  "expiresAt": "2099-03-01T00:00:00Z",
+  "P1":        {"type":"Property","value":2}
+}'
+corCurl --url /ngsi-ld/v1/entities/urn:E1 -X PUT --payload "$payload"
+corCurl --url '/ngsi-ld/v1/temporal/entities/urn:E1?pick=id,expiresAtHistory'
+echo
+echo
+
+
+echo "09. PUT without expiresAt - a tombstone; PUT with the same 2099-03-01 twice - one instance"
+echo "=========================================================================================="
+sleep 0.01
+corCurl --url /ngsi-ld/v1/entities/urn:E1 -X PUT --payload '{"id":"urn:E1","type":"T","P1":{"type":"Property","value":3}}'
+sleep 0.01
+corCurl --url /ngsi-ld/v1/entities/urn:E1 -X PUT --payload "$payload"
+sleep 0.01
+corCurl --url /ngsi-ld/v1/entities/urn:E1 -X PUT --payload "$payload"
+corCurl --url '/ngsi-ld/v1/temporal/entities/urn:E1?pick=id,expiresAtHistory'
+echo
+echo
+
+
+echo "10. Batch upsert creates urn:E2 with expiresAt, batch update changes it - two instances"
+echo "======================================================================================="
+corCurl --url /ngsi-ld/v1/entityOperations/upsert --payload '[{"id":"urn:E2","type":"T","expiresAt":"2099-04-01T00:00:00Z"}]'
+sleep 0.01
+corCurl --url /ngsi-ld/v1/entityOperations/update --payload '[{"id":"urn:E2","type":"T","expiresAt":"2099-05-01T00:00:00Z"}]'
+corCurl --url '/ngsi-ld/v1/temporal/entities/urn:E2'
+echo
+echo
+
+
+--EXPECT--
+01. Create urn:E1 with expiresAt 2099-01-01, PATCH expiresAt 2099-02-01
+=========================================================================
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+
+
+02. GET temporal urn:E1 - expiresAtHistory: two instances, createdAt and modifiedAt without sysAttrs
+=====================================================================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: REGEX(\d+)
+
+{
+  "P1": [
+    {
+      "instanceId": "urn:ngsi-ld:Instance:REGEX(([0-9a-f-]{36}|[0-9a-f]+:[0-9a-f]{4,}))",
+      "type": "Property",
+      "value": 1
+    }
+  ],
+  "expiresAtHistory": [
+    {
+      "createdAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "instanceId": "urn:ngsi-ld:Instance:REGEX(([0-9a-f-]{36}|[0-9a-f]+:[0-9a-f]{4,}))",
+      "modifiedAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "observedAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "type": "Property",
+      "value": "2099-01-01T00:00:00Z"
+    },
+    {
+      "createdAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "instanceId": "urn:ngsi-ld:Instance:REGEX(([0-9a-f-]{36}|[0-9a-f]+:[0-9a-f]{4,}))",
+      "modifiedAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "observedAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "type": "Property",
+      "value": "2099-02-01T00:00:00.5Z"
+    }
+  ],
+  "id": "urn:E1",
+  "type": "T"
+}
+
+
+
+03. GET temporal urn:E1, options=sysAttrs - the same instances
+==============================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: REGEX(\d+)
+
+{
+  "expiresAtHistory": [
+    {
+      "createdAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "instanceId": "urn:ngsi-ld:Instance:REGEX(([0-9a-f-]{36}|[0-9a-f]+:[0-9a-f]{4,}))",
+      "modifiedAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "observedAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "type": "Property",
+      "value": "2099-01-01T00:00:00Z"
+    },
+    {
+      "createdAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "instanceId": "urn:ngsi-ld:Instance:REGEX(([0-9a-f-]{36}|[0-9a-f]+:[0-9a-f]{4,}))",
+      "modifiedAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "observedAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "type": "Property",
+      "value": "2099-02-01T00:00:00.5Z"
+    }
+  ],
+  "id": "urn:E1"
+}
+
+
+
+04. GET temporal urn:E1, temporalValues - the expiresAtHistory pairs have times (observedAt)
+============================================================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: REGEX(\d+)
+
+{
+  "P1": {
+    "type": "Property",
+    "values": [
+      [
+        1,
+        null
+      ]
+    ]
+  },
+  "expiresAtHistory": {
+    "type": "Property",
+    "values": [
+      [
+        "2099-01-01T00:00:00Z",
+        "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)"
+      ],
+      [
+        "2099-02-01T00:00:00.5Z",
+        "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)"
+      ]
+    ]
+  },
+  "id": "urn:E1",
+  "type": "T"
+}
+
+
+
+05. Query, timerel=after (on observedAt) - expiresAtHistory kept
+================================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: REGEX(\d+)
+
+[
+  {
+    "expiresAtHistory": [
+      {
+        "createdAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+        "instanceId": "urn:ngsi-ld:Instance:REGEX(([0-9a-f-]{36}|[0-9a-f]+:[0-9a-f]{4,}))",
+        "modifiedAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+        "observedAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+        "type": "Property",
+        "value": "2099-01-01T00:00:00Z"
+      },
+      {
+        "createdAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+        "instanceId": "urn:ngsi-ld:Instance:REGEX(([0-9a-f-]{36}|[0-9a-f]+:[0-9a-f]{4,}))",
+        "modifiedAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+        "observedAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+        "type": "Property",
+        "value": "2099-02-01T00:00:00.5Z"
+      }
+    ],
+    "id": "urn:E1"
+  }
+]
+
+
+
+06. aggregatedValues - no expiresAtHistory
+==========================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 89
+
+{
+  "P1": {
+    "max": [],
+    "type": "Property"
+  },
+  "id": "urn:E1",
+  "type": "T"
+}
+
+
+
+07. attrs=P1 - attrs selects Attributes: no expiresAtHistory
+============================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: REGEX(\d+)
+
+{
+  "P1": [
+    {
+      "instanceId": "urn:ngsi-ld:Instance:REGEX(([0-9a-f-]{36}|[0-9a-f]+:[0-9a-f]{4,}))",
+      "type": "Property",
+      "value": 1
+    }
+  ],
+  "id": "urn:E1",
+  "type": "T"
+}
+
+
+
+08. PATCH expiresAt urn:ngsi-ld:null, then PUT with expiresAt 2099-03-01 - a tombstone, then a third value
+==========================================================================================================
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: REGEX(\d+)
+
+{
+  "expiresAtHistory": [
+    {
+      "createdAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "instanceId": "urn:ngsi-ld:Instance:REGEX(([0-9a-f-]{36}|[0-9a-f]+:[0-9a-f]{4,}))",
+      "modifiedAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "observedAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "type": "Property",
+      "value": "2099-01-01T00:00:00Z"
+    },
+    {
+      "createdAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "instanceId": "urn:ngsi-ld:Instance:REGEX(([0-9a-f-]{36}|[0-9a-f]+:[0-9a-f]{4,}))",
+      "modifiedAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "observedAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "type": "Property",
+      "value": "2099-02-01T00:00:00.5Z"
+    },
+    {
+      "createdAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "instanceId": "urn:ngsi-ld:Instance:REGEX(([0-9a-f-]{36}|[0-9a-f]+:[0-9a-f]{4,}))",
+      "modifiedAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "observedAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "type": "Property",
+      "value": "2099-03-01T00:00:00Z"
+    },
+    {
+      "createdAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "deletedAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "instanceId": "urn:ngsi-ld:Instance:REGEX(([0-9a-f-]{36}|[0-9a-f]+:[0-9a-f]{4,}))",
+      "modifiedAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "type": "Property",
+      "value": "urn:ngsi-ld:null"
+    }
+  ],
+  "id": "urn:E1"
+}
+
+
+
+09. PUT without expiresAt - a tombstone; PUT with the same 2099-03-01 twice - one instance
+==========================================================================================
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: REGEX(\d+)
+
+{
+  "expiresAtHistory": [
+    {
+      "createdAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "instanceId": "urn:ngsi-ld:Instance:REGEX(([0-9a-f-]{36}|[0-9a-f]+:[0-9a-f]{4,}))",
+      "modifiedAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "observedAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "type": "Property",
+      "value": "2099-01-01T00:00:00Z"
+    },
+    {
+      "createdAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "instanceId": "urn:ngsi-ld:Instance:REGEX(([0-9a-f-]{36}|[0-9a-f]+:[0-9a-f]{4,}))",
+      "modifiedAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "observedAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "type": "Property",
+      "value": "2099-02-01T00:00:00.5Z"
+    },
+    {
+      "createdAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "instanceId": "urn:ngsi-ld:Instance:REGEX(([0-9a-f-]{36}|[0-9a-f]+:[0-9a-f]{4,}))",
+      "modifiedAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "observedAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "type": "Property",
+      "value": "2099-03-01T00:00:00Z"
+    },
+    {
+      "createdAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "instanceId": "urn:ngsi-ld:Instance:REGEX(([0-9a-f-]{36}|[0-9a-f]+:[0-9a-f]{4,}))",
+      "modifiedAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "observedAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "type": "Property",
+      "value": "2099-03-01T00:00:00Z"
+    },
+    {
+      "createdAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "deletedAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "instanceId": "urn:ngsi-ld:Instance:REGEX(([0-9a-f-]{36}|[0-9a-f]+:[0-9a-f]{4,}))",
+      "modifiedAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "type": "Property",
+      "value": "urn:ngsi-ld:null"
+    },
+    {
+      "createdAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "deletedAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "instanceId": "urn:ngsi-ld:Instance:REGEX(([0-9a-f-]{36}|[0-9a-f]+:[0-9a-f]{4,}))",
+      "modifiedAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "type": "Property",
+      "value": "urn:ngsi-ld:null"
+    }
+  ],
+  "id": "urn:E1"
+}
+
+
+
+10. Batch upsert creates urn:E2 with expiresAt, batch update changes it - two instances
+=======================================================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 15
+
+[
+  "urn:E2"
+]
+
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: REGEX(\d+)
+
+{
+  "expiresAtHistory": [
+    {
+      "createdAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "instanceId": "urn:ngsi-ld:Instance:REGEX(([0-9a-f-]{36}|[0-9a-f]+:[0-9a-f]{4,}))",
+      "modifiedAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "observedAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "type": "Property",
+      "value": "2099-04-01T00:00:00Z"
+    },
+    {
+      "createdAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "instanceId": "urn:ngsi-ld:Instance:REGEX(([0-9a-f-]{36}|[0-9a-f]+:[0-9a-f]{4,}))",
+      "modifiedAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "observedAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "type": "Property",
+      "value": "2099-05-01T00:00:00Z"
+    }
+  ],
+  "id": "urn:E2",
+  "type": "T"
+}
+
+
+
+--TEARDOWN--
+coraineStop

@@ -71,6 +71,7 @@
 #include "troe/TroeDriver.h"                         // troe, TroeQueryFilter, TroeRangeInfo
 #include "troe/troeQTreeToSql.h"                     // troeQTreeToSql, troeQTreeToRowSql
 #include "troe/troeNotAvailable.h"                   // troeNotAvailable
+#include "troe/troeProjectionMembers.h"              // troeProjectionMembers
 
 #include "db/DbDriver.h"                             // db
 #include "db/Tenant.h"                               // Tenant
@@ -1436,6 +1437,8 @@ static bool temporalMapPage(LdEntityMap* mapP, Tenant* tenantP, TroeQueryFilter*
     return true;
 #endif
 
+  troeProjectionMembers();                           // pick/omit of expiresAtHistory, a member with no @context term
+
   if ((corNgsild.pickV != NULL) || (corNgsild.omitV != NULL))
   {
     for (CorNode* ep = pageP->value.head; ep != NULL; ep = ep->next)
@@ -2050,6 +2053,8 @@ static bool temporalQuery(bool mapCreate)
   if (authEntityArrayFilter(result) == false)        // the entities the request may not read are left out - before a projection
     return true;
 #endif
+
+  troeProjectionMembers();                           // pick/omit of expiresAtHistory, a member with no @context term
 
   if (corNgsild.pickV != NULL || corNgsild.omitV != NULL)
   {

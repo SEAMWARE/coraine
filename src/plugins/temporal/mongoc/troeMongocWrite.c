@@ -29,7 +29,7 @@
 #include "corNgsild/ldTermId.h"                           // ldTermId, CorTerm*
 
 #include "troe/TroeDriver.h"                              // TroeEvent, TroeOp*, TROE_*
-#include "troe/troeFromMerge.h"                           // troeScopeSnapshot
+#include "troe/troeFromMerge.h"                           // troeScopeSnapshot, troeExpiresAtSnapshot
 
 #include "currentState/mongoc/mongocArrayBegin.h"         // mongocArrayBegin
 #include "temporal/mongoc/troeMongocDoc.h"                // TroeMongocInst, troeMongocInst*
@@ -344,7 +344,8 @@ static void attrsOfCreatedEntity(TroeMongocDocs* dP, const TroeEvent* evP)
     if ((attrP->name == NULL) || (attrP->name[0] == '@') || (strcmp(attrP->name, "_id") == 0))
       continue;
 
-    CorNode* snapshotP = attrP;
+    CorNode*    snapshotP = attrP;
+    const char* attrName  = attrP->name;
 
     switch (ldTermId(attrP))
     {
@@ -352,10 +353,15 @@ static void attrsOfCreatedEntity(TroeMongocDocs* dP, const TroeEvent* evP)
     case CorTermType:
     case CorTermCreatedAt:
     case CorTermModifiedAt:
-    case CorTermExpiresAt:                                 // the entity's, no Attribute
       continue;
     case CorTermScope:                                     // the Scope's first instance, a Property's (§ 5.3.2.5)
       snapshotP = troeScopeSnapshot(attrP, evP->modifiedAtNs);
+      if (snapshotP == NULL)
+        continue;
+      break;
+    case CorTermExpiresAt:                                 // the entity's, no Attribute: expiresAtHistory's first instance
+      snapshotP = troeExpiresAtSnapshot(attrP, evP->modifiedAtNs);
+      attrName  = "expiresAtHistory";
       if (snapshotP == NULL)
         continue;
       break;
@@ -370,7 +376,7 @@ static void attrsOfCreatedEntity(TroeMongocDocs* dP, const TroeEvent* evP)
     attrEv.tenantP        = evP->tenantP;
     attrEv.entityId       = evP->entityId;
     attrEv.entityType     = evP->entityType;
-    attrEv.attrName       = attrP->name;
+    attrEv.attrName       = attrName;
     attrEv.modifiedAtNs   = evP->modifiedAtNs;
     attrEv.attrSnapshot   = snapshotP;
     attrEv.entitySnapshot = evP->entitySnapshot;

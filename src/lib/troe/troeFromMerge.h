@@ -54,18 +54,19 @@ extern void troeDeferRemovedByReplace(Tenant*      tenantP,
 
 // -----------------------------------------------------------------------------
 //
-// troeDeferScopeReplaced - the Scope's history for a Replace that took the entity from oldEntity to newEntity
+// troeDeferMembersReplaced - the history of the Scope and of expiresAt for a Replace that took the entity from
+// oldEntity to newEntity
 //
-// A Replace's change report has no entity members, so the Scope it set, changed or removed is no event of it: a new
-// or changed Scope is an instance (troeScopeSnapshot), a removed one a deletion (value urn:ngsi-ld:null), the same
-// as a merge makes of it. An unchanged Scope: nothing.
+// A Replace's change report has no entity members, so the Scope or expiresAt it set, changed or removed is no event
+// of it: a new or changed one is an instance (troeScopeSnapshot, troeExpiresAtSnapshot), a removed one a deletion
+// (value urn:ngsi-ld:null), the same as a merge makes of it. An unchanged one: nothing.
 //
-extern void troeDeferScopeReplaced(Tenant*      tenantP,
-                                   const char*  entityId,
-                                   const char*  entityType,
-                                   CorNode*     oldEntity,
-                                   CorNode*     newEntity,
-                                   uint64_t     modifiedAtNs);
+extern void troeDeferMembersReplaced(Tenant*      tenantP,
+                                     const char*  entityId,
+                                     const char*  entityType,
+                                     CorNode*     oldEntity,
+                                     CorNode*     newEntity,
+                                     uint64_t     modifiedAtNs);
 
 // -----------------------------------------------------------------------------
 //
@@ -74,6 +75,18 @@ extern void troeDeferScopeReplaced(Tenant*      tenantP,
 // a copy of the write's time, atNs ("should be set as a copy of the modifiedAt"). NULL: scopeP is no Scope.
 //
 extern CorNode* troeScopeSnapshot(CorNode* scopeP, uint64_t atNs);
+
+// -----------------------------------------------------------------------------
+//
+// troeExpiresAtSnapshot - the entity's expiresAt as its history records it: an attribute snapshot (DB model, the
+// instance under "@none") named expiresAtHistory, of a Property whose value is the DateTime (an ISO string), its
+// observedAt a copy of the write's time, atNs - as the Scope's (the instances keep their time on the default axis).
+// expiresAtP: the DB model's epoch nanoseconds, or a string (urn:ngsi-ld:null for a deletion). NULL: neither.
+//
+// expiresAt is no system attribute (it is the user's), and in a temporal entity it stays the spec's DateTime string
+// (TS 104-175 § 5.2.4): its history is a member of its own, expiresAtHistory.
+//
+extern CorNode* troeExpiresAtSnapshot(CorNode* expiresAtP, uint64_t atNs);
 
 
 

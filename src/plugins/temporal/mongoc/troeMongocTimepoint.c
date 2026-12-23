@@ -47,7 +47,8 @@
 #include "corTree/corTreeLookup.h"                        // corTreeLookup
 #include "corRest/CorRestState.h"                         // corRest
 #include "corNgsild/ldTermId.h"                           // ldNodeRename
-#include "corNgsild/LdVocab.h"                            // LD_VOCAB_SCOPE
+#include "corNgsild/LdVocab.h"                            // LD_VOCAB_SCOPE, LD_VOCAB_EXPIRES_AT
+#include "corNgsild/ldCheckDateTime.h"                    // ldIsoToNanoseconds
 
 #include "db/Tenant.h"                                    // Tenant
 #include "troe/TroeDriver.h"                              // TROE_*, TROE_AT_*
@@ -455,6 +456,21 @@ static bool entityAt(TroeMongocConn* cP, const char* entityId, int64_t atNs, int
         ldNodeRename(valueP, LD_VOCAB_SCOPE);
         corTreeChildAdd(entityP, valueP);
       }
+      continue;
+    }
+
+    //
+    // expiresAt: in the history its own member, expiresAtHistory, a Property whose value is the DateTime - in an
+    // entity a plain member, the DB model's epoch nanoseconds
+    //
+    if (strcmp(iP->attrName, "expiresAtHistory") == 0)
+    {
+      CorNode* instP  = troeMongocInstToDbModel(iP, kaP);
+      CorNode* valueP = (instP != NULL) ? corTreeLookup(instP, "value") : NULL;
+      int64_t  ns     = ((valueP != NULL) && (valueP->type == CorString)) ? ldIsoToNanoseconds(valueP->value.s) : 0;
+
+      if (ns > 0)
+        corTreeChildAdd(entityP, corTreeInteger(kaP, LD_VOCAB_EXPIRES_AT, (long long) ns));
       continue;
     }
 

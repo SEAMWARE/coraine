@@ -83,7 +83,7 @@
 
 #include "troe/TroeDriver.h"                         // TroeEvent, TroeOpEntityCreated
 #include "troe/troeDispatch.h"                       // troeDeferEntityEvent, troeFromWrites
-#include "troe/troeFromMerge.h"                      // troeDeferAttrEventsFromMerge, troeDeferScopeReplaced
+#include "troe/troeFromMerge.h"                      // troeDeferAttrEventsFromMerge, troeDeferMembersReplaced
 #include "corNgsild/LdSubCache.h"                     // LdSubCache
 
 #include "corNgsild/LdRegCache.h"                     // LdRegCache, LdRegCacheItem, LdRegMode
@@ -1062,7 +1062,7 @@ bool postEntityBatchUpsert(void)
           // The report has no entity members: the Scope the replace set, changed or removed is its own event
           //
           CorNode* typeP = corTreeLookup(newFinalP, "type");
-          troeDeferScopeReplaced(tenantP, g->id, ((typeP != NULL) && (typeP->type == CorString)) ? typeP->value.s : NULL,
+          troeDeferMembersReplaced(tenantP, g->id, ((typeP != NULL) && (typeP->type == CorString)) ? typeP->value.s : NULL,
                                  prevP, newFinalP, corRest.requestStartTime);
         }
         else
