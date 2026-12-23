@@ -40,7 +40,7 @@
 #include "corNgsild/ldTermId.h"                            // ldTermId, CorTerm*
 
 #include "troe/TroeDriver.h"                              // TroeEvent, TroeOp*
-#include "troe/troeFromMerge.h"                           // troeScopeSnapshot
+#include "troe/troeFromMerge.h"                           // troeScopeSnapshot, troeExpiresAtSnapshot
 
 #include "temporal/timescale/timescaleGlobals.h"          // timescaleConn
 #include "temporal/timescale/timescalePool.h"             // timescaleConnGet, timescaleConnRelease
@@ -664,13 +664,20 @@ static void fanOutAttrsFromEntity(TsUnit* uP, const TroeEvent* evP)
     if (ldTermId(attrP) == CorTermType)        continue;
     if (ldTermId(attrP) == CorTermCreatedAt)   continue;
     if (ldTermId(attrP) == CorTermModifiedAt)  continue;
-    if (ldTermId(attrP) == CorTermExpiresAt)   continue;   // the entity's, no Attribute
 
-    CorNode* snapshotP = attrP;
+    CorNode*    snapshotP = attrP;
+    const char* attrName  = attrP->name;
 
     if (ldTermId(attrP) == CorTermScope)                   // the Scope's first instance, a Property's (§ 5.3.2.5)
     {
       snapshotP = troeScopeSnapshot(attrP, evP->modifiedAtNs);
+      if (snapshotP == NULL)
+        continue;
+    }
+    else if (ldTermId(attrP) == CorTermExpiresAt)          // the entity's, no Attribute: expiresAtHistory's first instance
+    {
+      snapshotP = troeExpiresAtSnapshot(attrP, evP->modifiedAtNs);
+      attrName  = "expiresAtHistory";
       if (snapshotP == NULL)
         continue;
     }
@@ -681,7 +688,7 @@ static void fanOutAttrsFromEntity(TsUnit* uP, const TroeEvent* evP)
     attrEv.tenantP        = evP->tenantP;
     attrEv.entityId       = evP->entityId;
     attrEv.entityType     = evP->entityType;
-    attrEv.attrName       = attrP->name;
+    attrEv.attrName       = attrName;
     attrEv.modifiedAtNs   = evP->modifiedAtNs;
     attrEv.attrSnapshot   = snapshotP;
     attrEv.entitySnapshot = evP->entitySnapshot;

@@ -1,0 +1,169 @@
+#
+# FILE            timepoint_expiresat_history.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# The entity at a point in time has the expiresAt it had then: the TRoE keeps its history as expiresAtHistory, an
+# instance per value (troe_timescale_expiresat_history.test), and the timepoint rebuilds the entity's plain member
+# from it - no attribute expiresAtHistory in the entity. After expiresAt was removed: no expiresAt.
+#
+# REQUIRE_TROEDB: corDB mongoc
+# REQUIRE_FEATURE: TIMEPOINT
+#
+--NAME--
+Timepoint - the entity at T has the expiresAt it had at T
+
+--TAGS--
+troe timepoint expiresAt
+
+--INIT--
+corDbDrop
+corTroeInit
+coraineStart --troe timescale --troeSync
+
+--RUN--
+
+now()
+{
+  python3 -c 'import datetime; print(datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ"))'
+}
+
+echo "01. Create urn:E1 with expiresAt 2099-01-01, PATCH it to 2099-02-01, then remove it - a time after each"
+echo "======================================================================================================="
+payload='{
+  "id":        "urn:E1",
+  "type":      "T",
+  "expiresAt": "2099-01-01T00:00:00Z",
+  "P1":        {"type":"Property","value":1}
+}'
+corCurl --url /ngsi-ld/v1/entities --payload "$payload" >/dev/null
+sleep 0.05; T1=$(now); sleep 0.05
+corCurl --url /ngsi-ld/v1/entities/urn:E1 -X PATCH --payload '{"expiresAt": "2099-02-01T00:00:00Z"}'
+sleep 0.05; T2=$(now); sleep 0.05
+corCurl --url /ngsi-ld/v1/entities/urn:E1 -X PATCH --payload '{"expiresAt": "urn:ngsi-ld:null"}'
+sleep 0.05; T3=$(now)
+echo
+echo
+
+
+echo "02. The entity at T1 - expiresAt 2099-01-01"
+echo "==========================================="
+corCurl --url "/ngsi-ld/ex/v1/temporal/timepoint/entities/urn:E1?timeAt=$T1"
+echo
+echo
+
+
+echo "03. The entity at T2 - expiresAt 2099-02-01"
+echo "==========================================="
+corCurl --url "/ngsi-ld/ex/v1/temporal/timepoint/entities/urn:E1?timeAt=$T2"
+echo
+echo
+
+
+echo "04. The entity at T3 - no expiresAt"
+echo "==================================="
+corCurl --url "/ngsi-ld/ex/v1/temporal/timepoint/entities/urn:E1?timeAt=$T3"
+echo
+echo
+
+
+echo "05. Query at T2, pick=id,expiresAt - urn:E1 with 2099-02-01"
+echo "==========================================================="
+corCurl --url "/ngsi-ld/ex/v1/temporal/timepoint/entities?type=T&timeAt=$T2&pick=id,expiresAt"
+echo
+echo
+
+
+--EXPECT--
+01. Create urn:E1 with expiresAt 2099-01-01, PATCH it to 2099-02-01, then remove it - a time after each
+=======================================================================================================
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+
+
+02. The entity at T1 - expiresAt 2099-01-01
+===========================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 129
+
+{
+  "P1": {
+    "type": "Property",
+    "value": 1
+  },
+  "expiresAt": "2099-01-01T00:00:00Z",
+  "id": "urn:E1",
+  "type": "T"
+}
+
+
+
+03. The entity at T2 - expiresAt 2099-02-01
+===========================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 129
+
+{
+  "P1": {
+    "type": "Property",
+    "value": 1
+  },
+  "expiresAt": "2099-02-01T00:00:00Z",
+  "id": "urn:E1",
+  "type": "T"
+}
+
+
+
+04. The entity at T3 - no expiresAt
+===================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 90
+
+{
+  "P1": {
+    "type": "Property",
+    "value": 1
+  },
+  "id": "urn:E1",
+  "type": "T"
+}
+
+
+
+05. Query at T2, pick=id,expiresAt - urn:E1 with 2099-02-01
+===========================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 72
+
+[
+  {
+    "expiresAt": "2099-02-01T00:00:00Z",
+    "id": "urn:E1"
+  }
+]
+
+
+
+--TEARDOWN--
+coraineStop

@@ -13,6 +13,7 @@
 # The entity's expiresAt is no Attribute (§ 5.2.4: a DateTime member of the Entity, no instance): the temporal
 # history has no instance of it, in no representation. It was a value-less instance named expiresAt on timescale
 # and mongoc, at create, at PATCH and at PUT.
+# Its history is a member of its own, expiresAtHistory (troe_timescale_expiresat_history.test).
 #
 # expiresAt is set by the user, not a system attribute: rendered without options=sysAttrs, so ?pick=expiresAt
 # leaves a member and the retrieve answers it - it was 404 "Nothing left to return".
@@ -112,8 +113,8 @@ echo
 echo
 
 
-echo "08. GET temporal urn:R1 and urn:R3 - no expiresAt instances"
-echo "==========================================================="
+echo "08. GET temporal urn:R1 and urn:R3 - no expiresAt instances, its history in expiresAtHistory"
+echo "============================================================================================"
 corCurl --url '/ngsi-ld/v1/temporal/entities/urn:R1?format=temporalValues'
 corCurl --url '/ngsi-ld/v1/temporal/entities/urn:R3?format=temporalValues'
 echo
@@ -244,8 +245,8 @@ Date: REGEX(.*)
 
 
 
-08. GET temporal urn:R1 and urn:R3 - no expiresAt instances
-===========================================================
+08. GET temporal urn:R1 and urn:R3 - no expiresAt instances, its history in expiresAtHistory
+============================================================================================
 HTTP/1.1 200 OK
 Date: REGEX(.*)
 Content-Type: application/json
@@ -253,6 +254,19 @@ Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="h
 Content-Length: REGEX(\d+)
 
 {
+  "expiresAtHistory": {
+    "type": "Property",
+    "values": [
+      [
+        "2030-01-01T00:00:00Z",
+        "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)"
+      ],
+      [
+        "urn:ngsi-ld:null",
+        null
+      ]
+    ]
+  },
   "id": "urn:R1",
   "scope": {
     "type": "Property",
@@ -302,6 +316,19 @@ Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="h
 Content-Length: REGEX(\d+)
 
 {
+  "expiresAtHistory": {
+    "type": "Property",
+    "values": [
+      [
+        "2030-01-01T00:00:00Z",
+        "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)"
+      ],
+      [
+        "2031-01-01T00:00:00Z",
+        "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)"
+      ]
+    ]
+  },
   "id": "urn:R3",
   "t": {
     "type": "Property",

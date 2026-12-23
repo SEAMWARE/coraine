@@ -56,6 +56,7 @@
 
 #include "troe/TroeDriver.h"                         // troe, TroeQueryFilter, TroeRangeInfo
 #include "troe/troeNotAvailable.h"                   // troeNotAvailable
+#include "troe/troeProjectionMembers.h"              // troeProjectionMembers
 
 #include "db/Tenant.h"                               // Tenant
 #if COR_FEATURE_RESPONSE_BUDGET
@@ -768,6 +769,8 @@ bool getEntityTemporal(void)
   // shall return ResourceNotFound." Members are id / type / optional
   // scope / expiresAt / user attributes; @context is JSON-LD aux. createdAt /
   // modifiedAt are SystemAttributes and only present with ?sysAttrs=true.
+  troeProjectionMembers();                           // pick/omit of expiresAtHistory, a member with no @context term
+
   if (corNgsild.pickV != NULL || corNgsild.omitV != NULL)
   {
     ldPickOmit(result, corNgsild.pickV, corNgsild.omitV);

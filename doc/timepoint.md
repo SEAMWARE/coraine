@@ -56,7 +56,7 @@ What the two histories keep differs in two ways:
 A query is answered the same way by both: every entity of the history that existed at `timeAt` (only those of
 `id`, when it names them) is rebuilt as it was then, and corDB's query - its filters, order and page - is applied
 to them (on mongoc: `src/plugins/shared/dbEntityQuery.c`, corDB's code). Without an order, the entities come in the order they came into the
-history. The entity's Scope is the one it had at `timeAt`, on both. The MongoDB history is read twice per entity
+history. The entity's Scope and its `expiresAt` are the ones it had at `timeAt`, on both ([expiresAtHistory](expiresat-history.md)). The MongoDB history is read twice per entity
 rebuilt (its events, its instances), plus one aggregation for the list of entities.
 
 ## Build
