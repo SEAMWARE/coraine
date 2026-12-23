@@ -35,11 +35,12 @@
 #include "corNgsild/LdVocab.h"                         // LD_VOCAB_MODIFIED_AT, LD_VOCAB_CREATED_AT
 #include "corNgsild/ldEntityMerge.h"                   // LdMergeReport
 
-#include "db/DbDriver.h"                              // DB_OK, DB_NOT_FOUND, DB_ERR, DB_INVALID_GEOMETRY
+#include "db/DbDriver.h"                              // DB_OK, DB_NOT_FOUND, DB_ERR, DB_INVALID_GEOMETRY, DB_CHANGED
 #include "currentState/mongoc/mongocTreeToBson.h"     // mongocNodeAppend, mongocAttrAppend, mongocEntityCreatedAt
 #include "currentState/mongoc/mongocDotEscape.h"      // mongocEscapeDotsInKey
 #include "corNgsild/CorNgsild.h"                      // corNgsild (geoConflictAttr)
 #include "currentState/mongoc/mongocGeoIndex.h"       // mongocGeoIndexEnsure
+#include "currentState/mongoc/mongocArrayBegin.h"      // mongocArrayBegin
 #include "currentState/mongoc/mongocEntityMerge.h"    // Own interface
 
 
@@ -175,14 +176,16 @@ void mongocBuildSurgicalUpdate(CorNode*       mergedEntity,
 
 // -----------------------------------------------------------------------------
 //
-// mongocEntityChangesApply - persist a merged single entity (DB driver entry)
+// mongocEntityChangesApplyIf - persist a merged single entity (DB driver entry)
 //
 // The broker has already merged `mergedEntity` in memory and produced
 // `reportP`. Build the surgical update and run one update_one. An empty report
 // (the merge produced no net change) writes nothing and returns DB_OK.
 //
-int mongocEntityChangesApply(Tenant* tenantP, const char* entityId,
-                             CorNode* mergedEntity, LdMergeReport* reportP)
+// With ifModifiedAt (not 0), the update matches the entity only while its modifiedAt is still that one - or,
+// with none stored, its createdAt: DB_CHANGED when it matched nothing.
+//
+int mongocEntityChangesApplyIf(Tenant* tenantP, const char* entityId, CorNode* mergedEntity, LdMergeReport* reportP, int64_t ifModifiedAt)
 {
   bson_t update;
   bson_init(&update);
@@ -201,6 +204,23 @@ int mongocEntityChangesApply(Tenant* tenantP, const char* entityId,
     bson_init(&filter);
     BSON_APPEND_UTF8(&filter, "_id", entityId);
 
+    if (ifModifiedAt != 0)
+    {
+      bson_t orArr, alt0, alt1, absent;
+
+      mongocArrayBegin(&filter, "$or", 3, &orArr);
+      BSON_APPEND_DOCUMENT_BEGIN(&orArr, "0", &alt0);
+      BSON_APPEND_INT64(&alt0, LD_VOCAB_MODIFIED_AT, ifModifiedAt);
+      bson_append_document_end(&orArr, &alt0);
+      BSON_APPEND_DOCUMENT_BEGIN(&orArr, "1", &alt1);
+      BSON_APPEND_DOCUMENT_BEGIN(&alt1, LD_VOCAB_MODIFIED_AT, &absent);
+      BSON_APPEND_BOOL(&absent, "$exists", false);
+      bson_append_document_end(&alt1, &absent);
+      BSON_APPEND_INT64(&alt1, LD_VOCAB_CREATED_AT, ifModifiedAt);
+      bson_append_document_end(&orArr, &alt1);
+      bson_append_array_end(&filter, &orArr);
+    }
+
     //
     // A merge can introduce a new GeoProperty attribute — ensure its 2dsphere index
     // BEFORE the update, so a later georel=near / dist-sort query over it does not
@@ -210,13 +230,16 @@ int mongocEntityChangesApply(Tenant* tenantP, const char* entityId,
     const char* geoClashP = mongocGeoIndexEnsure(tenantP, mergedEntity, collP);
 
     bson_error_t err;
+    bson_t       reply;
+    bool         replied = false;
+
     if (geoClashP != NULL)
     {
       COR_E("mongoc: entityChangesApply: '%s' is a GeoProperty here but already held as another type", geoClashP);
       corNgsild.geoConflictAttr = geoClashP;
       result = DB_GEO_TYPE_CONFLICT;
     }
-    else if (!mongoc_collection_update_one(collP, &filter, &update, NULL, NULL, &err))
+    else if (!(replied = mongoc_collection_update_one(collP, &filter, &update, NULL, &reply, &err)))
     {
       // "Can't extract geo keys" has two causes, separated only now that the write
       // has failed, so no ordinary merge pays for the distinction: a name that is
@@ -243,7 +266,16 @@ int mongocEntityChangesApply(Tenant* tenantP, const char* entityId,
         result = DB_ERR;
       }
     }
+    else if (ifModifiedAt != 0)
+    {
+      bson_iter_t it;
 
+      if (bson_iter_init_find(&it, &reply, "matchedCount") && (bson_iter_as_int64(&it) == 0))
+        result = DB_CHANGED;
+    }
+
+    if (replied == true)
+      bson_destroy(&reply);
     bson_destroy(&filter);
     mongoc_collection_destroy(collP);
     mongoc_client_pool_push(poolP, clientP);
@@ -252,4 +284,15 @@ int mongocEntityChangesApply(Tenant* tenantP, const char* entityId,
   bson_destroy(&update);
 
   return result;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// mongocEntityChangesApply - the DB driver's unconditional entry (DbEntityChangesApplyFunc has no modifiedAt)
+//
+int mongocEntityChangesApply(Tenant* tenantP, const char* entityId, CorNode* mergedEntity, LdMergeReport* reportP)
+{
+  return mongocEntityChangesApplyIf(tenantP, entityId, mergedEntity, reportP, 0);
 }

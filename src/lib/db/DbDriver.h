@@ -52,6 +52,9 @@
                                    // one name cannot hold both kinds. Caller
                                    // should respond 409 Conflict. (corDB has no
                                    // such index and accepts the mix.)
+#define DB_CHANGED            -7   // a conditional write (entityChangesApplyIf) found
+                                   // the entity written since it was read: nothing
+                                   // was written
 
 
 
@@ -187,6 +190,14 @@ typedef int  (*DbEntityBulkDeleteFunc)(Tenant* tenantP, const char** idV, int N,
 //
 typedef int  (*DbEntityChangesApplyFunc)(Tenant* tenantP, const char* entityId,
                                          CorNode* mergedEntity, LdMergeReport* reportP);
+//
+// DbEntityChangesApplyIfFunc - entityChangesApply, written only if the stored entity's modifiedAt is still
+// modifiedAtNs (the one it was read with; its createdAt when it has none); else DB_CHANGED and nothing written.
+// For a write two requests can both decide on the same read - an expired Attribute instance removed - so that
+// only one of them writes (and reports) it. Optional: NULL in a driver without it.
+//
+typedef int  (*DbEntityChangesApplyIfFunc)(Tenant* tenantP, const char* entityId,
+                                           CorNode* mergedEntity, LdMergeReport* reportP, int64_t modifiedAtNs);
 typedef int  (*DbEntityReplaceFunc)(Tenant* tenantP, const char* entityId,
                                     CorNode* newEntityP, CorNode** oldEntityPP);
 //
@@ -441,6 +452,7 @@ typedef struct DbDriver
   DbEntityQueryFunc       entityQuery;
   DbEntityDeleteFunc      entityDelete;
   DbEntityChangesApplyFunc entityChangesApply;
+  DbEntityChangesApplyIfFunc entityChangesApplyIf;
   DbEntityReplaceFunc     entityReplace;
   DbEntityAttrsSetFunc    entityAttrsSet;
   DbTypeListFunc          typeList;        // Discovery § 10.6.3 / § 10.6.4 / § 10.6.5

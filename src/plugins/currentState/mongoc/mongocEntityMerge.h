@@ -48,4 +48,13 @@ extern void mongocBuildSurgicalUpdate(CorNode*       mergedEntity,
 extern int mongocEntityChangesApply(Tenant* tenantP, const char* entityId,
                                     CorNode* mergedEntity, LdMergeReport* reportP);
 
+
+
+// -----------------------------------------------------------------------------
+//
+// mongocEntityChangesApplyIf - the same, written only while the entity's modifiedAt (its createdAt with none
+// stored) is still ifModifiedAt (0: always); DB_CHANGED when it is not
+//
+extern int mongocEntityChangesApplyIf(Tenant* tenantP, const char* entityId, CorNode* mergedEntity, LdMergeReport* reportP, int64_t ifModifiedAt);
+
 #endif  // MONGOC_MONGOCENTITYMERGE_H_
