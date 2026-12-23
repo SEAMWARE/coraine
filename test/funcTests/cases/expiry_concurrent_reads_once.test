@@ -14,8 +14,8 @@
 # CORAINE_TEST_EXPIRY_WRITE_DELAY_MS (a test build's hook) holds each removal between its read and its write, so
 # that the two reads really decide on the same copy.
 #
-# The conditional write (entityChangesApplyIf) is mongoc's here; corDB's follows (SEAMWARE-cor/corDB):
-# REQUIRE_DB: mongoc
+# The conditional write (entityChangesApplyIf) is mongoc's and corDB's:
+# REQUIRE_DB: mongoc corDB
 # REQUIRE_FEATURE: SUBSCRIPTIONS
 #
 --NAME--
