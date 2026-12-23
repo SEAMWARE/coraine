@@ -11,3 +11,5 @@
     has none, as any deleted instance.
   - `format=aggregatedValues` showed the Scope's instances in the aggregated answer, without a `timerel`; the
     aggregated representation (§ 5.3.2.7) has no Scope.
+  - The time-point routes on `--troe mongoc` (`/ngsi-ld/ex/v1/temporal/timepoint/...`) give an entity its Scope as it
+    was at `timeAt`, and `scopeQ` matches it, as on corDB: the MongoDB history kept none.

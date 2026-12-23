@@ -22,7 +22,7 @@
 //     no order of an entity's members)
 //
 // The answer is in the store's model (troeMongocInstToDbModel): the broker projects and renders it as a Core
-// API answer. Not in it: the entity's Scope - the MongoDB history keeps none.
+// API answer. The entity's Scope at T is its plain member, as in the store.
 //
 // The query: the entities of the history that have an event at or before T (only those named, when the query
 // names ids; only those with one of the types asked for in such an event, when it names types), in the order they
@@ -43,10 +43,11 @@
 #include "corAlloc/corAlloc.h"                            // corAlloc
 #include "corAlloc/corAllocStrdup.h"                      // corAllocStrdup
 #include "corTree/CorNode.h"                              // CorNode
-#include "corTree/corTreeBuilder.h"                       // corTreeObject, corTreeArray, corTreeString, corTreeInteger, corTreeChildAdd
+#include "corTree/corTreeBuilder.h"                       // corTreeObject, corTreeArray, corTreeString, corTreeInteger, corTreeChildAdd, corTreeChildRemove
 #include "corTree/corTreeLookup.h"                        // corTreeLookup
 #include "corRest/CorRestState.h"                         // corRest
 #include "corNgsild/ldTermId.h"                           // ldNodeRename
+#include "corNgsild/LdVocab.h"                            // LD_VOCAB_SCOPE
 
 #include "db/Tenant.h"                                    // Tenant
 #include "troe/TroeDriver.h"                              // TROE_*, TROE_AT_*
@@ -439,6 +440,23 @@ static bool entityAt(TroeMongocConn* cP, const char* entityId, int64_t atNs, int
 
     if (iP->modifiedAtNs > modifiedNs)
       modifiedNs = iP->modifiedAtNs;
+
+    //
+    // The Scope: in the history a Property's instances (§ 5.3.2.5), in an entity a plain member - its value
+    //
+    if (strcmp(iP->attrName, LD_VOCAB_SCOPE) == 0)
+    {
+      CorNode* instP  = troeMongocInstToDbModel(iP, kaP);
+      CorNode* valueP = (instP != NULL) ? corTreeLookup(instP, "value") : NULL;
+
+      if (valueP != NULL)
+      {
+        corTreeChildRemove(instP, valueP);
+        ldNodeRename(valueP, LD_VOCAB_SCOPE);
+        corTreeChildAdd(entityP, valueP);
+      }
+      continue;
+    }
 
     if ((attrP == NULL) || (strcmp(attrP->name, iP->attrName) != 0))
     {
