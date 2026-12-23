@@ -352,6 +352,7 @@ static void attrsOfCreatedEntity(TroeMongocDocs* dP, const TroeEvent* evP)
     case CorTermType:
     case CorTermCreatedAt:
     case CorTermModifiedAt:
+    case CorTermExpiresAt:                                 // the entity's, no Attribute
       continue;
     case CorTermScope:                                     // the Scope's first instance, a Property's (§ 5.3.2.5)
       snapshotP = troeScopeSnapshot(attrP, evP->modifiedAtNs);

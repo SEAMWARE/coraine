@@ -766,7 +766,7 @@ bool getEntityTemporal(void)
   //
   // § 7.3.2: "If the resulting Entity contains no members, the operation
   // shall return ResourceNotFound." Members are id / type / optional
-  // scope / user attributes; @context is JSON-LD aux. createdAt /
+  // scope / expiresAt / user attributes; @context is JSON-LD aux. createdAt /
   // modifiedAt are SystemAttributes and only present with ?sysAttrs=true.
   if (corNgsild.pickV != NULL || corNgsild.omitV != NULL)
   {
@@ -779,8 +779,7 @@ bool getEntityTemporal(void)
       if (strcmp(c->name, "@context")        == 0)  continue;
       if (!corNgsild.sysAttrs &&
           (ldTermId(c) == CorTermCreatedAt ||
-           ldTermId(c) == CorTermModifiedAt ||
-           ldTermId(c) == CorTermExpiresAt))
+           ldTermId(c) == CorTermModifiedAt))
         continue;
       hasMembers = true;
       break;

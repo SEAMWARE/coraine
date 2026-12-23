@@ -47,7 +47,7 @@
 
 #include "troe/TroeDriver.h"                          // TroeEvent, TroeOp*
 #include "troe/troeDispatch.h"                        // troeDeferEntityEvent, troeDeferAttrEvent
-#include "troe/troeFromMerge.h"                       // troeDeferRemovedByReplace
+#include "troe/troeFromMerge.h"                       // troeDeferRemovedByReplace, troeDeferScopeReplaced
 
 #include "corNgsild/LdRegCache.h"                      // LdRegCache, LdRegCacheItem, LdRegMode, LdRegInfo
 #include "corNgsild/ldRegCache.h"                      // ldRegCacheMatchForRetrieveScoped, ldRegOpSupported
@@ -529,9 +529,10 @@ bool replaceEntity(void)
           if (ldTermId(attrP) == CorTermId)  continue;
           if (strcmp(attrP->name, "_id")        == 0)    continue;
           if (ldTermId(attrP) == CorTermType)        continue;
-          if (ldTermId(attrP) == CorTermScope)       continue;
+          if (ldTermId(attrP) == CorTermScope)       continue;   // troeDeferScopeReplaced, below
           if (ldTermId(attrP) == CorTermCreatedAt)   continue;
           if (ldTermId(attrP) == CorTermModifiedAt)  continue;
+          if (ldTermId(attrP) == CorTermExpiresAt)   continue;   // the entity's, no Attribute
 
           TroeEvent* aevP = (TroeEvent*) corAlloc(&corRest.kalloc, sizeof(TroeEvent));
           memset(aevP, 0, sizeof(*aevP));
@@ -547,6 +548,7 @@ bool replaceEntity(void)
         }
 
         troeDeferRemovedByReplace(tenantP, entityId, etype, oldStored, entityP, corRest.requestStartTime);
+        troeDeferScopeReplaced(tenantP, entityId, etype, oldStored, entityP, corRest.requestStartTime);
       }
     }
     else if (r != DB_NOT_FOUND)
