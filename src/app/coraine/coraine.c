@@ -2510,7 +2510,11 @@ int main(int argC, char* argV[])
   // reading the database leaves a window whose changes are missed for good.
   // Nothing is applied until haApplyEnable() below.
   //
+#if COR_FEATURE_COR_PROTOCOL
   if (haInit(corPort) == false)
+#else
+  if (haInit(0) == false)                             // no cor:// in this build, so no -ha peers (COR_FEATURE_HA_PEERS off with it)
+#endif
     COR_X(1, "unable to start the HA channel '%s'", haChannel);
 
   tenantSubCacheReload();
