@@ -1,0 +1,153 @@
+#
+# FILE            expiry_reported.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# An expired Entity that the broker removes is deleted like any other: its subscribers get the entityDeleted
+# notification and its history the deletion (KZ 2026-12-23: "it's an entity getting deleted, so, why not report
+# it?"). An expired Attribute instance is reported as a Delete Attribute of that instance: attributeDeleted, with
+# its datasetId. Both at the time of the request that found them expired, in the notification and in the history
+# alike. The removal used to be silent: no notification, and no history for a TRoE driver that takes events.
+#
+# REQUIRE_TROEDB: mongoc corDB
+# REQUIRE_FEATURE: SUBSCRIPTIONS
+#
+--NAME--
+An expired Entity or Attribute instance removed by the broker is notified and recorded in the history
+
+--TAGS--
+troe expiry notification delete
+
+--INIT--
+corDbDrop
+corTroeInit
+ftClientStart
+coraineStart --troe timescale
+
+--RUN--
+
+echo "01. Subscribe to deletions (entity and attribute) of type T, with the system times"
+echo "=================================================================================="
+corCurl --url /ngsi-ld/v1/subscriptions --payload '{"id":"urn:S1","type":"Subscription","entities":[{"type":"T"}],"notificationTrigger":["entityDeleted","attributeDeleted"],"notification":{"sysAttrs":true,"endpoint":{"uri":"http://localhost:'$FT_CLIENT_PORT'/notify"}}}' | head -1
+echo
+echo
+
+
+echo "02. POST urn:X1 (expired), urn:X2 (a: a live default instance, an expired urn:ds1 one; b expired; c live)"
+echo "========================================================================================================="
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:X1","type":"T","expiresAt":"2020-01-01T00:00:00Z","a":{"type":"Property","value":1}}' | head -1
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:X2","type":"T","a":[{"type":"Property","value":1},{"type":"Property","value":2,"datasetId":"urn:ds1","expiresAt":"2020-01-01T00:00:00Z"}],"b":{"type":"Property","value":3,"expiresAt":"2020-01-01T00:00:00Z"},"c":{"type":"Property","value":4}}' | head -1
+echo
+echo
+
+
+echo "03. A query of type T finds them expired: the broker removes them after the response"
+echo "===================================================================================="
+corCurl --url '/ngsi-ld/v1/entities?type=T' | grep '"id"'
+sleep 0.5
+echo
+echo
+
+
+echo "04. What is left: urn:X2 with a's default instance and c"
+echo "========================================================"
+corCurl --url '/ngsi-ld/v1/entities?type=T' | grep -E '"id"|"datasetId"|"value"'
+echo
+echo
+
+
+echo "05. The notifications: urn:X1 deleted; urn:X2's a (urn:ds1) and b deleted"
+echo "=========================================================================="
+ftClientDump > /tmp/expiry_reported.notifs
+python3 -c "
+import json
+for n in json.load(open('/tmp/expiry_reported.notifs')):
+  for e in n['body']['data']:
+    if 'deletedAt' in e:
+      print(e['id'], 'deleted')
+      continue
+    for name in sorted(e):
+      v = e[name]
+      for inst in (v if isinstance(v, list) else [v]):
+        if isinstance(inst, dict) and inst.get('value') == 'urn:ngsi-ld:null':
+          print(e['id'], name, inst.get('datasetId', '(default)'), 'deleted, deletedAt given:', 'deletedAt' in inst)
+"
+echo
+echo
+
+
+echo "06. The history: the same deletions, at the instant the notifications carry"
+echo "==========================================================================="
+corCurl --url '/ngsi-ld/v1/temporal/entities?type=T&options=sysAttrs&timerel=after&timeproperty=modifiedAt&timeAt=2000-01-01T00:00:00Z' > /tmp/expiry_reported.history
+python3 -c "
+import json
+notified = {}
+for n in json.load(open('/tmp/expiry_reported.notifs')):
+  for e in n['body']['data']:
+    if 'deletedAt' in e:
+      notified[(e['id'], None, None)] = e['deletedAt']
+    for name, v in e.items():
+      for inst in (v if isinstance(v, list) else [v]):
+        if isinstance(inst, dict) and inst.get('value') == 'urn:ngsi-ld:null':
+          notified[(e['id'], name, inst.get('datasetId'))] = inst.get('deletedAt')
+history = json.loads(open('/tmp/expiry_reported.history').read().split('\n\n', 1)[-1])
+for e in sorted(history, key=lambda e: e['id']):
+  if 'deletedAt' in e:
+    k = (e['id'], None, None)
+    print(e['id'], 'deleted - same instant as notified:', notified.get(k) == e['deletedAt'])
+  for name in sorted(e):
+    v = e[name]
+    for inst in (v if isinstance(v, list) else [v]):
+      if isinstance(inst, dict) and 'deletedAt' in inst and inst.get('value') == 'urn:ngsi-ld:null':
+        k = (e['id'], name, inst.get('datasetId'))
+        print(e['id'], name, inst.get('datasetId', '(default)'), 'deleted - same instant as notified:', notified.get(k) == inst['deletedAt'])
+"
+\rm -f /tmp/expiry_reported.notifs /tmp/expiry_reported.history
+echo
+echo
+
+
+--EXPECT--
+01. Subscribe to deletions (entity and attribute) of type T, with the system times
+==================================================================================
+HTTP/1.1 201 Created
+
+
+02. POST urn:X1 (expired), urn:X2 (a: a live default instance, an expired urn:ds1 one; b expired; c live)
+=========================================================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+03. A query of type T finds them expired: the broker removes them after the response
+====================================================================================
+    "id": "urn:X2",
+
+
+04. What is left: urn:X2 with a's default instance and c
+========================================================
+      "value": 1
+      "value": 4
+    "id": "urn:X2",
+
+
+05. The notifications: urn:X1 deleted; urn:X2's a (urn:ds1) and b deleted
+==========================================================================
+urn:X1 deleted
+urn:X2 a urn:ds1 deleted, deletedAt given: True
+urn:X2 b (default) deleted, deletedAt given: True
+
+
+06. The history: the same deletions, at the instant the notifications carry
+===========================================================================
+urn:X1 deleted - same instant as notified: True
+urn:X2 a urn:ds1 deleted - same instant as notified: True
+urn:X2 b (default) deleted - same instant as notified: True
+
+
+--TEARDOWN--
+coraineStop
+ftClientStop
+corDbDrop

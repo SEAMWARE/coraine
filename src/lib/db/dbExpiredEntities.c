@@ -15,10 +15,10 @@
 // again and decides on that copy: a write in between (a new expiresAt, say) is
 // never undone by a decision taken on an older copy.
 //
-// Removing an expired Entity or Attribute sends no notification and queues no
-// TRoE event: it is the storage dropping what was already invalid, not a
-// client's write. A store that keeps its own history (corDB, timeAt) records
-// the removal as it records any write.
+// Removing an expired Entity is a deletion like any other: its subscribers are
+// notified (entityDeleted) and its history gets the deletion, at the time of
+// the request that found it expired. An expired Attribute instance is reported
+// as a Delete Attribute of that instance (attributeDeleted, with its datasetId).
 //
 // Two consequences worth stating, since they are deliberate:
 //   - An Entity nobody reads is never deleted. It is also never served, so it
@@ -34,9 +34,10 @@
 //
 
 #include <stddef.h>                                  // NULL
-#include <string.h>                                  // strcmp
+#include <string.h>                                  // strcmp, memset
 
 #include "corLog/corLog.h"                           // COR_E, COR_T
+#include "corAlloc/corAlloc.h"                       // corAlloc
 #include "corAlloc/corAllocStrdup.h"                 // corAllocStrdup
 
 #include "corTree/corTreeLookup.h"                    // corTreeLookup
@@ -51,10 +52,14 @@
 #include "corNgsild/ldIsEntityKeyword.h"              // ldIsEntityMember
 #include "corNgsild/ldSysTimestamp.h"                 // ldSysTimestampModify
 #include "corNgsild/ldTermId.h"                       // ldNodeRename
+#include "corNgsild/ldSubscriptionNotify.h"           // LdNotifyEntityUpdate
+#include "corNgsild/ldNotifyDefer.h"                  // ldNotifyDefer, ldNotifyDeferDelete, ldNotifyDispatchPending
 
 #include "db/DbDriver.h"                             // db
 #include "db/Tenant.h"                               // Tenant
 #include "db/dbExpiredEntities.h"                    // Own interface
+#include "troe/TroeDriver.h"                         // TroeEvent, TroeOpEntityDeleted, TroeOpAttrDeleted
+#include "troe/troeDispatch.h"                       // troeEventsOn, troeDeferEntityEvent, troeDeferAttrEvent, troeDispatchPending
 
 
 
@@ -64,11 +69,13 @@
 //
 // An Attribute left without instances goes too. With changesP, one entry per Attribute touched - the store's
 // change record, as for a Delete Attribute: "attributeDeleted" when it went whole, "attributeModified" when other
-// instances (other datasetIds) stay, each with its value before (preValue).
+// instances (other datasetIds) stay, each with its value before (preValue). With notifyChangesP, the report a
+// Delete Attribute gives its subscribers: "attributeDeleted", the dataset keys of the expired instances
+// ("datasetIds") and the value before.
 //
 // Returns true if anything was removed.
 //
-static bool expiredAttrsPrune(CorNode* entityP, int64_t nowNs, CorNode* changesP)
+static bool expiredAttrsPrune(CorNode* entityP, int64_t nowNs, CorNode* changesP, CorNode* notifyChangesP)
 {
   bool     pruned = false;
   CorNode* attrP  = entityP->value.head;
@@ -79,8 +86,9 @@ static bool expiredAttrsPrune(CorNode* entityP, int64_t nowNs, CorNode* changesP
 
     if ((attrP->type == CorObject) && (attrP->name != NULL) && (ldIsEntityMember(attrP) == false))
     {
-      CorNode* preP  = NULL;
-      CorNode* instP = attrP->value.head;
+      CorNode* preP   = NULL;
+      CorNode* dsKeys = NULL;
+      CorNode* instP  = attrP->value.head;
 
       while (instP != NULL)
       {
@@ -90,6 +98,13 @@ static bool expiredAttrsPrune(CorNode* entityP, int64_t nowNs, CorNode* changesP
         {
           if ((changesP != NULL) && (preP == NULL))
             preP = corTreeClone(corRest.kallocP, attrP);
+
+          if (notifyChangesP != NULL)
+          {
+            if (dsKeys == NULL)
+              dsKeys = corTreeArray(corRest.kallocP, "datasetIds");
+            corTreeChildAdd(dsKeys, corTreeString(corRest.kallocP, NULL, (instP->name != NULL) ? instP->name : "@none"));
+          }
 
           corTreeChildRemove(attrP, instP);
           pruned = true;
@@ -108,6 +123,17 @@ static bool expiredAttrsPrune(CorNode* entityP, int64_t nowNs, CorNode* changesP
         ldNodeRename(preP, (char*) "preValue");
         corTreeChildAdd(entryP, preP);
         corTreeChildAdd(changesP, entryP);
+
+        if ((notifyChangesP != NULL) && (dsKeys != NULL))
+        {
+          CorNode* nEntryP = corTreeObject(corRest.kallocP, NULL);
+
+          corTreeChildAdd(nEntryP, corTreeString(corRest.kallocP, "attr", attrP->name));
+          corTreeChildAdd(nEntryP, corTreeString(corRest.kallocP, "reason", "attributeDeleted"));
+          corTreeChildAdd(nEntryP, dsKeys);
+          corTreeChildAdd(nEntryP, corTreeClone(corRest.kallocP, preP));   // named preValue already
+          corTreeChildAdd(notifyChangesP, nEntryP);
+        }
       }
 
       if (attrP->value.head == NULL)
@@ -153,7 +179,89 @@ void dbExpiredEntityDefer(Tenant* tenantP, const char* entityId)
 
 // -----------------------------------------------------------------------------
 //
+// entityTypeOf -
+//
+static const char* entityTypeOf(CorNode* entityP)
+{
+  CorNode* typeP = corTreeLookup(entityP, "type");
+
+  return ((typeP != NULL) && (typeP->type == CorString)) ? typeP->value.s : NULL;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// expiredEntityReport - an expired entity deleted: its subscribers notified and its history told, as for a DELETE
+//
+static void expiredEntityReport(Tenant* tenantP, const char* entityId, CorNode* entityP)
+{
+  if (tenantP->subCacheP != NULL)
+    ldNotifyDeferDelete((LdSubCache*) tenantP->subCacheP, entityP, corRest.requestStartTime);
+
+  if (troeEventsOn() == false)
+    return;
+
+  TroeEvent* tevP = (TroeEvent*) corAlloc(&corRest.kalloc, sizeof(TroeEvent));
+
+  memset(tevP, 0, sizeof(*tevP));
+  tevP->op             = TroeOpEntityDeleted;
+  tevP->tenantP        = tenantP;
+  tevP->entityId       = entityId;
+  tevP->entityType     = entityTypeOf(entityP);
+  tevP->modifiedAtNs   = corRest.requestStartTime;
+  tevP->entitySnapshot = entityP;
+  troeDeferEntityEvent(tevP);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// expiredAttrsReport - expired attribute instances removed: reported as a Delete Attribute of each instance
+//
+static void expiredAttrsReport(Tenant* tenantP, const char* entityId, CorNode* entityP, LdMergeReport* notifyReportP)
+{
+  if (tenantP->subCacheP != NULL)
+    ldNotifyDefer((LdSubCache*) tenantP->subCacheP, entityP, LdNotifyEntityUpdate, notifyReportP);
+
+  if (troeEventsOn() == false)
+    return;
+
+  for (CorNode* chP = notifyReportP->changes->value.head; chP != NULL; chP = chP->next)
+  {
+    CorNode* attrP   = corTreeLookup(chP, "attr");
+    CorNode* dsKeysP = corTreeLookup(chP, "datasetIds");
+
+    if ((attrP == NULL) || (dsKeysP == NULL))
+      continue;
+
+    for (CorNode* keyP = dsKeysP->value.head; keyP != NULL; keyP = keyP->next)
+    {
+      TroeEvent* tevP = (TroeEvent*) corAlloc(&corRest.kalloc, sizeof(TroeEvent));
+
+      memset(tevP, 0, sizeof(*tevP));
+      tevP->op             = TroeOpAttrDeleted;
+      tevP->tenantP        = tenantP;
+      tevP->entityId       = entityId;
+      tevP->entityType     = entityTypeOf(entityP);
+      tevP->attrName       = attrP->value.s;
+      tevP->datasetId      = (strcmp(keyP->value.s, "@none") == 0) ? "" : keyP->value.s;   // "" - the default instance
+      tevP->modifiedAtNs   = corRest.requestStartTime;
+      tevP->entitySnapshot = entityP;
+      tevP->attrSnapshot   = corTreeLookup(chP, "preValue");                               // the wrapper before: the attr kind
+      troeDeferAttrEvent(tevP);
+    }
+  }
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // dbExpiredEntityDispatchPending -
+//
+// Runs after the hook's notification and TRoE dispatch: what the removals queue is dispatched here.
 //
 void dbExpiredEntityDispatchPending(void)
 {
@@ -184,15 +292,20 @@ void dbExpiredEntityDispatchPending(void)
       if (r != DB_OK)
         COR_T(LdTExpiry, "expired entity '%s' not removed (%d)", entityId, r);
       else
+      {
         COR_T(LdTExpiry, "expired entity '%s' removed", entityId);
+        expiredEntityReport(tenantP, entityId, entityP);
+      }
 
       continue;
     }
 
     LdMergeReport report;
-    report.changes = corTreeArray(corRest.kallocP, "changes");
+    LdMergeReport notifyReport;
+    report.changes       = corTreeArray(corRest.kallocP, "changes");
+    notifyReport.changes = corTreeArray(corRest.kallocP, "changes");
 
-    if (expiredAttrsPrune(entityP, (int64_t) corRest.requestStartTime, report.changes) == false)
+    if (expiredAttrsPrune(entityP, (int64_t) corRest.requestStartTime, report.changes, notifyReport.changes) == false)
       continue;
 
     // Removing an Attribute modifies the Entity (as a Delete Attribute does)
@@ -211,10 +324,16 @@ void dbExpiredEntityDispatchPending(void)
     if (r != DB_OK)
       COR_T(LdTExpiry, "expired attributes of entity '%s' not removed (%d)", entityId, r);
     else
+    {
       COR_T(LdTExpiry, "expired attributes of entity '%s' removed", entityId);
+      expiredAttrsReport(tenantP, entityId, entityP, &notifyReport);
+    }
   }
 
   corNgsild.expiredN = 0;
+
+  ldNotifyDispatchPending();
+  troeDispatchPending();
 }
 
 
@@ -240,7 +359,7 @@ bool dbExpiredEntityIs(Tenant* tenantP, CorNode* entityP, bool* prunedP)
   //
   if (expired == false)
   {
-    pruned = expiredAttrsPrune(entityP, (int64_t) corRest.requestStartTime, NULL);
+    pruned = expiredAttrsPrune(entityP, (int64_t) corRest.requestStartTime, NULL, NULL);
     if (prunedP != NULL)
       *prunedP = pruned;
 
