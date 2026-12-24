@@ -1810,8 +1810,10 @@ as a temporal query's are: no `timerel` / `timeAt` (no `temporalQ`) is 400, as i
 `type`, `attrs`, `q`, `georel` nor `local=true`, and a linked-entity projection. `limit` and `offset` are
 ignored (§ 14.6.3) - the map is every match.
 
-The map holds the entities the temporal query selects - an entity with no instance in the window is not in
-it - read from the TRoE as ids only (`--troe timescale`: the entity selector alone, no instance read; a store
+The map holds the entities the temporal query selects - an entity with an instance in the window or, with
+`timeproperty` `createdAt` / `modifiedAt` / `deletedAt`, a creation, replacement or deletion of its own there
+(§ 7.2.6: an Entity's own Temporal Properties are tested too; an entity's creation for `createdAt`, its deletion
+for `deletedAt`, any of the three for `modifiedAt`) - read from the TRoE as ids only (`--troe timescale`: the entity selector alone, no instance read; a store
 that reads the history anyway is asked for one instance per attribute). A registration that matches the
 query and lists the operation `createEntityMapQueryTemporal` (no operation group has it) is asked for its own
 map, `GET /ngsi-ld/v1/temporal/entityMaps` with the query's selection, its window and its filters - from the

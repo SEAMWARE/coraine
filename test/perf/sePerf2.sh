@@ -123,7 +123,7 @@ dbTicks() {   # the database servers' CPU (mongo: mongod + every postgres proces
   echo $t
 }
 HZ=$(getconf CLK_TCK)
-nowMs() { date +%s%3N; }
+nowMs() { local ns; ns=$(date +%s%N); echo "${ns:0:-6}"; }   # %N whole, then cut: uutils date drops the leading zeros of %3N
 
 executingOnA() { curl -s "$A/services?serviceName=act&executionStatus=executing" | head -c 2; }
 

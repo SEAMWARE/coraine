@@ -1975,22 +1975,44 @@ int timescaleEntityTemporalQuery(Tenant* tenantP, TroeQueryFilter* fP,
     return TROE_ERR;
   }
 
+  //
+  // An Entity's own createdAt, modifiedAt and deletedAt are Temporal Properties a temporal query tests (§ 7.2.6):
+  // an entity with a life event (troe_entities: created / replaced / deleted) on the axis in the window is in the
+  // answer with no instance there too - createdAt its creations, deletedAt its deletions, modifiedAt every one.
+  // An Entity has no observedAt: on that axis only the instances select.
+  //
+  // The page query returns it as its third column (life): such an entity is answered with no attribute too.
+  //
+  const char* lifePred = "";
+  const char* lifeCol  = "false";
+  if ((timeProp != NULL) && (strcmp(timeProp, "observedAt") != 0))
+  {
+    int   lSize = (int) (strlen(timePred) + strlen(opPred)) + 128;
+    char* colP  = (char*) corAlloc(&corRest.kalloc, lSize);
+    char* predP = (char*) corAlloc(&corRest.kalloc, lSize + 8);
+
+    snprintf(colP, lSize, "EXISTS (SELECT 1 FROM troe_entities le WHERE le.entity_id = latest.entity_id%s%s)", timePred, opPred);
+    snprintf(predP, lSize + 8, " OR %s", colP);
+    lifeCol  = colP;
+    lifePred = predP;
+  }
+
   // WHERE body shared by the page query and the count query.
-  int   wSize = 16384 + (int) (strlen(qCorr) + strlen(geoPred) + strlen(candidates) + strlen(idClause) + strlen(typeClause) + strlen(patternClause));
+  int   wSize = 16384 + (int) (strlen(qCorr) + strlen(geoPred) + strlen(candidates) + strlen(idClause) + strlen(typeClause) + strlen(patternClause) + strlen(lifePred));
   char* where = (char*) corAlloc(&corRest.kalloc, wSize);
   snprintf(where, wSize,
     "FROM (SELECT DISTINCT ON (entity_id) entity_id, entity_type, modified_at "
     "FROM troe_entities%s ORDER BY entity_id, modified_at DESC) latest "
     "WHERE TRUE%s%s%s "
-    "AND EXISTS (SELECT 1 FROM troe_attrs WHERE entity_id = latest.entity_id%s%s%s%s)%s%s",
-    candidates, idClause, typeClause, patternClause, timePred, opPred, attrPred, dsPred, qCorr, geoPred);
+    "AND (EXISTS (SELECT 1 FROM troe_attrs WHERE entity_id = latest.entity_id%s%s%s%s)%s)%s%s",
+    candidates, idClause, typeClause, patternClause, timePred, opPred, attrPred, dsPred, lifePred, qCorr, geoPred);
 
   // Page query — fetch limit+1 so we can tell whether more entities remain.
-  int   pSize = wSize + 256;
+  int   pSize = wSize + 256 + (int) strlen(lifeCol);
   char* pageSql = (char*) corAlloc(&corRest.kalloc, pSize);
   snprintf(pageSql, pSize,
-    "SELECT entity_id, array_to_json(entity_type)::text %s ORDER BY entity_id LIMIT %d OFFSET %d",
-    where, limit + 1, offset);
+    "SELECT entity_id, array_to_json(entity_type)::text, %s %s ORDER BY entity_id LIMIT %d OFFSET %d",
+    lifeCol, where, limit + 1, offset);
 
   COR_T(CtTroeSql, "entity selector: %s", pageSql);
   PROBE_SET("timescale.entitySelector", (candidates[0] != 0)? "candidates" : "every entity");
@@ -2099,6 +2121,7 @@ int timescaleEntityTemporalQuery(Tenant* tenantP, TroeQueryFilter* fP,
   {
     const char* entityId   = corAllocStrdup(&corRest.kalloc, PQgetvalue(eRes, r, 0));
     const char* entityType = PQgetisnull(eRes, r, 1) ? NULL : corAllocStrdup(&corRest.kalloc, PQgetvalue(eRes, r, 1));
+    bool        life       = (PQgetisnull(eRes, r, 2) == false) && (PQgetvalue(eRes, r, 2)[0] == 't');
 
     if (fP->idsOnly)                                   // an EntityMap's ids - the selector chose the entity, its history is not read
     {
@@ -2160,7 +2183,7 @@ int timescaleEntityTemporalQuery(Tenant* tenantP, TroeQueryFilter* fP,
       hasAttrs = true;
       break;
     }
-    if (!hasAttrs)
+    if ((hasAttrs == false) && (life == false))
       continue;
 
     corTreeChildAdd(arrP, docP);

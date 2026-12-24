@@ -1819,6 +1819,7 @@ typedef struct Candidate
 {
   const char*  id;
   CorNode*     typesP;
+  bool         life;       // selected by a life event in the window (lifeInWindowRead): answered with no instance too
 } Candidate;
 
 
@@ -2188,6 +2189,119 @@ static const char** withInstanceRead(TroeMongocConn* cP, TroeQueryFilter* fP, in
 
   mongoc_cursor_destroy(cursorP);
   bson_destroy(&opts);
+  bson_destroy(pipelineP);
+  bson_destroy(&match);
+
+  if (ok == false)
+  {
+    if (idV != NULL)
+      free(idV);
+    *nP = -1;
+    return NULL;
+  }
+
+  if (idCount > 1)
+    qsort(idV, idCount, sizeof(char*), stringCompare);
+
+  *nP = idCount;
+  return idV;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// lifeInWindowRead - the ids of the entities with a life event on the query's axis in its window, sorted: an
+// Entity's own createdAt, modifiedAt and deletedAt are Temporal Properties a temporal query tests (§ 7.2.6), so
+// an entity whose only change in the window is its creation, replacement or deletion is in the answer.
+// createdAt: its creations, deletedAt: its deletions, modifiedAt: every life event. observedAt: none - an
+// Entity has no observedAt (§ 7.2.6: an Entity without the Temporal Property does not match): *nP 0, no read.
+//
+static const char** lifeInWindowRead(TroeMongocConn* cP, TroeQueryFilter* fP, int* nP)
+{
+  Axis   axis = axisOf(fP);
+  Window window;
+
+  *nP = 0;
+
+  if (axis == AxisObservedAt)
+    return NULL;
+
+  windowOf(fP, &window);
+
+  bson_t match;
+
+  bson_init(&match);
+
+  int idN = vectorLength(fP->idV);
+  if (idN > 0)
+    stringsInAppend(&match, "e", (const char**) fP->idV, idN);
+
+  if (window.rel != 0)
+  {
+    bson_t range;
+
+    BSON_APPEND_DOCUMENT_BEGIN(&match, "at", &range);
+    if (window.rel == 1)
+      BSON_APPEND_INT64(&range, "$lt", window.fromNs);
+    else
+      BSON_APPEND_INT64(&range, "$gte", window.fromNs);
+    if (window.rel == 3)
+      BSON_APPEND_INT64(&range, "$lt", window.toNs);
+    bson_append_document_end(&match, &range);
+  }
+
+  if (axis == AxisCreatedAt)
+    BSON_APPEND_UTF8(&match, "op", "created");
+  else if (axis == AxisDeletedAt)
+    BSON_APPEND_UTF8(&match, "op", "deleted");
+
+  bson_t* pipelineP = BCON_NEW("pipeline", "[",
+                                 "{", "$match", BCON_DOCUMENT(&match), "}",
+                                 "{", "$group", "{", "_id", BCON_UTF8("$e"), "}", "}",
+                               "]");
+
+  mongoc_cursor_t* cursorP = mongoc_collection_aggregate(cP->entitiesP, MONGOC_QUERY_NONE, pipelineP, NULL, NULL);
+  const bson_t*    docP;
+  bson_error_t     error;
+  const char**     idV     = NULL;
+  int              idCount = 0;
+  int              idMax   = 0;
+  bool             ok      = true;
+
+  while (mongoc_cursor_next(cursorP, &docP))
+  {
+    bson_iter_t iter;
+
+    if ((bson_iter_init_find(&iter, docP, "_id") == false) || (BSON_ITER_HOLDS_UTF8(&iter) == false))
+      continue;
+
+    if (idCount == idMax)
+    {
+      int          max  = (idMax == 0) ? 64 : idMax * 2;
+      const char** newV = (const char**) realloc(idV, max * sizeof(char*));
+
+      if (newV == NULL)
+      {
+        COR_E("mongoc TRoE: out of memory selecting the entities by their life events");
+        ok = false;
+        break;
+      }
+
+      idV   = newV;
+      idMax = max;
+    }
+
+    idV[idCount++] = corAllocStrdup(&corRest.kalloc, bson_iter_utf8(&iter, NULL));
+  }
+
+  if (mongoc_cursor_error(cursorP, &error))
+  {
+    COR_E("mongoc TRoE: the entities with a life event in the window: %s", error.message);
+    ok = false;
+  }
+
+  mongoc_cursor_destroy(cursorP);
   bson_destroy(pipelineP);
   bson_destroy(&match);
 
@@ -3374,15 +3488,18 @@ int troeMongocEntityTemporalQuery(Tenant* tenantP, TroeQueryFilter* fP, CorNode*
   if (troeMongocConnGet(tenantP, &conn) == false)
     return TROE_ERR;
 
-  int        candN = 0;
-  int        withN = 0;
-  Candidate* candV = candidatesRead(&conn, fP, &candN);
+  int          candN = 0;
+  int          withN = 0;
+  int          lifeN = 0;
+  Candidate*   candV = candidatesRead(&conn, fP, &candN);
   const char** withV = (candN > 0) ? withInstanceRead(&conn, fP, &withN) : NULL;
+  const char** lifeV = ((candN > 0) && (withN >= 0)) ? lifeInWindowRead(&conn, fP, &lifeN) : NULL;
 
-  if ((candN < 0) || (withN < 0))
+  if ((candN < 0) || (withN < 0) || (lifeN < 0))
   {
     if (candV != NULL) free(candV);
     if (withV != NULL) free(withV);
+    if (lifeV != NULL) free(lifeV);
     troeMongocConnRelease(&conn);
     return TROE_ERR;
   }
@@ -3392,10 +3509,11 @@ int troeMongocEntityTemporalQuery(Tenant* tenantP, TroeQueryFilter* fP, CorNode*
 
   memset(&selV, 0, sizeof(selV));
 
-  if (selector && (withN > 0) && (selectorRead(&conn, fP, &selV) == false))
+  if (selector && ((withN > 0) || (lifeN > 0)) && (selectorRead(&conn, fP, &selV) == false))
   {
     if (candV != NULL) free(candV);
     if (withV != NULL) free(withV);
+    if (lifeV != NULL) free(lifeV);
     troeMongocConnRelease(&conn);
     return TROE_ERR;
   }
@@ -3407,9 +3525,12 @@ int troeMongocEntityTemporalQuery(Tenant* tenantP, TroeQueryFilter* fP, CorNode*
 
   for (int ix = 0; ix < candN; ix++)
   {
-    const char* id = candV[ix].id;
+    const char* id   = candV[ix].id;
+    bool        with = (withN > 0) && (bsearch(&id, withV, withN, sizeof(char*), stringCompare) != NULL);
 
-    if ((withN == 0) || (bsearch(&id, withV, withN, sizeof(char*), stringCompare) == NULL))
+    candV[ix].life = (lifeN > 0) && (bsearch(&id, lifeV, lifeN, sizeof(char*), stringCompare) != NULL);
+
+    if ((with == false) && (candV[ix].life == false))
       continue;
 
     if (selector)
@@ -3432,6 +3553,8 @@ int troeMongocEntityTemporalQuery(Tenant* tenantP, TroeQueryFilter* fP, CorNode*
   instVecFree(&selV);
   if (withV != NULL)
     free(withV);
+  if (lifeV != NULL)
+    free(lifeV);
 
   if (fP->count)
     rangeOut->entityCount = matchN;
@@ -3521,7 +3644,7 @@ int troeMongocEntityTemporalQuery(Tenant* tenantP, TroeQueryFilter* fP, CorNode*
 
     budgetSum += docBytes;
 
-    if ((docP != NULL) && hasAttributes(docP))
+    if ((docP != NULL) && ((candV[ix].life == true) || hasAttributes(docP)))
       corTreeChildAdd(arrP, docP);
   }
 
