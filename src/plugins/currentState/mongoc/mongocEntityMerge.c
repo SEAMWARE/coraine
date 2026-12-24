@@ -231,7 +231,8 @@ int mongocEntityChangesApplyIf(Tenant* tenantP, const char* entityId, CorNode* m
 
     bson_error_t err;
     bson_t       reply;
-    bool         replied = false;
+
+    bson_init(&reply);   // update_one fills it on failure too: destroyed on every path, not only after a success
 
     if (geoClashP != NULL)
     {
@@ -239,7 +240,7 @@ int mongocEntityChangesApplyIf(Tenant* tenantP, const char* entityId, CorNode* m
       corNgsild.geoConflictAttr = geoClashP;
       result = DB_GEO_TYPE_CONFLICT;
     }
-    else if (!(replied = mongoc_collection_update_one(collP, &filter, &update, NULL, &reply, &err)))
+    else if (!mongoc_collection_update_one(collP, &filter, &update, NULL, &reply, &err))
     {
       // "Can't extract geo keys" has two causes, separated only now that the write
       // has failed, so no ordinary merge pays for the distinction: a name that is
@@ -274,8 +275,7 @@ int mongocEntityChangesApplyIf(Tenant* tenantP, const char* entityId, CorNode* m
         result = DB_CHANGED;
     }
 
-    if (replied == true)
-      bson_destroy(&reply);
+    bson_destroy(&reply);
     bson_destroy(&filter);
     mongoc_collection_destroy(collP);
     mongoc_client_pool_push(poolP, clientP);
