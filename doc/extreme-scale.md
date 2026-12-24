@@ -48,7 +48,8 @@ either - no data lost by design. Two ways:
 **Log shipping.** The broker that takes a write appends it to its corDB log - as today - and streams the log to its
 partner over cor://, which applies it. The client gets its answer once the partner has acknowledged the write. The
 stream is batched - many writes to an acknowledgement - so the LAN round trip costs latency, not throughput. Both
-brokers serve reads; writes go to either, each streaming to the other, or to one of them (the simpler order).
+brokers serve reads; one of them takes the writes, the other forwarding the writes it receives - one writer, so no
+conflicting writes ([the pair in detail](ideas.md#extreme-availability-two-cordb-brokers-per-shard)).
 
 **Shared files.** Both brokers' corDB on the same files: the log on the disk is the shared database. corDB's state
 is in RAM, so each broker applies what the other appends (on a local disk inotify says when: no polling); a write
