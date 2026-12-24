@@ -50,13 +50,15 @@ as with `mongoc`. A query by type, a `q` and a geo-query walk the tenant. A **ty
 order (with persistence), **attribute-value** indexes for `q`, an **R-tree** for `georel` - each a
 declaration kept with the tenant's data, rebuilt at load, measured before it stays.
 
-### corDB standalone
+### corDB standalone - not planned
 
-corDB as a process of its own, beside the brokers: a database they share, so the HA channels work on
-it as on MongoDB. One codebase, built as the in-broker plugin (the default) or the server, with a
-remote-corDB plugin as the broker's client of it; backups of current state and history. (corDB already
-is a repository of its own, SEAMWARE-cor/corDB.) Reached over the network it loses most of what makes
-corDB fast: [two corDB brokers per shard](#extreme-availability-two-cordb-brokers-per-shard) keep it linked.
+corDB as a process of its own, beside the brokers, a database they share as they share MongoDB: not planned
+(2026-12-24). Every request would pay what linked corDB never pays - the broker renders the request, sends it,
+the server receives and parses it, and only then stores it; the answer goes the same way back. That is most of
+corDB's lead over MongoDB. corDB stays a library linked into the broker, and HA with corDB is
+[two brokers per shard](#extreme-availability-two-cordb-brokers-per-shard), each with its own corDB, the pair
+replicated by shipping corDB's log. Backups do not need a server either: [corsh](#corsh---the-cordb-shell)
+`backup`.
 
 ### A smaller CorNode
 
@@ -250,8 +252,7 @@ database, so the two brokers of a shard must hold the same data. Two ways to get
 **Log shipping.** The broker that writes streams corDB's append log - the persistence log it already
 writes - to the other one over cor://, which applies it. The write is answered once the other has
 acknowledged it: no data lost on a failover, at a LAN round trip per write. The log is streamed in
-batches, many writes to an acknowledgement, so the round trip costs latency, not throughput. To be
-measured first against MongoDB: if the round trip eats corDB's lead, the rest is not worth building.
+batches, many writes to an acknowledgement, so the round trip costs latency, not throughput.
 
 **Shared files.** Both brokers' corDB on the same files: the shared log on the disk is the shared
 database.
@@ -268,6 +269,43 @@ database.
   inotify does not see a remote append; a broker hung with the lock held needs fencing, or both
   write (split brain). A clustered file system (GFS2, OCFS2) and its lock manager solve it, at
   milliseconds a lock and the operation of such a file system.
+
+Both ways are one design: each broker keeps corDB linked, reads from its own RAM, and applies the other's
+log. They differ only in how the log travels - over the network, or through a shared disk. Shared files
+are the one-host case of it; log shipping is the one for HA across hosts.
+
+**The pair, in detail (log shipping).**
+
+- **One writer.** Of the two brokers, one takes the writes; the other forwards the writes it receives to
+  it over cor:// (or the load balancer sends writes there itself). With one writer the order of the log
+  is the order of the writes and no two writes conflict - no lock between the brokers, no merging of two
+  logs. Both serve reads.
+- **The partner applies the log.** The log records are what corDB already writes for its persistence,
+  each with its sequence number: entities (whole, attributes touched, deleted), subscriptions,
+  registrations, and documents - hosted @contexts among them - and batches replayed all or nothing. The
+  partner applies them to its RAM, and appends them to its own log, its persistence as on any corDB
+  broker.
+- **The caches follow the log.** A subscription, registration or @context record, applied, updates the
+  partner's cache of it: in a pair the log is the cache channel, and the HA peer mesh has nothing to do.
+- **Acknowledged when applied.** The writer answers the client once the partner has applied the write:
+  no write acknowledged and lost on a failover, and a read on the partner right after the answer sees the
+  write. Acknowledgements are per batch of records, as fsync is (group commit): a LAN round trip of
+  latency on writes, not a round trip a write.
+- **Notifications** are sent by the writer, as by the broker that took a write under `-ha mongo`; a
+  partner applying the log notifies nothing. A subscription's notification state (`lastNotification`,
+  `timesSent`, failures) is written by the writer and shipped as any other record.
+- **Failover.** The partner takes the writes when the writer is gone. Fencing: a writer cut off from its
+  partner must stop answering writes before the partner starts, or both write (split brain) - a lease
+  the partner renews, or a third party (the load balancer's health check) deciding which one writes.
+  A write in flight when the writer died was never answered: the partner has applied it or not, and
+  the client's retry finds out which (a repeated create answers 409).
+- **Coming back.** A returning broker asks for the log from the last sequence number it applied; if the
+  writer's log no longer reaches back that far (compacted), it loads a snapshot first, then the log from
+  the snapshot's sequence number - the recovery corDB already does at start, from the partner instead of
+  the disk. It answers requests once it has caught up.
+
+To be measured first, against one corDB broker and against MongoDB: the throughput kept and the latency a
+write gains. If the round trip eats corDB's lead over MongoDB, the rest is not worth building.
 
 Routing is the [sharding](#scaling-out-sharding-by-tenant-and-by-entity-type) item's: the load balancer
 alone cannot tell a type from a request by id, routing coraines can.

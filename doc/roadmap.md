@@ -250,7 +250,7 @@ typically within the subsequent release(s) generated in the next **9 months**:
     durable, replicated log between producer and broker, its throughput from batching, not a request/response path.
 -   **NGSIv2 support** - the NGSIv2 API as an API plugin beside NGSI-LD, on the same stores: a way off Orion (NGSIv2) for deployments that cannot change their clients at once, and the other half of migrating from Orion beside the NGSIv2 reader (`tools/migrate/orionExport.py`, [migration](migration.md#reading-an-orion-ngsiv2-database)), which migrates the entities and the subscriptions today. NGSIv2 subscriptions are NGSI-LD Subscriptions: they notify in NGSIv2's formats today (`notification.format` `x-ngsiv2-*`), custom notifications included (`x-ngsiv2-httpCustom`), select types by a regular expression (`x-ngsiv2-typePattern`), notify only the updates that changed something (`x-ngsiv2-notifyOn`, NGSIv2's `entityChange`) and carry only the attributes the update wrote (`x-ngsiv2-onlyChangedAttrs`), show the attributes an entity has not, null (`x-ngsiv2-covered`), show the metadata asked for, `previousValue` and `actionType` included (`x-ngsiv2-metadata`), stop after so many failed notifications in a row (`x-ngsiv2-maxFailsLimit`) and notify once (`oneshot`); filter entities by a JEXL expression (`x-ngsiv2-jexlExpression`); the reader migrates them, `exceptAttrs`, MQTT notifications, `mqttCustom`, MQTT retain, JEXL and `contextReferences` included (not yet: Kafka notifications). The plugin serves NGSIv2's routes, writes and `/v2/subscriptions` included (corNgsiV2's README); left: Kafka notifications, once the ETSI proposal for them is accepted. ([more](ideas.md#transports-as-plugins))
 -   **Aligning Bridges and Channels with ETSI** - 2027, after the Athens face-to-face. ([more](ideas.md#aligning-bridges-and-channels-with-etsi))
--   **Extreme availability: two corDB brokers per shard** - corDB replicated within each pair, by log shipping or shared files, for corDB speed with HA. ([more](ideas.md#extreme-availability-two-cordb-brokers-per-shard))
+-   **Extreme availability: two corDB brokers per shard** - corDB linked into both brokers of a pair, one of them writing and shipping corDB's log to the other, for corDB speed with HA (shared files: the one-host case). ([more](ideas.md#extreme-availability-two-cordb-brokers-per-shard))
 -   **Scaling out: sharding by tenant, then by entity type** - corDB stays linked into every broker; tenants routed by APISIX on `NGSILD-Tenant`, types by routing coraines over distributed operations - no load balancer of our own. ([more](ideas.md#scaling-out-sharding-by-tenant-and-by-entity-type))
 -   **Bridges and Channels over the API** - Channels, DataChannels and AssetChannels have it (create, update, delete, stored - [bridge-channels.md](bridge-channels.md#creating-changing-and-deleting-channels)); left: Bridges, and the configuration file's Channels stored in the database as well. ([more](ideas.md#bridges-and-channels-over-the-api))
 -   **One compound geo index** - one index for every GeoProperty, both variants prototyped and measured.
@@ -273,8 +273,6 @@ Take into account that there is no commitment to deliver them in a specific
 timeframe; they are provided so that potential contributors can see where the
 product is heading and may wish to get involved.
 
--   **[corDB](https://github.com/SEAMWARE-cor/corDB) standalone** - corDB as a server of its own beside the brokers: a shared database
-    for HA, with backups of current state and history. ([more](ideas.md#cordb-standalone))
 -   **Array reduction for API objects** - subscriptions, registrations, ... - once the core context has
     `@set` for their arrays (entity data is done). ([more](ideas.md#array-reduction-in-corjsonld))
 -   **Embedded deployment** - constrained hardware as a build configuration. ([more](ideas.md#embedded-deployment))
@@ -582,8 +580,10 @@ Beyond that is corDB: far faster than MongoDB, linked into one broker - scale (s
 [ideas](ideas.md#scaling-out-sharding-by-tenant-and-by-entity-type)), but no HA, as a shard is one
 process. Two brokers per shard make it HA, and they must then hold the same data: corDB
 replicated within the pair, either by shipping its log or by sharing its files
-([ideas](ideas.md#extreme-availability-two-cordb-brokers-per-shard)). Not needed by any deployment known
-today; the design is kept for the day one is.
+([ideas](ideas.md#extreme-availability-two-cordb-brokers-per-shard)). corDB stays linked into each broker
+of the pair: a standalone corDB server, reached over the network, would cost most of corDB's lead and is not
+planned ([ideas](ideas.md#cordb-standalone---not-planned)). Not needed by any deployment known today; the
+design is kept for the day one is.
 
 The seam is in place: `HaEvent::apiP` already carries the API representation, so a
 payload-carrying channel needs no database hop — `haEventApply()` refuses a non-NULL `apiP` on
