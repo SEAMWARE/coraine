@@ -67,7 +67,7 @@ reads() {
   echo "  observedAt in [09:30, 10:30): $(curl -s -H "$H" "$B/ngsi-ld/v1/temporal/entities/urn:R1?attrs=temp&timerel=between&timeAt=2020-01-01T09:30:00Z&endTimeAt=2020-01-01T10:30:00Z" | jq -c '[.temp | if type == "array" then .[] else . end | .value]')"
   echo "  observedAt after 10:30:        $(curl -s -H "$H" "$B/ngsi-ld/v1/temporal/entities/urn:R1?attrs=temp&timerel=after&timeAt=2020-01-01T10:30:00Z" | jq -c '[.temp | if type == "array" then .[] else . end | .value]')"
   echo "  modifiedAt after the start:    $(curl -s -H "$H" "$B/ngsi-ld/v1/temporal/entities/urn:R1?attrs=temp&timeproperty=modifiedAt&timerel=after&timeAt=$T0" | jq -c '[.temp | if type == "array" then .[] else . end | .value]')"
-  NOW=$(date -u +%Y-%m-%dT%H:%M:%S.%3NZ)
+  NOW=$(date -u +%Y-%m-%dT%H:%M:%S.%N); NOW="${NOW:0:23}Z"   # %N whole, then cut: uutils date drops the leading zeros of %3N
   echo "  timepoint now - temp, hum:     $(curl -s -H "$H" "$B/ngsi-ld/ex/v1/temporal/timepoint/entities/urn:R1?timeAt=$NOW" | jq -c '[.temp.value, .hum.value]')"
   INST=$(curl -s -H "$H" "$B/ngsi-ld/v1/temporal/entities/urn:R1?attrs=temp" | jq -r '.temp[] | select(.value == 21) | .instanceId')
   echo "  the 21 instance modified to 25: $(code -X PATCH -H "$H" -d '{"temp":[{"type":"Property","value":25}]}' "$B/ngsi-ld/v1/temporal/entities/urn:R1/attrs/temp/$INST")"

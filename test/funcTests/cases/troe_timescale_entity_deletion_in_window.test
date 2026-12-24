@@ -1,0 +1,248 @@
+#
+# FILE            troe_timescale_entity_deletion_in_window.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# An Entity's own createdAt, modifiedAt and deletedAt are Temporal Properties a temporal query tests (TS 104-175
+# § 7.2.6: "Temporal Properties of NGSI-LD Entities, Properties and Relationships"; § 5.2.4: deletedAt "the Entity
+# or Attribute was deleted"). An entity whose only change in a window is its own creation, replacement or deletion
+# is in the answer of a query on that window:
+#   timeproperty=deletedAt   its deletion
+#   timeproperty=createdAt   its creation (an entity created with no attribute has no instance at all)
+#   timeproperty=modifiedAt  any of them
+#   timeproperty=observedAt  none - an Entity has no observedAt (§ 7.2.6: it does not match)
+# The answer had no such entity: the stores selected an entity only by an attribute instance in the window.
+#
+# No REQUIRE_TROEDB: the same answers from every TRoE store (-troeDb corDB, mongoc; timescale by default).
+#
+--NAME--
+TRoE - an entity whose only change in the window is its creation, replacement or deletion
+
+--TAGS--
+troe temporal delete deletedAt createdAt modifiedAt timeproperty replace
+
+--INIT--
+corDbDrop
+corTroeInit
+coraineStart --troe timescale --troeSync
+
+--RUN--
+
+now() { local t; t=$(date -u +%Y-%m-%dT%H:%M:%S.%N); echo "${t:0:26}Z"; }   # %N whole, then cut: uutils date drops the leading zeros of %6N
+
+between() {
+  corCurl --url "/ngsi-ld/v1/temporal/entities?type=Machine&options=sysAttrs&timerel=between&timeAt=$1&endTimeAt=$2&timeproperty=$3"
+}
+
+echo "01. POST urn:M3 (temperature 40.5); a second later DELETE it - T0/T1 around the DELETE"
+echo "======================================================================================"
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:M3","type":"Machine","temperature":{"type":"Property","value":40.5}}' | head -1
+sleep 1
+T0=$(now)
+corCurl --url /ngsi-ld/v1/entities/urn:M3 -X DELETE | head -1
+sleep 0.1
+T1=$(now)
+echo
+echo
+
+
+echo "02. between T0 and T1, timeproperty=deletedAt - urn:M3, its deletedAt, no instance"
+echo "=================================================================================="
+between $T0 $T1 deletedAt
+echo
+echo
+
+
+echo "03. between T0 and T1, timeproperty=modifiedAt - urn:M3 too: its deletion modified it"
+echo "====================================================================================="
+between $T0 $T1 modifiedAt
+echo
+echo
+
+
+echo "04. between T0 and T1, timeproperty=createdAt and the default observedAt - nothing"
+echo "=================================================================================="
+between $T0 $T1 createdAt
+between $T0 $T1 observedAt
+echo
+echo
+
+
+echo "05. POST urn:M4 with no attribute - T2/T3 around it; createdAt and modifiedAt find it, observedAt not"
+echo "===================================================================================================="
+sleep 0.1
+T2=$(now)
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:M4","type":"Machine"}' | head -1
+sleep 0.1
+T3=$(now)
+between $T2 $T3 createdAt
+between $T2 $T3 modifiedAt
+between $T2 $T3 observedAt
+echo
+echo
+
+
+echo "06. PUT urn:M4 with no attribute again - T4/T5 around it; modifiedAt finds it, createdAt and deletedAt not"
+echo "========================================================================================================="
+sleep 0.1
+T4=$(now)
+corCurl --url /ngsi-ld/v1/entities/urn:M4 -X PUT --payload '{"id":"urn:M4","type":"Machine"}' | head -1
+sleep 0.1
+T5=$(now)
+between $T4 $T5 modifiedAt
+between $T4 $T5 createdAt
+between $T4 $T5 deletedAt
+echo
+echo
+
+
+--EXPECT--
+01. POST urn:M3 (temperature 40.5); a second later DELETE it - T0/T1 around the DELETE
+======================================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 204 No Content
+
+
+02. between T0 and T1, timeproperty=deletedAt - urn:M3, its deletedAt, no instance
+==================================================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: REGEX(\d+)
+
+[
+  {
+    "createdAt": REGEX("\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z"),
+    "deletedAt": REGEX("\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z"),
+    "id": "urn:M3",
+    "modifiedAt": REGEX("\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z"),
+    "type": "Machine"
+  }
+]
+
+
+
+03. between T0 and T1, timeproperty=modifiedAt - urn:M3 too: its deletion modified it
+=====================================================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: REGEX(\d+)
+
+[
+  {
+    "createdAt": REGEX("\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z"),
+    "deletedAt": REGEX("\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z"),
+    "id": "urn:M3",
+    "modifiedAt": REGEX("\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z"),
+    "type": "Machine"
+  }
+]
+
+
+
+04. between T0 and T1, timeproperty=createdAt and the default observedAt - nothing
+==================================================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: REGEX(\d+)
+
+[]
+
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: REGEX(\d+)
+
+[]
+
+
+
+05. POST urn:M4 with no attribute - T2/T3 around it; createdAt and modifiedAt find it, observedAt not
+====================================================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: REGEX(\d+)
+
+[
+  {
+    "createdAt": REGEX("\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z"),
+    "id": "urn:M4",
+    "modifiedAt": REGEX("\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z"),
+    "type": "Machine"
+  }
+]
+
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: REGEX(\d+)
+
+[
+  {
+    "createdAt": REGEX("\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z"),
+    "id": "urn:M4",
+    "modifiedAt": REGEX("\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z"),
+    "type": "Machine"
+  }
+]
+
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: REGEX(\d+)
+
+[]
+
+
+
+06. PUT urn:M4 with no attribute again - T4/T5 around it; modifiedAt finds it, createdAt and deletedAt not
+=========================================================================================================
+HTTP/1.1 204 No Content
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: REGEX(\d+)
+
+[
+  {
+    "createdAt": REGEX("\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z"),
+    "id": "urn:M4",
+    "modifiedAt": REGEX("\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z"),
+    "type": "Machine"
+  }
+]
+
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: REGEX(\d+)
+
+[]
+
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: REGEX(\d+)
+
+[]
+
+
+
+--TEARDOWN--
+coraineStop
