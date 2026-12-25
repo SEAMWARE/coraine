@@ -4,6 +4,323 @@ What was tried for speed and dropped, regressions and how they were found, and t
 of the changes behind today's numbers. The numbers as they are now are in
 [Performance and footprint](../performance.md). Newest first.
 
+## 2026-12-24 - NGSIv2 reads on corDB `type` measured again: a disturbed run, not the code
+
+The NGSIv2 comparison of 2026-12-17 gave coraine-corDB `type` (`GET /v2/entities?type=Room`, a page of 20) 102 474
+requests a second over HTTP - 13 % under the run of 2026-12-13, with nothing in between that touches a query's page.
+One case, `v2Compare.sh` with `PERF_PORT=4160`, the image of 2026-12-13 (`coraine:perf-v2`, A) against the image of
+the 12-17 run (`coraine:perf-v2-1217`, B), A B B A A B, five 10 s points each, the median (2026-12-24 17:50-17:56):
+
+| run | 1 A | 2 B | 3 B | 4 A | 5 A | 6 B |
+|---|---:|---:|---:|---:|---:|---:|
+| req/s | 113 382 | 117 248 | 117 767 | 117 975 | 115 520 | 117 271 |
+
+The two images run at the same rate, 113 000-118 000 a second; one point of run 1 at 96 908 shows how far a single
+point falls. Every read case measured again the same day, the 12-17 image, every target up: `type` 115 818, the rest
+within a few per cent of 12-17 - [the current tables](../performance.md#reads). The tables they replaced:
+
+| | Orion req/s | p50 | p99 | coraine-mongo req/s | p50 | p99 | coraine-corDB req/s | p50 | p99 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `byId` | 2 889 | 5 512 µs | 5 999 µs | 48 166 | 315 µs | 723 µs | 356 875 | 38 µs | 99 µs |
+| `byIdKv` | 2 857 | 5 572 µs | 6 089 µs | 47 870 | 316 µs | 723 µs | 383 764 | 37 µs | 90 µs |
+| `attr` | 2 831 | 5 623 µs | 6 154 µs | 48 481 | 313 µs | 705 µs | 391 455 | 39 µs | 82 µs |
+| `type` | 1 680 | 9 438 µs | 10.7 ms | 21 394 | 711 µs | 1 558 µs | 102 474 | 173 µs | 241 µs |
+| `q` | 769 | 20.7 ms | 22.0 ms | 5 326 | 2 961 µs | 5 656 µs | 26 446 | 552 µs | 1 161 µs |
+
+coraine against Orion: its requests a second as a multiple of Orion's, and Orion's p50 and p99 divided by coraine's
+(how many times shorter coraine's latency is):
+
+| | coraine-mongo req/s × | p50 ÷ | p99 ÷ | coraine-corDB req/s × | p50 ÷ | p99 ÷ |
+|---|---:|---:|---:|---:|---:|---:|
+| `byId` | 16.7 | 17.5 | 8.3 | 124 | 145 | 60.6 |
+| `byIdKv` | 16.8 | 17.6 | 8.4 | 134 | 151 | 67.7 |
+| `attr` | 17.1 | 18.0 | 8.7 | 138 | 144 | 75.0 |
+| `type` | 12.7 | 13.3 | 6.9 | 61.0 | 54.6 | 44.4 |
+| `q` | 6.9 | 7.0 | 3.9 | 34.4 | 37.6 | 18.9 |
+
+coraine over cor:// and over HTTP, the same requests in the same run:
+
+| | coraine-mongo HTTP req/s | p50 | p99 | cor:// req/s | p50 | p99 | coraine-corDB HTTP req/s | p50 | p99 | cor:// req/s | p50 | p99 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `byId` | 48 166 | 315 µs | 723 µs | 62 591 | 250 µs | 470 µs | 356 875 | 38 µs | 99 µs | 409 507 | 36 µs | 81 µs |
+| `byIdKv` | 47 870 | 316 µs | 723 µs | 62 687 | 249 µs | 469 µs | 383 764 | 37 µs | 90 µs | 430 301 | 34 µs | 76 µs |
+| `attr` | 48 481 | 313 µs | 705 µs | 64 443 | 244 µs | 451 µs | 391 455 | 39 µs | 82 µs | 459 060 | 31 µs | 73 µs |
+| `type` | 21 394 | 711 µs | 1 558 µs | 23 848 | 654 µs | 1 287 µs | 102 474 | 173 µs | 241 µs | 123 912 | 121 µs | 244 µs |
+| `q` | 5 326 | 2 961 µs | 5 656 µs | 5 482 | 2 807 µs | 5 589 µs | 26 446 | 552 µs | 1 161 µs | 28 425 | 523 µs | 1 089 µs |
+
+- **Orion answers one request at a time** (below, [Why Orion is slower](../performance.md#why-orion-is-slower)): 16 connections give
+  it ~2 860 reads a second by id and a p50 of 5.5-5.6 ms - each request waits for the 15 ahead of it. coraine-mongo
+  reads 17 times as many, with a p50 of 0.31-0.32 ms and a p99 8-9 times shorter; coraine-corDB 124-138 times as
+  many, with a p50 of 37-39 µs and a p99 of 82-99 µs.
+- **`q` is MongoDB's work on both**: every Room of the type is read to find the 10 that match (1 000 keys and
+  documents examined, on Orion and on coraine-mongo alike). coraine-mongo is 7 times Orion; corDB 34 times.
+- **cor://** on MongoDB: 1.30-1.33 times HTTP by id, its p99 a third shorter; a page 1.11 times, `q` 1.03 (MongoDB's
+  share of the work larger). On corDB 1.07-1.21 times, the p99 the same or shorter.
+
+## 2026-12-24 - Six sections measured again
+
+`--noInline` on both HTTP servers, corDB on disk, the response byte budget, the HTTP server's connection memory, and
+authorization, on coraine `fde4a1ea` (0.11.0+dev), `make pgo` + `make install_pgo`, the night of 2026-12-24 (the
+budget's corDB runs again on the morning of 2026-12-25) - [the current figures](../performance.md). The tables they
+replaced follow.
+
+- **`--noInline` costs less than it did**: on 2026-10-01 the hand-off kept 45-58 % of a one-entity request's rate on
+  libmicrohttpd and 33-50 % on the built-in server; now 58-90 % and 82-90 %. Inline, the one-entity reads are 28-35 %
+  faster than then and the writes -1 % to +11 %; handed off, a retrieve 76 505 a second against 43 568 on
+  libmicrohttpd, 87 831 against 34 064 on the built-in server.
+- **corDB on disk costs the writes nothing measurable** with `--dbSync interval` (−3 % to +9 %), against −5 % to −66 %
+  on 2026-10-05; batch create's p99 6.3 ms on disk against 23.6 ms then.
+- **The connection memory**: one run each now, within ±5 %; on 2026-10-13 12 kB was +0.8 % to +6.9 % on the
+  small requests.
+- **The response byte budget now costs corDB's queries 8-16 %** (2026-12-25, A B A B, its A-A spread 0-3 %); on
+  2026-10-08 it was within the noise, at less than half today's query rate.
+- **Authorization**: the costs in µs per request are where they were (+0.5-1.4 µs a one-entity request per request,
+  +1.0-1.7 µs on the entity, 0.3-0.45 µs a further entity), on a broker that serves a 20-entity page 70 % faster than
+  on 2026-12-06 - the percentages of a page grew with it (`query_c50` at `n20` −13.1 % -> −18.4 %).
+
+### The response byte budget, before (2026-10-08)
+
+Measured 2026-10-08 with one release binary,
+only the flag differing: **A** `--maxResponseSize 0` (no budget), **B** `--maxResponseSize 32` (32 MiB:
+the budget of a pod of about 600 MiB), interleaved A, B, A, B.
+
+| | |
+|---|---|
+| Build | `make i` in coraine `f8b27598` (`feat/response-byte-budget`) with corNgsild `8b0f6b5` and corDB `1c48987` (`feat/query-byte-budget`), corRest `f5164d4`; every library release (`-O2`, no `COR_T_ON` marker in the broker or its plugins), no PGO, libmicrohttpd |
+| Machine | AMD Ryzen 9 8940HX, governor `powersave`, idle states deep |
+| Load | `test/perf/perfRun.sh`, `PERF_BROKER_CORES=2` (broker on CPUs 0-1, wrk on 2-15), `PERF_DURATION=4s`, `PERF_REPEATS=3`, the flag through `PERF_BROKER_ARGS`; the delete scenarios' wrk ceiling cut from 60 s to 3 s as in "The request arena's sizes" |
+| corDB | `--dbDir` on the local NVMe disk (ext4), `--dbSync interval` - the durable configuration |
+| mongoc | MongoDB 8.2.12 in a container (`mongo:8.2`) through a port mapping (`-p 27017:27017`), not pinned; one pair A, B |
+| Counters | after each corDB run, a broker of its own with the same flag: `perf stat -e instructions,cycles -p` per request, wrk c50, 4 s per scenario |
+
+**corDB**, requests/s; A-A and B-B are the run-to-run spread of the same flag:
+
+| scenario | A1 | B1 | A2 | B2 | A-A | B-B | B vs A | p99 A1 / B1 / A2 / B2 (ms) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| query `limit=1`, c50 | 148 831 | 149 434 | 153 935 | 152 897 | 3.4 % | 2.3 % | -0.1 % | 0.38 / 0.41 / 0.40 / 0.67 |
+| query `limit=20`, c50 | 22 351 | 21 874 | 22 056 | 22 582 | 1.3 % | 3.2 % | +0.1 % | 2.31 / 2.55 / 2.44 / 2.24 |
+| query `limit=20`, c200 | 22 068 | 21 925 | 22 199 | 22 308 | 0.6 % | 1.7 % | -0.1 % | 9.86 / 9.60 / 9.42 / 9.89 |
+| query `limit=100`, c50 | 4 993 | 4 954 | 4 622 | 5 039 | 7.7 % | 1.7 % | +3.9 % | 11.22 / 11.55 / 13.80 / 10.46 |
+| `GET /entities/{id}`, c50 | 165 729 | 166 874 | 167 418 | 169 679 | 1.0 % | 1.7 % | +1.0 % | 0.36 / 0.35 / 0.40 / 0.32 |
+| `PATCH .../attrs`, c50 | 173 487 | 170 906 | 179 849 | 177 305 | 3.6 % | 3.7 % | -1.5 % | 0.69 / 0.46 / 0.54 / 0.68 |
+| merge, c50 | 114 692 | 131 341 | 129 762 | 127 479 | 12.3 % | 3.0 % | +5.9 % | 3.98 / 0.76 / 1.00 / 0.54 |
+| batch update (20), c50 | 15 693 | 15 606 | 15 569 | 15 828 | 0.8 % | 1.4 % | +0.6 % | 5.38 / 5.25 / 6.75 / 5.29 |
+| create, c50 | 87 277 | 88 265 | 89 794 | 89 538 | 2.8 % | 1.4 % | +0.4 % | 4.21 / 4.73 / 4.54 / 3.82 |
+| batch create (20), c50 | 9 790 | 9 842 | 10 066 | 10 190 | 2.8 % | 3.5 % | +0.9 % | 13.69 / 12.16 / 13.32 / 12.68 |
+| `DELETE`, c50 | 201 881 | 204 728 | 203 394 | 206 958 | 0.7 % | 1.1 % | +1.6 % | 0.34 / 0.30 / 0.32 / 0.28 |
+| batch delete (20), c50 | 37 142 | 38 551 | 37 762 | 37 506 | 1.7 % | 2.7 % | +1.5 % | 3.29 / 3.21 / 1.87 / 2.00 |
+| `PATCH`, 1 subscriber, c50 | 40 973 | 41 088 | 41 184 | 41 047 | 0.5 % | 0.1 % | -0.0 % | 1.56 / 1.58 / 1.52 / 1.56 |
+| `PATCH`, ~210 subscriptions, c50 | 38 448 | 37 677 | 38 582 | 38 494 | 0.3 % | 2.1 % | -1.1 % | 1.85 / 1.64 / 1.70 / 1.71 |
+
+Per request (whole process):
+
+| per request | A1 | B1 | A2 | B2 |
+|---|---:|---:|---:|---:|
+| query `limit=20`, instructions | 1 481 287 | 1 482 443 | 1 481 469 | 1 481 100 |
+| query `limit=20`, cycles | 444 631 | 446 082 | 449 220 | 445 329 |
+| query `limit=100`, instructions | 7 198 444 | 7 363 566 | 7 586 171 | 7 585 977 |
+| query `limit=100`, cycles | 2 055 124 | 2 242 233 | 2 518 834 | 2 502 515 |
+| retrieve, instructions | 107 650 | 107 633 | 107 762 | 107 450 |
+| retrieve, cycles | 57 759 | 58 290 | 58 129 | 57 638 |
+| `PATCH`, instructions | 80 983 | 81 005 | 81 019 | 80 860 |
+| `PATCH`, cycles | 54 355 | 55 311 | 56 651 | 55 396 |
+
+**mongoc**, requests/s, one run each:
+
+| scenario | A | B | B vs A | p99 A / B (ms) |
+|---|---:|---:|---:|---:|
+| query `limit=1`, c50 | 30 375 | 29 566 | -2.7 % | 3.56 / 3.71 |
+| query `limit=20`, c50 | 11 440 | 11 574 | +1.2 % | 7.46 / 6.72 |
+| query `limit=20`, c200 | 11 643 | 11 289 | -3.0 % | 20.19 / 20.97 |
+| query `limit=100`, c50 | 3 212 | 3 231 | +0.6 % | 28.46 / 28.50 |
+| `GET /entities/{id}`, c50 | 36 969 | 36 356 | -1.7 % | 3.31 / 3.24 |
+| `PATCH .../attrs`, c50 | 18 505 | 18 261 | -1.3 % | 5.04 / 3.90 |
+| merge, c50 | 22 858 | 23 282 | +1.9 % | 4.66 / 3.43 |
+| batch update (20), c50 | 1 675 | 1 555 | -7.2 % | 33.69 / 36.71 |
+| create, c50 | 32 709 | 33 838 | +3.5 % | 4.39 / 3.64 |
+| batch create (20), c50 | 7 657 | 7 185 | -6.2 % | 25.63 / 23.79 |
+| `DELETE`, c50 | 26 122 | 26 323 | +0.8 % | 4.86 / 5.04 |
+| batch delete (20), c50 | 3 327 | 3 387 | +1.8 % | 23.47 / 23.78 |
+| `PATCH`, 1 subscriber, c50 | 11 723 | 12 076 | +3.0 % | 7.99 / 8.75 |
+| `PATCH`, ~210 subscriptions, c50 | 11 264 | 11 745 | +4.3 % | 7.88 / 7.51 |
+
+- **corDB, the queries: B against A −0.1 % (`limit=1`), +0.1 % (`limit=20`), −0.1 % (`limit=20`, c200),
+  +3.9 % (`limit=100`)** - each inside its own A-A or B-B spread (up to 7.7 %, `limit=100`). Retrieve +1.0 %.
+- **The per-request counters do not separate A from B**: query `limit=20` 1.481-1.482 M instructions in
+  all four runs; query `limit=100` 7.20 M (A1), 7.36 M (B1), 7.59 M (A2), 7.59 M (B2) - the second A
+  and the second B identical, the spread between runs of one flag larger than between the flags.
+- **The writes do not use the budget** and move within their spread.
+- **mongoc: queries and retrieve within −3.0 % to +1.2 %**, one pair, no spread of its own; the largest
+  moves are writes (batch update −7.2 %, batch create −6.2 %), which do not use the budget.
+
+**Conclusion:** the budget's cost is not measurable - within the run-to-run noise on corDB and on
+mongoc, for every query page size. It stays on by default.
+
+### `--noInline`, before (2026-10-01)
+
+| One core, libmicrohttpd + `corDB` | `--noInline` | **inline (default)** | |
+|---|---:|---:|---:|
+| retrieve | 43 568 | **83 785** | x1.92 |
+| query, 1 entity | 39 564 | **74 915** | x1.89 |
+| query, 20 entities | 7 904 | **9 822** | x1.24 |
+| PATCH an attribute | 48 562 | **96 965** | x2.00 |
+| create | 36 490 | **62 500** | x1.71 |
+| merge | 42 445 | **76 783** | x1.81 |
+| delete | 52 546 | **117 398** | x2.23 |
+
+*(2026-10-01.)* On four cores a retrieve: 123 281 a second handed off, 271 497 inline.
+`ngsild_requests_inline_total` / `ngsild_requests_worker_total` show the split.
+
+The built-in server also finishes a request's **post-response phase** on its loop: inline when the
+request left nothing that can wait (every read, a write no subscription matches), as a coroutine
+when it did (a notification to send). With `--noInline` both go to a worker:
+
+| One core, `corHttp` + `corDB` | `--noInline` | **default** | |
+|---|---:|---:|---:|
+| retrieve | 34 064 | **79 343** | x2.33 |
+| query, 1 entity | 32 622 | **72 608** | x2.23 |
+| PATCH an attribute | 35 962 | **95 924** | x2.67 |
+| create | 29 903 | **59 901** | x2.00 |
+| merge | 33 707 | **78 732** | x2.34 |
+| delete | 35 948 | **108 607** | x3.02 |
+
+*(`--httpLoops 1`, 2026-10-01.)*
+
+### corDB on disk, before (2026-10-05)
+
+| scenario | in RAM | `--dbDir` | change | `--dbSync request` | change |
+|---|---:|---:|---:|---:|---:|
+| query, `limit=20`, c50 | 129 809 | 131 029 | +1 % | 135 354 | +4 % |
+| `GET /entities/{id}`, c50 | 612 808 | 617 642 | +1 % | 645 924 | +5 % |
+| `PATCH`, c50 | 136 257 | 108 000 | −21 % | 23 478 | −83 % |
+| merge, c50 | 85 419 | 72 456 | −15 % | 23 903 | −72 % |
+| `DELETE`, c50 | 169 207 | 160 588 | −5 % | 20 707 | −88 % |
+| batch update (20), c50 | 36 220 | 29 264 | −19 % | 16 920 | −53 % |
+| batch delete (20), c50 | 55 676 | 50 342 | −10 % | 12 928 | −77 % |
+| create, c50 | 121 491 | 81 895 | −33 % | 22 387 | −82 % |
+| batch create (20), c50 | 64 733 | 22 019 | −66 % | 8 716 | −87 % |
+
+- **Reads cost nothing.** A query or a retrieve never touches the log.
+- **A write that changes the store costs 5-21 %** - the encoding of its record and its copy into the
+  mapped log. A write that updates attributes logs those attributes, not the entity (corDB's design,
+  § 3): the more attributes an entity has beside the one a PATCH touches, the more that saves.
+- **Creates cost more because the store grows**, and a growing store needs snapshots: batch create
+  loses 66 % of its throughput, its p99 23.6 ms against 2.06 ms in RAM - a snapshot takes the write lock
+  for a few milliseconds at a time.
+- **`--dbSync request` is the disk's speed**: a write answers when its record is synced, and fifty
+  connections share each sync (group commit) for ~21 000-24 000.
+
+### The connection memory's perfRun, before (2026-10-13)
+
+perfRun, the same build and libmicrohttpd 1.0.10, `--httpConnectionMemory 32` and `12` (2026-10-13 02:05-02:33,
+12 kB last; the last column against libmicrohttpd 1.0.2 with 32 kB - today's):
+
+| requests/s | 32 kB | 12 kB | 12 kB, 1.0.10 vs 32 kB, 1.0.2 |
+|---|---:|---:|---:|
+| `query_c50` | 11 447 | 11 496 (+0.4 %) | +2.2 % |
+| `query_c200` | 11 470 | 11 411 (-0.5 %) | +1.6 % |
+| `query_l1_c50` | 76 885 | 79 129 (+2.9 %) | +6.7 % |
+| `query_l100_c50` | 2 528 | 2 528 (+0.0 %) | +0.6 % |
+| `retrieve_c50` | 88 548 | 90 267 (+1.9 %) | +7.6 % |
+| `patch_c50` | 110 459 | 111 395 (+0.8 %) | +2.4 % |
+| `batch20_c50` | 10 961 | 11 208 (+2.3 %) | +0.0 % |
+| `create_c50` | 65 854 | 67 181 (+2.0 %) | +1.9 % |
+| `batch20create_c50` | 7 796 | 7 915 (+1.5 %) | -2.2 % |
+| `merge_c50` | 77 961 | 83 334 (+6.9 %) | +1.8 % |
+| `delete_c50` | 125 860 | 129 448 (+2.9 %) | +4.1 % |
+| `batch20delete_c50` | 24 893 | 25 106 (+0.9 %) | +0.8 % |
+| `patch_subs_c50` | 21 942 | 22 598 (+3.0 %) | +2.6 % |
+| `patch_manysubs_c50` | 21 005 | 20 822 (-0.9 %) | +0.4 % |
+| `rare_l20_c50` | 8 000 | 8 092 (+1.1 %) | -0.1 % |
+| `rare_l100_c50` | 1 759 | 1 756 (-0.2 %) | -1.0 % |
+| `rare_l20_o500_c50` | 566 | 426 (-24.7 %) | -26.2 % |
+| `big_r1_l20_c50` | 8 091 | 8 034 (-0.7 %) | -1.4 % |
+| `big_r1_l20_o1000_c50` | 146 | 114 (-21.9 %) | -24.5 % |
+| `big_r01_l20_c50` | 2 423 | 2 237 (-7.7 %) | -8.2 % |
+| `big_r01_l20_o200_c50` | 51 | 43 (-15.7 %) | -17.3 % |
+
+- **The small requests gain**: retrieve +1.9 % (+7.6 % with the version), `limit=1` query +2.9 % (+6.7 %),
+  PATCH +0.8 % (+2.4 %), notifying PATCH +3.0 % (+2.6 %).
+- **The deep pages** (`rare_l20_o500` -24.7 %, `big_r1_l20_o1000` -21.9 %, `big_r01_l20_o200` -15.7 %) are not the
+  pool: alternating 32 and 12 kB on the same 100 000-entity store (2026-10-13 02:40, three rounds each),
+  `type=Rare&limit=20&offset=500` runs at 439 / 440 / 473 and 442 / 462 / 452 requests/s, and `limit=20` at
+  7 919 / 7 882 / 7 540 and 7 894 / 7 878 / 8 036. Each of those requests walks the store for 2-20 ms; they are
+  perfRun's last scenarios, and the last configuration of a run, where they read low here and in
+  [What authorization costs](../performance.md#what-authorization-costs)' first run.
+
+### Security off and on, before (2026-12-06 02:44-05:23, coraine 0.9.1 `main` `46c2a0ad`, PGO)
+
+**requests/s** - the median of the three no-auth runs, its spread, and each configuration against it:
+
+| requests/s | none (median of 3) | the 3 none runs | `token` | `p1` | `p10` | `p20` | `n2` | `n10` | `n20` |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `query_c50` | 13 783 | -0.3 .. +1.9 % | 13 602 (-1.3 %) | 13 621 (-1.2 %) | 13 415 (-2.7 %) | 13 366 (-3.0 %) | 12 429 (-9.8 %) | 12 185 (-11.6 %) | 11 975 (-13.1 %) |
+| `query_c200` | 13 798 | -0.5 .. +2.9 % | 13 617 (-1.3 %) | 13 527 (-2.0 %) | 13 124 (-4.9 %) | 13 450 (-2.5 %) | 12 454 (-9.7 %) | 12 171 (-11.8 %) | 11 897 (-13.8 %) |
+| `query_l1_c50` | 81 328 | -0.3 .. +2.0 % | 79 553 (-2.2 %) | 77 104 (-5.2 %) | 75 037 (-7.7 %) | 76 131 (-6.4 %) | 73 071 (-10.2 %) | 72 954 (-10.3 %) | 71 628 (-11.9 %) |
+| `query_l100_c50` | 3 060 | -0.2 .. +1.8 % | 3 040 (-0.7 %) | 3 044 (-0.5 %) | 3 038 (-0.7 %) | 3 047 (-0.4 %) | 2 803 (-8.4 %) | 2 741 (-10.4 %) | 2 677 (-12.5 %) |
+| `retrieve_c50` | 95 068 | -0.6 .. +1.5 % | 92 134 (-3.1 %) | 85 677 (-9.9 %) | 84 979 (-10.6 %) | 84 297 (-11.3 %) | 82 618 (-13.1 %) | 82 423 (-13.3 %) | 81 970 (-13.8 %) |
+| `patch_c50` | 109 653 | -1.4 .. +0.2 % | 104 941 (-4.3 %) | 101 376 (-7.5 %) | 98 425 (-10.2 %) | 98 740 (-10.0 %) | 94 400 (-13.9 %) | 93 691 (-14.6 %) | 92 423 (-15.7 %) |
+| `batch20_c50` | 12 038 | -0.8 .. +0.8 % | 11 781 (-2.1 %) | 11 604 (-3.6 %) | 11 379 (-5.5 %) | 11 311 (-6.0 %) | 10 490 (-12.9 %) | 10 428 (-13.4 %) | 10 141 (-15.8 %) |
+| `create_c50` | 72 306 | -0.8 .. +2.3 % | 70 418 (-2.6 %) | 68 357 (-5.5 %) | 64 730 (-10.5 %) | 64 869 (-10.3 %) | 64 462 (-10.8 %) | 64 462 (-10.8 %) | 65 632 (-9.2 %) |
+| `batch20create_c50` | 9 176 | -0.6 .. +0.5 % | 9 070 (-1.2 %) | 8 863 (-3.4 %) | 8 179 (-10.9 %) | 8 176 (-10.9 %) | 8 334 (-9.2 %) | 8 285 (-9.7 %) | 8 210 (-10.5 %) |
+| `merge_c50` | 80 316 | -0.4 .. +0.6 % | 79 666 (-0.8 %) | 76 341 (-4.9 %) | 73 649 (-8.3 %) | 73 068 (-9.0 %) | 71 830 (-10.6 %) | 70 669 (-12.0 %) | 72 218 (-10.1 %) |
+| `delete_c50` | 122 343 | -0.6 .. +1.1 % | 114 965 (-6.0 %) | 113 399 (-7.3 %) | 109 813 (-10.2 %) | 112 703 (-7.9 %) | 108 385 (-11.4 %) | 109 842 (-10.2 %) | 104 805 (-14.3 %) |
+| `batch20delete_c50` | 24 673 | -4.0 .. +1.0 % | 24 577 (-0.4 %) | 24 314 (-1.5 %) | 23 518 (-4.7 %) | 23 379 (-5.2 %) | 21 029 (-14.8 %) | 20 793 (-15.7 %) | 20 382 (-17.4 %) |
+| `patch_subs_c50` | 22 099 | -0.4 .. +1.2 % | 22 175 (+0.3 %) | 21 551 (-2.5 %) | 21 213 (-4.0 %) | 21 585 (-2.3 %) | 20 712 (-6.3 %) | 20 776 (-6.0 %) | 20 671 (-6.5 %) |
+| `patch_manysubs_c50` | 20 930 | -10.6 .. +0.6 % | 20 837 (-0.4 %) | 20 395 (-2.6 %) | 20 049 (-4.2 %) | 20 457 (-2.3 %) | 19 590 (-6.4 %) | 19 434 (-7.1 %) | 19 516 (-6.8 %) |
+| `patch_10subs_c50` | 2 971 | -0.3 .. +0.5 % | 2 960 (-0.4 %) | 2 938 (-1.1 %) | 2 954 (-0.6 %) | 2 951 (-0.7 %) | 2 905 (-2.2 %) | 2 880 (-3.1 %) | 2 872 (-3.3 %) |
+| `rare_l20_c50` | 13 835 | -0.4 .. +0.4 % | 13 806 (-0.2 %) | 13 763 (-0.5 %) | 13 639 (-1.4 %) | 13 618 (-1.6 %) | 12 527 (-9.5 %) | 12 333 (-10.9 %) | 12 081 (-12.7 %) |
+| `rare_l100_c50` | 3 024 | -20.0 .. +0.3 % | 3 038 (+0.5 %) | 2 399 (-20.7 %) | 2 408 (-20.4 %) | 2 429 (-19.7 %) | 2 766 (-8.5 %) | 2 698 (-10.8 %) | 2 650 (-12.4 %) |
+| `rare_l20_o500_c50` | 11 972 | -0.1 .. +1.1 % | 11 936 (-0.3 %) | 11 727 (-2.0 %) | 11 669 (-2.5 %) | 11 665 (-2.6 %) | 11 328 (-5.4 %) | 11 199 (-6.5 %) | 11 072 (-7.5 %) |
+| `big_r1_l20_c50` | 13 572 | -0.7 .. +0.8 % | 13 637 (+0.5 %) | 13 435 (-1.0 %) | 13 510 (-0.5 %) | 13 439 (-1.0 %) | 12 197 (-10.1 %) | 12 089 (-10.9 %) | 11 895 (-12.4 %) |
+| `big_r1_l20_o1000_c50` | 9 419 | -0.6 .. +0.5 % | 9 391 (-0.3 %) | 9 214 (-2.2 %) | 9 301 (-1.3 %) | 9 263 (-1.7 %) | 8 841 (-6.1 %) | 8 890 (-5.6 %) | 8 763 (-7.0 %) |
+| `big_r01_l20_c50` | 13 629 | -1.2 .. +0.7 % | 13 650 (+0.2 %) | 13 505 (-0.9 %) | 13 454 (-1.3 %) | 13 341 (-2.1 %) | 12 182 (-10.6 %) | 12 130 (-11.0 %) | 11 848 (-13.1 %) |
+| `big_r01_l20_o200_c50` | 12 902 | -0.8 .. +0.2 % | 12 897 (+0.0 %) | 12 712 (-1.5 %) | 12 748 (-1.2 %) | 12 552 (-2.7 %) | 11 973 (-7.2 %) | 12 039 (-6.7 %) | 11 793 (-8.6 %) |
+
+The broker's time per request on its one core (1 / requests/s), and what each configuration adds to it:
+
+| µs per request, added to none's | none | `token` | `p1` | `p10` | `p20` | `n2` | `n10` | `n20` |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `patch_c50` | 9.12 | +0.41 | +0.74 | +1.04 | +1.01 | +1.47 | +1.55 | +1.70 |
+| `merge_c50` | 12.45 | +0.10 | +0.65 | +1.13 | +1.24 | +1.47 | +1.70 | +1.40 |
+| `retrieve_c50` | 10.52 | +0.33 | +1.15 | +1.25 | +1.34 | +1.59 | +1.61 | +1.68 |
+| `query_l1_c50` - 1 entity | 12.30 | +0.27 | +0.67 | +1.03 | +0.84 | +1.39 | +1.41 | +1.67 |
+| `create_c50` | 13.83 | +0.37 | +0.80 | +1.62 | +1.59 | +1.68 | +1.68 | +1.41 |
+| `query_c50` - 20 entities | 72.55 | +0.97 | +0.86 | +1.99 | +2.26 | +7.90 | +9.51 | +10.95 |
+| `batch20_c50` - 20 entries | 83.07 | +1.81 | +3.11 | +4.81 | +5.34 | +12.26 | +12.83 | +15.54 |
+| `query_l100_c50` - 100 entities | 326.80 | +2.15 | +1.72 | +2.37 | +1.39 | +29.96 | +38.03 | +46.76 |
+
+- **Receiving the token**: +0.1-0.4 µs per request (`token`; `patch_c50` -4.3 %, `retrieve_c50` -3.1 %). On
+  libmicrohttpd without the header patch it was ~1.0 µs (run 2 below: -10.2 %).
+- **Per request (`pN`)**: +0.7-1.3 µs on a one-entity request at 1, 10 and 20 policies, the token's
+  reception included - `patch_c50` -7.5 / -10.2 / -10.0 %, `retrieve_c50` -9.9 / -10.6 / -11.3 %, `merge_c50`
+  -4.9 / -8.3 / -9.0 %, `query_l1_c50` -5.2 / -7.7 / -6.4 %; `create_c50` +0.8-1.6 µs (-5.5 / -10.5 / -10.3 %).
+  From 10 policies to 20 adds nothing measurable: an `other<K>` is not evaluated for a request of another
+  type. A request that carries more work - a 20-entity page, a batch, a deep page - pays the same per
+  request: `query_c50` -1.2 to -3.0 %, `batch20_c50` -3.6 to -6.0 %.
+- **On the entity (`nN`)**: +1.4-1.7 µs on a one-entity request (`patch_c50` -13.9 / -14.6 / -15.7 %,
+  `retrieve_c50` -13.1 / -13.3 / -13.8 %, `merge_c50` -10.6 / -12.0 / -10.1 %), and **0.3-0.5 µs for each further
+  entity**: a 20-entity page +7.9-11.0 µs (`query_c50` -9.8 to -13.1 %), 100 entities +30-47 µs
+  (`query_l100_c50` -8.4 to -12.5 %), a 20-entry batch update +12.3-15.5 µs (`batch20_c50` -12.9 to -15.8 %) -
+  each entry's stored types read before its write. `batch20delete_c50` -14.8 / -15.7 / -17.4 %. 2, 10 or 20
+  policies: within 4.1 points of each other on every scenario.
+- **Deletes**: `delete_c50` -7.3 / -10.2 / -7.9 % at `p1` / `p10` / `p20`, -11.4 / -10.2 / -14.3 % at `n2` /
+  `n10` / `n20` - and -6.0 % with the token alone, more than any other scenario pays for receiving it.
+  Not looked into.
+- **Notifications**: per request, a notification is not decided - `patch_subs_c50` -2.5 / -4.0 / -2.3 %, the
+  PATCH's own decision. On the entity each is decided for its subscription's owner: `patch_subs_c50` -6.0 to
+  -6.5 %, `patch_manysubs_c50` -6.4 to -7.1 %, `patch_10subs_c50` (ten per PATCH) -2.2 to -3.3 %.
+- **Latency**, `patch_c50` p50 / p99: none 432-440 / 477-500 µs, `token` 452 / 523 µs, `pN` 468-481 / 525-569
+  µs, `nN` 501-512 / 574-580 µs.
+- **The control**: the three no-auth runs are within -4.0 to +2.9 % of their median on every scenario but
+  two, where one of them is off: `patch_manysubs_c50` (the second, -10.6 %), `rare_l100_c50` (the third,
+  -20.0 %). The median leaves each out. `rare_l100_c50` ran at one of two rates in this sitting, ~3 030 and
+  ~2 410 a second: `p1`, `p10`, `p20` and the last no-auth run at the lower - their -20 % there is that, not
+  the policies.
+- **Against the sections below** (the same harness, libmicrohttpd without the header patch, before the decision
+  skips of [A decision skips what it already knows](../performance.md#a-decision-skips-what-it-already-knows)): `patch_c50` at
+  `p20` -14.0 % (run 2) -> -10.0 %, at `n20` -19.9 % ([the stored types alone](../performance.md#the-stored-entitys-types-alone-dbdriverentitytypes)) -> -15.7 %.
+
 ## 2026-12-23 - NGSIv2 updates that keep metadata: a document grew with every update
 
 An NGSIv2 update keeps the metadata it does not name. Until corNgsild#206 and corNgsiV2#61 the plugin read them back
