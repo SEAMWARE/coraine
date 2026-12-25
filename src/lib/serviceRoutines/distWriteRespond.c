@@ -6,6 +6,7 @@
 //
 #include <stdbool.h>                                  // bool
 #include <stddef.h>                                   // NULL
+#include <string.h>                                   // strcmp
 
 #include "corRest/CorRestState.h"                     // corRest
 
@@ -127,4 +128,70 @@ void entityWriteRespond(const char* entityId, bool anySucceeded, CorNode* errors
 
   corRest.out.responseTree   = respBodyP;
   corRest.out.httpStatusCode = 207;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// notFoundId - the entityId of a BatchEntityError whose error is a 404, NULL for any other
+//
+static const char* notFoundId(CorNode* batchErrorP)
+{
+  CorNode* idP     = corTreeLookup(batchErrorP, "entityId");
+  CorNode* errP    = corTreeLookup(batchErrorP, "error");
+  CorNode* statusP = ((errP != NULL) && (errP->type == CorObject)) ? corTreeLookup(errP, "status") : NULL;
+
+  if ((idP == NULL) || (idP->type != CorString) || (statusP == NULL) || (statusP->type != CorInt) || (statusP->value.i != 404))
+    return NULL;
+
+  return idP->value.s;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// distWriteBatchNotFoundPrune -
+//
+void distWriteBatchNotFoundPrune(CorNode* errorsArrayP, CorNode* successArrayP)
+{
+  CorNode* prevP = NULL;
+  CorNode* errP  = errorsArrayP->value.head;
+
+  while (errP != NULL)
+  {
+    CorNode*    nextP = errP->next;
+    const char* eid   = notFoundId(errP);
+    bool        drop  = false;
+
+    if (eid != NULL)
+    {
+      for (CorNode* sP = (successArrayP != NULL) ? successArrayP->value.head : NULL; (sP != NULL) && (drop == false); sP = sP->next)
+        drop = (sP->type == CorString) && (strcmp(sP->value.s, eid) == 0);
+
+      for (CorNode* kP = errorsArrayP->value.head; (kP != errP) && (drop == false); kP = kP->next)   // a 404 of it kept already
+      {
+        const char* keptId = notFoundId(kP);
+        drop = (keptId != NULL) && (strcmp(keptId, eid) == 0);
+      }
+    }
+
+    if (drop == true)
+    {
+      if (prevP == NULL)
+        errorsArrayP->value.head = nextP;
+      else
+        prevP->next = nextP;
+
+      if (errorsArrayP->value.tail == errP)
+        errorsArrayP->value.tail = prevP;
+
+      errP->next = NULL;
+    }
+    else
+      prevP = errP;
+
+    errP = nextP;
+  }
 }
