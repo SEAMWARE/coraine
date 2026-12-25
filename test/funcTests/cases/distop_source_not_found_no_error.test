@@ -17,6 +17,8 @@
 #     -> one 404, the local one                                     (Batch Delete)
 #   * urn:N1, found nowhere; the source answers 404 to the whole request
 #     -> one 404, the local one                                     (Batch Delete)
+#   * urn:Z and urn:N1 again, by Purge Entities -> 204: a purge is a query (TS 104-175 § 10.2.12.4), one that
+#     matches nothing is no error
 #
 # The source: a Python HTTP server on 7723. To a Batch Delete (POST) and a Purge Entities (DELETE) it answers,
 # for the ids asked: all of them urn:N... -> 404; otherwise a 207 with urn:A and urn:Z not found, any other id failed.
@@ -116,6 +118,20 @@ echo
 echo
 
 
+echo "06. DELETE /entities?type=Vehicle&id=urn:Z - found nowhere, the source's 207 says not found: a purge matching nothing, 204"
+echo "============================================================================================================================"
+corCurl -X DELETE --url '/ngsi-ld/v1/entities?type=Vehicle&id=urn:Z'
+echo
+echo
+
+
+echo "07. DELETE /entities?type=Vehicle&id=urn:N1 - found nowhere, the source answers 404: a purge matching nothing, 204"
+echo "==================================================================================================================="
+corCurl -X DELETE --url '/ngsi-ld/v1/entities?type=Vehicle&id=urn:N1'
+echo
+echo
+
+
 --EXPECT--
 01. urn:A and urn:B (Vehicle) locally; an inclusive registration urn:CSR:S of Vehicles on the source
 ====================================================================================================
@@ -208,6 +224,22 @@ Content-Length: 124
   "title": "Entity not found",
   "type": "https://uri.etsi.org/ngsi-ld/errors/ResourceNotFound"
 }
+
+
+
+06. DELETE /entities?type=Vehicle&id=urn:Z - found nowhere, the source's 207 says not found: a purge matching nothing, 204
+============================================================================================================================
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+
+
+07. DELETE /entities?type=Vehicle&id=urn:N1 - found nowhere, the source answers 404: a purge matching nothing, 204
+===================================================================================================================
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
 
 
 
