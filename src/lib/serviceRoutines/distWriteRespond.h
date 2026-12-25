@@ -9,7 +9,7 @@
 //
 // The answer of a distributed write of ONE entity (PATCH/PUT/DELETE /entities/{id}) or of one of its attributes
 // (PATCH/PUT/DELETE /entities/{id}/attrs/{attrId}) when a Context Source failed - the failures gathered as
-// EntityErrors (ldDistOpBatchErrorAdd), at least one.
+// EntityErrors (ldDistOpBatchErrorAdd), at least one. And the "not found"s of a distributed batch write.
 //
 #include <stdbool.h>                                  // bool
 
@@ -51,5 +51,17 @@ extern void attrWriteRespond(const char* attrName, bool anySucceeded, CorNode* e
 //
 extern void entityWriteRespond(const char* entityId, bool anySucceeded, CorNode* errorsArrayP,
                                bool singleAuthoritative, int forwardFailCount, bool forwardTimedOut);
+
+// -----------------------------------------------------------------------------
+//
+// distWriteBatchNotFoundPrune - a batch write's 404s, once every result (local and the sources') is in
+//
+// An entity is "not found" only where nobody has it: a 404 of an entity under success[] (written locally or by a
+// Context Source) is dropped, and of an entity found nowhere one 404 stays - the first, of the broker or of a
+// source. Every other error stays.
+//
+extern void distWriteBatchNotFoundPrune(CorNode* errorsArrayP, CorNode* successArrayP);
+
+
 
 #endif  // DIST_WRITE_RESPOND_H_

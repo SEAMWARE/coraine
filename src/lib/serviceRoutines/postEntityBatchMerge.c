@@ -68,6 +68,7 @@
 #include "bridge/channelCache.h"                      // channelOutCount
 #include "bridge/bridgeServiceSync.h"             // bridgeRequestsBeforeWrite, bridgeRequestsWritten, BridgeSyncDone
 #include "serviceRoutines/AttrsNotWritten.h"          // AttrsNotWritten
+#include "serviceRoutines/distWriteRespond.h"         // distWriteBatchNotFoundPrune
 #if COR_FEATURE_CHANNEL_CHECKS
 #include "bridge/channelCheck.h"                     // channelChecksBeforeWrite, channelChecksActive
 #endif
@@ -1010,6 +1011,11 @@ bool postEntityBatchMerge(void)
     corTreeChildAdd(successP, corTreeString(corRest.kallocP, NULL, (char*) uniqueIdV[ui]));
     successCount++;
   }
+
+  //
+  // "Not found" only where nobody has the entity: not beside a success, once for an entity found nowhere
+  //
+  distWriteBatchNotFoundPrune(errorsP, successP);
 
   int errorCount = 0;
   for (CorNode* p = errorsP->value.head; p != NULL; p = p->next) errorCount++;
