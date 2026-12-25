@@ -1,0 +1,237 @@
+#
+# FILE            distop_purge_within_registration.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# REQUIRE_FEATURE: REGISTRATIONS
+#
+# A forwarded Purge Entities never asks a Context Source for more than its registration covers (TS 104-175
+# § 9.3.2; § 10.2.12.4 "matching input data is forwarded"), and a failed forward reports only the entities
+# that registration was asked to purge (ETSI D017_02_03_inc).
+#
+#   * a registration of urn:A only, the request naming urn:A and urn:B -> the forward asks for urn:A,
+#     the failure names urn:A only
+#   * the request naming only urn:B                                     -> no forward, no error
+#   * a registration in parts (a Vehicle idPattern, the type Car)       -> one forward per part, each with its
+#     own type and its own ids / idPattern
+#   * the request's idPattern beside a part's own idPattern             -> not forwarded (one query string,
+#     one idPattern), an error with the registration
+#
+# Mocks: 7717 answers 500, 7711 answers 204.
+#
+--NAME--
+Distributed Purge Entities - each forward within one part of the registration
+
+--TAGS--
+distop distops registration purge 207
+
+--INIT--
+corDbDrop
+coraineStart -dist
+ftClientStart --port 7717 --status 500
+ftClientStart --port 7711 --status 204
+
+--RUN--
+#
+# The forwards a source received since the last call, one line each: verb, path and the selecting query
+# parameters, sorted - the forwards go out concurrently
+#
+forwards() {
+  ftClientDump --port $1 | python3 -c "
+import sys,json
+lines=[]
+for e in json.load(sys.stdin):
+    p=e.get('params',{})
+    lines.append(e['verb']+' '+e['url']+' '+' '.join(k+'='+str(p[k]) for k in ('type','id','idPattern','q') if k in p))
+for l in sorted(lines): print(l)
+"
+}
+
+echo "01. urn:A and urn:B (Vehicle) locally; an inclusive registration urn:CSR:A of urn:A only, on the 500 source"
+echo "==========================================================================================================="
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:A","type":"Vehicle","speed":{"type":"Property","value":1}}' | head -1
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:B","type":"Vehicle","speed":{"type":"Property","value":2}}' | head -1
+payload='{
+  "id": "urn:CSR:A",
+  "type": "ContextSourceRegistration",
+  "mode": "inclusive",
+  "operations": ["redirectionOps"],
+  "endpoint": "http://localhost:7717",
+  "information": [ { "entities": [ { "id": "urn:A", "type": "Vehicle" } ] } ]
+}'
+corCurl --url /ngsi-ld/v1/csourceRegistrations --payload "$payload" | head -1
+echo
+echo
+
+
+echo "02. DELETE /entities?type=Vehicle&id=urn:A,urn:B - the forward asks for urn:A only, the one error is urn:A's"
+echo "============================================================================================================"
+corCurl -X DELETE --url '/ngsi-ld/v1/entities?type=Vehicle&id=urn:A,urn:B'
+echo "7717:"
+forwards 7717
+echo
+echo
+
+
+echo "03. urn:B again; DELETE /entities?type=Vehicle&id=urn:B - outside the registration: no forward, no error"
+echo "========================================================================================================"
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:B","type":"Vehicle","speed":{"type":"Property","value":2}}' | head -1
+corCurl -X DELETE --url '/ngsi-ld/v1/entities?type=Vehicle&id=urn:B'
+echo "7717:"
+forwards 7717
+echo
+echo
+
+
+echo "04. Drop urn:CSR:A; a registration urn:CSR:P in two parts on 7711: Vehicles of idPattern urn:P:.*, and Cars"
+echo "==========================================================================================================="
+corCurl -X DELETE --url /ngsi-ld/v1/csourceRegistrations/urn:CSR:A | head -1
+payload='{
+  "id": "urn:CSR:P",
+  "type": "ContextSourceRegistration",
+  "mode": "inclusive",
+  "operations": ["redirectionOps"],
+  "endpoint": "http://localhost:7711",
+  "information": [ { "entities": [ { "idPattern": "urn:P:.*", "type": "Vehicle" }, { "type": "Car" } ] } ]
+}'
+corCurl --url /ngsi-ld/v1/csourceRegistrations --payload "$payload" | head -1
+echo
+echo
+
+
+echo "05. DELETE /entities?type=Vehicle&id=urn:P:1,urn:X:1 - the forward asks for urn:P:1 only"
+echo "========================================================================================="
+corCurl -X DELETE --url '/ngsi-ld/v1/entities?type=Vehicle&id=urn:P:1,urn:X:1' | head -1
+echo "7711:"
+forwards 7711
+echo
+echo
+
+
+echo "06. DELETE /entities?type=Vehicle,Car,Bus&q=speed>5 - one forward per part: Vehicle with the part's idPattern, Car"
+echo "=================================================================================================================="
+corCurl -X DELETE --url '/ngsi-ld/v1/entities?type=Vehicle,Car,Bus&q=speed>5' | head -1
+echo "7711:"
+forwards 7711
+echo
+echo
+
+
+echo "07. DELETE /entities?type=Car&id=urn:C:1 - the Car part takes the request's id"
+echo "=============================================================================="
+corCurl -X DELETE --url '/ngsi-ld/v1/entities?type=Car&id=urn:C:1' | head -1
+echo "7711:"
+forwards 7711
+echo
+echo
+
+
+echo "08. DELETE /entities?type=Vehicle&idPattern=urn:P:1.* - two idPatterns: not forwarded, an error with urn:CSR:P"
+echo "=============================================================================================================="
+corCurl -X DELETE --url '/ngsi-ld/v1/entities?type=Vehicle&idPattern=urn:P:1.*'
+echo "7711:"
+forwards 7711
+echo
+echo
+
+
+--EXPECT--
+01. urn:A and urn:B (Vehicle) locally; an inclusive registration urn:CSR:A of urn:A only, on the 500 source
+===========================================================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+02. DELETE /entities?type=Vehicle&id=urn:A,urn:B - the forward asks for urn:A only, the one error is urn:A's
+============================================================================================================
+HTTP/1.1 207 Multi-Status
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 343
+
+{
+  "errors": [
+    {
+      "entityId": "urn:A",
+      "error": {
+        "detail": "forward returned status 500",
+        "status": 500,
+        "title": "Forward failed",
+        "type": "https://uri.etsi.org/ngsi-ld/errors/InternalError"
+      },
+      "registrationId": "urn:CSR:A"
+    }
+  ],
+  "success": [
+    "urn:A",
+    "urn:B"
+  ]
+}
+
+7717:
+DELETE /ngsi-ld/v1/entities type=Vehicle id=urn:A
+
+
+03. urn:B again; DELETE /entities?type=Vehicle&id=urn:B - outside the registration: no forward, no error
+========================================================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+7717:
+
+
+04. Drop urn:CSR:A; a registration urn:CSR:P in two parts on 7711: Vehicles of idPattern urn:P:.*, and Cars
+===========================================================================================================
+HTTP/1.1 204 No Content
+HTTP/1.1 201 Created
+
+
+05. DELETE /entities?type=Vehicle&id=urn:P:1,urn:X:1 - the forward asks for urn:P:1 only
+=========================================================================================
+HTTP/1.1 204 No Content
+7711:
+DELETE /ngsi-ld/v1/entities type=Vehicle id=urn:P:1
+
+
+06. DELETE /entities?type=Vehicle,Car,Bus&q=speed>5 - one forward per part: Vehicle with the part's idPattern, Car
+==================================================================================================================
+HTTP/1.1 204 No Content
+7711:
+DELETE /ngsi-ld/v1/entities type=Car q=speed>5
+DELETE /ngsi-ld/v1/entities type=Vehicle idPattern=urn:P:.* q=speed>5
+
+
+07. DELETE /entities?type=Car&id=urn:C:1 - the Car part takes the request's id
+==============================================================================
+HTTP/1.1 204 No Content
+7711:
+DELETE /ngsi-ld/v1/entities type=Car id=urn:C:1
+
+
+08. DELETE /entities?type=Vehicle&idPattern=urn:P:1.* - two idPatterns: not forwarded, an error with urn:CSR:P
+==============================================================================================================
+HTTP/1.1 422 Unprocessable Content
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 241
+
+{
+  "detail": "the request's idPattern and the registration's idPattern cannot both be sent in one Purge Entities forward",
+  "status": 422,
+  "title": "Not forwarded",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/OperationNotSupported"
+}
+
+7711:
+
+
+--TEARDOWN--
+coraineStop
+ftClientStop --port 7717
+ftClientStop --port 7711
+corDbDrop

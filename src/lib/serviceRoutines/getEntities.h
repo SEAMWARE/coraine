@@ -13,7 +13,9 @@
 #include <stdbool.h>                              // bool
 
 #include "corAlloc/CorAllocStruct.h"                 // CorAlloc
+#include "corJsonld/CorLdContext.h"                 // CorLdContext
 #include "corNgsild/LdQ.h"                          // LdQNode
+#include "corNgsild/LdRegCache.h"                   // LdRegCacheItem
 
 
 
@@ -57,6 +59,56 @@ extern AutoEntityMaps autoEntityMaps;
 // getEntities -
 //
 extern bool getEntities(void);
+
+
+
+// -----------------------------------------------------------------------------
+//
+// ForwardUnit - one forward to a Context Source, cut from one part of its registration
+//
+// A forward never asks a source for more than its registration covers (TS 104-175 § 9.3.2): the
+// types, the entities and the attributes of one RegistrationInfo. One query string cannot say
+// "Vehicle:2 or any OffStreetParking", so a registration whose parts differ in what they pin is
+// asked once per part:
+//
+//   - the EntityInfos of a RegistrationInfo with a type only: one forward, their types, and the
+//     client's own id / idPattern (narrower than the registration, so passed on)
+//   - the EntityInfos with an id: one forward per type, type=<T>&id=<the ids of T> - the client's
+//     ids or idPattern pick from those ids, never add to them
+//   - an EntityInfo with an idPattern: one forward, type=<T>&idPattern=<its pattern> - or, if the
+//     client gave ids, the ids the pattern matches. The client's own idPattern is applied to the
+//     answer (applyResultFilters), since a query string carries one idPattern only.
+//   - a RegistrationInfo without entities: the client's types and ids, its attributes
+//
+// The attributes of every forward are the RegistrationInfo's, intersected with the wanted ones
+// (intersectAndPick). A part the query does not reach gives no forward; a registration without
+// any gives none at all.
+//
+typedef struct ForwardUnit
+{
+  char**       typeV;      // the types asked for (expanded), NULL = the client's (none given)
+  bool         clientIds;  // the client's id / idPattern go on the forward
+  const char*  idParam;    // "&id=..." / "&idPattern=..." of the registration part, or ""
+  const char** idV;        // the ids of idParam's "&id=" (decoded), NULL when it has none
+  int          idN;        // number of ids in idV
+  char**       attrsV;     // the RegistrationInfo's attributeNames (NULL = all)
+} ForwardUnit;
+
+
+
+// -----------------------------------------------------------------------------
+//
+// csrForwardUnits - the forwards a registration gets for the request's types, ids and idPattern (see ForwardUnit)
+//
+extern ForwardUnit* csrForwardUnits(LdRegCacheItem* csr, int* unitNP, CorAlloc* kaP);
+
+
+
+// -----------------------------------------------------------------------------
+//
+// compactForUrl - an expanded IRI compacted via ctx, safe as a URL query-string value
+//
+extern const char* compactForUrl(CorLdContext* ctx, const char* iri, CorAlloc* kaP);
 
 
 
