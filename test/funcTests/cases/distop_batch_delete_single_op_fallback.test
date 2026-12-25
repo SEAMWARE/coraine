@@ -1,0 +1,176 @@
+#
+# FILE            distop_batch_delete_single_op_fallback.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# REQUIRE_FEATURE: REGISTRATIONS
+#
+# A Batch Entity Delete and a registration that offers Delete Entity but not Batch Entity Delete: each Entity is
+# forwarded as a Delete Entity of its own (TS 104-175 § 10.3.6.4: "Otherwise, if the Delete Entity operation (clause
+# 10.2.8) is supported by CSR: For each Entity EN in the input array ... forward").
+#
+#   * inclusive, operations [deleteEntity], a source answering 204 -> a DELETE /entities/{id} per Entity, 204
+#   * inclusive, operations [deleteEntity], a source answering 500 -> the Entity deleted locally, the source's
+#                                                                       failure an error with the registration
+#   * exclusive (speed), operations [deleteEntity]                  -> a DELETE /entities/{id}, 204
+#
+# Mocks: 7711 answers 204, 7717 answers 500.
+#
+--NAME--
+Distributed Batch Entity Delete - a registration with Delete Entity only: a Delete Entity per Entity
+
+--TAGS--
+distop distops registration batch 207
+
+--INIT--
+corDbDrop
+coraineStart -dist
+ftClientStart --port 7711 --status 204
+ftClientStart --port 7717 --status 500
+
+--RUN--
+forwards() {
+  ftClientDump --port $1 | python3 -c "
+import sys,json
+for l in sorted(e['verb']+' '+e['url'] for e in json.load(sys.stdin)): print(l)
+"
+}
+
+create() {
+  for id in "$@"; do
+    corCurl --url /ngsi-ld/v1/entities --payload '{"id":"'$id'","type":"Vehicle","name":{"type":"Property","value":"x"}}' | head -1
+  done
+}
+
+echo "01. urn:A and urn:B locally; an inclusive registration urn:CSR:I of Vehicles on 7711, operations deleteEntity"
+echo "================================================================================================================"
+create urn:A urn:B
+corCurl --url /ngsi-ld/v1/csourceRegistrations --payload '{"id":"urn:CSR:I","type":"ContextSourceRegistration","mode":"inclusive","operations":["deleteEntity"],"endpoint":"http://localhost:7711","information":[{"entities":[{"type":"Vehicle"}]}]}' | head -1
+echo
+echo
+
+
+echo "02. Batch Delete [urn:A, urn:B] - 204; 7711 got a DELETE /entities/{id} for each"
+echo "================================================================================="
+corCurl --url /ngsi-ld/v1/entityOperations/delete --payload '["urn:A","urn:B"]'
+echo "7711:"
+forwards 7711
+echo
+echo
+
+
+echo "03. urn:CSR:I dropped; urn:C locally; an inclusive registration urn:CSR:F of Vehicles on 7717 (500), operations deleteEntity"
+echo "============================================================================================================================"
+corCurl -X DELETE --url /ngsi-ld/v1/csourceRegistrations/urn:CSR:I | head -1
+create urn:C
+corCurl --url /ngsi-ld/v1/csourceRegistrations --payload '{"id":"urn:CSR:F","type":"ContextSourceRegistration","mode":"inclusive","operations":["deleteEntity"],"endpoint":"http://localhost:7717","information":[{"entities":[{"type":"Vehicle"}]}]}' | head -1
+echo
+echo
+
+
+echo "04. Batch Delete [urn:C] - deleted locally, the source failed: 207, urn:C under both, the error with urn:CSR:F"
+echo "=============================================================================================================="
+corCurl --url /ngsi-ld/v1/entityOperations/delete --payload '["urn:C"]'
+echo "7717:"
+forwards 7717
+echo
+echo
+
+
+echo "05. urn:CSR:F dropped; urn:D locally (name only); an exclusive registration urn:CSR:E of urn:D's speed on 7711, operations deleteEntity"
+echo "======================================================================================================================================"
+corCurl -X DELETE --url /ngsi-ld/v1/csourceRegistrations/urn:CSR:F | head -1
+create urn:D
+corCurl --url /ngsi-ld/v1/csourceRegistrations --payload '{"id":"urn:CSR:E","type":"ContextSourceRegistration","mode":"exclusive","operations":["deleteEntity"],"endpoint":"http://localhost:7711","information":[{"entities":[{"id":"urn:D","type":"Vehicle"}],"propertyNames":["speed"]}]}' | head -1
+echo
+echo
+
+
+echo "06. Batch Delete [urn:D] - 204; 7711 got DELETE /entities/urn:D"
+echo "================================================================"
+corCurl --url /ngsi-ld/v1/entityOperations/delete --payload '["urn:D"]'
+echo "7711:"
+forwards 7711
+echo
+echo
+
+
+--EXPECT--
+01. urn:A and urn:B locally; an inclusive registration urn:CSR:I of Vehicles on 7711, operations deleteEntity
+================================================================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+02. Batch Delete [urn:A, urn:B] - 204; 7711 got a DELETE /entities/{id} for each
+=================================================================================
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+7711:
+DELETE /ngsi-ld/v1/entities/urn:A
+DELETE /ngsi-ld/v1/entities/urn:B
+
+
+03. urn:CSR:I dropped; urn:C locally; an inclusive registration urn:CSR:F of Vehicles on 7717 (500), operations deleteEntity
+============================================================================================================================
+HTTP/1.1 204 No Content
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+04. Batch Delete [urn:C] - deleted locally, the source failed: 207, urn:C under both, the error with urn:CSR:F
+==============================================================================================================
+HTTP/1.1 207 Multi-Status
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 330
+
+{
+  "errors": [
+    {
+      "entityId": "urn:C",
+      "error": {
+        "detail": "forward returned status 500",
+        "status": 500,
+        "title": "Forward failed",
+        "type": "https://uri.etsi.org/ngsi-ld/errors/InternalError"
+      },
+      "registrationId": "urn:CSR:F"
+    }
+  ],
+  "success": [
+    "urn:C"
+  ]
+}
+
+7717:
+DELETE /ngsi-ld/v1/entities/urn:C
+
+
+05. urn:CSR:F dropped; urn:D locally (name only); an exclusive registration urn:CSR:E of urn:D's speed on 7711, operations deleteEntity
+======================================================================================================================================
+HTTP/1.1 204 No Content
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+06. Batch Delete [urn:D] - 204; 7711 got DELETE /entities/urn:D
+================================================================
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+7711:
+DELETE /ngsi-ld/v1/entities/urn:D
+
+
+--TEARDOWN--
+coraineStop
+ftClientStop --port 7711
+ftClientStop --port 7717
+corDbDrop
