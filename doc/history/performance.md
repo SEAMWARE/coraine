@@ -4,6 +4,48 @@ What was tried for speed and dropped, regressions and how they were found, and t
 of the changes behind today's numbers. The numbers as they are now are in
 [Performance and footprint](../performance.md). Newest first.
 
+## 2026-12-25 - The response byte budget: counted on the copy
+
+With the budget on (`--maxResponseSize`, on by default), corDB walked each entity of a page with `corJsonFastRenderSize`
+before copying it, under the read lock. Since corDB#76 (with corAlloc#12) the copy is made first and its size taken
+from the request's allocator (`CorAlloc.bytesUsed` before and after); the entity that would pass the budget is left
+out as before. [The current figures](../performance.md#what-the-response-byte-budget-costs): every query within its
+spread. Before, the same build without corDB#76, 2026-12-25 09:38-10:34 (and the night before, its `--dbDir` watched
+by the indexer):
+
+**corDB**, requests/s; A-A and B-B are the run-to-run spread of the same flag:
+
+| scenario | A1 | B1 | A2 | B2 | A-A | B-B | B vs A | 12-24 night: B vs A | p99 A1 / B1 / A2 / B2 (ms) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| query `limit=1`, c50 | 193 943 | 177 332 | 193 882 | 178 133 | 0.0 % | 0.5 % | -8.3 % | -7.2 % | 0.33 / 0.33 / 0.28 / 0.33 |
+| query `limit=20`, c50 | 48 259 | 42 320 | 46 806 | 38 038 | 3.1 % | 10.7 % | -15.5 % | -10.7 % | 1.23 / 1.46 / 1.17 / 2.11 |
+| query `limit=20`, c200 | 45 914 | 42 173 | 45 399 | 40 072 | 1.1 % | 5.1 % | -9.9 % | -9.6 % | 4.87 / 5.32 / 4.83 / 5.55 |
+| query `limit=100`, c50 | 11 099 | 10 007 | 11 116 | 9 442 | 0.2 % | 5.8 % | -12.5 % | -10.7 % | 4.50 / 5.26 / 5.26 / 7.84 |
+| query `type=R1&limit=20` (1 % of 1 000), c50 | 77 684 | 70 844 | 77 962 | 71 070 | 0.4 % | 0.3 % | -8.8 % | -10.2 % | 0.70 / 0.74 / 0.81 / 0.74 |
+| `GET /entities/{id}`, c50 | 221 662 | 219 027 | 219 880 | 214 379 | 0.8 % | 2.1 % | -1.8 % | -1.7 % | 0.29 / 0.27 / 0.27 / 0.28 |
+| `PATCH .../attrs`, c50 | 198 760 | 194 788 | 196 216 | 190 213 | 1.3 % | 2.4 % | -2.5 % | -1.0 % | 0.37 / 0.35 / 0.37 / 0.42 |
+| merge, c50 | 174 844 | 171 801 | 172 813 | 172 515 | 1.2 % | 0.4 % | -1.0 % | +2.2 % | 0.54 / 0.94 / 0.53 / 0.49 |
+| batch update (20), c50 | 20 504 | 20 081 | 20 279 | 20 389 | 1.1 % | 1.5 % | -0.8 % | -1.4 % | 4.55 / 4.89 / 4.72 / 4.61 |
+| create, c50 | 116 957 | 112 736 | 112 197 | 114 547 | 4.2 % | 1.6 % | -0.8 % | -0.1 % | 3.36 / 2.88 / 2.99 / 2.98 |
+| batch create (20), c50 | 12 368 | 12 256 | 12 426 | 12 090 | 0.5 % | 1.4 % | -1.8 % | -0.3 % | 9.66 / 10.40 / 8.49 / 9.13 |
+| `DELETE`, c50 | 232 135 | 218 987 | 221 206 | 197 540 | 4.8 % | 10.3 % | -8.1 % | -0.8 % | 0.26 / 0.29 / 0.27 / 0.29 |
+| batch delete (20), c50 | 45 392 | 47 907 | 45 664 | 49 745 | 0.6 % | 3.8 % | +7.2 % | -1.3 % | 5.13 / 1.77 / 1.79 / 1.63 |
+| `PATCH`, 1 subscriber, c50 | 67 798 | 65 904 | 65 195 | 66 952 | 3.9 % | 1.6 % | -0.1 % | -0.1 % | 3.67 / 3.79 / 3.65 / 3.65 |
+| `PATCH`, ~210 subscriptions, c50 | 60 227 | 59 070 | 59 973 | 60 716 | 0.4 % | 2.7 % | -0.3 % | +1.6 % | 3.55 / 3.56 / 3.65 / 3.68 |
+
+- **corDB, the queries: B against A −8 % to −16 %**, in both sittings (−7 % to −11 % the night before), against an
+  A-A spread of 0-3 %: `limit=1` −8.3 %, `limit=20` −15.5 % (c200 −9.9 %), `limit=100` −12.5 %. With the budget each
+  entity of a page is walked once more under the read lock (`corJsonFastRenderSize`) before it is copied; a one-entity
+  query takes ~0.9 µs more of the broker's CPU (2/177 332 s against 2/193 943 s).
+- **The writes and a retrieve do not use the budget**: within their spread but `DELETE` (−8.1 % here, −0.8 % the night
+  before) and batch delete (+7.2 %, −1.3 %).
+- **mongoc: queries and retrieve within −1.6 % to +5.9 %**, one pair, no spread of its own: the BSON length is
+  known without a walk.
+
+On 2026-10-08 the budget cost nothing measurable on corDB (each query within its spread, the per-request
+instructions alike), when the same scenarios ran at less than half the rate: `limit=20` 22 351 against 48 259 on 2026-12-25
+([below](#2026-12-24---six-sections-measured-again)).
+
 ## 2026-12-24 - NGSIv2 reads on corDB `type` measured again: a disturbed run, not the code
 
 The NGSIv2 comparison of 2026-12-17 gave coraine-corDB `type` (`GET /v2/entities?type=Room`, a page of 20) 102 474
@@ -72,7 +114,7 @@ replaced follow.
   on 2026-10-05; batch create's p99 6.3 ms on disk against 23.6 ms then.
 - **The connection memory**: one run each now, within ±5 %; on 2026-10-13 12 kB was +0.8 % to +6.9 % on the
   small requests.
-- **The response byte budget now costs corDB's queries 8-16 %** (2026-12-25, A B A B, its A-A spread 0-3 %); on
+- **The response byte budget cost corDB's queries 8-16 %** (until corDB#76, [above](#2026-12-25---the-response-byte-budget-counted-on-the-copy)) (2026-12-25, A B A B, its A-A spread 0-3 %); on
   2026-10-08 it was within the noise, at less than half today's query rate.
 - **Authorization**: the costs in µs per request are where they were (+0.5-1.4 µs a one-entity request per request,
   +1.0-1.7 µs on the entity, 0.3-0.45 µs a further entity), on a broker that serves a 20-entity page 70 % faster than

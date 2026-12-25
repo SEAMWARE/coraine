@@ -953,37 +953,38 @@ process or the machine, not of the arena, and are open.
 ### What the response byte budget costs
 
 `--maxResponseSize` (0 = none; without it 1/16 of the memory budget, [Response size](installation.md#response-size)) makes
-an entity query count the size of each entity it fetches: corDB walks the stored entity
-(`corJsonFastRenderSize`), mongoc takes the BSON length. Measured 2026-12-25 with one release binary,
-only the flag differing: **A** `--maxResponseSize 0` (no budget), **B** `--maxResponseSize 32` (32 MiB: the budget of a pod of about 600 MiB), interleaved A, B, A, B.
+an entity query count the size of each entity it fetches: corDB the bytes its copy takes in the request's memory,
+counted while the copy is made (corDB#76), mongoc the BSON length. Measured 2026-12-25 with one release binary,
+only the flag differing: **A** `--maxResponseSize 0` (no budget), **B** `--maxResponseSize 32` (32 MiB: the budget of a pod
+of about 600 MiB), interleaved A, B, A, B.
 
 | | |
 |---|---|
-| Build | coraine `fde4a1ea` (0.11.0+dev) with the libraries' `main`, `make pgo` + `make install_pgo`, libmicrohttpd; no `COR_T_ON` marker in the broker or its plugins |
+| Build | coraine `fde4a1ea` (0.11.0+dev) with the libraries' `main` and corAlloc#12 + corDB#76, `make pgo` + `make install_pgo`, libmicrohttpd; no `COR_T_ON` marker in the broker or its plugins |
 | Machine | AMD Ryzen 9 8940HX, governor `powersave`, idle states deep; no browser running |
 | Load | `test/perf/perfRun.sh`, `PERF_BROKER_CORES=2` (broker on CPUs 0-1, wrk on 2-15), `PERF_DURATION=4s`, `PERF_REPEATS=3`, `PERF_RARE_ENTITIES=100 PERF_BIG_ENTITIES=1000`, the flag through `PERF_BROKER_ARGS` |
-| corDB | `--dbDir` on the local NVMe disk (ext4), in a directory the desktop's file indexer skips, `--dbSync interval` - the durable configuration; 2026-12-25 09:38-10:34. The same A, B, A, B the night before (2026-12-24 21:57-22:54, its `--dbDir` watched by the indexer): the column "12-24 night" |
-| mongoc | MongoDB 9.0 in a container on the host network, not pinned; one pair A, B, 2026-12-24 22:54-23:28 |
+| corDB | `--dbDir` on the local NVMe disk (ext4), in a directory the desktop's file indexer skips, `--dbSync interval` - the durable configuration; 2026-12-25 11:12-12:08 |
+| mongoc | MongoDB 9.0 in a container on the host network, not pinned; one pair A, B, 2026-12-24 22:54-23:28 (mongoc counts as it did) |
 
 **corDB**, requests/s; A-A and B-B are the run-to-run spread of the same flag:
 
-| scenario | A1 | B1 | A2 | B2 | A-A | B-B | B vs A | 12-24 night: B vs A | p99 A1 / B1 / A2 / B2 (ms) |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| query `limit=1`, c50 | 193 943 | 177 332 | 193 882 | 178 133 | 0.0 % | 0.5 % | -8.3 % | -7.2 % | 0.33 / 0.33 / 0.28 / 0.33 |
-| query `limit=20`, c50 | 48 259 | 42 320 | 46 806 | 38 038 | 3.1 % | 10.7 % | -15.5 % | -10.7 % | 1.23 / 1.46 / 1.17 / 2.11 |
-| query `limit=20`, c200 | 45 914 | 42 173 | 45 399 | 40 072 | 1.1 % | 5.1 % | -9.9 % | -9.6 % | 4.87 / 5.32 / 4.83 / 5.55 |
-| query `limit=100`, c50 | 11 099 | 10 007 | 11 116 | 9 442 | 0.2 % | 5.8 % | -12.5 % | -10.7 % | 4.50 / 5.26 / 5.26 / 7.84 |
-| query `type=R1&limit=20` (1 % of 1 000), c50 | 77 684 | 70 844 | 77 962 | 71 070 | 0.4 % | 0.3 % | -8.8 % | -10.2 % | 0.70 / 0.74 / 0.81 / 0.74 |
-| `GET /entities/{id}`, c50 | 221 662 | 219 027 | 219 880 | 214 379 | 0.8 % | 2.1 % | -1.8 % | -1.7 % | 0.29 / 0.27 / 0.27 / 0.28 |
-| `PATCH .../attrs`, c50 | 198 760 | 194 788 | 196 216 | 190 213 | 1.3 % | 2.4 % | -2.5 % | -1.0 % | 0.37 / 0.35 / 0.37 / 0.42 |
-| merge, c50 | 174 844 | 171 801 | 172 813 | 172 515 | 1.2 % | 0.4 % | -1.0 % | +2.2 % | 0.54 / 0.94 / 0.53 / 0.49 |
-| batch update (20), c50 | 20 504 | 20 081 | 20 279 | 20 389 | 1.1 % | 1.5 % | -0.8 % | -1.4 % | 4.55 / 4.89 / 4.72 / 4.61 |
-| create, c50 | 116 957 | 112 736 | 112 197 | 114 547 | 4.2 % | 1.6 % | -0.8 % | -0.1 % | 3.36 / 2.88 / 2.99 / 2.98 |
-| batch create (20), c50 | 12 368 | 12 256 | 12 426 | 12 090 | 0.5 % | 1.4 % | -1.8 % | -0.3 % | 9.66 / 10.40 / 8.49 / 9.13 |
-| `DELETE`, c50 | 232 135 | 218 987 | 221 206 | 197 540 | 4.8 % | 10.3 % | -8.1 % | -0.8 % | 0.26 / 0.29 / 0.27 / 0.29 |
-| batch delete (20), c50 | 45 392 | 47 907 | 45 664 | 49 745 | 0.6 % | 3.8 % | +7.2 % | -1.3 % | 5.13 / 1.77 / 1.79 / 1.63 |
-| `PATCH`, 1 subscriber, c50 | 67 798 | 65 904 | 65 195 | 66 952 | 3.9 % | 1.6 % | -0.1 % | -0.1 % | 3.67 / 3.79 / 3.65 / 3.65 |
-| `PATCH`, ~210 subscriptions, c50 | 60 227 | 59 070 | 59 973 | 60 716 | 0.4 % | 2.7 % | -0.3 % | +1.6 % | 3.55 / 3.56 / 3.65 / 3.68 |
+| scenario | A1 | B1 | A2 | B2 | A-A | B-B | B vs A | p99 A1 / B1 / A2 / B2 (ms) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| query `limit=1`, c50 | 196 981 | 193 717 | 190 174 | 188 922 | 3.5 % | 2.5 % | -1.2 % | 0.29 / 0.31 / 0.31 / 0.31 |
+| query `limit=20`, c50 | 48 280 | 47 295 | 46 086 | 46 091 | 4.6 % | 2.6 % | -1.0 % | 1.07 / 1.30 / 1.15 / 1.29 |
+| query `limit=20`, c200 | 47 379 | 45 986 | 45 044 | 44 987 | 5.1 % | 2.2 % | -1.6 % | 4.70 / 4.64 / 4.89 / 5.03 |
+| query `limit=100`, c50 | 11 142 | 11 280 | 10 614 | 10 750 | 4.9 % | 4.8 % | +1.3 % | 4.77 / 4.98 / 4.81 / 5.74 |
+| query `type=R1&limit=20` (1 % of 1 000), c50 | 78 248 | 78 503 | 76 409 | 79 559 | 2.4 % | 1.3 % | +2.2 % | 0.66 / 0.71 / 0.67 / 0.76 |
+| `GET /entities/{id}`, c50 | 223 228 | 219 903 | 217 545 | 216 550 | 2.6 % | 1.5 % | -1.0 % | 0.24 / 0.26 / 0.29 / 0.26 |
+| `PATCH .../attrs`, c50 | 197 902 | 197 168 | 193 183 | 195 855 | 2.4 % | 0.7 % | +0.5 % | 0.36 / 0.38 / 0.36 / 0.41 |
+| merge, c50 | 171 713 | 171 855 | 173 602 | 167 774 | 1.1 % | 2.4 % | -1.6 % | 0.54 / 0.52 / 0.44 / 0.63 |
+| batch update (20), c50 | 20 434 | 20 315 | 20 117 | 20 125 | 1.6 % | 0.9 % | -0.3 % | 4.88 / 4.56 / 4.61 / 4.74 |
+| create, c50 | 115 286 | 114 658 | 110 699 | 113 059 | 4.1 % | 1.4 % | +0.8 % | 2.91 / 2.84 / 2.50 / 2.94 |
+| batch create (20), c50 | 12 395 | 11 855 | 12 241 | 11 977 | 1.3 % | 1.0 % | -3.3 % | 8.43 / 8.95 / 8.68 / 8.81 |
+| `DELETE`, c50 | 222 376 | 209 754 | 220 887 | 202 856 | 0.7 % | 3.3 % | -6.9 % | 0.27 / 0.28 / 0.27 / 0.30 |
+| batch delete (20), c50 | 45 724 | 47 912 | 46 906 | 46 076 | 2.6 % | 3.9 % | +1.5 % | 4.98 / 4.01 / 5.98 / 1.52 |
+| `PATCH`, 1 subscriber, c50 | 67 879 | 67 246 | 67 350 | 68 464 | 0.8 % | 1.8 % | +0.4 % | 3.65 / 3.64 / 3.73 / 3.68 |
+| `PATCH`, ~210 subscriptions, c50 | 61 160 | 61 485 | 60 968 | 60 683 | 0.3 % | 1.3 % | +0.0 % | 3.62 / 3.60 / 3.57 / 3.58 |
 
 **mongoc**, requests/s, one run each:
 
@@ -1005,18 +1006,15 @@ only the flag differing: **A** `--maxResponseSize 0` (no budget), **B** `--maxRe
 | `PATCH`, 1 subscriber, c50 | 16 347 | 16 216 | -0.8 % | 8.03 / 8.24 |
 | `PATCH`, ~210 subscriptions, c50 | 15 814 | 15 628 | -1.2 % | 8.46 / 8.88 |
 
-- **corDB, the queries: B against A −8 % to −16 %**, in both sittings (−7 % to −11 % the night before), against an
-  A-A spread of 0-3 %: `limit=1` −8.3 %, `limit=20` −15.5 % (c200 −9.9 %), `limit=100` −12.5 %. With the budget each
-  entity of a page is walked once more under the read lock (`corJsonFastRenderSize`) before it is copied; a one-entity
-  query takes ~0.9 µs more of the broker's CPU (2/177 332 s against 2/193 943 s).
-- **The writes and a retrieve do not use the budget**: within their spread but `DELETE` (−8.1 % here, −0.8 % the night
-  before) and batch delete (+7.2 %, −1.3 %).
+- **corDB: every query within the spread of its flag** - B against A −1.6 % to +2.2 %, the A-A and B-B spreads up to
+  5.1 %.
+- **The writes and a retrieve do not use the budget**: within their spread but `DELETE`, −6.9 % (−8.1 % and −0.8 % in
+  the two sittings before): not looked into - a DELETE does not fetch a page.
 - **mongoc: queries and retrieve within −1.6 % to +5.9 %**, one pair, no spread of its own: the BSON length is
   known without a walk.
 
-On 2026-10-08 the budget cost nothing measurable on corDB (each query within its spread, the per-request
-instructions alike), when the same scenarios ran at less than half the rate: `limit=20` 22 351 against 48 259 now
-([history](history/performance.md#2026-12-24---six-sections-measured-again)).
+Until corDB#76 corDB counted an entity by walking it (`corJsonFastRenderSize`) before the copy, and the budget cost its
+queries 8-16 % ([history](history/performance.md#2026-12-25---the-response-byte-budget-counted-on-the-copy)).
 
 ### Measured and not used
 
