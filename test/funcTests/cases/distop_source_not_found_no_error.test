@@ -1,0 +1,218 @@
+#
+# FILE            distop_source_not_found_no_error.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# REQUIRE_FEATURE: REGISTRATIONS
+#
+# A Context Source that answers a forwarded delete with "not found" adds no error to the response of a Purge
+# Entities or a Batch Delete: whether an entity was found anywhere is decided with the local result. Any other
+# error of the source is reported, with its registration.
+#
+#   * the source's 207 names urn:A not found (404) and urn:B failed (500); both were deleted locally
+#     -> success: urn:A and urn:B; errors: urn:B's 500 only        (Batch Delete, then Purge Entities)
+#   * urn:Z, found nowhere; the source's 207 names it not found
+#     -> one 404, the local one                                     (Batch Delete)
+#   * urn:N1, found nowhere; the source answers 404 to the whole request
+#     -> one 404, the local one                                     (Batch Delete)
+#
+# The source: a Python HTTP server on 7723. To a Batch Delete (POST) and a Purge Entities (DELETE) it answers,
+# for the ids asked: all of them urn:N... -> 404; otherwise a 207 with urn:A and urn:Z not found, any other id failed.
+#
+--NAME--
+Distributed Purge and Batch Delete - a source's "not found" is no error
+
+--TAGS--
+distop distops registration purge 207
+
+--INIT--
+corDbDrop
+cat > /tmp/corTest-source404.py <<'EOF'
+import http.server, json, sys, urllib.parse
+class H(http.server.BaseHTTPRequestHandler):
+    def answer(self, ids):
+        if all(i.startswith("urn:N") for i in ids):
+            code = 404
+            body = {"type": "https://uri.etsi.org/ngsi-ld/errors/ResourceNotFound", "title": "Entity not found", "status": 404}
+        else:
+            code   = 207
+            errors = []
+            for i in ids:
+                if i in ("urn:A", "urn:Z"):
+                    errors.append({"entityId": i, "error": {"type": "https://uri.etsi.org/ngsi-ld/errors/ResourceNotFound", "title": "Entity not found", "status": 404}})
+                else:
+                    errors.append({"entityId": i, "error": {"type": "https://uri.etsi.org/ngsi-ld/errors/InternalError", "title": "Source failure", "status": 500}})
+            body = {"success": [], "errors": errors}
+        out = json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(out)))
+        self.end_headers()
+        self.wfile.write(out)
+    def do_POST(self):
+        self.answer(json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)))))
+    def do_DELETE(self):
+        q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+        self.answer(q.get("id", [""])[0].split(","))
+    def log_message(self, *args):
+        pass
+http.server.HTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
+EOF
+python3 /tmp/corTest-source404.py 7723 > /dev/null 2>&1 &
+echo $! > /tmp/corTest-source404.pid
+corAwaitPort 7723 5
+coraineStart -dist
+
+--RUN--
+create() {
+  for id in "$@"; do
+    corCurl --url /ngsi-ld/v1/entities --payload '{"id":"'$id'","type":"Vehicle","speed":{"type":"Property","value":1}}' | head -1
+  done
+}
+
+echo "01. urn:A and urn:B (Vehicle) locally; an inclusive registration urn:CSR:S of Vehicles on the source"
+echo "===================================================================================================="
+create urn:A urn:B
+corCurl --url /ngsi-ld/v1/csourceRegistrations --payload '{
+  "id": "urn:CSR:S",
+  "type": "ContextSourceRegistration",
+  "mode": "inclusive",
+  "operations": ["deleteBatch", "purgeEntity"],
+  "endpoint": "http://localhost:7723",
+  "information": [ { "entities": [ { "type": "Vehicle" } ] } ]
+}' | head -1
+echo
+echo
+
+
+echo "02. Batch Delete [urn:A, urn:B] - the source: urn:A not found, urn:B failed - the one error is urn:B's 500"
+echo "========================================================================================================="
+corCurl --url /ngsi-ld/v1/entityOperations/delete --payload '["urn:A","urn:B"]'
+echo
+echo
+
+
+echo "03. urn:A and urn:B again; DELETE /entities?type=Vehicle&id=urn:A,urn:B - the same: the one error is urn:B's 500"
+echo "================================================================================================================"
+create urn:A urn:B
+corCurl -X DELETE --url '/ngsi-ld/v1/entities?type=Vehicle&id=urn:A,urn:B'
+echo
+echo
+
+
+echo "04. Batch Delete [urn:Z] - found nowhere, the source's 207 says not found: one 404, the local one"
+echo "================================================================================================="
+corCurl --url /ngsi-ld/v1/entityOperations/delete --payload '["urn:Z"]'
+echo
+echo
+
+
+echo "05. Batch Delete [urn:N1] - found nowhere, the source answers 404: one 404, the local one"
+echo "========================================================================================="
+corCurl --url /ngsi-ld/v1/entityOperations/delete --payload '["urn:N1"]'
+echo
+echo
+
+
+--EXPECT--
+01. urn:A and urn:B (Vehicle) locally; an inclusive registration urn:CSR:S of Vehicles on the source
+====================================================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+02. Batch Delete [urn:A, urn:B] - the source: urn:A not found, urn:B failed - the one error is urn:B's 500
+=========================================================================================================
+HTTP/1.1 207 Multi-Status
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 329
+
+{
+  "errors": [
+    {
+      "entityId": "urn:B",
+      "error": {
+        "detail": "forward error",
+        "status": 500,
+        "title": "Source failure",
+        "type": "https://uri.etsi.org/ngsi-ld/errors/InternalError"
+      },
+      "registrationId": "urn:CSR:S"
+    }
+  ],
+  "success": [
+    "urn:A",
+    "urn:B"
+  ]
+}
+
+
+
+03. urn:A and urn:B again; DELETE /entities?type=Vehicle&id=urn:A,urn:B - the same: the one error is urn:B's 500
+================================================================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 207 Multi-Status
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 294
+
+{
+  "errors": [
+    {
+      "entityId": "urn:B",
+      "error": {
+        "status": 500,
+        "title": "Source failure",
+        "type": "https://uri.etsi.org/ngsi-ld/errors/InternalError"
+      },
+      "registrationId": "urn:CSR:S"
+    }
+  ],
+  "success": [
+    "urn:A",
+    "urn:B"
+  ]
+}
+
+
+
+04. Batch Delete [urn:Z] - found nowhere, the source's 207 says not found: one 404, the local one
+=================================================================================================
+HTTP/1.1 404 Not Found
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 123
+
+{
+  "entityId": "urn:Z",
+  "title": "Entity not found",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/ResourceNotFound"
+}
+
+
+
+05. Batch Delete [urn:N1] - found nowhere, the source answers 404: one 404, the local one
+=========================================================================================
+HTTP/1.1 404 Not Found
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 124
+
+{
+  "entityId": "urn:N1",
+  "title": "Entity not found",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/ResourceNotFound"
+}
+
+
+
+--TEARDOWN--
+coraineStop
+kill $(cat /tmp/corTest-source404.pid) 2>/dev/null
+rm -f /tmp/corTest-source404.pid /tmp/corTest-source404.py
+corDbDrop

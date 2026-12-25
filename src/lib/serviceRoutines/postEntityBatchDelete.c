@@ -187,6 +187,13 @@ static void applyRemoteBatchResult(int status, CorNode* respTreeP,
 {
   bool success2xx = (status >= 200 && status < 300);
 
+  //
+  // A 404, of the whole forward or of one entity in a 207: not there. No error of its own - whether the id was found
+  // anywhere is decided with the local result (a 404 only when nothing deleted it)
+  //
+  if (status == 404)
+    return;
+
   if (success2xx && respTreeP == NULL)
   {
     for (int i = 0; i < N; i++) anyOkV[i] = true;
@@ -240,6 +247,8 @@ static void applyRemoteBatchResult(int status, CorNode* respTreeP,
         if (dP != NULL && dP->type == CorString) detail = dP->value.s;
         if (sP != NULL && sP->type == CorInt)    status = sP->value.i;
       }
+      if (status == 404)
+        continue;
       addBatchError(errorsP, eid, status, type, title, detail, csrRegId);
     }
   }
