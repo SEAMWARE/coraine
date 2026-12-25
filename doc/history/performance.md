@@ -4,6 +4,25 @@ What was tried for speed and dropped, regressions and how they were found, and t
 of the changes behind today's numbers. The numbers as they are now are in
 [Performance and footprint](../performance.md). Newest first.
 
+## 2026-12-25 - The notification sender on the HTTP loop
+
+Three one-core A/Bs (`PERF_BROKER_CORES=1`, PGO, built-in server, corDB, `--notifyThreads 1` against the default,
+A, B, B, A) on the way to the numbers in [performance](../performance.md#the-notification-sender-on-the-http-loop-one-core):
+
+1. **The first** (12:31-13:45): the PATCH notifying one subscriber +23.9 %, p99 −45.8 %. But with 10 subscribers
+   (`patch_10subs_c50`) the broker answered nothing: it spun in `corCoLoopExpire`, which re-read the clock each round and resumed waits
+   armed during the round, so it never returned to its `epoll_wait` (fixed in corBase#27). The sender, full, also
+   polled for room every millisecond (replaced by parking the coroutine and waking it). Then the memory grew without
+   bound: 2.7 GB in 5 s, the writes answered while their notifications piled up. The fix is the connection hold
+   (corHttp#22, `corHttpHold`): a write whose notifications find no room is not followed by that connection's next
+   request until they are handed over.
+2. **The second** (14:24-15:37, corRest#87): the writes that notify +16.9 % to +22.0 %. But the PATCH with 10
+   subscribers had a p99 of 130 ms and 558 ms on the loop against 8.8 ms with the thread. A place freed in the full sender went to
+   whichever write asked next, often one just read, ahead of the coroutine woken for it, which then parked again at the
+   end of the list. On a debug build: p99 527 ms, 6 553 PATCH/s, peak RSS 100 MB.
+3. **The third** (16:21-17:34, corRest#88: the freed place goes to the first write waiting): p99 7.0 ms against
+   8.8 ms with the thread, +30.4 % requests/s. On the debug build: p99 7.3 ms, 8 073 PATCH/s, peak RSS 44 MB.
+
 ## 2026-12-25 - The response byte budget: counted on the copy
 
 With the budget on (`--maxResponseSize`, on by default), corDB walked each entity of a page with `corJsonFastRenderSize`

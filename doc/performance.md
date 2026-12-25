@@ -1016,6 +1016,47 @@ of about 600 MiB), interleaved A, B, A, B.
 Until corDB#76 corDB counted an entity by walking it (`corJsonFastRenderSize`) before the copy, and the budget cost its
 queries 8-16 % ([history](history/performance.md#2026-12-25---the-response-byte-budget-counted-on-the-copy)).
 
+### The notification sender on the HTTP loop, one core
+
+On a broker that may run on one CPU only, with the built-in server on one loop, the default `--notifyThreads` (`-1`)
+runs the notification sender as a coroutine of the HTTP loop, not as a thread of its own
+([`--notifyThreads`](options.md#--notifythreads)). Measured 2026-12-25 with one release binary, only the flag differing:
+**A** `--notifyThreads 1` (a sender thread), **B** the default (the sender on the loop), A, B, B, A.
+
+| | |
+|---|---|
+| Build | coraine `f9dc7699` (0.11.1+dev) with the libraries' `main` (corBase#27, corHttp#22, corRest#87 + #88), `make pgo COR_HTTP_SERVER=builtin` + `make install_pgo`; no `COR_T_ON` marker in the broker or its plugins |
+| Machine | AMD Ryzen 9 8940HX, governor `powersave`, idle states deep; no browser running |
+| Load | `test/perf/perfRun.sh`, `PERF_BROKER_CORES=1` (the broker on CPU 0: its CPU count 1, wrk on 1-15), `PERF_DURATION=5s`, `PERF_REPEATS=3`, `PERF_RARE_ENTITIES=100 PERF_BIG_ENTITIES=1000`, `PERF_BROKER_ARGS="--httpLoops 1"` (+ `--notifyThreads 1` for A) |
+| Store | corDB, `--dbDir` on the local NVMe disk (ext4), `--dbSync interval`; 2026-12-25 16:35-17:34 |
+
+requests/s; A-A and B-B are the run-to-run spread of the same flag:
+
+| scenario | A1 | B1 | B2 | A2 | A-A | B-B | B vs A | p99 A1 / B1 / B2 / A2 (ms) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| PATCH, 1 subscriber, c50 | 35 829 | 44 326 | 44 419 | 35 653 | 0.5 % | 0.2 % | +24.2 % | 2.24 / 1.22 / 1.27 / 2.26 |
+| PATCH, ~210 subscriptions, 1 notified, c50 | 32 832 | 38 864 | 38 742 | 32 615 | 0.7 % | 0.3 % | +18.6 % | 1.98 / 1.39 / 1.37 / 2.10 |
+| PATCH, 10 subscribers notified, c50 | 5 779 | 7 557 | 7 469 | 5 745 | 0.6 % | 1.2 % | +30.4 % | 8.76 / 6.94 / 7.14 / 8.80 |
+| `PATCH .../attrs`, no subscription, c50 | 97 643 | 96 005 | 97 808 | 97 129 | 0.5 % | 1.9 % | -0.5 % | 0.56 / 0.57 / 0.58 / 0.57 |
+| `PATCH .../attrs`, c1 | 44 214 | 49 578 | 48 930 | 47 627 | 7.4 % | 1.3 % | +7.3 % | 0.06 / 0.02 / 0.03 / 0.03 |
+| create, c50 | 63 873 | 61 125 | 62 949 | 63 877 | 0.0 % | 2.9 % | -2.9 % | 3.81 / 3.76 / 3.73 / 3.72 |
+| `GET /entities/{id}`, c50 | 110 941 | 106 605 | 105 741 | 107 005 | 3.6 % | 0.8 % | -2.6 % | 0.50 / 0.52 / 0.50 / 0.50 |
+| query `limit=20`, c50 | 23 845 | 23 415 | 23 145 | 23 347 | 2.1 % | 1.2 % | -1.3 % | 2.06 / 2.12 / 2.12 / 2.10 |
+
+- **The writes that notify: +18.6 % to +30.4 %**, p99 down by 19 % to 45 %. A notification no longer passes from the
+  loop's thread to the sender's on the same CPU. With 10 subscribers notified, each PATCH waits for room in the
+  sender (`--notifyQueue`, full): on the loop, the waiting writes get room in the order they came.
+- **Everything else is within spread**: the other 24 scenarios lie between −2.9 % and +7.3 %. The +7.3 % of
+  `PATCH .../attrs` c1 is A1's slow first run, 7.4 % below A2. The broker's RSS with the larger store is
+  13.4 MiB both ways.
+- **Every notification is delivered**: 10.2-10.3 a PATCH with 10 subscribers, both ways.
+- **Memory with the sender full**: the PATCH with 10 subscribers, 50 connections, for 10 s (debug build, the
+  sender on the loop): the broker's peak RSS is 44 MB. A held connection's write is a parked coroutine with its
+  stack.
+
+Before corRest#88 a freed place in the full sender went to whichever write asked next, and this scenario's p99
+was 130-558 ms ([history](history/performance.md#2026-12-25---the-notification-sender-on-the-http-loop)).
+
 ### Measured and not used
 
 Link-time optimisation (`-flto`) is noise for the broker - three quarters of a small request's cycles

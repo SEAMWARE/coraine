@@ -950,7 +950,7 @@ that client's next request waits, the other connections are served meanwhile (a 
 whole loop). The writes waiting for room get it in the order they came: a place an answered notification frees
 goes to the first one waiting, never to a write that arrives meanwhile. At the stop the sender finishes what it holds on the loop before the HTTP server stops. `--notifyThreads 1`
 asks for the thread instead. With the broker on one core, a PATCH that notifies one subscriber: the measurement is
-in [performance](performance.md#every-scenario-2026-12-17).
+in [performance](performance.md#the-notification-sender-on-the-http-loop-one-core).
 
 `0` - no sender: each notification is sent by the thread that served the write, one after the other, and
 the thread waits for each receiver's answer (with libmicrohttpd that thread is one of its I/O threads,
