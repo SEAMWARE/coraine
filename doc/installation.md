@@ -1477,7 +1477,7 @@ tenant and on a Snapshot - and of the [temporal queries](#temporal-queries) and 
 [forwarded part](#distributed-queries) of a distributed query. The store counts each entity as it fetches it and stops before the one that
 would take the sum past the budget, so the memory a query takes is bounded while it is fetched, not
 after it has been rendered. What is counted is the stored entity: with `mongoc` the length of its BSON
-document, with `corDB` the size of its JSON rendering. `pick`, `omit`, `attrs` and the output format
+document, with `corDB` the bytes its copy takes in the request's memory. `pick`, `omit`, `attrs` and the output format
 do not change it.
 
 Without the option, the budget is **1/16 of the [memory budget](#memory-budget)** - so it follows a

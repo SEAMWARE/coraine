@@ -89,8 +89,8 @@ typedef struct DbQueryFilter
   // maxBytes - the byte budget of the fetch (--maxResponseSize; 0 = none)
   //
   // The plugin adds up an estimate of each entity's size AS IT FETCHES IT
-  // (mongoc: the BSON document's length, corDB: the rendered size of the stored
-  // entity) and stops before the entity that would take the sum past maxBytes.
+  // (mongoc: the BSON document's length, corDB: the bytes its copy takes in the
+  // request's allocator) and stops before the entity that would take the sum past maxBytes.
   // It never skips one to take a smaller one after it - the page stays a prefix
   // of the result set, so the next page can start where this one stopped.
   //
