@@ -45,7 +45,7 @@
 
 #include "corBase/corUriPasswordMask.h"                // corUriPasswordMask
 #include "corRest/CorRestState.h"                      // corRest
-#include "corRest/CorRestVerb.h"                       // CorVerbPost
+#include "corRest/CorRestVerb.h"                       // CorVerbPost, CorVerbPut, CorVerbPatch
 
 #include "corAlloc/corAlloc.h"                       // corAlloc
 #include "corTree/CorNode.h"                         // CorNode
@@ -61,7 +61,7 @@
 #include "corJsonld/corLdCompactTree.h"                // corLdCompactTreeWith
 
 #include "corNgsild/corNgsild.h"                       // ldError, LD_ERROR_*, corNgsild
-#include "corNgsild/LdOp.h"                           // LdOpCreateEntity, LdOpUpdateAttrs, LdOpBatchUpsert
+#include "corNgsild/LdOp.h"                           // LdOpCreateEntity, LdOpReplaceEntity, LdOpUpdateAttrs, LdOpBatchUpsert
 #include "corNgsild/LdNormalizeInput.h"               // ldNormalizeInput
 #include "corNgsild/ldCheckEntity.h"                  // ldCheckEntity
 #include "corNgsild/ldApiEntityToDbModel.h"           // ldApiEntityToDbModel
@@ -77,6 +77,7 @@
 #include "bridge/channelCache.h"                      // channelOutCount
 #include "bridge/bridgeServiceSync.h"             // bridgeRequestsBeforeWrite, bridgeRequestsWritten, BridgeSyncDone
 #include "serviceRoutines/AttrsNotWritten.h"          // AttrsNotWritten
+#include "serviceRoutines/distWriteRespond.h"         // distWriteBatchEntityJoin, distWriteTreeRender, distWriteBatchEntityResult
 #if COR_FEATURE_CHANNEL_CHECKS
 #include "bridge/channelCheck.h"                     // channelChecksBeforeWrite, channelChecksActive
 #endif
@@ -1227,13 +1228,29 @@ bool postEntityBatchUpsert(void)
   const char* forwardQueryString = updateMode ? "?options=update" : NULL;
   int         fwdQsLen           = (forwardQueryString != NULL) ? (int) strlen(forwardQueryString) : 0;
 
+  //
+  // A CSR without Batch Entity Upsert gets, per Entity (§ 10.3.3.4), in the same fan-out: a Create Entity when it
+  // supports that - and, when that Entity already exists there, a second round: a Replace Entity (replace mode) or
+  // an Update Attributes (?options=update), when supported, an OperationNotSupported error otherwise. Without
+  // Create Entity: the Replace Entity or Update Attributes directly. One request per Entity: its fragments joined -
+  // the last one alone for a replace, the later Attribute winning for an update - the requests of one fan-out
+  // having no order among them.
+  //
   {
-    LdDistOpBatchItem*   bItems   = (LdDistOpBatchItem*)   corAlloc(&corRest.kalloc, csrAccumsN * sizeof(LdDistOpBatchItem));
-    memset(bItems, 0, csrAccumsN * sizeof(LdDistOpBatchItem));
-    LdDistOpBatchResult* bResults = (LdDistOpBatchResult*) corAlloc(&corRest.kalloc, csrAccumsN * sizeof(LdDistOpBatchResult));
-    int                  bIdx[csrAccumsN + 1];   // +1: a VLA of 0 elements is undefined (no CSR to forward to)
+    int itemMax = csrAccumsN;
+    for (int ai = 0; ai < csrAccumsN; ai++)
+      itemMax += csrAccums[ai].count;
+
+    LdDistOpBatchItem*   bItems   = (LdDistOpBatchItem*)   corAlloc(&corRest.kalloc, itemMax * sizeof(LdDistOpBatchItem));
+    memset(bItems, 0, itemMax * sizeof(LdDistOpBatchItem));
+    LdDistOpBatchResult* bResults = (LdDistOpBatchResult*) corAlloc(&corRest.kalloc, itemMax * sizeof(LdDistOpBatchResult));
+    int                  bIdx[itemMax + 1];      // +1: a VLA of 0 elements is undefined (no CSR to forward to)
+    int                  bEntity[itemMax + 1];   // a single-Entity request's: the index of its Entity in the CSR's idV; a batch's: -1
+    bool                 bCreate[itemMax + 1];   // a Create Entity - an AlreadyExists answer goes to round 2
+    LdDistOpBatchItem*   b2Items  = (LdDistOpBatchItem*)   corAlloc(&corRest.kalloc, itemMax * sizeof(LdDistOpBatchItem));   // round 2, per round-1 item
     int                  bCount   = 0;
-    memset(bResults, 0, csrAccumsN * sizeof(LdDistOpBatchResult));
+    memset(bResults, 0, itemMax * sizeof(LdDistOpBatchResult));
+    memset(b2Items,  0, itemMax * sizeof(LdDistOpBatchItem));
 
     const char* batchPath    = "/ngsi-ld/v1/entityOperations/upsert";
     int         batchPathLen = strlen(batchPath);
@@ -1245,13 +1262,102 @@ bool postEntityBatchUpsert(void)
 
       if (a->count == 0) continue;
 
+      bool canCreate  = ldRegOpSupported(csr, LdOpCreateEntity);
+      bool canReplace = (updateMode == false) && ldRegOpSupported(csr, LdOpReplaceEntity);
+      bool canUpdate  = (updateMode == true)  && ldRegOpSupported(csr, LdOpUpdateAttrs);
+
+      if ((ldRegOpSupported(csr, LdOpBatchUpsert) == false) && (canCreate || canReplace || canUpdate))
+      {
+        int baseLen = strlen(csr->endpoint);
+        int pathLen = sizeof("/ngsi-ld/v1/entities/") - 1;
+        int sufLen  = sizeof("/attrs/") - 1;          // trailing slash: TS 104-176 § 7.4.2
+
+        for (int i = 0; i < a->count; i++)
+        {
+          bool seen = false;                          // its Entity has its request already (distWriteBatchEntityJoin)
+          for (int j = 0; (j < i) && (seen == false); j++)
+            seen = (strcmp(a->idV[j], a->idV[i]) == 0);
+          if (seen == true)
+            continue;
+
+          CorNode* entityP  = distWriteBatchEntityJoin(csr, a->fragV, a->idV, a->count, i,
+                                                       (updateMode == true) ? DistWriteJoinLaterWins : DistWriteJoinLastOnly);
+          char*    fullBody = distWriteTreeRender(entityP);           // Create Entity, Replace Entity: the Entity, id and all
+          CorNode* idP      = corTreeLookup(entityP, "id");
+
+          if (idP != NULL)
+            corTreeChildRemove(entityP, idP);
+
+          char* attrsBody = distWriteTreeRender(entityP);             // Update Attributes: the id is in the URL
+          int   idLen     = strlen(a->idV[i]);
+          char* entityUrl = (char*) corAlloc(&corRest.kalloc, baseLen + pathLen + idLen + 1);
+          char* attrsUrl  = (char*) corAlloc(&corRest.kalloc, baseLen + pathLen + idLen + sufLen + 1);
+
+          memcpy(entityUrl, csr->endpoint, baseLen);
+          memcpy(entityUrl + baseLen, "/ngsi-ld/v1/entities/", pathLen);
+          memcpy(entityUrl + baseLen + pathLen, a->idV[i], idLen + 1);
+          memcpy(attrsUrl, entityUrl, baseLen + pathLen + idLen);
+          memcpy(attrsUrl + baseLen + pathLen + idLen, "/attrs/", sufLen + 1);
+
+          //
+          // The replace, or the update - round 2 after a Create Entity, the request itself without one
+          //
+          LdDistOpBatchItem* r2P = &b2Items[bCount];
+
+          r2P->csr     = csr;
+          r2P->hasVerb = true;
+          if (canReplace == true)
+          {
+            r2P->url     = entityUrl;
+            r2P->verb    = CorVerbPut;
+            r2P->body    = fullBody;
+            r2P->bodyLen = strlen(fullBody);
+          }
+          else if (canUpdate == true)
+          {
+            r2P->url     = attrsUrl;
+            r2P->verb    = CorVerbPatch;
+            r2P->body    = attrsBody;
+            r2P->bodyLen = strlen(attrsBody);
+          }
+          else
+            r2P->csr = NULL;                          // nothing to retry an AlreadyExists with
+
+          if (canCreate == true)
+          {
+            char* createUrl = (char*) corAlloc(&corRest.kalloc, baseLen + pathLen);   // "/ngsi-ld/v1/entities", no slash
+
+            memcpy(createUrl, csr->endpoint, baseLen);
+            memcpy(createUrl + baseLen, "/ngsi-ld/v1/entities", pathLen);   // pathLen - 1 chars + the zero
+
+            bItems[bCount].csr     = csr;
+            bItems[bCount].url     = createUrl;
+            bItems[bCount].body    = fullBody;
+            bItems[bCount].bodyLen = strlen(fullBody);
+            bCreate[bCount]        = true;
+          }
+          else
+          {
+            bItems[bCount] = *r2P;
+            bCreate[bCount] = false;
+          }
+
+          bIdx[bCount]    = ai;
+          bEntity[bCount] = i;
+          bCount++;
+        }
+        continue;
+      }
+
       if (!ldRegOpSupported(csr, LdOpBatchUpsert))
       {
         if (a->mode == LdRegModeExclusive || a->mode == LdRegModeRedirect)
         {
           const char* detail = (a->mode == LdRegModeExclusive)
-                               ? "exclusive registration does not support upsertBatch"
-                               : "redirect registration does not support upsertBatch";
+                               ? ((updateMode == true) ? "exclusive registration does not support upsertBatch, createEntity nor updateAttrs"
+                                                       : "exclusive registration does not support upsertBatch, createEntity nor replaceEntity")
+                               : ((updateMode == true) ? "redirect registration does not support upsertBatch, createEntity nor updateAttrs"
+                                                       : "redirect registration does not support upsertBatch, createEntity nor replaceEntity");
           for (int i = 0; i < a->count; i++)
             addBatchError(errorsP, a->idV[i], 409,
                           LD_ERROR_CONFLICT, "Operation not supported by the registration", detail, csr->regId);
@@ -1278,6 +1384,8 @@ bool postEntityBatchUpsert(void)
       bItems[bCount].body    = body;
       bItems[bCount].bodyLen = strlen(body);
       bIdx[bCount]           = ai;
+      bEntity[bCount]        = -1;
+      bCreate[bCount]        = false;
       bCount++;
     }
 
@@ -1285,9 +1393,62 @@ bool postEntityBatchUpsert(void)
     {
       ldDistOpSendMulti(bItems, bCount, CorVerbPost, ownAlias, bResults);
 
+      //
+      // Round 2: a Create Entity answered AlreadyExists - the replace or the update, when there is one
+      //
+      LdDistOpBatchItem*   r2Items   = (LdDistOpBatchItem*)   corAlloc(&corRest.kalloc, bCount * sizeof(LdDistOpBatchItem));
+      LdDistOpBatchResult* r2Results = (LdDistOpBatchResult*) corAlloc(&corRest.kalloc, bCount * sizeof(LdDistOpBatchResult));
+      int                  r2Of[bCount];             // the round-1 item a round-2 item retries
+      int                  r2Count   = 0;
+
+      memset(r2Results, 0, bCount * sizeof(LdDistOpBatchResult));
+
+      for (int bi = 0; bi < bCount; bi++)
+      {
+        if (bCreate[bi] == false)                     continue;
+        if (bResults[bi].statusCode != 409)           continue;
+
+        CorNode* typeP = (bResults[bi].responseTree != NULL) ? corTreeLookup(bResults[bi].responseTree, "type") : NULL;
+        if ((typeP != NULL) && (typeP->type == CorString) && (strstr(typeP->value.s, "AlreadyExists") == NULL))
+          continue;                                   // a Conflict of another kind: an error as it is
+
+        if (b2Items[bi].csr == NULL)
+        {
+          CsrAccum* a = &csrAccums[bIdx[bi]];
+
+          addBatchError(errorsP, a->idV[bEntity[bi]], 422, LD_ERROR_OP_NOT_SUPPORTED, "Operation not supported by the registration",
+                        (updateMode == true) ? "the Entity exists at the source, which supports no updateAttrs"
+                                             : "the Entity exists at the source, which supports no replaceEntity",
+                        bItems[bi].csr->regId);
+          bCreate[bi] = false;
+          bEntity[bi] = -2;                           // done: no outcome of its own
+          continue;
+        }
+
+        r2Items[r2Count] = b2Items[bi];
+        r2Of[r2Count]    = bi;
+        r2Count++;
+      }
+
+      if (r2Count > 0)
+      {
+        ldDistOpSendMulti(r2Items, r2Count, CorVerbPost, ownAlias, r2Results);
+
+        for (int ri = 0; ri < r2Count; ri++)        // the retry's outcome is the Entity's
+        {
+          int bi = r2Of[ri];
+
+          bItems[bi]   = r2Items[ri];
+          bResults[bi] = r2Results[ri];
+        }
+      }
+
       for (int bi = 0; bi < bCount; bi++)
       {
         CsrAccum* a = &csrAccums[bIdx[bi]];
+
+        if (bEntity[bi] == -2)
+          continue;
 
         CorNode* respTreeP = bResults[bi].responseTree;     // parsed at reception (HTTP), or as it came (cor://, no text)
 
@@ -1297,8 +1458,12 @@ bool postEntityBatchUpsert(void)
         bool* groupOk = (bool*) corAlloc(&corRest.kalloc, sizeof(bool) * a->count);
         for (int k = 0; k < a->count; k++) groupOk[k] = false;
 
-        applyRemoteBatchResult(bResults[bi].statusCode, respTreeP, bItems[bi].csr->regId,
-                               errorsP, groupOk, a->idV, a->count);
+        if (bEntity[bi] >= 0)
+          distWriteBatchEntityResult(bResults[bi].statusCode, respTreeP, bResults[bi].errorDetail, bItems[bi].csr->regId, errorsP,
+                                     a->idV[bEntity[bi]], "Attributes not updated", &groupOk[bEntity[bi]]);
+        else
+          applyRemoteBatchResult(bResults[bi].statusCode, respTreeP, bItems[bi].csr->regId,
+                                 errorsP, groupOk, a->idV, a->count);
 
         for (int k = 0; k < a->count; k++)
         {

@@ -115,14 +115,14 @@ Content-Length: 158
 HTTP/1.1 207 Multi-Status
 Date: REGEX(.*)
 Content-Type: application/json
-Content-Length: 381
+Content-Length: 413
 
 {
   "errors": [
     {
       "entityId": "urn:V1",
       "error": {
-        "detail": "exclusive registration does not support upsertBatch",
+        "detail": "exclusive registration does not support upsertBatch, createEntity nor replaceEntity",
         "status": 409,
         "title": "Operation not supported by the registration",
         "type": "https://uri.etsi.org/ngsi-ld/errors/Conflict"
