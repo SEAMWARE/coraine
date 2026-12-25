@@ -404,7 +404,7 @@ static char** computeWantedAttrs(CorAlloc* kaP)
 // `ctx` MUST NOT be NULL — callers ensure that (e.g. CSR's forwardCtxP
 // is initialised to core at registration time).
 //
-static const char* compactForUrl(CorLdContext* ctx, const char* iri, CorAlloc* kaP)
+const char* compactForUrl(CorLdContext* ctx, const char* iri, CorAlloc* kaP)
 {
   if (iri == NULL || iri[0] == 0)
     return "";
@@ -656,38 +656,6 @@ static CorNode* retrieveEntityFromCSR(LdRegCacheItem* csr,
 
 // -----------------------------------------------------------------------------
 //
-// ForwardUnit - one forward to a Context Source, cut from one part of its registration
-//
-// A forward never asks a source for more than its registration covers (TS 104-175 § 9.3.2): the
-// types, the entities and the attributes of one RegistrationInfo. One query string cannot say
-// "Vehicle:2 or any OffStreetParking", so a registration whose parts differ in what they pin is
-// asked once per part:
-//
-//   - the EntityInfos of a RegistrationInfo with a type only: one forward, their types, and the
-//     client's own id / idPattern (narrower than the registration, so passed on)
-//   - the EntityInfos with an id: one forward per type, type=<T>&id=<the ids of T> - the client's
-//     ids or idPattern pick from those ids, never add to them
-//   - an EntityInfo with an idPattern: one forward, type=<T>&idPattern=<its pattern> - or, if the
-//     client gave ids, the ids the pattern matches. The client's own idPattern is applied to the
-//     answer (applyResultFilters), since a query string carries one idPattern only.
-//   - a RegistrationInfo without entities: the client's types and ids, its attributes
-//
-// The attributes of every forward are the RegistrationInfo's, intersected with the wanted ones
-// (intersectAndPick). A part the query does not reach gives no forward; a registration without
-// any gives none at all.
-//
-typedef struct ForwardUnit
-{
-  char**       typeV;      // the types asked for (expanded), NULL = the client's (none given)
-  bool         clientIds;  // the client's id / idPattern go on the forward
-  const char*  idParam;    // "&id=..." / "&idPattern=..." of the registration part, or ""
-  char**       attrsV;     // the RegistrationInfo's attributeNames (NULL = all)
-} ForwardUnit;
-
-
-
-// -----------------------------------------------------------------------------
-//
 // clientIdMatch - does an entity id pass the client's id list and idPattern?
 //
 static bool clientIdMatch(const char* id)
@@ -784,7 +752,7 @@ static const char* idParamBuild(const char* name, const char** valueV, int value
 //
 // csrForwardUnits - the forwards a registration gets for this query (see ForwardUnit)
 //
-static ForwardUnit* csrForwardUnits(LdRegCacheItem* csr, int* unitNP, CorAlloc* kaP)
+ForwardUnit* csrForwardUnits(LdRegCacheItem* csr, int* unitNP, CorAlloc* kaP)
 {
   int unitCap = 4;
   for (LdRegInfo* riP = csr->infoV; riP != NULL; riP = riP->next)
@@ -802,7 +770,7 @@ static ForwardUnit* csrForwardUnits(LdRegCacheItem* csr, int* unitNP, CorAlloc* 
   {
     if (riP->entityInfoV == NULL)
     {
-      unitV[unitN++] = (ForwardUnit) { corNgsild.typeV, true, "", riP->attributeNamesV };
+      unitV[unitN++] = (ForwardUnit) { corNgsild.typeV, true, "", NULL, 0, riP->attributeNamesV };
       continue;
     }
 
@@ -841,11 +809,12 @@ static ForwardUnit* csrForwardUnits(LdRegCacheItem* csr, int* unitNP, CorAlloc* 
 
         for (LdRegIdPattern* patP = eiP->idPatternList; patP != NULL; patP = patP->next)
         {
-          const char* idParam;
+          const char*  idParam;
+          const char** idV = NULL;
+          int          idN = 0;
           if (clientIdsGiven)
           {
-            const char** idV = (const char**) corAlloc(kaP, 1 * sizeof(char*));
-            int          idN = 0;
+            idV = (const char**) corAlloc(kaP, 1 * sizeof(char*));
             for (int i = 0; corNgsild.idV[i] != NULL; i++)
             {
               if ((regexec(&patP->regex, corNgsild.idV[i], 0, NULL, 0) == 0) && clientIdMatch(corNgsild.idV[i]))
@@ -876,7 +845,7 @@ static ForwardUnit* csrForwardUnits(LdRegCacheItem* csr, int* unitNP, CorAlloc* 
             unitV   = nV;
             unitCap = 2 * unitCap;
           }
-          unitV[unitN++] = (ForwardUnit) { typeV, false, idParam, riP->attributeNamesV };
+          unitV[unitN++] = (ForwardUnit) { typeV, false, idParam, idV, idN, riP->attributeNamesV };
         }
       }
       else if (eiP->type != NULL)
@@ -899,7 +868,7 @@ static ForwardUnit* csrForwardUnits(LdRegCacheItem* csr, int* unitNP, CorAlloc* 
         unitV   = nV;
         unitCap = 2 * unitCap;
       }
-      unitV[unitN++] = (ForwardUnit) { typeOnlyV, true, "", riP->attributeNamesV };
+      unitV[unitN++] = (ForwardUnit) { typeOnlyV, true, "", NULL, 0, riP->attributeNamesV };
     }
 
     // the pinned ids, one forward per type
@@ -943,7 +912,7 @@ static ForwardUnit* csrForwardUnits(LdRegCacheItem* csr, int* unitNP, CorAlloc* 
         *unitNP = 0;
         return NULL;
       }
-      unitV[unitN++] = (ForwardUnit) { typeV, false, idParam, riP->attributeNamesV };
+      unitV[unitN++] = (ForwardUnit) { typeV, false, idParam, idV, idN, riP->attributeNamesV };
     }
   }
 

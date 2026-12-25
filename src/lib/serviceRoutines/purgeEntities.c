@@ -17,8 +17,9 @@
 //   - neither → whole entity is deleted.
 //
 // At least one non-trivial filter must be provided unless ?local=true
-// (§ 10.2.12.4). Distops: forward the same URL to every matching CSR
-// that supports the purgeEntity operation. Partial success → 207 with
+// (§ 10.2.12.4). Distops: forward the request to every matching CSR
+// that supports the purgeEntity operation, narrowed to what each part of
+// its registration covers. Partial success → 207 with
 // BatchOperationResult (§ 5.2.6.8.1).
 //
 
@@ -38,6 +39,7 @@
 #include "corAlloc/corAlloc.h"                       // corAlloc
 
 #include "corJsonld/corLdExpand.h"                     // corLdExpand
+#include "corJsonld/corLdInit.h"                       // corLdCoreContext
 
 #include "corNgsild/corNgsild.h"                       // ldError, LD_ERROR_*, corNgsild
 #include "corNgsild/LdProblem.h"                      // LD_ERROR_CONFLICT
@@ -52,7 +54,7 @@
 #include "corNgsild/ldEntityMatch.h"                  // ldEntityMatchQ
 #include "corNgsild/ldTraceLevels.h"                  // LdTRegMatch
 #include "corNgsild/ldCsourceAlias.h"                 // ldCsourceAliasForTenant
-#include "corNgsild/ldDistOp.h"                       // ldDistOpLoopDetected, ldDistOpSend, ldDistOpBatchErrorAdd
+#include "corNgsild/ldDistOp.h"                       // ldDistOpLoopDetected, ldDistOpSend, ldDistOpBatchErrorAdd, ldDistOpForwardContext
 
 #include "db/DbDriver.h"                             // db, DB_OK, DB_NOT_FOUND
 #include "db/DbQueryFilter.h"                        // DbQueryFilter
@@ -61,47 +63,87 @@
 #include "corLog/corLog.h"                           // COR_T
 #include "coraineTraceLevels.h"                     // CtDistOpRequest
 
-#include "serviceRoutines/getEntities.h"             // attrsSelection
+#include "serviceRoutines/getEntities.h"             // attrsSelection, ForwardUnit, csrForwardUnits, compactForUrl
 #include "serviceRoutines/purgeEntities.h"           // Own interface
 
 
 
 // -----------------------------------------------------------------------------
 //
-// rebuildQueryString - regenerate a query string from corRest.in.uriParamV
+// forwardUrl - "<endpoint>/ngsi-ld/v1/entities?<query>" for one part of a registration (ForwardUnit)
 //
-// corRest's URL-params parser mutates the original ?query= buffer
-// in-place during parsing, so corRest.in.urlParams is corrupted by the
-// time a service routine sees it. We rebuild from the parsed KV array.
+// The request's own parameters, rebuilt from corRest.in.uriParamV (corRest's URL-params parser mutates the
+// original ?query= buffer in-place, so corRest.in.urlParams is corrupted by the time a service routine sees it),
+// except what the part narrows: a part with types of its own sends those (compacted with the registration's
+// @context), and a part with ids or an idPattern of its own sends those instead of the request's. A forward never
+// asks a source for more than its registration covers (TS 104-175 § 9.3.2) - the receiver applies § 10.2.12 to
+// what it is asked for.
 //
-static char* rebuildQueryString(void)
+static char* forwardUrl(LdRegCacheItem* csr, ForwardUnit* unitP)
 {
-  int total = 1;   // NUL
+  bool          ownTypes = (unitP->typeV != NULL) && (unitP->typeV != corNgsild.typeV);
+  CorLdContext* csrCtx   = ldDistOpForwardContext(csr);
+  const char*   path     = "/ngsi-ld/v1/entities";
+  int           need     = strlen(csr->endpoint) + sizeof("/ngsi-ld/v1/entities?type=") + strlen(unitP->idParam) + 1;
+
+  if (csrCtx == NULL)
+    csrCtx = corLdCoreContext();
+
   for (int i = 0; i < corRest.in.uriParamCount; i++)
   {
     const char* k = corRest.in.uriParamV[i].key;
     const char* v = corRest.in.uriParamV[i].value;
     if (k == NULL) continue;
-    total += strlen(k) + 1;                   // key + '='
-    if (v != NULL) total += 3 * strlen(v);    // value — decoded on the way in, re-encoded on the way out
-    total += 1;                               // '&'
+    need += strlen(k) + 2 + ((v != NULL) ? 3 * strlen(v) : 0);   // key=value& - the value decoded on the way in, re-encoded on the way out
   }
 
-  char* buf = (char*) corAlloc(&corRest.kalloc, total);
-  int   pos = 0;
+  const char** typeV = NULL;
+  int          typeN = 0;
+  if (ownTypes)
+  {
+    while (unitP->typeV[typeN] != NULL) typeN++;
+    typeV = (const char**) corAlloc(&corRest.kalloc, (typeN + 1) * sizeof(char*));
+    for (int t = 0; t < typeN; t++)
+    {
+      typeV[t] = compactForUrl(csrCtx, unitP->typeV[t], &corRest.kalloc);
+      need    += strlen(typeV[t]) + 1;
+    }
+  }
+
+  char* url = (char*) corAlloc(&corRest.kalloc, need);
+  int   pos = strlen(csr->endpoint);
+  int   qs;
+
+  strcpy(url, csr->endpoint);
+  memcpy(&url[pos], path, sizeof("/ngsi-ld/v1/entities") - 1);
+  pos += sizeof("/ngsi-ld/v1/entities") - 1;
+  url[pos++] = '?';
+  qs = pos;
+
+  if (ownTypes)
+  {
+    memcpy(&url[pos], "type=", sizeof("type=") - 1);
+    pos += sizeof("type=") - 1;
+    for (int t = 0; t < typeN; t++)
+    {
+      if (t > 0) url[pos++] = ',';
+      strcpy(&url[pos], typeV[t]);
+      pos += strlen(typeV[t]);
+    }
+  }
 
   for (int i = 0; i < corRest.in.uriParamCount; i++)
   {
     const char* k = corRest.in.uriParamV[i].key;
     const char* v = corRest.in.uriParamV[i].value;
     if (k == NULL) continue;
+    if (ownTypes && (strcmp(k, "type") == 0)) continue;
+    if ((unitP->clientIds == false) && ((strcmp(k, "id") == 0) || (strcmp(k, "idPattern") == 0))) continue;
 
-    int kLen = strlen(k);
-
-    if (pos > 0) buf[pos++] = '&';
-    memcpy(&buf[pos], k, kLen);
-    pos += kLen;
-    buf[pos++] = '=';
+    if (pos > qs) url[pos++] = '&';
+    strcpy(&url[pos], k);
+    pos += strlen(k);
+    url[pos++] = '=';
 
     //
     // Re-encoded: corRest handed us the DECODED value, and a raw '&' in it
@@ -109,44 +151,49 @@ static char* rebuildQueryString(void)
     //
     if (v != NULL)
     {
-      const char* enc    = corRestUrlValueEncode(v, &corRest.kalloc);
-      int         encLen = strlen(enc);
-
-      memcpy(&buf[pos], enc, encLen);
-      pos += encLen;
+      const char* enc = corRestUrlValueEncode(v, &corRest.kalloc);
+      strcpy(&url[pos], enc);
+      pos += strlen(enc);
     }
   }
-  buf[pos] = 0;
 
-  return buf;
+  // the part's own "&id=..." / "&idPattern=..."
+  const char* idParam = unitP->idParam;
+  if ((idParam[0] == '&') && (pos == qs))
+    idParam = &idParam[1];
+  strcpy(&url[pos], idParam);
+  pos += strlen(idParam);
+
+  if (pos == qs)        // no query at all
+    --pos;
+  url[pos] = 0;
+
+  return url;
 }
 
 
 
 // -----------------------------------------------------------------------------
 //
-// forwardUrl - "<endpoint>/ngsi-ld/v1/entities?<rebuilt-query>"
+// unitIds - the entity ids a part of a registration is asked to purge: its own (picked from the request's), else
+// the request's - NULL when the request names none
 //
-// Receiver applies § 10.2.12 semantics against its own local scope + CSRs.
-//
-static char* forwardUrl(const char* endpoint)
+static const char** unitIds(ForwardUnit* unitP, int* idNP)
 {
-  const char* path    = "/ngsi-ld/v1/entities";
-  int         baseLen = strlen(endpoint);
-  int         pathLen = strlen(path);
-  char*       query   = rebuildQueryString();
-  int         qLen    = strlen(query);
-  int         total   = baseLen + pathLen + (qLen > 0 ? 1 + qLen : 0) + 1;
-
-  char* url = (char*) corAlloc(&corRest.kalloc, total);
-  strcpy(url, endpoint);
-  strcpy(url + baseLen, path);
-  if (qLen > 0)
+  if (unitP->idV != NULL)
   {
-    url[baseLen + pathLen] = '?';
-    strcpy(url + baseLen + pathLen + 1, query);
+    *idNP = unitP->idN;
+    return unitP->idV;
   }
-  return url;
+
+  *idNP = 0;
+  if ((unitP->clientIds == false) || (corNgsild.idV == NULL))
+    return NULL;
+
+  while (corNgsild.idV[*idNP] != NULL)
+    *idNP += 1;
+
+  return (const char**) corNgsild.idV;
 }
 
 
@@ -278,19 +325,23 @@ static void successAdd(CorNode* successArrayP, const char* entityId)
 // -----------------------------------------------------------------------------
 //
 // forwardErrorAdd - a registration's failure as EntityErrors (§ 5.2.6.8.2): "entityId - Entity ID corresponding
-// to the Entity in error". The entities are the ones the request names (id=); a purge naming none (type, q, ...)
-// does not know which of the source's entities it would have reached - then the registration stands in for them.
+// to the Entity in error". The entities are the ones the part of the registration was asked to purge (unitIds) - never
+// an id the registration does not cover. A purge naming none (type, q, ...) does not know which of the source's
+// entities it would have reached - then the registration stands in for them.
 //
-static void forwardErrorAdd(CorNode* errorsArrayP, const char* regId, int status, const char* type, const char* title, const char* detail)
+static void forwardErrorAdd(CorNode* errorsArrayP, const char* regId, ForwardUnit* unitP, int status, const char* type, const char* title, const char* detail)
 {
-  if ((corNgsild.idV == NULL) || (corNgsild.idV[0] == NULL))
+  int          idN = 0;
+  const char** idV = unitIds(unitP, &idN);
+
+  if (idN == 0)
   {
     ldDistOpBatchErrorAdd(errorsArrayP, regId, status, type, title, detail, regId);
     return;
   }
 
-  for (int ix = 0; corNgsild.idV[ix] != NULL; ix++)
-    ldDistOpBatchErrorAdd(errorsArrayP, corNgsild.idV[ix], status, type, title, detail, regId);
+  for (int ix = 0; ix < idN; ix++)
+    ldDistOpBatchErrorAdd(errorsArrayP, idV[ix], status, type, title, detail, regId);
 }
 
 
@@ -302,7 +353,7 @@ static void forwardErrorAdd(CorNode* errorsArrayP, const char* regId, int status
 // A BatchOperationResult (its 207) names the entities itself: its success[] and errors[] are taken over, each
 // error with the registration. Any other 2xx names none: the ids the request names, if any, were purged there.
 //
-static void forwardResultAdd(CorNode* successArrayP, CorNode* errorsArrayP, const char* regId, LdDistOpBatchResult* resP)
+static void forwardResultAdd(CorNode* successArrayP, CorNode* errorsArrayP, const char* regId, ForwardUnit* unitP, LdDistOpBatchResult* resP)
 {
   int upCode = resP->statusCode;
 
@@ -319,10 +370,12 @@ static void forwardResultAdd(CorNode* successArrayP, CorNode* errorsArrayP, cons
           successAdd(successArrayP, p->value.s);
       }
     }
-    else if ((upCode != 207) && (corNgsild.idV != NULL))
+    else if (upCode != 207)
     {
-      for (int ix = 0; corNgsild.idV[ix] != NULL; ix++)
-        successAdd(successArrayP, corNgsild.idV[ix]);
+      int          idN = 0;
+      const char** idV = unitIds(unitP, &idN);
+      for (int ix = 0; ix < idN; ix++)
+        successAdd(successArrayP, idV[ix]);
     }
 
     if ((errP != NULL) && (errP->type == CorArray))
@@ -345,7 +398,7 @@ static void forwardResultAdd(CorNode* successArrayP, CorNode* errorsArrayP, cons
   if (upCode == 404)
     return;
 
-  forwardErrorAdd(errorsArrayP, regId, (upCode >= 400) ? upCode : 502, LD_ERROR_INTERNAL_ERROR, "Forward failed",
+  forwardErrorAdd(errorsArrayP, regId, unitP, (upCode >= 400) ? upCode : 502, LD_ERROR_INTERNAL_ERROR, "Forward failed",
                   ldDistOpForwardFailureReason(upCode, resP->errorDetail));
 }
 
@@ -382,9 +435,9 @@ bool purgeEntities(void)
   }
 
   //
-  // DistOps dispatch. Skipped when ?local=true or no regCache. Unlike
-  // the write ops, purge forwards the *same URL* to each matching CSR:
-  // the receiver applies § 10.2.12 locally within its own registry scope.
+  // DistOps dispatch. Skipped when ?local=true or no regCache. Each matching CSR gets the request's URL,
+  // narrowed to each part of its registration (forwardUrl): the receiver applies § 10.2.12 locally
+  // within its own registry scope.
   //
   CorNode* errorsArrayP = corTreeArray(corRest.kallocP, "errors");
   CorNode* successArrayP = corTreeArray(corRest.kallocP, "success");
@@ -420,18 +473,18 @@ bool purgeEntities(void)
     const char*      modeTag[]    = { "exclusive", "redirect", "inclusive" };
     bool             opConflict[] = { true,        true,       false      };
 
-    int total = exclN + redirN + inclN;
-    LdDistOpBatchItem*   items   = (LdDistOpBatchItem*)   corAlloc(&corRest.kalloc, total * sizeof(LdDistOpBatchItem));
-    memset(items, 0, total * sizeof(LdDistOpBatchItem));
-    LdDistOpBatchResult* results = (LdDistOpBatchResult*) corAlloc(&corRest.kalloc, total * sizeof(LdDistOpBatchResult));
+    int                  itemCap   = exclN + redirN + inclN + 1;
+    LdDistOpBatchItem*   items     = (LdDistOpBatchItem*) corAlloc(&corRest.kalloc, itemCap * sizeof(LdDistOpBatchItem));
+    ForwardUnit**        itemUnitV = (ForwardUnit**)      corAlloc(&corRest.kalloc, itemCap * sizeof(ForwardUnit*));
     int                  itemCount = 0;
-    memset(results, 0, total * sizeof(LdDistOpBatchResult));
 
     for (int g = 0; g < 3; g++)
     {
       for (int i = 0; i < counts[g]; i++)
       {
-        LdRegCacheItem* csr = groups[g][i];
+        LdRegCacheItem* csr   = groups[g][i];
+        const char*     regId = (csr->regId != NULL) ? csr->regId : "<no id>";
+
         if (csr->endpoint == NULL)                  continue;
         if (ldDistOpCsrWouldLoop(csr, ownAlias))    continue;
 
@@ -444,39 +497,83 @@ bool purgeEntities(void)
         {
           if ((csr->regTree == NULL) || !ldEntityMatchQ(csr->regTree, corNgsild.csfExpr))
           {
-            COR_T(LdTRegMatch, "%s: matched, but NOT purged: the registration does not match csf '%s'",
-                  (csr->regId != NULL) ? csr->regId : "<no id>", corNgsild.csf);
+            COR_T(LdTRegMatch, "%s: matched, but NOT purged: the registration does not match csf '%s'", regId, corNgsild.csf);
             continue;
           }
         }
 
-        if (!ldRegOpSupported(csr, corRest.serviceP->ldOp))
+        //
+        // The parts of the registration the purge reaches - each asked for what it covers, and nothing more
+        // (TS 104-175 § 9.3.2): its types, and its ids picked from the request's (see ForwardUnit, getEntities.h).
+        //
+        int          unitN = 0;
+        ForwardUnit* unitV = csrForwardUnits(csr, &unitN, &corRest.kalloc);
+        if (unitN == 0)
         {
-          if (!opConflict[g]) continue;
-          char detail[256];
-          snprintf(detail, sizeof(detail),
-                   "%s registration does not support purgeEntity", modeTag[g]);
-          forwardErrorAdd(errorsArrayP, csr->regId, 409, LD_ERROR_CONFLICT, "Operation not supported by the registration", detail);
+          COR_T(LdTRegMatch, "%s: matched, but NOT purged: no part of the registration covers the request", regId);
           continue;
         }
 
-        items[itemCount].csr     = csr;
-        items[itemCount].url     = forwardUrl(csr->endpoint);
-        items[itemCount].body    = NULL;
-        items[itemCount].bodyLen = 0;
-        char shown[1024];
-        COR_T(CtDistOpRequest, "forward: DELETE %s", corUriPasswordMask(items[itemCount].url, shown, sizeof(shown)));
+        for (int u = 0; u < unitN; u++)
+        {
+          ForwardUnit* unitP = &unitV[u];
 
-        itemCount++;
+          if (!ldRegOpSupported(csr, corRest.serviceP->ldOp))
+          {
+            if (!opConflict[g]) break;
+            char detail[256];
+            snprintf(detail, sizeof(detail), "%s registration does not support purgeEntity", modeTag[g]);
+            forwardErrorAdd(errorsArrayP, regId, unitP, 409, LD_ERROR_CONFLICT, "Operation not supported by the registration", detail);
+            continue;
+          }
+
+          //
+          // A part with an idPattern of its own, and a request with an idPattern (and no ids): one query string carries
+          // one idPattern. The registration's purges entities the request does not ask for, the request's purges
+          // entities the registration does not cover - neither is sent.
+          //
+          if ((unitP->clientIds == false) && (unitP->idV == NULL) && (corNgsild.idPattern != NULL) && (corNgsild.idPattern[0] != 0))
+          {
+            forwardErrorAdd(errorsArrayP, regId, unitP, 422, LD_ERROR_OP_NOT_SUPPORTED, "Not forwarded",
+                            "the request's idPattern and the registration's idPattern cannot both be sent in one Purge Entities forward");
+            continue;
+          }
+
+          if (itemCount >= itemCap)
+          {
+            LdDistOpBatchItem* nItems = (LdDistOpBatchItem*) corAlloc(&corRest.kalloc, 2 * itemCap * sizeof(LdDistOpBatchItem));
+            ForwardUnit**      nUnitV = (ForwardUnit**)      corAlloc(&corRest.kalloc, 2 * itemCap * sizeof(ForwardUnit*));
+            memcpy(nItems, items,     itemCount * sizeof(LdDistOpBatchItem));
+            memcpy(nUnitV, itemUnitV, itemCount * sizeof(ForwardUnit*));
+            items     = nItems;
+            itemUnitV = nUnitV;
+            itemCap   = 2 * itemCap;
+          }
+
+          memset(&items[itemCount], 0, sizeof(LdDistOpBatchItem));
+          items[itemCount].csr     = csr;
+          items[itemCount].url     = forwardUrl(csr, unitP);
+          items[itemCount].body    = NULL;
+          items[itemCount].bodyLen = 0;
+          itemUnitV[itemCount]     = unitP;
+
+          char shown[1024];
+          COR_T(CtDistOpRequest, "forward: DELETE %s", corUriPasswordMask(items[itemCount].url, shown, sizeof(shown)));
+
+          itemCount++;
+        }
       }
     }
 
     if (itemCount > 0)
     {
+      LdDistOpBatchResult* results = (LdDistOpBatchResult*) corAlloc(&corRest.kalloc, itemCount * sizeof(LdDistOpBatchResult));
+      memset(results, 0, itemCount * sizeof(LdDistOpBatchResult));
+
       ldDistOpSendMulti(items, itemCount, CorVerbDelete, ownAlias, results);
 
       for (int i = 0; i < itemCount; i++)
-        forwardResultAdd(successArrayP, errorsArrayP, items[i].csr->regId, &results[i]);
+        forwardResultAdd(successArrayP, errorsArrayP, items[i].csr->regId, itemUnitV[i], &results[i]);
     }
 
     ldRegCacheMatchRelease(exclV,  exclN);
