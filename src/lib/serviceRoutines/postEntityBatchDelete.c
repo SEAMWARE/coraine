@@ -45,7 +45,7 @@
 #include "corJson/corJsonRenderSize.h"               // corJsonFastRenderSize
 
 #include "corNgsild/corNgsild.h"                       // ldError, LD_ERROR_*, corNgsild
-#include "corNgsild/LdOp.h"                           // LdOpBatchDelete
+#include "corNgsild/LdOp.h"                           // LdOpBatchDelete, LdOpDeleteEntity
 #include "corNgsild/LdProblem.h"                      // LD_ERROR_*
 #include "corNgsild/ldCheckUri.h"                      // ldCheckUri
 #include "corNgsild/ldSubscriptionNotify.h"           // LdNotifyEntityDelete
@@ -389,15 +389,22 @@ bool postEntityBatchDelete(void)
   }
 
   //
-  // Pass 3 — concurrent distops forward per CSR via ldDistOpSendMulti.
+  // Pass 3 — concurrent distops forward per CSR via ldDistOpSendMulti: one Batch Entity Delete to a CSR that supports
+  // it; to one that supports only Delete Entity, a Delete Entity per Entity (§ 10.3.6.4 "Otherwise, if the Delete
+  // Entity operation (clause 10.2.8) is supported by CSR"), all in the same fan-out.
   //
   {
-    LdDistOpBatchItem*   bItems   = (LdDistOpBatchItem*)   corAlloc(&corRest.kalloc, csrAccumsN * sizeof(LdDistOpBatchItem));
-    memset(bItems, 0, csrAccumsN * sizeof(LdDistOpBatchItem));
-    LdDistOpBatchResult* bResults = (LdDistOpBatchResult*) corAlloc(&corRest.kalloc, csrAccumsN * sizeof(LdDistOpBatchResult));
-    int                  bIdx[csrAccumsN + 1];   // +1: a VLA of 0 elements is undefined (no CSR to forward to)
+    int itemMax = csrAccumsN;
+    for (int ai = 0; ai < csrAccumsN; ai++)
+      itemMax += csrAccums[ai].count;
+
+    LdDistOpBatchItem*   bItems   = (LdDistOpBatchItem*)   corAlloc(&corRest.kalloc, itemMax * sizeof(LdDistOpBatchItem));
+    memset(bItems, 0, itemMax * sizeof(LdDistOpBatchItem));
+    LdDistOpBatchResult* bResults = (LdDistOpBatchResult*) corAlloc(&corRest.kalloc, itemMax * sizeof(LdDistOpBatchResult));
+    int                  bIdx[itemMax + 1];      // +1: a VLA of 0 elements is undefined (no CSR to forward to)
+    int                  bEntity[itemMax + 1];   // a Delete Entity's: the index of its Entity in the CSR's idV; a batch's: -1
     int                  bCount   = 0;
-    memset(bResults, 0, csrAccumsN * sizeof(LdDistOpBatchResult));
+    memset(bResults, 0, itemMax * sizeof(LdDistOpBatchResult));
 
     const char* batchPath = "/ngsi-ld/v1/entityOperations/delete";
     int         batchPathLen = strlen(batchPath);
@@ -409,13 +416,38 @@ bool postEntityBatchDelete(void)
 
       if (a->count == 0) continue;
 
+      if ((ldRegOpSupported(csr, LdOpBatchDelete) == false) && (ldRegOpSupported(csr, LdOpDeleteEntity) == true))
+      {
+        int pathLen = sizeof("/ngsi-ld/v1/entities/") - 1;
+        int baseLen = strlen(csr->endpoint);
+
+        for (int i = 0; i < a->count; i++)
+        {
+          int   idLen = strlen(a->idV[i]);
+          char* url   = (char*) corAlloc(&corRest.kalloc, baseLen + pathLen + idLen + 1);
+
+          memcpy(url, csr->endpoint, baseLen);
+          memcpy(url + baseLen, "/ngsi-ld/v1/entities/", pathLen);
+          memcpy(url + baseLen + pathLen, a->idV[i], idLen + 1);
+
+          bItems[bCount].csr     = csr;
+          bItems[bCount].url     = url;
+          bItems[bCount].hasVerb = true;
+          bItems[bCount].verb    = CorVerbDelete;
+          bIdx[bCount]           = ai;
+          bEntity[bCount]        = i;
+          bCount++;
+        }
+        continue;
+      }
+
       if (!ldRegOpSupported(csr, LdOpBatchDelete))
       {
         if (a->mode == LdRegModeExclusive || a->mode == LdRegModeRedirect)
         {
           const char* detail = (a->mode == LdRegModeExclusive)
-                               ? "exclusive registration does not support deleteBatch"
-                               : "redirect registration does not support deleteBatch";
+                               ? "exclusive registration does not support deleteBatch nor deleteEntity"
+                               : "redirect registration does not support deleteBatch nor deleteEntity";
           for (int i = 0; i < a->count; i++)
             addBatchError(errorsP, a->idV[i], 409,
                           LD_ERROR_CONFLICT, "Operation not supported by the registration", detail, csr->regId);
@@ -440,6 +472,7 @@ bool postEntityBatchDelete(void)
       bItems[bCount].body    = body;
       bItems[bCount].bodyLen = strlen(body);
       bIdx[bCount]           = ai;
+      bEntity[bCount]        = -1;
       bCount++;
     }
 
@@ -459,8 +492,20 @@ bool postEntityBatchDelete(void)
         bool* groupOk = (bool*) corAlloc(&corRest.kalloc, sizeof(bool) * a->count);
         for (int k = 0; k < a->count; k++) groupOk[k] = false;
 
-        applyRemoteBatchResult(bResults[bi].statusCode, respTreeP, bItems[bi].csr->regId,
-                               errorsP, groupOk, a->idV, a->count);
+        if (bEntity[bi] >= 0)                       // a Delete Entity: its one Entity, deleted (2xx), not there (404) or failed
+        {
+          int         ei     = bEntity[bi];
+          int         status = bResults[bi].statusCode;
+
+          if ((status >= 200) && (status < 300))
+            groupOk[ei] = true;
+          else if (status != 404)
+            addBatchError(errorsP, a->idV[ei], (status >= 400) ? status : 502, LD_ERROR_INTERNAL_ERROR, "Forward failed",
+                          ldDistOpForwardFailureReason(status, bResults[bi].errorDetail), bItems[bi].csr->regId);
+        }
+        else
+          applyRemoteBatchResult(bResults[bi].statusCode, respTreeP, bItems[bi].csr->regId,
+                                 errorsP, groupOk, a->idV, a->count);
 
         for (int k = 0; k < a->count; k++)
         {
