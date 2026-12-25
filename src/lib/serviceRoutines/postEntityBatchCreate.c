@@ -53,7 +53,7 @@
 #include "corTree/corTreeBuilder.h"                    // corTreeChildRemove — already transitively pulled by the earlier include
 
 #include "corNgsild/corNgsild.h"                       // ldError, LD_ERROR_*, corNgsild
-#include "corNgsild/LdOp.h"                           // LdOpCreateEntity
+#include "corNgsild/LdOp.h"                           // LdOpCreateEntity, LdOpBatchCreate
 #include "corNgsild/LdNormalizeInput.h"               // ldNormalizeInput
 #include "corNgsild/ldCheckEntity.h"                  // ldCheckEntity
 #include "corNgsild/ldApiEntityToDbModel.h"           // ldApiEntityToDbModel
@@ -82,6 +82,7 @@
 
 #include "db/DbDriver.h"                             // db, DB_OK, DB_ALREADY_EXISTS, DB_ERR
 #include "db/Tenant.h"                               // Tenant
+#include "serviceRoutines/distWriteRespond.h"         // distWriteEntityRender, distWriteBatchEntityResult
 
 #if COR_FEATURE_AUTH
 #include "auth/auth.h"                               // authEntityBatchAllowed
@@ -392,14 +393,22 @@ static void dispatchOneMode(Tenant*       tenantP,
   // Conflict errors when relevant). Phase 2: ldDistOpSendMulti across all
   // supported groups in parallel. Phase 3: apply each per-CSR result.
   //
-  LdDistOpBatchItem*   bItems   = (LdDistOpBatchItem*)   corAlloc(&corRest.kalloc, gN * sizeof(LdDistOpBatchItem));
-  memset(bItems, 0, gN * sizeof(LdDistOpBatchItem));
-  LdDistOpBatchResult* bResults = (LdDistOpBatchResult*) corAlloc(&corRest.kalloc, gN * sizeof(LdDistOpBatchResult));
-  const char***        bFwdIdV  = (const char***)        corAlloc(&corRest.kalloc, gN * sizeof(const char**));
-  int**                bFwdOrig = (int**)                corAlloc(&corRest.kalloc, gN * sizeof(int*));
-  int*                 bFwdN    = (int*)                 corAlloc(&corRest.kalloc, gN * sizeof(int));
+  // A CSR without Batch Entity Creation but with Create Entity gets a Create Entity per Entity (§ 10.3.2.4
+  // "Otherwise, if the Create Entity operation (clause 10.2.2) is supported by CSR"), in the same fan-out - one item each
+  //
+  int itemMax = gN;
+  for (int gi = 0; gi < gN; gi++)
+    itemMax += groups[gi].count;
+
+  LdDistOpBatchItem*   bItems   = (LdDistOpBatchItem*)   corAlloc(&corRest.kalloc, itemMax * sizeof(LdDistOpBatchItem));
+  memset(bItems, 0, itemMax * sizeof(LdDistOpBatchItem));
+  LdDistOpBatchResult* bResults = (LdDistOpBatchResult*) corAlloc(&corRest.kalloc, itemMax * sizeof(LdDistOpBatchResult));
+  const char***        bFwdIdV  = (const char***)        corAlloc(&corRest.kalloc, itemMax * sizeof(const char**));
+  int**                bFwdOrig = (int**)                corAlloc(&corRest.kalloc, itemMax * sizeof(int*));
+  int*                 bFwdN    = (int*)                 corAlloc(&corRest.kalloc, itemMax * sizeof(int));
+  bool*                bSingle  = (bool*)                corAlloc(&corRest.kalloc, itemMax * sizeof(bool));   // a Create Entity, not a batch
   int                  bItemCount = 0;
-  memset(bResults, 0, gN * sizeof(LdDistOpBatchResult));
+  memset(bResults, 0, itemMax * sizeof(LdDistOpBatchResult));
 
   const char* batchPath = "/ngsi-ld/v1/entityOperations/create";
   int         batchPathLen = strlen(batchPath);
@@ -408,6 +417,43 @@ static void dispatchOneMode(Tenant*       tenantP,
   {
     Group* g = &groups[gi];
     LdRegCacheItem* csr = g->csr;
+
+    if ((ldRegOpSupported(csr, corRest.serviceP->ldOp) == false) && (ldRegOpSupported(csr, LdOpCreateEntity) == true))
+    {
+      int pathLen = sizeof("/ngsi-ld/v1/entities") - 1;
+      int baseLen = strlen(csr->endpoint);
+
+      for (int e = 0; e < g->count; e++)
+      {
+        int      i   = g->idxV[e];
+        CorNode* ent = entityAtIndex(eligibleP, i);
+        if (ent == NULL) continue;
+
+        CorNode* fragP = ldEntityFragmentForInfo(ent, g->riV[e], corRest.kallocP, detach);
+        if (fragP == NULL) continue;
+
+        char*        url   = (char*)         corAlloc(&corRest.kalloc, baseLen + pathLen + 1);
+        const char** fwdId = (const char**)  corAlloc(&corRest.kalloc, sizeof(char*));
+        int*         fwdIx = (int*)          corAlloc(&corRest.kalloc, sizeof(int));
+        char*        body  = distWriteEntityRender(csr, fragP);
+
+        memcpy(url, csr->endpoint, baseLen);
+        memcpy(url + baseLen, "/ngsi-ld/v1/entities", pathLen + 1);
+        fwdId[0] = idV[i];
+        fwdIx[0] = i;
+
+        bItems[bItemCount].csr     = csr;
+        bItems[bItemCount].url     = url;
+        bItems[bItemCount].body    = body;
+        bItems[bItemCount].bodyLen = strlen(body);
+        bFwdIdV[bItemCount]        = fwdId;
+        bFwdOrig[bItemCount]       = fwdIx;
+        bFwdN[bItemCount]          = 1;
+        bSingle[bItemCount]        = true;
+        bItemCount++;
+      }
+      continue;
+    }
 
     if (!ldRegOpSupported(csr, corRest.serviceP->ldOp))
     {
@@ -422,7 +468,7 @@ static void dispatchOneMode(Tenant*       tenantP,
 
           char detail[256];
           snprintf(detail, sizeof(detail),
-                   "%s registration does not support createEntity",
+                   "%s registration does not support createBatch nor createEntity",
                    mode == LdRegModeExclusive ? "exclusive" :
                    mode == LdRegModeRedirect  ? "redirect"  : "inclusive");
           addBatchError(errorsP, idV[i], 409,
@@ -469,6 +515,7 @@ static void dispatchOneMode(Tenant*       tenantP,
     bFwdIdV[bItemCount]        = forwardedIdV;
     bFwdOrig[bItemCount]       = forwardedOrigIdx;
     bFwdN[bItemCount]          = forwardedN;
+    bSingle[bItemCount]        = false;
     bItemCount++;
   }
 
@@ -486,8 +533,12 @@ static void dispatchOneMode(Tenant*       tenantP,
       bool* groupOk = (bool*) corAlloc(&corRest.kalloc, sizeof(bool) * bFwdN[i]);
       for (int k = 0; k < bFwdN[i]; k++) groupOk[k] = false;
 
-      applyRemoteBatchResult(bResults[i].statusCode, respTreeP, bItems[i].csr->regId, errorsP,
-                             groupOk, bFwdIdV[i], bFwdN[i]);
+      if (bSingle[i] == true)
+        distWriteBatchEntityResult(bResults[i].statusCode, respTreeP, bResults[i].errorDetail, bItems[i].csr->regId, errorsP,
+                                   bFwdIdV[i][0], "Attributes not created", &groupOk[0]);
+      else
+        applyRemoteBatchResult(bResults[i].statusCode, respTreeP, bItems[i].csr->regId, errorsP,
+                               groupOk, bFwdIdV[i], bFwdN[i]);
 
       for (int k = 0; k < bFwdN[i]; k++)
         if (groupOk[k])
