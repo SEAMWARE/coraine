@@ -294,6 +294,11 @@ coraineStart() {
     awaitSecs=90   # valgrind makes startup ~20x slower
   fi
 
+  #
+  # COR_BROKER_CPUS=<list> - the broker on those CPUs only (taskset -c): what it sees as its CPUs (corCpuCount)
+  #
+  [ -n "${COR_BROKER_CPUS:-}" ] && cmd="taskset -c $COR_BROKER_CPUS $cmd"
+
   $cmd > "/tmp/coraine.${role}.log" 2>&1 &
   echo $! > "$COR_ROLE_PID_FILE"
   corAwaitPort $COR_ROLE_PORT $awaitSecs

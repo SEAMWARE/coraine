@@ -101,6 +101,15 @@ To prove a test does not lean on a trace, run it with `-traceLevels ""` against 
 `dds.so` built with `COR_T` compiled out (`nm -D /opt/seamware/plugins/bridge/dds.so |
 grep corLogTraceLevels` then prints nothing).
 
+## The broker on fewer CPUs
+
+`COR_BROKER_CPUS=<list>` before `coraineStart` (or for a whole run) starts the broker under `taskset -c <list>`:
+it sees those CPUs as all it has (its CPU count, its defaults by it). `COR_BROKER_CPUS=0` is a broker on one CPU -
+`notify_sender_on_the_loop*.test` start theirs so, the notification sender on the HTTP loop being the default
+there. For a whole run: `COR_BROKER_CPUS=0 CORAINE_HTTPSERVER=builtin ~/git/corLibs/bin/corTest --tags notification`
+runs every notification test that way. (`-httpServer` picks the tests; `CORAINE_HTTPSERVER` picks the server a
+broker built with both runs.)
+
 ## Tests that need something this machine may not have
 
 A few tests cannot run everywhere, and none of them is a choice anyone should

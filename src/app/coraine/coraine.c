@@ -248,6 +248,9 @@ int            sseStreams     = 1000;
 #endif
 #if COR_FEATURE_NOTIFY_ASYNC
 int            notifyThreads  = -1;     // --notifyThreads: the notification sender's threads (-1: one per CPU; 0: none - sent by the request's thread)
+#if COR_FEATURE_NOTIFY_ASYNC
+static bool    notifySenderLocal = false;   // the default (-1) on one CPU, the built-in server on one loop: the sender on that loop
+#endif
 int            notifyInFlight = 64;     // --notifyInFlight: a sender thread's notifications on their way at once
 int            notifyQueue    = 10000;  // --notifyQueue: a sender thread's notifications held, waiting and on their way
 #endif
@@ -331,7 +334,7 @@ static CorArg kargV[] =
   { "--auth",               "-auth",        CorArgString, _vp &authName,     CorArgOpt, _vp NULL,  NULL,  NULL,      "auth plugin - who sent a request and whether it may: oidc (an OpenID provider's tokens), fdsc (the FIWARE Data Space Connector's tokens and policies); left out, every request is let in" },
 #endif
 #if COR_FEATURE_NOTIFY_ASYNC
-  { "--notifyThreads",      "-notifyThreads", CorArgInt,  _vp &notifyThreads,  CorArgOpt, _vp -1,    _vp -1, _vp 64,     "the notification sender's threads - HTTP notifications sent by them, many on their way at once, the thread that served the write not waiting for receivers (-1: one per CPU the process may run on, at most 64; 0: no sender - each notification sent, and waited for, by the thread that served the write)" },
+  { "--notifyThreads",      "-notifyThreads", CorArgInt,  _vp &notifyThreads,  CorArgOpt, _vp -1,    _vp -1, _vp 64,     "the notification sender's threads - HTTP notifications sent by them, many on their way at once, the thread that served the write not waiting for receivers (-1: one per CPU the process may run on, at most 64 - on one CPU with the built-in server on one loop, on that loop; 0: no sender - each notification sent, and waited for, by the thread that served the write)" },
   { "--notifyInFlight",     "-notifyInFlight", CorArgInt, _vp &notifyInFlight, CorArgOpt, _vp 64,    _vp 1, _vp 10000,   "notifications on their way at once, per sender thread - connections to receivers" },
   { "--notifyQueue",        "-notifyQueue", CorArgInt,    _vp &notifyQueue,    CorArgOpt, _vp 10000, _vp 1, _vp 10000000, "notifications a sender thread holds, waiting and on their way; a write whose notification finds it full waits for room (none is dropped)" },
 #endif
@@ -490,6 +493,14 @@ static void shutdownInOrder(void)
   // died of SIGSEGV on its way out (corhome001, 2026-11-12). A connection upgraded from here on is refused.
   //
   transportStop();                                  // its connections closed: their subscriptions deleted
+#endif
+
+#if COR_FEATURE_NOTIFY_ASYNC
+  //
+  // The sender on the HTTP loop finishes on that loop: stopped while it still runs
+  //
+  if ((notifySenderLocal == true) && (corRestClientAsyncOn() == true))
+    corRestClientAsyncStop();
 #endif
 
   corRestStop();
@@ -2243,6 +2254,17 @@ int main(int argC, char* argV[])
   if (notifyQueue < notifyInFlight)
     COR_X(1, "--notifyQueue (%d) is less than --notifyInFlight (%d)", notifyQueue, notifyInFlight);
 
+  //
+  // The default on one CPU, with the built-in server on one loop and no cor:// listener: the sender on that loop,
+  // as a coroutine of it (corRestClientAsyncInitLocal) - one thread of its own would only share the CPU with the
+  // loop, every notification handed from one to the other. --notifyThreads 1 asks for the thread.
+  //
+  int loopsAuto = (corCpuCount() < 4) ? corCpuCount() : 4;     // --httpLoops 0, as resolved below
+  int loops     = (httpLoops != 0) ? httpLoops : loopsAuto;
+
+  if ((notifyThreads == -1) && (corCpuCount() == 1) && (strcmp(coraineHttpServer, "builtin") == 0) && (loops == 1) && (corPort == 0))
+    notifySenderLocal = true;
+
   if (notifyThreads == -1)                       // one per CPU the process may run on (its affinity, its cgroup)
     notifyThreads = (corCpuCount() < 64) ? corCpuCount() : 64;
 
@@ -2254,7 +2276,13 @@ int main(int argC, char* argV[])
     COR_X(1, "corRestClientInit failed");
 
 #if COR_FEATURE_NOTIFY_ASYNC
-  if ((notifyThreads > 0) && (corRestClientAsyncInit(notifyThreads, notifyInFlight, notifyQueue) != 0))
+  if (notifySenderLocal == true)
+  {
+    if (corRestClientAsyncInitLocal(notifyInFlight, notifyQueue) != 0)
+      COR_X(1, "the notification sender did not start (on the HTTP loop)");
+    COR_V("notification sender: on the HTTP loop (one CPU, the built-in server, one loop)");
+  }
+  else if ((notifyThreads > 0) && (corRestClientAsyncInit(notifyThreads, notifyInFlight, notifyQueue) != 0))
     COR_X(1, "the notification sender did not start (--notifyThreads %d)", notifyThreads);
 #endif
 
