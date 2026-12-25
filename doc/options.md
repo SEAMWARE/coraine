@@ -947,7 +947,8 @@ goes out at once, with no hand-over; one from any other thread (a worker) waits 
 loop. Full (`--notifyQueue`), the sender holds back the writes that bring more: a write whose notifications
 find no room has been answered already, and its *connection* is not read again until they are handed over -
 that client's next request waits, the other connections are served meanwhile (a sender thread, full, stops the
-whole loop). At the stop the sender finishes what it holds on the loop before the HTTP server stops. `--notifyThreads 1`
+whole loop). The writes waiting for room get it in the order they came: a place an answered notification frees
+goes to the first one waiting, never to a write that arrives meanwhile. At the stop the sender finishes what it holds on the loop before the HTTP server stops. `--notifyThreads 1`
 asks for the thread instead. With the broker on one core, a PATCH that notifies one subscriber: the measurement is
 in [performance](performance.md#every-scenario-2026-12-17).
 

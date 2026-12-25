@@ -5,7 +5,8 @@
   sender runs as a coroutine of the HTTP loop, a notification of a write that loop served sent with no hand-over
   from one thread to another. The order per subscription, `--notifyInFlight` and `--notifyQueue` are kept;
   `--notifyThreads 1` asks for the thread. Full, it holds the connection of a write whose notifications find no
-  room until they are handed over - the other clients are served meanwhile.
+  room until they are handed over - the other clients are served meanwhile, and the writes waiting for room get it
+  in the order they came.
 
 ### Fixed
 
