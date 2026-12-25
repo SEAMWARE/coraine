@@ -348,10 +348,25 @@ static void forwardErrorAdd(CorNode* errorsArrayP, const char* regId, ForwardUni
 
 // -----------------------------------------------------------------------------
 //
+// errorStatus - the status of a BatchEntityError (its error's), 0 if it has none
+//
+static long long errorStatus(CorNode* batchErrorP)
+{
+  CorNode* errP    = corTreeLookup(batchErrorP, "error");
+  CorNode* statusP = ((errP != NULL) && (errP->type == CorObject)) ? corTreeLookup(errP, "status") : NULL;
+
+  return ((statusP != NULL) && (statusP->type == CorInt)) ? statusP->value.i : 0;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // forwardResultAdd - what one registration's source answered, into success[] / errors[]
 //
 // A BatchOperationResult (its 207) names the entities itself: its success[] and errors[] are taken over, each
-// error with the registration. Any other 2xx names none: the ids the request names, if any, were purged there.
+// error with the registration - but a 404 (the entity is not there), which is no error of the purge, as a 404 answer
+// is none. Any other 2xx names none: the ids the request names, if any, were purged there.
 //
 static void forwardResultAdd(CorNode* successArrayP, CorNode* errorsArrayP, const char* regId, ForwardUnit* unitP, LdDistOpBatchResult* resP)
 {
@@ -384,7 +399,7 @@ static void forwardResultAdd(CorNode* successArrayP, CorNode* errorsArrayP, cons
       for (CorNode* p = errP->value.head; p != NULL; p = nextP)
       {
         nextP = p->next;
-        if (p->type != CorObject)
+        if ((p->type != CorObject) || (errorStatus(p) == 404))    // not there: no error, as a 404 answer is none
           continue;
         if (corTreeLookup(p, "registrationId") == NULL)
           corTreeChildAdd(p, corTreeString(corRest.kallocP, "registrationId", regId));
