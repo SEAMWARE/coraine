@@ -1,0 +1,127 @@
+#
+# FILE            notify_sender_on_the_loop_full.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# REQUIRE_DB: corDB
+# REQUIRE_HTTPSERVER: builtin
+# REQUIRE_FEATURE: SUBSCRIPTIONS
+#
+# The notification sender on the HTTP loop (one CPU, the built-in server, one loop - COR_BROKER_CPUS=0), full: a
+# write whose notifications find no room holds its CONNECTION - the client's next request on it is read once the
+# notifications are handed over - and only that connection: another client is served meanwhile. (A sender thread,
+# full, stops the whole loop: the other client would wait as well.)
+#
+# --notifyQueue 1 and --notifyInFlight 1, a receiver that answers after 1.5 s, one subscription: client A sends
+# three PATCHes on ONE connection. The first's notification goes out; the second is answered, its notification
+# finds the sender full (the first's on its way) and its connection is held; the third waits for that, ~1.5 s.
+# Client B, on a connection of its own, asks for /version half a second in - and is answered at once.
+#
+--NAME--
+The notification sender on the HTTP loop, full: the write's connection waits for room, the other clients do not
+
+--TAGS--
+subscription
+notification
+
+--INIT--
+corDbDrop
+ftClientStart --port 7711
+COR_BROKER_CPUS=0 coraineStart --httpLoops 1 --notifyQueue 1 --notifyInFlight 1 -v
+
+--RUN--
+echo "01. The broker's notification sender runs on the HTTP loop"
+echo "==========================================================="
+grep -o "notification sender: on the HTTP loop (one CPU, the built-in server, one loop)" /tmp/coraine.CB.log
+echo
+echo
+
+
+echo "02. The notification receiver answers after 1.5 seconds"
+echo "========================================================"
+corCurl --port 7711 --url /mock/reply --payload '{
+  "verb": "POST",
+  "path": "/notify",
+  "status": 200,
+  "delayMs": 1500
+}' | head -1
+echo
+echo
+
+
+echo "03. Entity E1 and a subscription to it, notifying the slow receiver"
+echo "===================================================================="
+corCurl --url /ngsi-ld/v1/entities --payload '{ "id": "urn:E1", "type": "T", "a": { "type": "Property", "value": 0 } }' | head -1
+corCurl --url /ngsi-ld/v1/subscriptions --payload '{
+  "id": "urn:S1",
+  "type": "Subscription",
+  "entities": [ { "type": "T" } ],
+  "notification": { "endpoint": { "uri": "http://localhost:7711/notify" } }
+}' | head -1
+echo
+echo
+
+
+echo "04. Client A: three PATCHes on one connection; client B: /version on its own, half a second in"
+echo "=============================================================================================="
+url="http://localhost:$CB_PORT/ngsi-ld/v1/entities/urn:E1/attrs"
+patch() { echo "-X PATCH $url -H Content-Type:application/json -d {\"a\":{\"type\":\"Property\",\"value\":$1}} -s -o /dev/null -w %{http_code},%{time_total}\\n"; }
+curl $(patch 1) --next $(patch 2) --next $(patch 3) > /tmp/notifyFull.A &
+aPid=$!
+sleep 0.5
+curl -s -o /dev/null -w '%{http_code},%{time_total}\n' "http://localhost:$CB_PORT/version" > /tmp/notifyFull.B
+wait $aPid
+awk -F, '{ printf("A, PATCH %d: %s, %s\n", NR, $1, ($2 >= 1.0) ? "waited a second or more" : "within a second") }' /tmp/notifyFull.A
+awk -F, '{ printf("B, /version: %s, %s\n", $1, ($2 < 0.3) ? "within 0.3 seconds" : "after " $2 " seconds") }' /tmp/notifyFull.B
+rm -f /tmp/notifyFull.A /tmp/notifyFull.B
+echo
+echo
+
+
+echo "05. All three notifications arrive, in the order of the PATCHes"
+echo "================================================================"
+sleep 4
+curl -s http://localhost:7711/dump | grep -o '"value": *[0-9]' | tr -d ' '
+echo
+echo
+
+
+--TEARDOWN--
+coraineStop
+ftClientStop --port 7711
+corDbDrop
+
+--EXPECT--
+01. The broker's notification sender runs on the HTTP loop
+===========================================================
+notification sender: on the HTTP loop (one CPU, the built-in server, one loop)
+
+
+02. The notification receiver answers after 1.5 seconds
+========================================================
+HTTP/1.1 201 Created
+
+
+03. Entity E1 and a subscription to it, notifying the slow receiver
+====================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+04. Client A: three PATCHes on one connection; client B: /version on its own, half a second in
+==============================================================================================
+A, PATCH 1: 204, within a second
+A, PATCH 2: 204, within a second
+A, PATCH 3: 204, waited a second or more
+B, /version: 200, within 0.3 seconds
+
+
+05. All three notifications arrive, in the order of the PATCHes
+================================================================
+"value":1
+"value":2
+"value":3
+
+

@@ -916,7 +916,7 @@ and deletions always notify. Off by default: NGSI-LD notifies every update that 
 ### `--notifyThreads`
 
 `-notifyThreads` · `CORAINE_NOTIFYTHREADS` · Int · default: `-1`
-· values: -1 (one per CPU the process may run on, at most 64), 0-64 · plugin: core · build: `COR_FEATURE_NOTIFY_ASYNC` (on)
+· values: -1 (one per CPU the process may run on, at most 64; on one CPU with the built-in server on one loop: on that loop), 0-64 · plugin: core · build: `COR_FEATURE_NOTIFY_ASYNC` (on)
 
 The notification sender: threads of their own that send the HTTP notifications (`http://`, `https://`
 endpoints). The thread that served a write matches the subscriptions and renders each notification - as
@@ -937,6 +937,19 @@ subscription right after the write may not show it yet.
 - **What is not sent by it**: MQTT (`mqtt://`, `mqtts://`) and WebSocket notifications, event streams,
   the notifications of a subscription on a Context Source registration, periodic notifications and
   those of a subscription on a Snapshot - each as before, by the thread that has it.
+
+**On the HTTP loop**: the default (`-1`) on a broker that may run on one CPU only, with the built-in server
+(`--httpServer builtin`) on one loop (`--httpLoops`, one on one CPU) and no cor:// listener (`--corPort`): the
+sender is no thread of its own but a coroutine of that loop - a thread of its own would only share the CPU with
+the loop, each notification handed from one to the other. The same rules as above: the order per subscription,
+the limits (`--notifyInFlight`, `--notifyQueue`), nothing dropped. A notification of a write the loop served
+goes out at once, with no hand-over; one from any other thread (a worker) waits in the sender's queue for the
+loop. Full (`--notifyQueue`), the sender holds back the writes that bring more: a write whose notifications
+find no room has been answered already, and its *connection* is not read again until they are handed over -
+that client's next request waits, the other connections are served meanwhile (a sender thread, full, stops the
+whole loop). At the stop the sender finishes what it holds on the loop before the HTTP server stops. `--notifyThreads 1`
+asks for the thread instead. With the broker on one core, a PATCH that notifies one subscriber: the measurement is
+in [performance](performance.md#every-scenario-2026-12-17).
 
 `0` - no sender: each notification is sent by the thread that served the write, one after the other, and
 the thread waits for each receiver's answer (with libmicrohttpd that thread is one of its I/O threads,

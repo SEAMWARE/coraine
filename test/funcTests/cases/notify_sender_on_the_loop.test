@@ -1,0 +1,131 @@
+#
+# FILE            notify_sender_on_the_loop.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# REQUIRE_DB: corDB
+# REQUIRE_HTTPSERVER: builtin
+# REQUIRE_FEATURE: SUBSCRIPTIONS
+#
+# The notification sender on the HTTP loop (--notifyThreads, its default on one CPU): a broker that may run on one
+# CPU only (COR_BROKER_CPUS=0 - taskset), the built-in server on one loop, no cor:// - the sender is no thread of its
+# own but a coroutine of that loop. What the sender keeps there:
+#   - the writes are answered at once - none waits for a receiver;
+#   - one subscription's notifications go out one at a time, each when the one before it is answered, in the order
+#     of the writes: with a receiver that answers after 1.5 s, one second after three writes only the first has
+#     arrived, and the other two, in order, after five (the receiver's dump is emptied by each read).
+#
+--NAME--
+The notification sender on the HTTP loop: one CPU, the built-in server - writes not held, a subscription's notifications in order
+
+--TAGS--
+subscription
+notification
+
+--INIT--
+corDbDrop
+ftClientStart --port 7711
+COR_BROKER_CPUS=0 coraineStart --httpLoops 1 -v
+
+--RUN--
+echo "01. The broker says where its notification sender runs"
+echo "======================================================="
+grep -o "notification sender: on the HTTP loop (one CPU, the built-in server, one loop)" /tmp/coraine.CB.log
+echo
+echo
+
+
+echo "02. The notification receiver answers after 1.5 seconds"
+echo "========================================================"
+corCurl --port 7711 --url /mock/reply --payload '{
+  "verb": "POST",
+  "path": "/notify",
+  "status": 200,
+  "delayMs": 1500
+}' | head -1
+echo
+echo
+
+
+echo "03. A subscription to type T, notifying the slow receiver"
+echo "=========================================================="
+corCurl --url /ngsi-ld/v1/subscriptions --payload '{
+  "id": "urn:S1",
+  "type": "Subscription",
+  "entities": [ { "type": "T" } ],
+  "notification": { "endpoint": { "uri": "http://localhost:7711/notify" } }
+}' | head -1
+echo
+echo
+
+
+echo "04. Create E1, E2 and E3 - all three answered within a second, none waiting for the receiver"
+echo "============================================================================================="
+start=$(date +%s%N)
+for e in E1 E2 E3; do
+  corCurl --url /ngsi-ld/v1/entities --payload '{ "id": "urn:'$e'", "type": "T", "a": { "type": "Property", "value": 1 } }' | head -1
+done
+ms=$(( ($(date +%s%N) - start) / 1000000 ))
+[ $ms -lt 1000 ] && echo "answered within a second" || echo "answered in $ms ms"
+echo
+echo
+
+
+echo "05. One second later only the first notification has reached the receiver - the next waits for its answer"
+echo "==========================================================================================================="
+sleep 1
+curl -s http://localhost:7711/dump | grep -o '"urn:E[123]"'
+echo
+echo
+
+
+echo "06. Four seconds later the other two have arrived, in the order of the writes"
+echo "============================================================================="
+sleep 4
+curl -s http://localhost:7711/dump | grep -o '"urn:E[123]"'
+echo
+echo
+
+
+--TEARDOWN--
+coraineStop
+ftClientStop --port 7711
+corDbDrop
+
+--EXPECT--
+01. The broker says where its notification sender runs
+=======================================================
+notification sender: on the HTTP loop (one CPU, the built-in server, one loop)
+
+
+02. The notification receiver answers after 1.5 seconds
+========================================================
+HTTP/1.1 201 Created
+
+
+03. A subscription to type T, notifying the slow receiver
+==========================================================
+HTTP/1.1 201 Created
+
+
+04. Create E1, E2 and E3 - all three answered within a second, none waiting for the receiver
+=============================================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+answered within a second
+
+
+05. One second later only the first notification has reached the receiver - the next waits for its answer
+===========================================================================================================
+"urn:E1"
+
+
+06. Four seconds later the other two have arrived, in the order of the writes
+=============================================================================
+"urn:E2"
+"urn:E3"
+
+

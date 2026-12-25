@@ -1,0 +1,14 @@
+### Faster
+
+- The notification sender on the HTTP loop: on a broker that may run on one CPU only, with the built-in server
+  on one loop and no cor:// listener, the default `--notifyThreads` (`-1`) no longer starts a sender thread - the
+  sender runs as a coroutine of the HTTP loop, a notification of a write that loop served sent with no hand-over
+  from one thread to another. The order per subscription, `--notifyInFlight` and `--notifyQueue` are kept;
+  `--notifyThreads 1` asks for the thread. Full, it holds the connection of a write whose notifications find no
+  room until they are handed over - the other clients are served meanwhile.
+
+### Fixed
+
+- The coroutines' event loop (corBase corCoLoopExpire) resumed, in the same round, waits armed during that round:
+  a coroutine that armed a short timer again and again, or two that woke each other, could keep the loop from
+  its epoll_wait for good. Each round now resumes only what was due, or woken, when it started.
