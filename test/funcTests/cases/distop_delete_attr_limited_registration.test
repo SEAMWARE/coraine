@@ -1,0 +1,271 @@
+#
+# FILE            distop_delete_attr_limited_registration.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# REQUIRE_FEATURE: REGISTRATIONS
+#
+# The delete of a whole Entity and a registration that names only some of its Attributes: the registration's
+# operations decide, not its Attribute names (ts-104-175 issue #89). With deleteEntity / purgeEntity among them, the
+# delete of the whole Entity is forwarded; without them, it is not forwarded (a 409 for an exclusive registration, which
+# holds the registered Attributes alone).
+#
+#   * inclusive, propertyNames [speed], operations [deleteEntity, purgeEntity]  -> both deletes forwarded
+#   * inclusive, propertyNames [speed], operations [retrieveEntity]             -> no forward, 204
+#   * exclusive, propertyNames [speed], operations [deleteEntity, purgeEntity]  -> both deletes forwarded
+#   * exclusive, propertyNames [speed], operations [retrieveEntity]             -> no forward, 207 with a 409
+#
+# Mock: 7711 answers 204.
+#
+--NAME--
+Distributed Delete Entity and Purge Entities - an attribute-limited registration: its operations decide
+
+--TAGS--
+distop distops registration purge
+
+--INIT--
+corDbDrop
+coraineStart -dist
+ftClientStart --port 7711 --status 204
+
+--RUN--
+forwards() {
+  ftClientDump --port 7711 | python3 -c "
+import sys,json
+lines=[]
+for e in json.load(sys.stdin):
+    p=e.get('params',{})
+    lines.append(e['verb']+' '+e['url']+' '+' '.join(k+'='+str(p[k]) for k in ('type','id') if k in p))
+for l in sorted(lines): print(l)
+"
+}
+
+create() {
+  for id in "$@"; do
+    corCurl --url /ngsi-ld/v1/entities --payload '{"id":"'$id'","type":"Vehicle","name":{"type":"Property","value":"x"}}' | head -1
+  done
+}
+
+register() {   # <id> <mode> <operations>
+  corCurl --url /ngsi-ld/v1/csourceRegistrations --payload '{
+  "id": "'$1'",
+  "type": "ContextSourceRegistration",
+  "mode": "'$2'",
+  "operations": '$3',
+  "endpoint": "http://localhost:7711",
+  "information": [ { "entities": [ { "id": "urn:A", "type": "Vehicle" }, { "id": "urn:B", "type": "Vehicle" } ], "propertyNames": [ "speed" ] } ]
+}' | head -1
+}
+
+deletes() {
+  echo "DELETE /entities/urn:A:"
+  corCurl -X DELETE --url /ngsi-ld/v1/entities/urn:A
+  echo "DELETE /entities?type=Vehicle&id=urn:B:"
+  corCurl -X DELETE --url '/ngsi-ld/v1/entities?type=Vehicle&id=urn:B'
+  echo "7711:"
+  forwards
+}
+
+echo "01. urn:A and urn:B locally (name only); inclusive urn:CSR:I1 of their speed, operations deleteEntity, purgeEntity"
+echo "==================================================================================================================="
+create urn:A urn:B
+register urn:CSR:I1 inclusive '["deleteEntity","purgeEntity"]'
+echo
+echo
+
+
+echo "02. Delete Entity urn:A, Purge urn:B - both forwarded, the whole Entity"
+echo "======================================================================="
+deletes
+echo
+echo
+
+
+echo "03. urn:CSR:I1 dropped; urn:A and urn:B again; inclusive urn:CSR:I2 of their speed, operations retrieveEntity"
+echo "============================================================================================================"
+corCurl -X DELETE --url /ngsi-ld/v1/csourceRegistrations/urn:CSR:I1 | head -1
+create urn:A urn:B
+register urn:CSR:I2 inclusive '["retrieveEntity"]'
+echo
+echo
+
+
+echo "04. Delete Entity urn:A, Purge urn:B - not forwarded, 204"
+echo "========================================================="
+deletes
+echo
+echo
+
+
+echo "05. urn:CSR:I2 dropped; urn:A and urn:B again; exclusive urn:CSR:E1 of their speed, operations deleteEntity, purgeEntity"
+echo "======================================================================================================================"
+corCurl -X DELETE --url /ngsi-ld/v1/csourceRegistrations/urn:CSR:I2 | head -1
+create urn:A urn:B
+register urn:CSR:E1 exclusive '["deleteEntity","purgeEntity"]'
+echo
+echo
+
+
+echo "06. Delete Entity urn:A, Purge urn:B - both forwarded, the whole Entity"
+echo "======================================================================="
+deletes
+echo
+echo
+
+
+echo "07. urn:CSR:E1 dropped; urn:A and urn:B again; exclusive urn:CSR:E2 of their speed, operations retrieveEntity"
+echo "============================================================================================================"
+corCurl -X DELETE --url /ngsi-ld/v1/csourceRegistrations/urn:CSR:E1 | head -1
+create urn:A urn:B
+register urn:CSR:E2 exclusive '["retrieveEntity"]'
+echo
+echo
+
+
+echo "08. Delete Entity urn:A, Purge urn:B - not forwarded, each a 207 with the registration's 409"
+echo "============================================================================================"
+deletes
+echo
+echo
+
+
+--EXPECT--
+01. urn:A and urn:B locally (name only); inclusive urn:CSR:I1 of their speed, operations deleteEntity, purgeEntity
+===================================================================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+02. Delete Entity urn:A, Purge urn:B - both forwarded, the whole Entity
+=======================================================================
+DELETE /entities/urn:A:
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+DELETE /entities?type=Vehicle&id=urn:B:
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+7711:
+DELETE /ngsi-ld/v1/entities type=Vehicle id=urn:B
+DELETE /ngsi-ld/v1/entities/urn:A 
+
+
+03. urn:CSR:I1 dropped; urn:A and urn:B again; inclusive urn:CSR:I2 of their speed, operations retrieveEntity
+============================================================================================================
+HTTP/1.1 204 No Content
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+04. Delete Entity urn:A, Purge urn:B - not forwarded, 204
+=========================================================
+DELETE /entities/urn:A:
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+DELETE /entities?type=Vehicle&id=urn:B:
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+7711:
+
+
+05. urn:CSR:I2 dropped; urn:A and urn:B again; exclusive urn:CSR:E1 of their speed, operations deleteEntity, purgeEntity
+======================================================================================================================
+HTTP/1.1 204 No Content
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+06. Delete Entity urn:A, Purge urn:B - both forwarded, the whole Entity
+=======================================================================
+DELETE /entities/urn:A:
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+DELETE /entities?type=Vehicle&id=urn:B:
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+7711:
+DELETE /ngsi-ld/v1/entities type=Vehicle id=urn:B
+DELETE /ngsi-ld/v1/entities/urn:A 
+
+
+07. urn:CSR:E1 dropped; urn:A and urn:B again; exclusive urn:CSR:E2 of their speed, operations retrieveEntity
+============================================================================================================
+HTTP/1.1 204 No Content
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+08. Delete Entity urn:A, Purge urn:B - not forwarded, each a 207 with the registration's 409
+============================================================================================
+DELETE /entities/urn:A:
+HTTP/1.1 207 Multi-Status
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 380
+
+{
+  "errors": [
+    {
+      "entityId": "urn:A",
+      "error": {
+        "detail": "exclusive registration does not support deleteEntity",
+        "status": 409,
+        "title": "Operation not supported by the registration",
+        "type": "https://uri.etsi.org/ngsi-ld/errors/Conflict"
+      },
+      "registrationId": "urn:CSR:E2"
+    }
+  ],
+  "success": [
+    "urn:A"
+  ]
+}
+
+DELETE /entities?type=Vehicle&id=urn:B:
+HTTP/1.1 207 Multi-Status
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 379
+
+{
+  "errors": [
+    {
+      "entityId": "urn:B",
+      "error": {
+        "detail": "exclusive registration does not support purgeEntity",
+        "status": 409,
+        "title": "Operation not supported by the registration",
+        "type": "https://uri.etsi.org/ngsi-ld/errors/Conflict"
+      },
+      "registrationId": "urn:CSR:E2"
+    }
+  ],
+  "success": [
+    "urn:B"
+  ]
+}
+
+7711:
+
+
+--TEARDOWN--
+coraineStop
+ftClientStop --port 7711
+corDbDrop
