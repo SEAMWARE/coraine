@@ -54,7 +54,6 @@
 #include "corTree/corTreeBuilder.h"                  // corTreeObject, corTreeArray, corTreeString, corTreeChildAdd, corTreeChildRemove
 #include "corTree/corTreeClone.h"                    // corTreeClone
 #include "corTree/corTreeLookup.h"                   // corTreeLookup
-#include "corTree/corTreeChildAddOrReplace.h"         // corTreeChildAddOrReplace
 #include "corJson/corJsonParse.h"                    // corJsonParse
 #include "corJson/corJsonRender.h"                   // corJsonFastRender
 #include "corJson/corJsonRenderSize.h"               // corJsonFastRenderSize
@@ -80,7 +79,7 @@
 #include "bridge/channelCache.h"                      // channelOutCount
 #include "bridge/bridgeServiceSync.h"             // bridgeRequestsBeforeWrite, bridgeRequestsWritten, BridgeSyncDone
 #include "serviceRoutines/AttrsNotWritten.h"          // AttrsNotWritten
-#include "serviceRoutines/distWriteRespond.h"         // distWriteBatchNotFoundPrune
+#include "serviceRoutines/distWriteRespond.h"         // distWriteBatchNotFoundPrune, distWriteBatchEntityBody, distWriteBatchEntityResult
 #if COR_FEATURE_CHANNEL_CHECKS
 #include "bridge/channelCheck.h"                     // channelChecksBeforeWrite, channelChecksActive
 #endif
@@ -340,67 +339,6 @@ static void applyRemoteBatchResult(int status, CorNode* respTreeP,
 
 // -----------------------------------------------------------------------------
 //
-// applyRemoteSingleResult - the outcome of one Update Attributes (Append Attributes under noOverwrite) forwarded
-// for one Entity of the batch (§ 10.3.4.4 "Otherwise, if the Update Attributes operation ... is supported by CSR").
-// 204 = updated. 207 = an UpdateResult: the Entity is a success when anything was updated, and the Attributes left
-// in notUpdated are an error beside it - as the local leg reports the Attributes noOverwrite kept. Anything else is
-// an error of the Entity, with the source's own problem details when it sent them (a 404 included: "not found"
-// is pruned later where somebody else has the Entity).
-//
-static void applyRemoteSingleResult(int status, CorNode* respTreeP, const char* errorDetail, const char* csrRegId,
-                                    CorNode* errorsP, const char* entityId, bool* okP)
-{
-  if ((status >= 200) && (status < 300))
-  {
-    CorNode* updatedP    = (respTreeP != NULL) ? corTreeLookup(respTreeP, "updated")    : NULL;
-    CorNode* notUpdatedP = (respTreeP != NULL) ? corTreeLookup(respTreeP, "notUpdated") : NULL;
-    bool     anyNot      = (notUpdatedP != NULL) && (notUpdatedP->type == CorArray) && (notUpdatedP->value.head != NULL);
-
-    if ((anyNot == false) || ((updatedP != NULL) && (updatedP->type == CorArray) && (updatedP->value.head != NULL)))
-      *okP = true;
-
-    if (anyNot == true)
-    {
-      char detail[512];
-      int  len = snprintf(detail, sizeof(detail), "not updated:");
-
-      for (CorNode* nP = notUpdatedP->value.head; (nP != NULL) && (len < (int) sizeof(detail)); nP = nP->next)
-      {
-        CorNode*    nameP  = corTreeLookup(nP, "attributeName");
-        CorNode*    whyP   = corTreeLookup(nP, "reason");
-        const char* name   = ((nameP != NULL) && (nameP->type == CorString)) ? nameP->value.s : "?";
-        const char* reason = ((whyP  != NULL) && (whyP->type  == CorString)) ? whyP->value.s  : "?";
-
-        len += snprintf(&detail[len], sizeof(detail) - len, "%s %s (%s)", (nP == notUpdatedP->value.head) ? "" : ",", name, reason);
-      }
-
-      addBatchError(errorsP, entityId, 400, LD_ERROR_BAD_REQUEST_DATA,
-                    (corNgsild.noOverwrite == true) ? "Already Exists" : "Attributes not updated", detail, csrRegId);
-    }
-    return;
-  }
-
-  const char* type   = LD_ERROR_INTERNAL_ERROR;
-  const char* title  = "Forward failed";
-  const char* detail = ldDistOpForwardFailureReason(status, errorDetail);
-
-  if ((respTreeP != NULL) && (respTreeP->type == CorObject))
-  {
-    CorNode* tP = corTreeLookup(respTreeP, "type");
-    CorNode* hP = corTreeLookup(respTreeP, "title");
-    CorNode* dP = corTreeLookup(respTreeP, "detail");
-
-    if ((tP != NULL) && (tP->type == CorString)) type   = tP->value.s;
-    if ((hP != NULL) && (hP->type == CorString)) title  = hP->value.s;
-    if ((dP != NULL) && (dP->type == CorString)) detail = dP->value.s;
-  }
-
-  addBatchError(errorsP, entityId, (status >= 400) ? status : 502, type, title, detail, csrRegId);
-}
-
-
-// -----------------------------------------------------------------------------
-//
 // Group - fragments targeting one entity id, in arrival order.
 //
 typedef struct Group
@@ -488,55 +426,6 @@ static CsrAccum* csrAccumFindOrCreate(CsrAccum** aV, int* aN, int* aCap,
   (*aV)[*aN].capacity = 0;
   return &(*aV)[(*aN)++];
 }
-
-
-// -----------------------------------------------------------------------------
-//
-// singleEntityBody - the body of the Update Attributes (Append Attributes under noOverwrite) forwarded for the
-// Entity a->idV[first], to a CSR without Batch Entity Update (§ 10.3.4.4): every fragment the CSR got for that
-// Entity, in batch order, as ONE Entity Fragment - one request per Entity, as the requests of one fan-out have no
-// order among them. A later Attribute replaces an earlier one of the same name; under noOverwrite the first stays.
-// Compacted as renderBatchBody does; "id" (it is in the URL) and "@context" leave.
-//
-static char* singleEntityBody(LdRegCacheItem* csr, CsrAccum* a, int first)
-{
-  CorLdContext* fwdCtx = ldDistOpForwardContext(csr);
-  CorNode*      bodyP  = corTreeObject(corRest.kallocP, NULL);
-
-  for (int i = first; i < a->count; i++)
-  {
-    if (strcmp(a->idV[i], a->idV[first]) != 0)
-      continue;
-
-    CorNode* fragP = a->fragV[i];
-
-    corLdCompactTreeWith(fragP, fwdCtx, &corRest.kalloc);
-
-    CorNode* memberP = fragP->value.head;
-    while (memberP != NULL)
-    {
-      CorNode* nextP = memberP->next;
-
-      memberP->next = NULL;                           // ⚠ corTreeChildAdd would take the rest of the list along
-      if ((strcmp(memberP->name, "id") != 0) && (strcmp(memberP->name, "@context") != 0))
-      {
-        if (corNgsild.noOverwrite == false)
-          corTreeChildAddOrReplace(bodyP, memberP->name, memberP);
-        else if (corTreeLookup(bodyP, memberP->name) == NULL)
-          corTreeChildAdd(bodyP, memberP);
-      }
-      memberP = nextP;
-    }
-    fragP->value.head = NULL;                         // its members moved
-    fragP->value.tail = NULL;
-  }
-
-  int   bufSize = corJsonFastRenderSize(bodyP) + 1;
-  char* buf     = (char*) corAlloc(&corRest.kalloc, bufSize);
-  corJsonFastRender(bodyP, buf);
-  return buf;
-}
-
 
 
 static void csrAccumAppend(CsrAccum* a, CorNode* fragP, const char* id)
@@ -1489,7 +1378,7 @@ bool postEntityBatchUpdate(void)
 
         for (int i = 0; i < a->count; i++)
         {
-          bool seen = false;                          // its Entity has its request already (singleEntityBody)
+          bool seen = false;                          // its Entity has its request already (distWriteBatchEntityBody)
           for (int j = 0; (j < i) && (seen == false); j++)
             seen = (strcmp(a->idV[j], a->idV[i]) == 0);
           if (seen == true)
@@ -1497,7 +1386,8 @@ bool postEntityBatchUpdate(void)
 
           int   idLen = strlen(a->idV[i]);
           char* url   = (char*) corAlloc(&corRest.kalloc, baseLen + pathLen + idLen + suffixLen + 1);
-          char* body  = singleEntityBody(csr, a, i);
+          char* body  = distWriteBatchEntityBody(csr, a->fragV, a->idV, a->count, i,
+                                                 (corNgsild.noOverwrite) ? DistWriteJoinFirstWins : DistWriteJoinLaterWins);
 
           memcpy(url, csr->endpoint, baseLen);
           memcpy(url + baseLen, "/ngsi-ld/v1/entities/", pathLen);
@@ -1570,8 +1460,9 @@ bool postEntityBatchUpdate(void)
         for (int k = 0; k < a->count; k++) groupOk[k] = false;
 
         if (bEntity[bi] >= 0)
-          applyRemoteSingleResult(bResults[bi].statusCode, respTreeP, bResults[bi].errorDetail, bItems[bi].csr->regId,
-                                  errorsP, a->idV[bEntity[bi]], &groupOk[bEntity[bi]]);
+          distWriteBatchEntityResult(bResults[bi].statusCode, respTreeP, bResults[bi].errorDetail, bItems[bi].csr->regId, errorsP,
+                                     a->idV[bEntity[bi]], (corNgsild.noOverwrite) ? "Already Exists" : "Attributes not updated",
+                                     &groupOk[bEntity[bi]]);
         else
           applyRemoteBatchResult(bResults[bi].statusCode, respTreeP, bItems[bi].csr->regId,
                                  errorsP, groupOk, a->idV, a->count);

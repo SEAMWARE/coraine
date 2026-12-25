@@ -132,14 +132,14 @@ Content-Length: 60
 HTTP/1.1 207 Multi-Status
 Date: REGEX(.*)
 Content-Type: application/json
-Content-Length: 380
+Content-Length: 396
 
 {
   "errors": [
     {
       "entityId": "urn:V1",
       "error": {
-        "detail": "exclusive registration does not support mergeBatch",
+        "detail": "exclusive registration does not support mergeBatch nor mergeEntity",
         "status": 409,
         "title": "Operation not supported by the registration",
         "type": "https://uri.etsi.org/ngsi-ld/errors/Conflict"
