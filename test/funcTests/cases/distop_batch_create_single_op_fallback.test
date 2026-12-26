@@ -1,0 +1,141 @@
+#
+# FILE            distop_batch_create_single_op_fallback.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# REQUIRE_FEATURE: REGISTRATIONS
+#
+# A Batch Entity Creation and a registration that offers Create Entity but not Batch Entity Creation: each Entity is
+# forwarded as a Create Entity of its own (TS 104-175 § 10.3.2.4: "Otherwise, if the Create Entity operation (clause
+# 10.2.2) is supported by CSR: For each Entity EN in the input array: Forward a Create Entity request for Entity EN").
+#
+#   * inclusive, operations [createEntity], source answering 201 -> a POST /entities per Entity, 201
+#   * exclusive (speed), operations [createEntity], the source answering 409 AlreadyExists
+#                                                               -> name created locally, the source's error with
+#                                                                  the registration: 207
+#
+# Mocks: 7711 answers 201, 7717 answers what /mock/reply says.
+#
+--NAME--
+Distributed Batch Entity Creation - a registration with Create Entity only: a Create Entity per Entity
+
+--TAGS--
+distop distops registration batch 207
+
+--INIT--
+corDbDrop
+coraineStart -dist
+ftClientStart --port 7711 --status 201
+ftClientStart --port 7717
+
+--RUN--
+forwards() {
+  ftClientDump --port $1 | python3 -c "
+import sys,json
+def q(e): return ('?' + '&'.join(k+'='+v for k,v in sorted(e['params'].items()))) if 'params' in e else ''
+for l in sorted(e['verb']+' '+e['url']+q(e)+' '+json.dumps(e.get('body'), sort_keys=True) for e in json.load(sys.stdin)): print(l)
+"
+}
+
+echo "01. An inclusive registration urn:CSR:I of Vehicles on 7711, operations createEntity"
+echo "===================================================================================="
+corCurl --url /ngsi-ld/v1/csourceRegistrations --payload '{"id":"urn:CSR:I","type":"ContextSourceRegistration","mode":"inclusive","operations":["createEntity"],"endpoint":"http://localhost:7711","information":[{"entities":[{"type":"Vehicle"}]}]}' | head -1
+echo
+echo
+
+
+echo "02. Batch Create [urn:A speed 1, urn:B speed 2] - 201; 7711: a POST /entities per Entity"
+echo "========================================================================================="
+corCurl --url /ngsi-ld/v1/entityOperations/create --payload '[{"id":"urn:A","type":"Vehicle","speed":{"type":"Property","value":1}},{"id":"urn:B","type":"Vehicle","speed":{"type":"Property","value":2}}]'
+echo "7711:"
+forwards 7711
+echo
+echo
+
+
+echo "03. urn:CSR:I dropped; an exclusive registration urn:CSR:E of urn:C's speed on 7717, operations createEntity;"
+echo "    7717 answers a POST /entities with 409 AlreadyExists"
+echo "============================================================================================================="
+corCurl -X DELETE --url /ngsi-ld/v1/csourceRegistrations/urn:CSR:I | head -1
+corCurl --url /ngsi-ld/v1/csourceRegistrations --payload '{"id":"urn:CSR:E","type":"ContextSourceRegistration","mode":"exclusive","operations":["createEntity"],"endpoint":"http://localhost:7717","information":[{"entities":[{"id":"urn:C","type":"Vehicle"}],"propertyNames":["speed"]}]}' | head -1
+corCurl --port 7717 --url /mock/reply --payload '{"verb":"POST","path":"/entities","status":409,"body":{"type":"https://uri.etsi.org/ngsi-ld/errors/AlreadyExists","title":"Entity already exists","status":409,"detail":"urn:C"}}' | head -1
+echo
+echo
+
+
+echo "04. Batch Create [urn:C speed + name] - 207: urn:C created locally (name), the source's AlreadyExists with urn:CSR:E"
+echo "===================================================================================================================="
+corCurl --url /ngsi-ld/v1/entityOperations/create --payload '[{"id":"urn:C","type":"Vehicle","speed":{"type":"Property","value":4},"name":{"type":"Property","value":"c"}}]'
+echo "7717:"
+forwards 7717
+echo
+echo
+
+
+--EXPECT--
+01. An inclusive registration urn:CSR:I of Vehicles on 7711, operations createEntity
+====================================================================================
+HTTP/1.1 201 Created
+
+
+02. Batch Create [urn:A speed 1, urn:B speed 2] - 201; 7711: a POST /entities per Entity
+=========================================================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 25
+
+[
+  "urn:A",
+  "urn:B"
+]
+
+7711:
+POST /ngsi-ld/v1/entities {"id": "urn:A", "speed": {"type": "Property", "value": 1}, "type": "Vehicle"}
+POST /ngsi-ld/v1/entities {"id": "urn:B", "speed": {"type": "Property", "value": 2}, "type": "Vehicle"}
+
+
+03. urn:CSR:I dropped; an exclusive registration urn:CSR:E of urn:C's speed on 7717, operations createEntity;
+    7717 answers a POST /entities with 409 AlreadyExists
+=============================================================================================================
+HTTP/1.1 204 No Content
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+04. Batch Create [urn:C speed + name] - 207: urn:C created locally (name), the source's AlreadyExists with urn:CSR:E
+====================================================================================================================
+HTTP/1.1 207 Multi-Status
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 315
+
+{
+  "errors": [
+    {
+      "entityId": "urn:C",
+      "error": {
+        "detail": "urn:C",
+        "status": 409,
+        "title": "Entity already exists",
+        "type": "https://uri.etsi.org/ngsi-ld/errors/AlreadyExists"
+      },
+      "registrationId": "urn:CSR:E"
+    }
+  ],
+  "success": [
+    "urn:C"
+  ]
+}
+
+7717:
+POST /ngsi-ld/v1/entities {"id": "urn:C", "speed": {"type": "Property", "value": 4}, "type": "Vehicle"}
+
+
+--TEARDOWN--
+coraineStop
+ftClientStop --port 7711
+ftClientStop --port 7717
+corDbDrop
