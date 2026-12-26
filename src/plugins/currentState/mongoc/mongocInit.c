@@ -17,6 +17,7 @@
 #include "corArgs/corArgsSecret.h"                // corArgsSecret
 #include "corBase/corUriPasswordMask.h"                   // corUriPasswordMask
 
+#include "db/DbDriver.h"                             // db
 #include "db/Tenant.h"                               // tenantInit, tenantGetOrCreate, tenant0
 #include "shared/geoMatch.h"                                      // geoMatchInit
 #include "shared/mongocLog.h"                                     // mongocLogInit
@@ -25,6 +26,9 @@
 #include "currentState/mongoc/mongocStorageFormat.h"              // mongocStorageFormat
 #include "currentState/mongoc/mongocTenantSetup.h"                // mongocTenantSetup
 #include "currentState/mongoc/mongocVersion.h"                    // mongocServerVersionGet
+#if COR_FEATURE_DB_COROUTINES
+#include "currentState/mongoc/mongocCoStream.h"                   // mongocCoStreamInstall
+#endif
 #if COR_FEATURE_DB_INDEXES && COR_FEATURE_Q_PREFILTER
 #include "currentState/mongoc/mongocIndexes.h"                    // mongocIndexesInit
 #endif
@@ -112,6 +116,16 @@ int mongocInit(void)
   // Create client pool
   //
   poolP = mongoc_client_pool_new(uriP);
+
+#if COR_FEATURE_DB_COROUTINES
+  //
+  // --dbCoroutines: the pool's connections wait through corRestWaitFd (mongocCoStream.c) - and a request
+  // that waits for them may be a coroutine (db.waitsYield, the broker's inlineDispatch.c)
+  //
+  if ((poolP != NULL) && (mongocDbCoroutines == true))
+    db.waitsYield = mongocCoStreamInstall(poolP, uriP);
+#endif
+
   mongoc_uri_destroy(uriP);
 
   if (poolP == NULL)
@@ -126,7 +140,7 @@ int mongocInit(void)
   //
   COR_I("mongoc: attempting to connect to %s, will timeout after %d seconds", uriShown, mongocDbTimeout);
 
-  mongoc_client_t* clientP = mongoc_client_pool_pop(poolP);
+  mongoc_client_t* clientP = mongocClientPop(poolP);
   bson_t           ping;
   bson_t           reply;
   bool             ok;

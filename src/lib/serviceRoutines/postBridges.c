@@ -15,6 +15,7 @@
 #include <string.h>                                   // strlen
 #include <pthread.h>                                  // pthread_mutex_lock, pthread_mutex_unlock
 
+#include "corRest/corRestWait.h"                       // corRestMutexLock
 #include "corAlloc/corAlloc.h"                        // corAlloc
 #include "corRest/CorRestState.h"                     // corRest
 #include "corRest/corRestOutHeader.h"                 // corRestOutHeaderAdd
@@ -149,7 +150,7 @@ static bool postBridgesLocked(void)
 //
 bool postBridges(void)
 {
-  pthread_mutex_lock(&channelCrudMutex);
+  corRestMutexLock(&channelCrudMutex);
   bool r = postBridgesLocked();
   pthread_mutex_unlock(&channelCrudMutex);
 

@@ -39,6 +39,7 @@
 #include "currentState/mongoc/mongocBsonToTree.h"                 // mongocEntityBsonToTree
 #include "shared/geoMatch.h"                                       // geoDistanceOrder, geoMatch
 #include "currentState/mongoc/mongocEntityQuery.h"                // Own interface
+#include "currentState/mongoc/mongocCoStream.h"      // mongocClientPop
 
 
 
@@ -2254,7 +2255,7 @@ int mongocEntityQuery(Tenant* tenantP, DbQueryFilter* filterP, CorNode** arrayPP
     }
   }
 
-  mongoc_client_t*      clientP = mongoc_client_pool_pop(poolP);
+  mongoc_client_t*      clientP = mongocClientPop(poolP);
   mongoc_collection_t*  collP   = mongoc_client_get_collection(clientP, tenantP->dbName, "entities");
 
   //

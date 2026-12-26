@@ -21,6 +21,7 @@
 #include "currentState/mongoc/mongocTreeToBson.h"    // mongocNodeAppend, mongocTreeToBson
 #include "currentState/mongoc/mongocInjectType.h"    // mongocStripTypeDecouple, mongocStripTypeRestore
 #include "currentState/mongoc/mongocRegistrationUpdate.h"  // Own interface
+#include "currentState/mongoc/mongocCoStream.h"      // mongocClientPop
 
 
 
@@ -34,7 +35,7 @@ extern mongoc_client_pool_t*  poolP;
 //
 int mongocRegistrationUpdate(Tenant* tenantP, const char* regId, CorNode* regP)
 {
-  mongoc_client_t*      clientP = mongoc_client_pool_pop(poolP);
+  mongoc_client_t*      clientP = mongocClientPop(poolP);
   mongoc_collection_t*  collP   = mongoc_client_get_collection(clientP, tenantP->dbName, "registrations");
 
   bson_t filter;

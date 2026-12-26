@@ -92,6 +92,7 @@ option(COR_FEATURE_TROE_CORDB      "corDB's own temporal history (--troe corDB, 
 option(COR_FEATURE_TROE_TIMESCALE  "Build the timescale TRoE plugin: the temporal history in PostgreSQL/TimescaleDB (--troe timescale; libpq) - off, --troe timescale is not offered" ON)
 option(COR_FEATURE_TROE_MONGOC     "Build the mongoc TRoE plugin: the temporal history in MongoDB, its attribute instances in a time-series collection (--troe mongoc; libmongoc) - off, --troe mongoc is not offered" ON)
 option(COR_FEATURE_Q_PREFILTER     "Enable the q pre-filter of the mongoc plugin: a value term is served by an index on <attr>.@none.value, the entities with a datasetId instance marked (@dsAttrs, storage format 2)" ON)
+option(COR_FEATURE_DB_COROUTINES  "Enable --dbCoroutines (mongoc): a request that waits for MongoDB runs as a coroutine of the builtin HTTP server's loop, its waits through corRestWaitFd (doc/coroutines.md)" ON)
 option(COR_FEATURE_DB_INDEXES     "Enable declared indexes: the attributes whose q an index of the store serves - the store plugin's --dbValueIndexes (mongoc, corDB) and the admin API's /admin/indexes; timescale's --troeValueIndexes and /admin/troeIndexes" ON)
 option(COR_FEATURE_MIGRATE           "Build coraine-import - a migration stream (from another broker's database) written into the stores (doc/migration.md)" ON)
 
@@ -105,7 +106,7 @@ option(COR_FEATURE_MIGRATE           "Build coraine-import - a migration stream 
 # coraineFeatures.c reports the build's feature set on --version and /version
 # without fifteen #ifdefs.
 #
-set(COR_FEATURES SUBSCRIPTIONS REGISTRATIONS GEOQ GEOPROPERTY_ANY TEMPORAL_PROPERTY CONTEXT_HOSTING MONGOC CORDB TROE_CORDB TROE_TIMESCALE TROE_MONGOC ADMIN_API METRICS AUTH POLICY_API COR_PROTOCOL TRANSPORTS HA_RUNS HA_PEERS SERVICE_EXECUTION SNAPSHOT_WRITE SNAPSHOT_SUBSCRIPTIONS MIGRATE HEALTH RESPONSE_BUDGET AUTO_ENTITY_MAP CHANNEL_STATUS_IN CHANNEL_CHECKS CHANNEL_CRUD BRIDGE_CRUD CHANNEL_WRITE_BACK BRIDGE_INVENTORY BRIDGE_HTTP_LISTEN ADMIN_CONFIG DATA_CHANNELS ASSET_CHANNELS ASSET_CHANNEL_SERVICES ICU_COLLATION TIMEPOINT TEMPORAL_ENTITY_MAP AUTH_OIDC AUTH_METADATA SSE NOTIFY_ASYNC Q_PREFILTER DB_INDEXES PROBES LOG_LINES LOG_TRIM)
+set(COR_FEATURES SUBSCRIPTIONS REGISTRATIONS GEOQ GEOPROPERTY_ANY TEMPORAL_PROPERTY CONTEXT_HOSTING MONGOC CORDB TROE_CORDB TROE_TIMESCALE TROE_MONGOC ADMIN_API METRICS AUTH POLICY_API COR_PROTOCOL TRANSPORTS HA_RUNS HA_PEERS SERVICE_EXECUTION SNAPSHOT_WRITE SNAPSHOT_SUBSCRIPTIONS MIGRATE HEALTH RESPONSE_BUDGET AUTO_ENTITY_MAP CHANNEL_STATUS_IN CHANNEL_CHECKS CHANNEL_CRUD BRIDGE_CRUD CHANNEL_WRITE_BACK BRIDGE_INVENTORY BRIDGE_HTTP_LISTEN ADMIN_CONFIG DATA_CHANNELS ASSET_CHANNELS ASSET_CHANNEL_SERVICES ICU_COLLATION TIMEPOINT TEMPORAL_ENTITY_MAP AUTH_OIDC AUTH_METADATA SSE NOTIFY_ASYNC Q_PREFILTER DB_INDEXES DB_COROUTINES PROBES LOG_LINES LOG_TRIM)
 #
 # A subscription on a Snapshot is a subscription (SUBSCRIPTIONS), notified by the writes on the
 # snapshot (SNAPSHOT_WRITE) - without either it is off, and reported off.

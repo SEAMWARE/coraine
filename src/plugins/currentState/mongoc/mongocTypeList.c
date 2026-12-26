@@ -33,6 +33,7 @@
 #include "db/Tenant.h"                                  // Tenant
 #include "currentState/mongoc/mongocBsonToTree.h"       // mongocBsonToTree
 #include "currentState/mongoc/mongocTypeList.h"         // Own interface
+#include "currentState/mongoc/mongocCoStream.h"      // mongocClientPop
 
 
 
@@ -126,7 +127,7 @@ static void recordAttr(CorNode* typeEntry, const char* attrName, CorNode* attrWr
 //
 int mongocTypeList(Tenant* tenantP, bool details, CorNode** arrayPP)
 {
-  mongoc_client_t*     clientP = mongoc_client_pool_pop(poolP);
+  mongoc_client_t*     clientP = mongocClientPop(poolP);
   mongoc_collection_t* collP   = mongoc_client_get_collection(clientP, tenantP->dbName, "entities");
 
   bson_t filter;

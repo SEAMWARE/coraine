@@ -16,6 +16,7 @@
 #include <stddef.h>                                   // NULL
 #include <pthread.h>                                  // pthread_mutex_lock, pthread_mutex_unlock
 
+#include "corRest/corRestWait.h"                       // corRestMutexLock
 #include "corTree/corTreeLookup.h"                    // corTreeLookup
 #include "corRest/CorRestState.h"                     // corRest
 #include "corNgsild/CorNgsild.h"                      // corNgsild, ldContextResolve
@@ -170,7 +171,7 @@ static bool patchChannelLocked(void)
 //
 bool patchChannel(void)
 {
-  pthread_mutex_lock(&channelCrudMutex);
+  corRestMutexLock(&channelCrudMutex);
   bool r = patchChannelLocked();
   pthread_mutex_unlock(&channelCrudMutex);
 

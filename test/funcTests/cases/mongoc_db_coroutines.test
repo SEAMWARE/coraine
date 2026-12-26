@@ -1,0 +1,136 @@
+#
+# FILE            mongoc_db_coroutines.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# REQUIRE_DB: mongoc
+# REQUIRE_HTTPSERVER: builtin
+# REQUIRE_FEATURE: DB_COROUTINES
+#
+# --dbCoroutines (doc/coroutines.md § 1, § 2): a request that waits for MongoDB runs as a coroutine of its HTTP loop.
+# One loop (--httpLoops 1) and a pool of two MongoDB clients (maxPoolSize=2 in --dbURI), and twenty requests at once
+# into a tenant nobody has used yet - every one of them a coroutine of that one thread:
+#   - the tenant is set up by the first of them, with the tenant lock held across its MongoDB calls - the others wait
+#     for the lock without blocking the thread (corCoMutexLock): with pthread_mutex_lock the thread hangs on a lock
+#     only a coroutine of it can give back;
+#   - the pool has two clients for twenty coroutines - the others wait for a client without blocking the thread
+#     (mongocClientPop): with mongoc_client_pool_pop the third one blocks the thread, and the two that hold the clients
+#     never run again.
+# Either hang is every request of step 02 timing out (curl --max-time 10) - and the broker answering nothing after it.
+#
+--NAME--
+mongoc --dbCoroutines: twenty requests at once on one loop with two MongoDB clients, into a new tenant - none waits forever
+
+--TAGS--
+mongoc
+coroutines
+httpserver
+
+--INIT--
+corDbDrop
+corDbDrop -tenant t1
+coraineStart --httpLoops 1 --dbCoroutines --dbURI "mongodb://$COR_MONGO_HOST:$COR_MONGO_PORT/?maxPoolSize=2" -v
+
+--RUN--
+echo "01. The broker runs its MongoDB requests as coroutines"
+echo "======================================================"
+grep -o "dbCoroutines: a request that waits for the database runs as a coroutine of its HTTP loop" /tmp/coraine.CB.log
+echo
+echo
+
+
+echo "02. Twenty entities created at once, in tenant t1 - its first requests"
+echo "======================================================================"
+for i in $(seq 1 20); do
+  curl -s --max-time 10 -o /dev/null -w "%{http_code}\n" -X POST "http://localhost:$CB_PORT/ngsi-ld/v1/entities" \
+       -H 'Content-Type: application/json' -H 'NGSILD-Tenant: t1' \
+       -d '{ "id": "urn:E'$i'", "type": "T", "a": { "type": "Property", "value": '$i' } }' &
+done
+wait
+echo
+echo
+
+
+echo "03. Twenty entities read at once"
+echo "================================"
+for i in $(seq 1 20); do
+  curl -s --max-time 10 -o /dev/null -w "%{http_code}\n" "http://localhost:$CB_PORT/ngsi-ld/v1/entities/urn:E$i" -H 'NGSILD-Tenant: t1' &
+done
+wait
+echo
+echo
+
+
+echo "04. All twenty are in tenant t1"
+echo "==============================="
+curl -s --max-time 10 -D - -o /dev/null "http://localhost:$CB_PORT/ngsi-ld/v1/entities?type=T&count=true&limit=0" -H 'NGSILD-Tenant: t1' | grep -i "^NGSILD-Results-Count" | tr -d '\r'
+echo
+echo
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop -tenant t1
+corDbDrop
+
+--EXPECT--
+01. The broker runs its MongoDB requests as coroutines
+======================================================
+dbCoroutines: a request that waits for the database runs as a coroutine of its HTTP loop
+
+
+02. Twenty entities created at once, in tenant t1 - its first requests
+======================================================================
+201
+201
+201
+201
+201
+201
+201
+201
+201
+201
+201
+201
+201
+201
+201
+201
+201
+201
+201
+201
+
+
+03. Twenty entities read at once
+================================
+200
+200
+200
+200
+200
+200
+200
+200
+200
+200
+200
+200
+200
+200
+200
+200
+200
+200
+200
+200
+
+
+04. All twenty are in tenant t1
+===============================
+NGSILD-Results-Count: 20
+
+

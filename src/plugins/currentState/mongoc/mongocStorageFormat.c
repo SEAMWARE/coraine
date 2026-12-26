@@ -23,6 +23,7 @@
 #include "corLog/corLog.h"                             // COR_E, COR_I
 
 #include "currentState/mongoc/mongocStorageFormat.h"   // Own interface
+#include "currentState/mongoc/mongocCoStream.h"      // mongocClientPop
 
 
 
@@ -86,7 +87,7 @@ static bool datasetIdsMark(const char* dbName)
     return false;
   }
 
-  mongoc_client_t*      clientP = mongoc_client_pool_pop(poolP);
+  mongoc_client_t*      clientP = mongocClientPop(poolP);
   mongoc_collection_t*  collP   = mongoc_client_get_collection(clientP, dbName, "entities");
   bson_t                filter  = BSON_INITIALIZER;
   bson_t                reply;
@@ -261,7 +262,7 @@ static bool versionWrite(mongoc_collection_t* collP, const char* dbName, int ver
 //
 int mongocStorageFormat(const char* dbName, bool write)
 {
-  mongoc_client_t*      clientP = mongoc_client_pool_pop(poolP);
+  mongoc_client_t*      clientP = mongocClientPop(poolP);
   mongoc_collection_t*  collP   = mongoc_client_get_collection(clientP, dbName, "metadata");
   int                   newest  = formatNewest();
   int                   found   = versionRead(collP, dbName);

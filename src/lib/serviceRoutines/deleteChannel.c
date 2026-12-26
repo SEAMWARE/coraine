@@ -14,6 +14,7 @@
 #include <stddef.h>                                   // NULL
 #include <pthread.h>                                  // pthread_mutex_lock, pthread_mutex_unlock
 
+#include "corRest/corRestWait.h"                       // corRestMutexLock
 #include "corRest/CorRestState.h"                     // corRest
 #include "corNgsild/CorNgsild.h"                      // corNgsild
 #include "corNgsild/ldError.h"                        // ldError
@@ -73,7 +74,7 @@ static bool deleteChannelLocked(void)
 //
 bool deleteChannel(void)
 {
-  pthread_mutex_lock(&channelCrudMutex);
+  corRestMutexLock(&channelCrudMutex);
   bool r = deleteChannelLocked();
   pthread_mutex_unlock(&channelCrudMutex);
 

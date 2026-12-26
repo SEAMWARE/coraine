@@ -19,6 +19,7 @@
 #include "corNgsild/CorNgsild.h"                       // ldDefaultContextUrl, ldDistributed, corNgsild
 #include "corNgsild/ldRegCache.h"                      // ldRegCacheItemsTotal
 
+#include "db/DbDriver.h"                               // db
 #include "bridge/bridgeServiceSync.h"                  // bridgeSyncDefault
 #if COR_FEATURE_SERVICE_EXECUTION
 #include "serviceExecution/seExecution.h"             // seRemoteExecutors
@@ -410,11 +411,12 @@ static bool finishInlineCheck(void)
 // coroutineCheck - may a request that can wait run as a coroutine of its loop? (CorRestCoroutineHook)
 //
 // Only where every wait it can meet yields - corRest's clients and the @context download do. Not with
-// a database (or TRoE) plugin that blocks inside its driver (mongoc, timescale), nor for a PATCH that
+// a database (or TRoE) plugin that blocks inside its driver (mongoc without --dbCoroutines, timescale), nor for a PATCH that
 // waits for a bridge service's reply (?ddsSync - a condition variable): either would stop the whole
 // loop for its wait. Those keep the worker (doc/coroutines.md § 1).
 //
-static bool coroutineDbOk = false;                       // corDB, with TRoE none or corDB - set at start-up
+static bool coroutineDbOk = false;                       // corDB, with TRoE none or corDB - set at start-up; or a db.waitsYield store
+static bool troeQuiet     = false;                       // TRoE none or corDB: TRoE never waits
 
 static bool coroutineCheck(void)
 {
@@ -482,6 +484,34 @@ bool inlineDispatchNeverWaits(void)
 
 // -----------------------------------------------------------------------------
 //
+// inlineDispatchDbStarted - the database is up: one whose waits yield (db.waitsYield - mongoc --dbCoroutines)
+// makes its requests coroutines too, as long as TRoE never waits either (none, corDB)
+//
+void inlineDispatchDbStarted(const char* httpServer)
+{
+  if ((db.waitsYield == false) || (coroutineDbOk == true))
+    return;
+
+  if (troeQuiet == false)
+  {
+    COR_W("--dbCoroutines: off - the TRoE plugin blocks its thread (only TRoE none or corDB never waits); requests keep the workers");
+    return;
+  }
+
+  if (strcmp(httpServer, "builtin") != 0)
+  {
+    COR_W("--dbCoroutines: off - coroutines are the builtin HTTP server's (--httpServer builtin); requests keep the workers");
+    return;
+  }
+
+  coroutineDbOk = true;
+  COR_I("--dbCoroutines: a request that waits for the database runs as a coroutine of its HTTP loop");
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // inlineDispatchInit -
 //
 void inlineDispatchInit(const char* dbName, const char* troeName, bool disabled)
@@ -490,6 +520,9 @@ void inlineDispatchInit(const char* dbName, const char* troeName, bool disabled)
   // Coroutines: their own question, and asked whatever the database - a mongoc broker answers 'no'
   //
   coroutineDbOk = neverWaits(dbName, troeName);
+
+  troeQuiet     = isPlugin(troeName, "none") || isPlugin(troeName, "corDB");
+
   corRestSetCoroutineHook(coroutineCheck);
   corRestSetFinishCoroutineHook(finishCoroutineCheck);
 

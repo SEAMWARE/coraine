@@ -14,6 +14,7 @@
 #include <string.h>                                   // strdup
 #include <pthread.h>                                  // pthread_mutex_lock, pthread_mutex_unlock
 
+#include "corRest/corRestWait.h"                       // corRestMutexLock
 #include "corLog/corLog.h"                            // COR_E
 #include "corRest/CorRestState.h"                     // corRest
 #include "corNgsild/CorNgsild.h"                      // corNgsild, ldContextResolve
@@ -118,7 +119,7 @@ static bool patchBridgeLocked(void)
 //
 bool patchBridge(void)
 {
-  pthread_mutex_lock(&channelCrudMutex);
+  corRestMutexLock(&channelCrudMutex);
   bool r = patchBridgeLocked();
   pthread_mutex_unlock(&channelCrudMutex);
 

@@ -32,6 +32,7 @@
 
 #include "currentState/mongoc/mongocGlobals.h"         // mongocGlobalDb
 #include "currentState/mongoc/mongocHaMember.h"        // Own interface
+#include "currentState/mongoc/mongocCoStream.h"      // mongocClientPop
 
 
 
@@ -94,7 +95,7 @@ int mongocHaMemberPut(const char* alias, const char* url, uint64_t bootId, int64
   if ((alias == NULL) || (url == NULL) || (poolP == NULL))
     return DB_ERR;
 
-  mongoc_client_t*     clientP = mongoc_client_pool_pop(poolP);
+  mongoc_client_t*     clientP = mongocClientPop(poolP);
   mongoc_collection_t* collP   = mongoc_client_get_collection(clientP, mongocGlobalDb, "haMembers");
 
   ttlIndexEnsure(collP);
@@ -150,7 +151,7 @@ int mongocHaMemberList(CorAlloc* allocP, DbHaMember** membersPP, int* countP)
   gettimeofday(&now, NULL);
   int64_t nowMs = (int64_t) now.tv_sec * 1000 + now.tv_usec / 1000;
 
-  mongoc_client_t*     clientP = mongoc_client_pool_pop(poolP);
+  mongoc_client_t*     clientP = mongocClientPop(poolP);
   mongoc_collection_t* collP   = mongoc_client_get_collection(clientP, mongocGlobalDb, "haMembers");
 
   bson_t filter;
@@ -233,7 +234,7 @@ int mongocHaMemberDelete(const char* alias)
   if ((alias == NULL) || (poolP == NULL))
     return DB_ERR;
 
-  mongoc_client_t*     clientP = mongoc_client_pool_pop(poolP);
+  mongoc_client_t*     clientP = mongocClientPop(poolP);
   mongoc_collection_t* collP   = mongoc_client_get_collection(clientP, mongocGlobalDb, "haMembers");
 
   bson_t filter;

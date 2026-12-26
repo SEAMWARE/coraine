@@ -16,6 +16,7 @@
 #include "currentState/mongoc/mongocTreeToBson.h"    // mongocTreeToBson
 #include "currentState/mongoc/mongocInjectType.h"    // mongocStripTypeDecouple, mongocStripTypeRestore
 #include "currentState/mongoc/mongocRegistrationCreate.h"  // Own interface
+#include "currentState/mongoc/mongocCoStream.h"      // mongocClientPop
 
 
 
@@ -31,7 +32,7 @@ int mongocRegistrationCreate(Tenant* tenantP, const char* regId, CorNode* regP)
 {
   (void) regId;
 
-  mongoc_client_t*      clientP = mongoc_client_pool_pop(poolP);
+  mongoc_client_t*      clientP = mongocClientPop(poolP);
   mongoc_collection_t*  collP   = mongoc_client_get_collection(clientP, tenantP->dbName, "registrations");
   bson_t                bson;
 

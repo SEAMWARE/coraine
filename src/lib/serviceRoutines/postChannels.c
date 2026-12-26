@@ -13,6 +13,7 @@
 #include <stdio.h>                                    // snprintf
 #include <string.h>                                   // strlen
 
+#include "corRest/corRestWait.h"                       // corRestMutexLock
 #include "corAlloc/corAlloc.h"                        // corAlloc
 #include "corRest/CorRestState.h"                     // corRest
 #include "corRest/corRestOutHeader.h"                 // corRestOutHeaderAdd
@@ -143,7 +144,7 @@ static bool postChannelsLocked(void)
 //
 bool postChannels(void)
 {
-  pthread_mutex_lock(&channelCrudMutex);
+  corRestMutexLock(&channelCrudMutex);
   bool r = postChannelsLocked();
   pthread_mutex_unlock(&channelCrudMutex);
 

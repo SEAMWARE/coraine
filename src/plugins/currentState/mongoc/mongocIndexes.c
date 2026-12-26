@@ -35,6 +35,7 @@
 
 #include <mongoc/mongoc.h>                           // mongoc_*, bson_*
 
+#include "corRest/corRestWait.h"                      // corRestMutexLock
 #include "corBase/corCrc32c.h"                       // corCrc32c
 #include "corBase/corStringSplit.h"                  // corStringSplit
 #include "corAlloc/CorAlloc.h"                       // CorAlloc
@@ -56,6 +57,7 @@
 #include "currentState/mongoc/mongocGlobals.h"       // mongocDbIndexes, mongocDbName
 #include "currentState/mongoc/mongocDotEscape.h"     // mongocEscapeDotsInKey
 #include "currentState/mongoc/mongocIndexes.h"       // Own interface
+#include "currentState/mongoc/mongocCoStream.h"      // mongocClientPop
 
 
 
@@ -268,7 +270,7 @@ static void indexesDrop(mongoc_collection_t* collP, const char* id, const char* 
 //
 static bool declsSave(char* errorText, int errorTextLen)
 {
-  mongoc_client_t*      clientP = mongoc_client_pool_pop(poolP);
+  mongoc_client_t*      clientP = mongocClientPop(poolP);
   mongoc_collection_t*  collP   = mongoc_client_get_collection(clientP, tenant0.dbName, "metadata");
   bson_t                selector, update, set, array, elem, opts;
   bson_error_t          error;
@@ -326,7 +328,7 @@ static bool declsSave(char* errorText, int errorTextLen)
 //
 static bool declsLoad(void)
 {
-  mongoc_client_t*      clientP = mongoc_client_pool_pop(poolP);
+  mongoc_client_t*      clientP = mongocClientPop(poolP);
   mongoc_collection_t*  collP   = mongoc_client_get_collection(clientP, tenant0.dbName, "metadata");
   bson_t                filter;
   const bson_t*         docP;
@@ -489,7 +491,7 @@ static bool optionParse(const char* option)
 //
 int mongocIndexesInit(void)
 {
-  pthread_mutex_lock(&declMutex);
+  corRestMutexLock(&declMutex);
 
   bool ok = ((mongocDbIndexes == NULL) || (optionParse(mongocDbIndexes) == true)) && (declsLoad() == true);
 
@@ -511,7 +513,7 @@ int mongocIndexesInit(void)
 //
 void mongocIndexesClose(void)
 {
-  pthread_mutex_lock(&declMutex);
+  corRestMutexLock(&declMutex);
 
   while (declN > 0)
     declFree(&declV[--declN]);
@@ -534,7 +536,7 @@ void mongocIndexesApply(Tenant* tenantP, mongoc_collection_t* collP)
   char*            staleV[64];
   int              staleN = 0;
 
-  pthread_mutex_lock(&declMutex);
+  corRestMutexLock(&declMutex);
 
   mongoc_cursor_t* cursorP = mongoc_collection_find_indexes_with_opts(collP, NULL);
 
@@ -596,7 +598,7 @@ typedef bool (*TenantFunc)(Tenant* tenantP, mongoc_collection_t* collP, void* da
 
 static bool tenantsEach(TenantFunc f, void* dataP)
 {
-  mongoc_client_t*  clientP = mongoc_client_pool_pop(poolP);
+  mongoc_client_t*  clientP = mongocClientPop(poolP);
   bool              go      = true;
 
   for (Tenant* tP = &tenant0; (tP != NULL) && (go == true); tP = (tP == &tenant0)? tenantList : tP->next)
@@ -789,7 +791,7 @@ int mongocIndexList(CorNode** arrayPP)
 {
   CorNode* arrayP = corTreeArray(corRest.kallocP, NULL);
 
-  pthread_mutex_lock(&declMutex);
+  corRestMutexLock(&declMutex);
 
   for (int ix = 0; ix < declN; ix++)
     corTreeChildAdd(arrayP, declToTree(&declV[ix], true));
@@ -809,7 +811,7 @@ int mongocIndexList(CorNode** arrayPP)
 //
 int mongocIndexAdd(const char* attr, const char* type, const char* tenant, CorNode** declPP, char* errorText, int errorTextLen)
 {
-  pthread_mutex_lock(&declMutex);
+  corRestMutexLock(&declMutex);
 
   int rc = declAdd(attr, type, tenant, true, errorText, errorTextLen);
 
@@ -842,7 +844,7 @@ int mongocIndexDelete(const char* id, char* errorText, int errorTextLen)
 {
   int rc = DB_OK;
 
-  pthread_mutex_lock(&declMutex);
+  corRestMutexLock(&declMutex);
 
   int ix = declLookup(id);
 

@@ -16,6 +16,7 @@
 #include <string.h>                                   // strcmp
 #include <pthread.h>                                  // pthread_mutex_lock, pthread_mutex_unlock
 
+#include "corRest/corRestWait.h"                       // corRestMutexLock
 #include "corLog/corLog.h"                            // COR_W, COR_I
 #include "corRest/CorRestState.h"                     // corRest
 #include "corNgsild/CorNgsild.h"                      // corNgsild
@@ -227,7 +228,7 @@ static bool deleteBridgeLocked(void)
 //
 bool deleteBridge(void)
 {
-  pthread_mutex_lock(&channelCrudMutex);
+  corRestMutexLock(&channelCrudMutex);
   bool r = deleteBridgeLocked();
   pthread_mutex_unlock(&channelCrudMutex);
 

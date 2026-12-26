@@ -16,6 +16,7 @@
 #include "db/DbDriver.h"                             // DB_OK, DB_NOT_FOUND, DB_ERR
 #include "currentState/mongoc/mongocBsonToTree.h"                 // mongocEntityBsonToTree
 #include "currentState/mongoc/mongocEntityRetrieve.h"             // Own interface
+#include "currentState/mongoc/mongocCoStream.h"      // mongocClientPop
 
 
 
@@ -33,7 +34,7 @@ extern mongoc_client_pool_t*  poolP;
 //
 int mongocEntityRetrieve(Tenant* tenantP, const char* entityId, CorNode** entityPP)
 {
-  mongoc_client_t*      clientP = mongoc_client_pool_pop(poolP);
+  mongoc_client_t*      clientP = mongocClientPop(poolP);
   mongoc_collection_t*  collP   = mongoc_client_get_collection(clientP, tenantP->dbName, "entities");
 
   //

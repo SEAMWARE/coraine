@@ -13,6 +13,7 @@
 #include <strings.h>                                  // strcasecmp
 #include <time.h>                                     // clock_gettime
 
+#include "corRest/corRestWait.h"                       // corRestMutexLock
 #include "corBase/corUriPasswordMask.h"               // corUriPasswordMask
 #include "corBase/corStrAppendf.h"                       // corStrAppendf
 #include "corLog/corLog.h"                            // COR_T, COR_W
@@ -451,7 +452,7 @@ bool seExecutionStore(Tenant* tenantP, CorNode* execP)
 
   ldSysTimestampModify(execP);
 
-  pthread_mutex_lock(&storeMutex);
+  corRestMutexLock(&storeMutex);
 
   if ((db.docRetrieve(tenantP, "serviceExecutions", execId, &currentP) == DB_OK) && terminal(str(currentP, "executionStatus")))
     ended = true;

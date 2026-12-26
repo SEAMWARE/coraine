@@ -533,6 +533,12 @@ typedef struct DbDriver
 
   // Appended: NULL-allowed (see the typedef)
   DbPausedFunc            paused;
+
+  //
+  // Appended: set by init() - every wait of this store yields in a coroutine (corRestWaitFd), so a request
+  // that uses it may run as a coroutine of its HTTP loop (mongoc --dbCoroutines). false: it blocks its thread
+  //
+  bool                    waitsYield;
 } DbDriver;
 
 

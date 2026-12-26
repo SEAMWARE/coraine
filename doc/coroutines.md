@@ -15,12 +15,14 @@ How it came about - the design, the steps, what each one measured: [history](his
 | cannot wait (the entities family or an `onIoThread` plugin route, `corDB`, everything it needs cached) | **inline**, on the loop that read it - no coroutine |
 | can wait, on the built-in HTTP server or the cor:// server | **a coroutine** of that loop |
 | can wait, on libmicrohttpd | a worker thread |
-| any request with `mongoc`, TRoE `timescale`, or a PATCH that waits for a bridge service (`?ddsSync`) | a worker thread (HTTP); a thread of its own for the connection (cor://) |
+| can wait, with `mongoc --dbCoroutines`, TRoE `none` or `corDB`, on the built-in HTTP server | **a coroutine** of that loop (§ 2, the MongoDB stream) |
+| any request with `mongoc` (no `--dbCoroutines`), TRoE `timescale` or `mongoc`, or a PATCH that waits for a bridge service (`?ddsSync`) | a worker thread (HTTP); a thread of its own for the connection (cor://) |
 
-The last row are waits inside a library that knows nothing of the loop - libmongoc, libpq, the
-bridge's condition variable: a coroutine there would stop the loop for the length of the wait. The
+The last row are waits inside a library that knows nothing of the loop - libmongoc's own streams, libpq,
+the bridge's condition variable: a coroutine there would stop the loop for the length of the wait. The
 application decides which requests may be coroutines ([corRest](https://github.com/SEAMWARE-cor/corRest) `CorRestCoroutineHook`; no hook, no
-coroutines). coraine says yes with `corDB` and TRoE `none` or `corDB`, except for `?ddsSync`.
+coroutines). coraine says yes with `corDB`, or a store whose waits yield (`DbDriver.waitsYield`: mongoc
+with `--dbCoroutines`), and TRoE `none` or `corDB` - except for `?ddsSync`.
 
 **The post-response phase** - a write's notifications above all - runs the same way: inline when
 the request left nothing that can wait, else as a coroutine (`CorRestFinishCoroutineHook`: `corDB`,
@@ -51,6 +53,15 @@ waits goes through it:
 - **a call that blocks in another library** ([corBase](https://github.com/SEAMWARE-cor/corBase) `corCoBlocking`): run on a thread of its own,
   the coroutine waiting on an eventfd - notifications to `mqtt://` and other non-HTTP schemes, sent
   by a bridge plugin's client, go this way
+- **MongoDB** (`--dbCoroutines`): the mongoc plugin gives libmongoc's client pool a stream of its own
+  (`mongocCoStream.c`, the pool's stream initiator) - a non-blocking TCP socket whose connect, writes and
+  reads wait through `corRestWaitFd`; the name of the server through `corRestResolve`. A reply is read in
+  one `readv`, into the caller's buffer and a read-ahead buffer of the stream's (libmongoc asks for the
+  4-byte length first, then the rest), and the first read after a write waits before it reads - the reply
+  is not there yet. A client of the pool is taken with `mongocClientPop`: with every client out, a
+  coroutine parks for a millisecond (`corRestPark`) and tries again (`mongoc_client_pool_pop` would block the thread, and
+  with it the coroutines that hold the clients). TLS or a Unix socket keep libmongoc's own streams, and the
+  workers
 - **an `@context` another request is downloading**: the waiting request yields until it is cached;
   a download's owner is the request, not the thread, so two coroutines of one thread needing the
   same `@context` are not taken for a cycle
@@ -59,9 +70,14 @@ waits goes through it:
 pointer, `corRestP`; it is saved before a wait and restored after it, and the loop unbinds it when a
 coroutine yields back (`corRestCoLoopInit`).
 
-**No lock is held across a wait.** A coroutine that yielded with a mutex held would deadlock the next
-coroutine of its thread that wants it. The client connections, the notification senders and the
-registration probe pin what they read and wait without a lock.
+**No lock is held across a wait - or it is taken with `corRestMutexLock`.** A coroutine that yielded with
+a mutex held would deadlock the next coroutine of its thread that wants it. The client connections, the
+notification senders and the registration probe pin what they read and wait without a lock. A section
+that has to hold its mutex across a database call - the tenant's setup, the policy API's writes, a
+Service Execution's store, the Channel/Bridge CRUD, mongoc's declared indexes - takes it with corBase
+`corRestMutexLock` (corBase `corCoMutexLock`, the request bound to the thread kept across it, as
+`corRestWaitFd` keeps it): in a coroutine, while the mutex is taken, it parks for a millisecond and tries
+again, the loop serving the rest; elsewhere `pthread_mutex_lock`.
 
 ## 3. The scheduler - corBase
 
@@ -75,6 +91,7 @@ registration probe pin what they read and wait without a lock.
   event, `corCoLoopTimeoutMs` for the `epoll_wait` timeout, `corCoLoopExpire` after each batch.
 - **`corCoLoopPark` / `corCoLoopWake`** - a coroutine waits until another of its loop wakes it.
 - **`corCoBlocking`** - a blocking call on a thread of its own (§ 2).
+- **`corCoMutexLock`** - a mutex taken without blocking the thread on a coroutine of it (§ 2).
 
 Both are tested in `corBaseTest`, on x86-64 and on aarch64 (`make arm64-test`, under QEMU).
 
@@ -84,7 +101,11 @@ Both are tested in `corBaseTest`, on x86-64 and on aarch64 (`make arm64-test`, u
 every connection and deals them out in turn (`corHttpAcceptShare`), so connections are spread evenly
 - the kernel's own `SO_REUSEPORT` hash splits a handful unevenly. A coroutine's response goes out on
 the loop's thread (`corHttpResumeHere`); one that finished without ever waiting is answered when the
-server's callback returns.
+server's callback returns. A request that becomes a coroutine keeps its connection in the loop's epoll
+(`corHttpSuspendHere`; a worker's request takes it out, `corHttpSuspend`): events meanwhile are left
+alone and the connection is re-armed (one `EPOLL_CTL_MOD`) once the response is out; with no event
+meanwhile it is not touched at all - edge-triggered, the next request makes an edge of its own. A
+request on a kept-alive connection costs the loop no `epoll_ctl`.
 
 **At a stop.** `corRestStop` drains the workers, then stops the loops. A loop that has stopped
 cancels the waits of its coroutines (corBase `corCoLoopCancel`): a coroutine waiting for a socket is
@@ -113,5 +134,6 @@ notifies; `doc/cor-protocol-details.md` § 6 for cor://.
 - The cap and the stack size as options? (`--coroutines`, `--coStack`)
 - libmicrohttpd: its `MHD_suspend/resume_connection` for coroutines too, or the built-in server as
   the default?
-- A yielding mongoc stream (`mongoc_client_set_stream_initiator`), so `mongoc` requests can be
-  coroutines?
+- `--dbCoroutines` uses libmongoc's `_mongoc_client_pool_set_stream_initiator` - exported, but private
+  (a test hook): a public pool stream initiator asked of libmongoc?
+- TRoE `mongoc` and `timescale` with streams that yield, so they need not keep the workers?

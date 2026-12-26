@@ -45,6 +45,7 @@
 #include "corNgsild/CorNgsild.h"                         // corNgsild (geoConflictAttr)
 #include "currentState/mongoc/mongocGeoIndex.h"          // mongocGeoIndexEnsure
 #include "currentState/mongoc/mongocEntityBulkMerge.h"   // Own interface
+#include "currentState/mongoc/mongocCoStream.h"      // mongocClientPop
 
 
 
@@ -98,7 +99,7 @@ int mongocEntityBulkRetrieve(Tenant* tenantP, CorNode* fragmentsArr, CorNode** t
   if (fragmentsArr == NULL || fragmentsArr->type != CorArray)
     return DB_ERR;
 
-  mongoc_client_t*     clientP = mongoc_client_pool_pop(poolP);
+  mongoc_client_t*     clientP = mongocClientPop(poolP);
   mongoc_collection_t* collP   = mongoc_client_get_collection(clientP, tenantP->dbName, "entities");
 
   bson_t filter = BSON_INITIALIZER;
@@ -281,7 +282,7 @@ int mongocEntityBulkChangesApply(Tenant* tenantP, CorNode* fragmentsArr,
     }
   }
 
-  mongoc_client_t*     clientP = mongoc_client_pool_pop(poolP);
+  mongoc_client_t*     clientP = mongocClientPop(poolP);
   mongoc_collection_t* collP   = mongoc_client_get_collection(clientP, tenantP->dbName, "entities");
 
   mongoc_bulk_operation_t* bulk = NULL;

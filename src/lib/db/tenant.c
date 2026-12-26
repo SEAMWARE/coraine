@@ -14,6 +14,7 @@
 #include <strings.h>                             // strcasecmp
 #include <pthread.h>                                     // pthread_mutex_t
 
+#include "corRest/corRestWait.h"                          // corRestMutexLock
 #include "corBase/corCrc32c.h"                           // corCrc32c
 #include "corLog/corLog.h"                               // COR_I
 #include "corAlloc/corAlloc.h"                           // corAlloc
@@ -116,7 +117,7 @@ void tenantDataVisit(void (*fn)(const char* name, void* ctx), void* ctx)
 //
 void tenantUnreserve(const char* name)
 {
-  pthread_mutex_lock(&tenantMutex);
+  corRestMutexLock(&tenantMutex);
 
   int kept = 0;
   for (int ix = 0; ix < reservedN; ix++)
@@ -222,7 +223,7 @@ bool tenantReserve(const char* name)
     return false;
   }
 
-  pthread_mutex_lock(&tenantMutex);
+  corRestMutexLock(&tenantMutex);
 
   if (tenantIsReserved(name) == true)
   {
@@ -440,7 +441,7 @@ Tenant* tenantGetOrCreate(const char* name)
   if (tP != NULL)
     return tP;
 
-  pthread_mutex_lock(&tenantMutex);
+  corRestMutexLock(&tenantMutex);
 
   // Somebody else may have created it while we were waiting for the lock
   tP = tenantLookup(name);

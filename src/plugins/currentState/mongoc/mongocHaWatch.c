@@ -26,6 +26,7 @@
 #include "currentState/mongoc/mongocGlobals.h"         // mongocDbName, mongocGlobalDb, mongocUriString
 #include "currentState/mongoc/mongocBsonToTree.h"      // mongocBsonToTree
 #include "currentState/mongoc/mongocHaWatch.h"         // Own interface
+#include "currentState/mongoc/mongocCoStream.h"      // mongocClientPop
 
 
 
@@ -76,7 +77,7 @@ static HaApplyFunc  haApply = NULL;
 //
 static bool replicaSetCheck(void)
 {
-  mongoc_client_t* clientP = mongoc_client_pool_pop(poolP);
+  mongoc_client_t* clientP = mongocClientPop(poolP);
 
   if (clientP == NULL)
   {

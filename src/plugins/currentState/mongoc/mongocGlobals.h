@@ -9,6 +9,8 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
+#include <stdbool.h>                                 // bool
+
 #include "corArgs/CorArg.h"                          // CorArg
 
 
@@ -24,6 +26,9 @@ extern char*           mongocDbUser;
 extern char*           mongocDbPwd;
 extern char*           mongocDbURI;
 extern unsigned short  mongocDbTimeout;
+#if COR_FEATURE_DB_COROUTINES
+extern bool            mongocDbCoroutines;
+#endif
 #if COR_FEATURE_DB_INDEXES && COR_FEATURE_Q_PREFILTER
 extern char*           mongocDbIndexes;
 #endif
