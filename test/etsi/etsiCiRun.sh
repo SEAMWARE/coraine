@@ -35,6 +35,13 @@ CONTEXT=${ETSI_CONTEXT-http://localhost:7080/jsonldContexts/ngsi-ld-test-suite-c
 VARS=(--variable url:"$URL" --variable temporal_api_url:"$URL" --variable notification_server_port:8085 --variable context_server_port:8087)
 [ -n "$CONTEXT" ] && VARS+=(--variable ngsild_test_suite_context:"$CONTEXT")
 
+#
+# The suite tags a test purpose with the spec releases it holds for (since_*, until_*). until_ts104_v1.1.1 marks
+# the TPs a later TS 104-175 release changed (019_26: q on a LanguageProperty, superseded by 019_44 since v1.2.1),
+# and coraine implements the later behaviour, so they are left out.
+#
+VARS+=(--exclude until_ts104_v1.1.1)
+
 .venv/bin/robot --outputdir "$OUT" "${VARS[@]}" "$@"
 
 python3 "$ETSI/etsiFailed.py" "$OUT/output.xml" > "$OUT/first-pass-failures.txt"
