@@ -85,8 +85,8 @@ echo
 echo
 
 
-echo "06. count-only — ?count=true&limit=0 → count=5, 0 entities (§ 6.4.6)"
-echo "==================================================================="
+echo "06. count-only — ?count=true&limit=0 → count=5, 0 entities, no next/prev (§ 6.4.6)"
+echo "=================================================================================="
 corCurl --url '/ngsi-ld/v1/temporal/entities?type=Vehicle&timerel=after&timeAt=2026-01-01T00:00:00Z&count=true&limit=0' | extract
 echo
 echo
@@ -129,10 +129,10 @@ done
   count=2 entities=2 rels=[]
 
 
-06. count-only — ?count=true&limit=0 → count=5, 0 entities (§ 6.4.6)
-===================================================================
+06. count-only — ?count=true&limit=0 → count=5, 0 entities, no next/prev (§ 6.4.6)
+==================================================================================
   HTTP/1.1 200 OK
-  count=5 entities=0 rels=['next']
+  count=5 entities=0 rels=[]
 
 
 07. limit=0 without count → 400 (§ 6.4.6)
