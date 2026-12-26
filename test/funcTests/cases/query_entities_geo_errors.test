@@ -302,7 +302,7 @@ Content-Type: application/json
 Content-Length: REGEX(\d+)
 
 {
-  "detail": "invalid distance value in georel",
+  "detail": "the distance in georel is not a positive number (TS 104-175 § 7.2.4: not 0, no minus): 'abc'",
   "status": 400,
   "title": "Invalid geo-query",
   "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
@@ -318,7 +318,7 @@ Content-Type: application/json
 Content-Length: REGEX(\d+)
 
 {
-  "detail": "distance must not be negative in georel",
+  "detail": "the distance in georel is not a positive number (TS 104-175 § 7.2.4: not 0, no minus): '-5'",
   "status": 400,
   "title": "Invalid geo-query",
   "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
