@@ -7,16 +7,23 @@
 #include <stdbool.h>                                  // bool
 #include <stddef.h>                                   // NULL
 #include <string.h>                                   // strcmp
+#include <stdio.h>                                    // snprintf
 
 #include "corRest/CorRestState.h"                     // corRest
+#include "corAlloc/corAlloc.h"                        // corAlloc
 
 #include "corTree/CorNode.h"                          // CorNode
 #include "corTree/corTreeBuilder.h"                   // corTreeObject, corTreeArray, corTreeString, corTreeChildAdd
 #include "corTree/corTreeLookup.h"                    // corTreeLookup
+#include "corTree/corTreeChildAddOrReplace.h"         // corTreeChildAddOrReplace
+#include "corJson/corJsonRender.h"                    // corJsonFastRender
+#include "corJson/corJsonRenderSize.h"                // corJsonFastRenderSize
+#include "corJsonld/corLdCompactTree.h"               // corLdCompactTreeWith
 
 #include "corNgsild/ldError.h"                        // ldError
 #include "corNgsild/LdProblem.h"                      // LD_ERROR_*
 #include "corNgsild/ldWriteResult.h"                  // ldWriteResultNotUpdatedAdd
+#include "corNgsild/ldDistOp.h"                       // ldDistOpForwardContext, ldDistOpForwardFailureReason
 
 #include "serviceRoutines/distWriteRespond.h"         // Own interface
 
@@ -194,4 +201,147 @@ void distWriteBatchNotFoundPrune(CorNode* errorsArrayP, CorNode* successArrayP)
 
     errP = nextP;
   }
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// batchErrorAdd - a BatchEntityError (§ 5.2.6.8.2) to errors[]
+//
+static void batchErrorAdd(CorNode* errorsP, const char* entityId, int statusCode, const char* errType, const char* title,
+                          const char* detail, const char* regId)
+{
+  CorNode* err = corTreeObject(corRest.kallocP, NULL);
+  CorNode* pd  = corTreeObject(corRest.kallocP, "error");
+
+  corTreeChildAdd(err, corTreeString(corRest.kallocP, "entityId", (char*) entityId));
+  corTreeChildAdd(pd,  corTreeString (corRest.kallocP, "type",   (char*) errType));
+  corTreeChildAdd(pd,  corTreeString (corRest.kallocP, "title",  (char*) title));
+  corTreeChildAdd(pd,  corTreeInteger(corRest.kallocP, "status", statusCode));
+  corTreeChildAdd(pd,  corTreeString (corRest.kallocP, "detail", (char*) detail));
+  corTreeChildAdd(err, pd);
+
+  if (regId != NULL)
+    corTreeChildAdd(err, corTreeString(corRest.kallocP, "registrationId", (char*) regId));
+
+  corTreeChildAdd(errorsP, err);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// distWriteBatchEntityBody -
+//
+char* distWriteBatchEntityBody(LdRegCacheItem* csr, CorNode** fragV, const char** idV, int count, int first, DistWriteJoin join)
+{
+  CorLdContext* fwdCtx = ldDistOpForwardContext(csr);
+  CorNode*      bodyP  = corTreeObject(corRest.kallocP, NULL);
+
+  for (int i = first; i < count; i++)
+  {
+    if (strcmp(idV[i], idV[first]) != 0)
+      continue;
+
+    CorNode* fragP = fragV[i];
+
+    corLdCompactTreeWith(fragP, fwdCtx, &corRest.kalloc);
+
+    CorNode* memberP = fragP->value.head;
+    while (memberP != NULL)
+    {
+      CorNode* nextP = memberP->next;
+
+      memberP->next = NULL;                           // ⚠ corTreeChildAdd would take the rest of the list along
+      if ((strcmp(memberP->name, "id") != 0) && (strcmp(memberP->name, "@context") != 0))
+      {
+        CorNode* earlierP = corTreeLookup(bodyP, memberP->name);
+
+        if (earlierP == NULL)
+          corTreeChildAdd(bodyP, memberP);
+        else if (join == DistWriteJoinFirstWins)
+          ;
+        else if ((join == DistWriteJoinMerge) && (earlierP->type == CorObject) && (memberP->type == CorObject))
+        {
+          CorNode* subP = memberP->value.head;        // an Attribute named twice: the later one's members win, one by one
+          while (subP != NULL)
+          {
+            CorNode* subNextP = subP->next;
+
+            subP->next = NULL;
+            corTreeChildAddOrReplace(earlierP, subP->name, subP);
+            subP = subNextP;
+          }
+        }
+        else
+          corTreeChildAddOrReplace(bodyP, memberP->name, memberP);
+      }
+      memberP = nextP;
+    }
+    fragP->value.head = NULL;                         // its members moved
+    fragP->value.tail = NULL;
+  }
+
+  int   bufSize = corJsonFastRenderSize(bodyP) + 1;
+  char* buf     = (char*) corAlloc(&corRest.kalloc, bufSize);
+
+  corJsonFastRender(bodyP, buf);
+  return buf;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// distWriteBatchEntityResult -
+//
+void distWriteBatchEntityResult(int status, CorNode* respTreeP, const char* errorDetail, const char* csrRegId, CorNode* errorsP,
+                                const char* entityId, const char* notUpdatedTitle, bool* okP)
+{
+  if ((status >= 200) && (status < 300))
+  {
+    CorNode* updatedP    = (respTreeP != NULL) ? corTreeLookup(respTreeP, "updated")    : NULL;
+    CorNode* notUpdatedP = (respTreeP != NULL) ? corTreeLookup(respTreeP, "notUpdated") : NULL;
+    bool     anyNot      = (notUpdatedP != NULL) && (notUpdatedP->type == CorArray) && (notUpdatedP->value.head != NULL);
+
+    if ((anyNot == false) || ((updatedP != NULL) && (updatedP->type == CorArray) && (updatedP->value.head != NULL)))
+      *okP = true;
+
+    if (anyNot == true)
+    {
+      char detail[512];
+      int  len = snprintf(detail, sizeof(detail), "not updated:");
+
+      for (CorNode* nP = notUpdatedP->value.head; (nP != NULL) && (len < (int) sizeof(detail)); nP = nP->next)
+      {
+        CorNode*    nameP  = corTreeLookup(nP, "attributeName");
+        CorNode*    whyP   = corTreeLookup(nP, "reason");
+        const char* name   = ((nameP != NULL) && (nameP->type == CorString)) ? nameP->value.s : "?";
+        const char* reason = ((whyP  != NULL) && (whyP->type  == CorString)) ? whyP->value.s  : "?";
+
+        len += snprintf(&detail[len], sizeof(detail) - len, "%s %s (%s)", (nP == notUpdatedP->value.head) ? "" : ",", name, reason);
+      }
+
+      batchErrorAdd(errorsP, entityId, 400, LD_ERROR_BAD_REQUEST_DATA, notUpdatedTitle, detail, csrRegId);
+    }
+    return;
+  }
+
+  const char* type   = LD_ERROR_INTERNAL_ERROR;
+  const char* title  = "Forward failed";
+  const char* detail = ldDistOpForwardFailureReason(status, errorDetail);
+
+  if ((respTreeP != NULL) && (respTreeP->type == CorObject))
+  {
+    CorNode* tP = corTreeLookup(respTreeP, "type");
+    CorNode* hP = corTreeLookup(respTreeP, "title");
+    CorNode* dP = corTreeLookup(respTreeP, "detail");
+
+    if ((tP != NULL) && (tP->type == CorString)) type   = tP->value.s;
+    if ((hP != NULL) && (hP->type == CorString)) title  = hP->value.s;
+    if ((dP != NULL) && (dP->type == CorString)) detail = dP->value.s;
+  }
+
+  batchErrorAdd(errorsP, entityId, (status >= 400) ? status : 502, type, title, detail, csrRegId);
 }

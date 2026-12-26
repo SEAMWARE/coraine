@@ -1,0 +1,151 @@
+#
+# FILE            distop_batch_merge_single_op_fallback.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# REQUIRE_FEATURE: REGISTRATIONS
+#
+# A Batch Entity Merge and a registration that offers Merge Entity but not Batch Entity Merge: each Entity is
+# forwarded as a Merge Entity of its own (TS 104-175 § 10.3.5.4: "Otherwise, if the Merge Entity operation (clause
+# 10.2.27) is supported by CSR: For each Entity EN in the input array: Forward a Merge Entity request for Entity EN").
+#
+#   * inclusive, operations [mergeEntity], source answering 204:
+#       - Batch Merge with urn:A twice, speed in both -> one PATCH /entities/urn:A with both fragments: speed's value
+#                                                       from the later one, its unitCode (only in the earlier) kept;
+#                                                       one PATCH for urn:B; 204
+#   * exclusive (speed, color), operations [mergeEntity], the source answering 207 with color not merged
+#                                                     -> urn:C a success, and an error beside it naming color
+#
+# Mocks: 7711 answers 204, 7717 answers what /mock/reply says.
+#
+--NAME--
+Distributed Batch Entity Merge - a registration with Merge Entity only: a Merge Entity per Entity
+
+--TAGS--
+distop distops registration batch 207
+
+--INIT--
+corDbDrop
+coraineStart -dist
+ftClientStart --port 7711 --status 204
+ftClientStart --port 7717
+
+--RUN--
+forwards() {
+  ftClientDump --port $1 | python3 -c "
+import sys,json
+def q(e): return ('?' + '&'.join(k+'='+v for k,v in sorted(e['params'].items()))) if 'params' in e else ''
+for l in sorted(e['verb']+' '+e['url']+q(e)+' '+json.dumps(e.get('body'), sort_keys=True) for e in json.load(sys.stdin)): print(l)
+"
+}
+
+create() {
+  for id in "$@"; do
+    corCurl --url /ngsi-ld/v1/entities --payload '{"id":"'$id'","type":"Vehicle","name":{"type":"Property","value":"x"}}' | head -1
+  done
+}
+
+echo "01. urn:A and urn:B locally; an inclusive registration urn:CSR:I of Vehicles on 7711, operations mergeEntity"
+echo "============================================================================================================="
+create urn:A urn:B
+corCurl --url /ngsi-ld/v1/csourceRegistrations --payload '{"id":"urn:CSR:I","type":"ContextSourceRegistration","mode":"inclusive","operations":["mergeEntity"],"endpoint":"http://localhost:7711","information":[{"entities":[{"type":"Vehicle"}]}]}' | head -1
+echo
+echo
+
+
+echo "02. Batch Merge [urn:A speed 1 KMH, urn:B speed 2, urn:A speed 3 + color] - 204; 7711: a PATCH per Entity, urn:A's speed 3 KMH"
+echo "==============================================================================================================================="
+payload='[
+  {"id":"urn:A","type":"Vehicle","speed":{"type":"Property","value":1,"unitCode":"KMH"}},
+  {"id":"urn:B","type":"Vehicle","speed":{"type":"Property","value":2}},
+  {"id":"urn:A","type":"Vehicle","speed":{"type":"Property","value":3},"color":{"type":"Property","value":"red"}}
+]'
+corCurl --url /ngsi-ld/v1/entityOperations/merge --payload "$payload"
+echo "7711:"
+forwards 7711
+echo
+echo
+
+
+echo "03. urn:CSR:I dropped; an exclusive registration urn:CSR:E of urn:C's speed and color on 7717, operations mergeEntity;"
+echo "    7717 answers a PATCH with 207, color not merged"
+echo "======================================================================================================================"
+corCurl -X DELETE --url /ngsi-ld/v1/csourceRegistrations/urn:CSR:I | head -1
+corCurl --url /ngsi-ld/v1/csourceRegistrations --payload '{"id":"urn:CSR:E","type":"ContextSourceRegistration","mode":"exclusive","operations":["mergeEntity"],"endpoint":"http://localhost:7717","information":[{"entities":[{"id":"urn:C","type":"Vehicle"}],"propertyNames":["speed","color"]}]}' | head -1
+corCurl --port 7717 --url /mock/reply --payload '{"verb":"PATCH","path":"/entities/urn:C","status":207,"body":{"updated":["speed"],"notUpdated":[{"attributeName":"color","reason":"read-only at the source"}]}}' | head -1
+echo
+echo
+
+
+echo "04. Batch Merge [urn:C speed + color] - 207: urn:C a success, and an error naming color, with urn:CSR:E"
+echo "======================================================================================================="
+corCurl --url /ngsi-ld/v1/entityOperations/merge --payload '[{"id":"urn:C","type":"Vehicle","speed":{"type":"Property","value":4},"color":{"type":"Property","value":"blue"}}]'
+echo "7717:"
+forwards 7717
+echo
+echo
+
+
+--EXPECT--
+01. urn:A and urn:B locally; an inclusive registration urn:CSR:I of Vehicles on 7711, operations mergeEntity
+=============================================================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+02. Batch Merge [urn:A speed 1 KMH, urn:B speed 2, urn:A speed 3 + color] - 204; 7711: a PATCH per Entity, urn:A's speed 3 KMH
+===============================================================================================================================
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+7711:
+PATCH /ngsi-ld/v1/entities/urn:A {"color": {"type": "Property", "value": "red"}, "speed": {"type": "Property", "unitCode": "KMH", "value": 3}, "type": "Vehicle"}
+PATCH /ngsi-ld/v1/entities/urn:B {"speed": {"type": "Property", "value": 2}, "type": "Vehicle"}
+
+
+03. urn:CSR:I dropped; an exclusive registration urn:CSR:E of urn:C's speed and color on 7717, operations mergeEntity;
+    7717 answers a PATCH with 207, color not merged
+======================================================================================================================
+HTTP/1.1 204 No Content
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+04. Batch Merge [urn:C speed + color] - 207: urn:C a success, and an error naming color, with urn:CSR:E
+=======================================================================================================
+HTTP/1.1 207 Multi-Status
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 355
+
+{
+  "errors": [
+    {
+      "entityId": "urn:C",
+      "error": {
+        "detail": "not updated: color (read-only at the source)",
+        "status": 400,
+        "title": "Attributes not merged",
+        "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+      },
+      "registrationId": "urn:CSR:E"
+    }
+  ],
+  "success": [
+    "urn:C"
+  ]
+}
+
+7717:
+PATCH /ngsi-ld/v1/entities/urn:C {"color": {"type": "Property", "value": "blue"}, "speed": {"type": "Property", "value": 4}, "type": "Vehicle"}
+
+
+--TEARDOWN--
+coraineStop
+ftClientStop --port 7711
+ftClientStop --port 7717
+corDbDrop

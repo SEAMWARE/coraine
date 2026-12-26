@@ -15,6 +15,8 @@
 
 #include "corTree/CorNode.h"                          // CorNode
 
+#include "corNgsild/LdRegCache.h"                     // LdRegCacheItem
+
 
 
 // -----------------------------------------------------------------------------
@@ -61,6 +63,49 @@ extern void entityWriteRespond(const char* entityId, bool anySucceeded, CorNode*
 // source. Every other error stays.
 //
 extern void distWriteBatchNotFoundPrune(CorNode* errorsArrayP, CorNode* successArrayP);
+
+
+
+
+// -----------------------------------------------------------------------------
+//
+// DistWriteJoin - how distWriteBatchEntityBody joins the fragments of one Entity: the later Attribute replaces the
+// earlier one (Update Attributes), the first one stays (Append Attributes with noOverwrite), or an Attribute named
+// twice keeps the earlier one's members the later one lacks (Merge Entity)
+//
+typedef enum DistWriteJoin
+{
+  DistWriteJoinLaterWins,
+  DistWriteJoinFirstWins,
+  DistWriteJoinMerge
+} DistWriteJoin;
+
+
+
+// -----------------------------------------------------------------------------
+//
+// distWriteBatchEntityBody - the body of the single-Entity request a batch write forwards for the Entity idV[first]
+// to a CSR without the batch operation (TS 104-175 § 10.3.x.4 "Otherwise, if the ... operation is supported by CSR")
+//
+// Every fragment the CSR got for that Entity (fragV[first..count-1] with its id), in batch order, as ONE Entity
+// Fragment - one request per Entity, as the requests of one fan-out have no order among them. Compacted against the
+// forward context, as the batch bodies are; "id" (it is in the URL) and "@context" leave. The fragments are emptied.
+//
+extern char* distWriteBatchEntityBody(LdRegCacheItem* csr, CorNode** fragV, const char** idV, int count, int first, DistWriteJoin join);
+
+
+
+// -----------------------------------------------------------------------------
+//
+// distWriteBatchEntityResult - the outcome of one single-Entity request of a batch write, in its success/errors
+//
+// 2xx with no UpdateResult = *okP true. A 207 UpdateResult: *okP when anything was updated, and the notUpdated
+// Attributes are an error beside it (400 BadRequestData, title notUpdatedTitle). Anything else is an error of the
+// Entity, with the source's own problem details when it sent them (a 404 included: distWriteBatchNotFoundPrune
+// drops it where somebody else has the Entity).
+//
+extern void distWriteBatchEntityResult(int status, CorNode* respTreeP, const char* errorDetail, const char* csrRegId,
+                                       CorNode* errorsP, const char* entityId, const char* notUpdatedTitle, bool* okP);
 
 
 

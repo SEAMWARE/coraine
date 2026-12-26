@@ -39,7 +39,7 @@
 #include <stdio.h>                                   // snprintf
 
 #include "corRest/CorRestState.h"                      // corRest
-#include "corRest/CorRestVerb.h"                       // CorVerbPost
+#include "corRest/CorRestVerb.h"                       // CorVerbPost, CorVerbPatch
 
 #include "corAlloc/corAlloc.h"                       // corAlloc
 #include "corTree/CorNode.h"                         // CorNode
@@ -68,7 +68,7 @@
 #include "bridge/channelCache.h"                      // channelOutCount
 #include "bridge/bridgeServiceSync.h"             // bridgeRequestsBeforeWrite, bridgeRequestsWritten, BridgeSyncDone
 #include "serviceRoutines/AttrsNotWritten.h"          // AttrsNotWritten
-#include "serviceRoutines/distWriteRespond.h"         // distWriteBatchNotFoundPrune
+#include "serviceRoutines/distWriteRespond.h"         // distWriteBatchNotFoundPrune, distWriteBatchEntityBody, distWriteBatchEntityResult
 #if COR_FEATURE_CHANNEL_CHECKS
 #include "bridge/channelCheck.h"                     // channelChecksBeforeWrite, channelChecksActive
 #endif
@@ -678,15 +678,22 @@ bool postEntityBatchMerge(void)
   }
 
   //
-  // Pass 3 — concurrent distops forward per CSR via ldDistOpSendMulti.
+  // Pass 3 — concurrent distops forward per CSR via ldDistOpSendMulti: one Batch Entity Merge to a CSR that supports
+  // it; to one that supports only Merge Entity, a Merge Entity per Entity (§ 10.3.5.4 "Otherwise, if the Merge Entity
+  // operation (clause 10.2.27) is supported by CSR"), all in the same fan-out.
   //
   {
-    LdDistOpBatchItem*   bItems   = (LdDistOpBatchItem*)   corAlloc(&corRest.kalloc, csrAccumsN * sizeof(LdDistOpBatchItem));
-    memset(bItems, 0, csrAccumsN * sizeof(LdDistOpBatchItem));
-    LdDistOpBatchResult* bResults = (LdDistOpBatchResult*) corAlloc(&corRest.kalloc, csrAccumsN * sizeof(LdDistOpBatchResult));
-    int                  bIdx[csrAccumsN + 1];   // +1: a VLA of 0 elements is undefined (no CSR to forward to)
+    int itemMax = csrAccumsN;
+    for (int ai = 0; ai < csrAccumsN; ai++)
+      itemMax += csrAccums[ai].count;
+
+    LdDistOpBatchItem*   bItems   = (LdDistOpBatchItem*)   corAlloc(&corRest.kalloc, itemMax * sizeof(LdDistOpBatchItem));
+    memset(bItems, 0, itemMax * sizeof(LdDistOpBatchItem));
+    LdDistOpBatchResult* bResults = (LdDistOpBatchResult*) corAlloc(&corRest.kalloc, itemMax * sizeof(LdDistOpBatchResult));
+    int                  bIdx[itemMax + 1];      // +1: a VLA of 0 elements is undefined (no CSR to forward to)
+    int                  bEntity[itemMax + 1];   // a Merge Entity's: the index of its Entity in the CSR's idV; a batch's: -1
     int                  bCount   = 0;
-    memset(bResults, 0, csrAccumsN * sizeof(LdDistOpBatchResult));
+    memset(bResults, 0, itemMax * sizeof(LdDistOpBatchResult));
 
     const char* batchPath = "/ngsi-ld/v1/entityOperations/merge";
     int         batchPathLen = strlen(batchPath);
@@ -698,13 +705,47 @@ bool postEntityBatchMerge(void)
 
       if (a->count == 0) continue;
 
+      if ((ldRegOpSupported(csr, LdOpBatchMerge) == false) && (ldRegOpSupported(csr, LdOpMergeEntity) == true))
+      {
+        int pathLen = sizeof("/ngsi-ld/v1/entities/") - 1;
+        int baseLen = strlen(csr->endpoint);
+
+        for (int i = 0; i < a->count; i++)
+        {
+          bool seen = false;                          // its Entity has its request already (distWriteBatchEntityBody)
+          for (int j = 0; (j < i) && (seen == false); j++)
+            seen = (strcmp(a->idV[j], a->idV[i]) == 0);
+          if (seen == true)
+            continue;
+
+          int   idLen = strlen(a->idV[i]);
+          char* url   = (char*) corAlloc(&corRest.kalloc, baseLen + pathLen + idLen + 1);
+          char* body  = distWriteBatchEntityBody(csr, a->fragV, a->idV, a->count, i, DistWriteJoinMerge);
+
+          memcpy(url, csr->endpoint, baseLen);
+          memcpy(url + baseLen, "/ngsi-ld/v1/entities/", pathLen);
+          memcpy(url + baseLen + pathLen, a->idV[i], idLen + 1);
+
+          bItems[bCount].csr     = csr;
+          bItems[bCount].url     = url;
+          bItems[bCount].body    = body;
+          bItems[bCount].bodyLen = strlen(body);
+          bItems[bCount].hasVerb = true;
+          bItems[bCount].verb    = CorVerbPatch;
+          bIdx[bCount]           = ai;
+          bEntity[bCount]        = i;
+          bCount++;
+        }
+        continue;
+      }
+
       if (!ldRegOpSupported(csr, LdOpBatchMerge))
       {
         if (a->mode == LdRegModeExclusive || a->mode == LdRegModeRedirect)
         {
           const char* detail = (a->mode == LdRegModeExclusive)
-                               ? "exclusive registration does not support mergeBatch"
-                               : "redirect registration does not support mergeBatch";
+                               ? "exclusive registration does not support mergeBatch nor mergeEntity"
+                               : "redirect registration does not support mergeBatch nor mergeEntity";
           for (int i = 0; i < a->count; i++)
             addBatchError(errorsP, a->idV[i], 409,
                           LD_ERROR_CONFLICT, "Operation not supported by the registration", detail, csr->regId);
@@ -728,6 +769,7 @@ bool postEntityBatchMerge(void)
       bItems[bCount].body    = body;
       bItems[bCount].bodyLen = strlen(body);
       bIdx[bCount]           = ai;
+      bEntity[bCount]        = -1;
       bCount++;
     }
 
@@ -747,8 +789,12 @@ bool postEntityBatchMerge(void)
         bool* groupOk = (bool*) corAlloc(&corRest.kalloc, sizeof(bool) * a->count);
         for (int k = 0; k < a->count; k++) groupOk[k] = false;
 
-        applyRemoteBatchResult(bResults[bi].statusCode, respTreeP, bItems[bi].csr->regId,
-                               errorsP, groupOk, a->idV, a->count);
+        if (bEntity[bi] >= 0)
+          distWriteBatchEntityResult(bResults[bi].statusCode, respTreeP, bResults[bi].errorDetail, bItems[bi].csr->regId, errorsP,
+                                     a->idV[bEntity[bi]], "Attributes not merged", &groupOk[bEntity[bi]]);
+        else
+          applyRemoteBatchResult(bResults[bi].statusCode, respTreeP, bItems[bi].csr->regId,
+                                 errorsP, groupOk, a->idV, a->count);
 
         for (int k = 0; k < a->count; k++)
         {
