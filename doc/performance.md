@@ -501,6 +501,43 @@ way: small entity at 20 000 req/s p50 174-176 µs, p99 0.23-1.85 ms; at 25 000, 
 20 attributes at 15 000, p50 310-377 µs, p99 0.55-0.65 ms. Past ~30 000 (small) and ~20 000 (20
 attributes) the p99 goes to 12-24 ms.
 
+### mongoc coroutines
+
+**`--dbCoroutines`** ([options](options.md#--dbcoroutines), [Coroutines](coroutines.md) § 2): a request that waits for
+MongoDB runs as a coroutine of the built-in server's loop instead of on a worker thread. Attribute GET and PATCH on
+`mongoc`, a random one of 10 000 entities per request, 50 connections; medians of three 5 s runs, each configuration
+twice in ABBA order (both values given):
+
+| `mongoc`, 4 cores | GET req/s | p50 | p99 | broker CPU/GET | PATCH req/s | p99 |
+|---|---:|---:|---:|---:|---:|---:|
+| libmicrohttpd, 32 workers (the default) | 77 206 / 77 032 | 573 µs | 1.49 / 1.50 ms | 51 µs | 19 075 / 18 520 | 7.8 / 7.9 ms |
+| libmicrohttpd, 8 workers | 95 948 / 94 910 | 493 µs | 0.67 / 0.70 ms | 40 µs | 5 995 / 6 026 | 13.6 / 11.8 ms |
+| built-in, 32 workers | 83 627 / 82 342 | 551 µs | 1.08 / 1.10 ms | 47 µs | 18 806 / 18 286 | 6.4 / 7.9 ms |
+| built-in, 8 workers | 105 476 / 104 173 | 447 µs | 0.66 / 0.67 ms | 37 µs | 6 024 / 5 957 | 13.8 / 12.7 ms |
+| **built-in, `--dbCoroutines`** | **135 368 / 133 628** | **350 µs** | **0.42 / 0.43 ms** | **29 µs** | **23 990 / 23 834** | 8.6 / 7.2 ms |
+
+| `mongoc`, 1 core | GET req/s | p50 | p99 | broker CPU/GET | PATCH req/s | p99 |
+|---|---:|---:|---:|---:|---:|---:|
+| libmicrohttpd, 32 workers (the default) | 25 707 / 25 084 | 1.74 ms | 4.6 ms | 38 µs | 12 133 / 12 211 | 8.3 / 8.2 ms |
+| **built-in, `--dbCoroutines`** | **42 587 / 42 543** | **1.12 ms** | **1.17 ms** | **23 µs** | **17 069 / 17 216** | 8.2 / 14.2 ms |
+
+**Against the default, GET +74 % on 4 cores and +68 % on one, PATCH +27 % and +40 %**, the GET's p99 down to
+a third (4 cores) and a quarter (one core). A GET costs the broker 29 µs of CPU instead of 51 (4 cores): no worker,
+so no hand-off and no wake-up - a GET makes 6 system calls (`read` 2, `readv` 1, `writev` 1, `sendto` 1,
+`epoll_ctl` 1 - the stream's one wait for the reply) where the worker path made ~16, five of them `futex`. MongoDB's own
+share is unchanged (33 - 51 µs a GET, 230 - 310 µs a PATCH): a PATCH is bound by `mongod`, and gains less.
+
+**A smaller worker pool is no substitute**: 8 workers instead of 32 gain on the GET (no run-queue lock contention
+waking 32 workers) and lose two thirds of the PATCHes - a PATCH holds its worker for MongoDB's ~300 µs, and 8 cannot
+keep 50 connections' writes in flight. A coroutine holds no worker.
+
+| | |
+|---|---|
+| Source | coraine `feat/mongoc-coroutines` (on `main` `54a20613`, 0.11.1+dev) with corBase `feat/co-mutex-lock`, corHttp and corRest `perf/coroutine-keeps-registration`, `make i COR_HTTP_SERVER=both` (release, no PGO) |
+| Machine | AMD Ryzen 9 8940HX, idle states **deep**; no browser running |
+| Placement | the broker on 4 (or 1) physical cores, first sibling only; `mongod` (MongoDB 9.0, container, standalone) on 4 other physical cores and their siblings; `wrk -t8 -c50` on 8 more |
+| Runs | 2026-12-26 22:50 - 23:15; broker CPU from `/proc/<pid>/stat` over each run, `mongod`'s from its cgroup |
+
 ### Writes, and what batching is worth
 
 **Per core, `corDB`:**
@@ -1060,7 +1097,23 @@ was 130-558 ms ([history](history/performance.md#2026-12-25---the-notification-s
 ### Measured and not used
 
 Link-time optimisation (`-flto`) is noise for the broker - three quarters of a small request's cycles
-are in the kernel. What else was tried and left out, and why, is in [the history](history/performance.md).
+are in the kernel.
+
+**An entity cache in the broker** (measured 2026-12-26, not built): what a read served from RAM gains over one
+from MongoDB, with `ramDB` standing in for a cache hit - the same broker path, the entity in RAM. Attribute GET, a
+random one of 10 000 entities, 50 connections, the placement of [mongoc coroutines](#mongoc-coroutines), libmicrohttpd:
+
+| | 1 core: req/s | p99 | 4 cores: req/s | p99 |
+|---|---:|---:|---:|---:|
+| `mongoc` | ~26 000 | 4.3 - 4.5 ms | ~75 000 | 1.5 ms |
+| `ramDB` (a cache hit) | ~95 000 | 0.54 - 0.57 ms | ~341 000 | 0.18 ms |
+| hit / `mongoc` | x3.7 | | x4.5 | |
+
+`corDB` serves the same as `ramDB` (within noise): it already is that cache, for the whole store. A rendered cache -
+the response and its headers kept, sent as they are - would gain about x1.2 more: a `ramDB` GET costs 10.8 µs of
+CPU, 7 of them in the kernel (one `recvfrom`, one `sendmsg` - libmicrohttpd already sends headers and body in one
+call), and rendering is about half of the rest. Keeping a cache coherent costs a write little (dropping an entry,
+under 1 % of a `mongoc` PATCH; updating it in place 1 - 5 %); not measured: a hit rate under 100 %, and the memory. What else was tried and left out, and why, is in [the history](history/performance.md).
 
 ### Service Execution
 

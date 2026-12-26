@@ -4,6 +4,19 @@ What was tried for speed and dropped, regressions and how they were found, and t
 of the changes behind today's numbers. The numbers as they are now are in
 [Performance and footprint](../performance.md). Newest first.
 
+## 2026-12-26 - mongoc as coroutines: the prototype and the two steps after it
+
+Attribute GET on `mongoc`, 4 cores, the placement of [mongoc coroutines](../performance.md#mongoc-coroutines):
+
+| | GET req/s | p99 | system calls a GET (strace) |
+|---|---:|---:|---:|
+| libmicrohttpd, 32 workers (the default) | ~76 400 | 1.5 ms | ~16, 5 of them `futex` |
+| prototype: the stream of its own, requests as coroutines | ~118 300 | 0.44 ms | `futex` 0.014; `epoll_ctl` 3.8 (`ADD` 1, `DEL` 1, `MOD` 1.8) |
+| + the connection kept in the loop's epoll while its coroutine runs (corHttp `corHttpSuspendHere`: no `DEL`, no `ADD`); the stream waits for the reply before its first read | not measured | | 8.2 (`epoll_ctl` 2, `readv` 2, `read` 2, `writev` 1, `sendto` 1) |
+| + the reply read in one `readv` (a read-ahead buffer of the stream's); the connection re-armed only when an event came meanwhile | ~134 500 | 0.42 ms | 6.2 (`epoll_ctl` 1, `readv` 1, `read` 2, `writev` 1, `sendto` 1) |
+
+The prototype's PATCH: ~23 000 req/s; now ~23 900.
+
 ## 2026-12-25 - The notification sender on the HTTP loop
 
 Three one-core A/Bs (`PERF_BROKER_CORES=1`, PGO, built-in server, corDB, `--notifyThreads 1` against the default,
