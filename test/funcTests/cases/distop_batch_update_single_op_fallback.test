@@ -1,0 +1,221 @@
+#
+# FILE            distop_batch_update_single_op_fallback.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# REQUIRE_FEATURE: REGISTRATIONS
+#
+# A Batch Entity Update and a registration that offers Update Attributes / Append Attributes but not Batch Entity
+# Update: each Entity is forwarded as an Update Attributes of its own - an Append Attributes with noOverwrite, when
+# Attribute overwrite is not permitted (TS 104-175 § 10.3.4.4: "Otherwise, if the Update Attributes operation
+# (clause 10.2.3) is supported by CSR and Attribute overwrite is permitted ... Otherwise, if the Append Attributes
+# operation (clause 10.2.4) is supported by CSR and Attribute overwrite is not permitted").
+#
+#   * inclusive, operations [updateAttrs, appendAttrs], source answering 204:
+#       - Batch Update with urn:A twice           -> one PATCH /entities/urn:A/attrs/ with both fragments (the later
+#                                                    Attribute wins), one for urn:B, 204
+#   * inclusive, operations [appendAttrs], source answering 204:
+#       - the same, ?options=noOverwrite           -> POST /entities/{id}/attrs/?options=noOverwrite, the earlier
+#                                                    Attribute stays in the body
+#   * exclusive (speed, color), operations [updateAttrs], the source answering 207 with color not updated
+#                                                 -> urn:C a success, and an error beside it naming color
+#
+# Mocks: 7711 and 7713 answer 204, 7717 answers what /mock/reply says.
+#
+--NAME--
+Distributed Batch Entity Update - a registration with Update/Append Attributes only: one of those per Entity
+
+--TAGS--
+distop distops registration batch 207
+
+--INIT--
+corDbDrop
+coraineStart -dist
+ftClientStart --port 7711 --status 204
+ftClientStart --port 7713 --status 204
+ftClientStart --port 7717
+
+--RUN--
+forwards() {
+  ftClientDump --port $1 | python3 -c "
+import sys,json
+def q(e): return ('?' + '&'.join(k+'='+v for k,v in sorted(e['params'].items()))) if 'params' in e else ''
+for l in sorted(e['verb']+' '+e['url']+q(e)+' '+json.dumps(e.get('body'), sort_keys=True) for e in json.load(sys.stdin)): print(l)
+"
+}
+
+create() {
+  for id in "$@"; do
+    corCurl --url /ngsi-ld/v1/entities --payload '{"id":"'$id'","type":"Vehicle","name":{"type":"Property","value":"x"}}' | head -1
+  done
+}
+
+echo "01. urn:A and urn:B locally; an inclusive registration urn:CSR:I of Vehicles on 7711, operations updateAttrs + appendAttrs"
+echo "=========================================================================================================================="
+create urn:A urn:B
+corCurl --url /ngsi-ld/v1/csourceRegistrations --payload '{"id":"urn:CSR:I","type":"ContextSourceRegistration","mode":"inclusive","operations":["updateAttrs","appendAttrs"],"endpoint":"http://localhost:7711","information":[{"entities":[{"type":"Vehicle"}]}]}' | head -1
+echo
+echo
+
+
+echo "02. Batch Update [urn:A speed 1, urn:B speed 2, urn:A speed 3 + color] - 204; 7711: a PATCH per Entity, urn:A's speed 3"
+echo "========================================================================================================================"
+payload='[
+  {"id":"urn:A","type":"Vehicle","speed":{"type":"Property","value":1}},
+  {"id":"urn:B","type":"Vehicle","speed":{"type":"Property","value":2}},
+  {"id":"urn:A","type":"Vehicle","speed":{"type":"Property","value":3},"color":{"type":"Property","value":"red"}}
+]'
+corCurl --url /ngsi-ld/v1/entityOperations/update --payload "$payload"
+echo "7711:"
+forwards 7711
+echo
+echo
+
+
+echo "03. urn:CSR:I dropped; an inclusive registration urn:CSR:N of Vehicles on 7713, operations appendAttrs"
+echo "======================================================================================================"
+corCurl -X DELETE --url /ngsi-ld/v1/csourceRegistrations/urn:CSR:I | head -1
+corCurl --url /ngsi-ld/v1/csourceRegistrations --payload '{"id":"urn:CSR:N","type":"ContextSourceRegistration","mode":"inclusive","operations":["appendAttrs"],"endpoint":"http://localhost:7713","information":[{"entities":[{"type":"Vehicle"}]}]}' | head -1
+echo
+echo
+
+
+echo "04. The same Batch Update, ?options=noOverwrite - 7713: a POST /attrs/?options=noOverwrite per Entity, urn:A's speed 1;"
+echo "    locally 207, the Attributes written in 02 kept (Already Exists)"
+echo "======================================================================================================================="
+corCurl --url '/ngsi-ld/v1/entityOperations/update?options=noOverwrite' --payload "$payload"
+echo "7713:"
+forwards 7713
+echo
+echo
+
+
+echo "05. urn:CSR:N dropped; an exclusive registration urn:CSR:E of urn:C's speed and color on 7717, operations updateAttrs;"
+echo "    7717 answers a PATCH with 207, color not updated"
+echo "======================================================================================================================"
+corCurl -X DELETE --url /ngsi-ld/v1/csourceRegistrations/urn:CSR:N | head -1
+corCurl --url /ngsi-ld/v1/csourceRegistrations --payload '{"id":"urn:CSR:E","type":"ContextSourceRegistration","mode":"exclusive","operations":["updateAttrs"],"endpoint":"http://localhost:7717","information":[{"entities":[{"id":"urn:C","type":"Vehicle"}],"propertyNames":["speed","color"]}]}' | head -1
+corCurl --port 7717 --url /mock/reply --payload '{"verb":"PATCH","path":"/attrs","status":207,"body":{"updated":["speed"],"notUpdated":[{"attributeName":"color","reason":"read-only at the source"}]}}' | head -1
+echo
+echo
+
+
+echo "06. Batch Update [urn:C speed + color] - 207: urn:C a success, and an error naming color, with urn:CSR:E"
+echo "========================================================================================================"
+corCurl --url /ngsi-ld/v1/entityOperations/update --payload '[{"id":"urn:C","type":"Vehicle","speed":{"type":"Property","value":4},"color":{"type":"Property","value":"blue"}}]'
+echo "7717:"
+forwards 7717
+echo
+echo
+
+
+--EXPECT--
+01. urn:A and urn:B locally; an inclusive registration urn:CSR:I of Vehicles on 7711, operations updateAttrs + appendAttrs
+==========================================================================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+02. Batch Update [urn:A speed 1, urn:B speed 2, urn:A speed 3 + color] - 204; 7711: a PATCH per Entity, urn:A's speed 3
+========================================================================================================================
+HTTP/1.1 204 No Content
+Date: REGEX(.*)
+
+
+7711:
+PATCH /ngsi-ld/v1/entities/urn:A/attrs {"color": {"type": "Property", "value": "red"}, "speed": {"type": "Property", "value": 3}, "type": "Vehicle"}
+PATCH /ngsi-ld/v1/entities/urn:B/attrs {"speed": {"type": "Property", "value": 2}, "type": "Vehicle"}
+
+
+03. urn:CSR:I dropped; an inclusive registration urn:CSR:N of Vehicles on 7713, operations appendAttrs
+======================================================================================================
+HTTP/1.1 204 No Content
+HTTP/1.1 201 Created
+
+
+04. The same Batch Update, ?options=noOverwrite - 7713: a POST /attrs/?options=noOverwrite per Entity, urn:A's speed 1;
+    locally 207, the Attributes written in 02 kept (Already Exists)
+=======================================================================================================================
+HTTP/1.1 207 Multi-Status
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 614
+
+{
+  "errors": [
+    {
+      "entityId": "urn:A",
+      "error": {
+        "detail": "all attrs already exist; nothing to update under noOverwrite",
+        "status": 400,
+        "title": "Already Exists",
+        "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+      }
+    },
+    {
+      "entityId": "urn:B",
+      "error": {
+        "detail": "all attrs already exist; nothing to update under noOverwrite",
+        "status": 400,
+        "title": "Already Exists",
+        "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+      }
+    }
+  ],
+  "success": [
+    "urn:A",
+    "urn:B"
+  ]
+}
+
+7713:
+POST /ngsi-ld/v1/entities/urn:A/attrs?options=noOverwrite {"color": {"type": "Property", "value": "red"}, "speed": {"type": "Property", "value": 1}, "type": "Vehicle"}
+POST /ngsi-ld/v1/entities/urn:B/attrs?options=noOverwrite {"speed": {"type": "Property", "value": 2}, "type": "Vehicle"}
+
+
+05. urn:CSR:N dropped; an exclusive registration urn:CSR:E of urn:C's speed and color on 7717, operations updateAttrs;
+    7717 answers a PATCH with 207, color not updated
+======================================================================================================================
+HTTP/1.1 204 No Content
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+06. Batch Update [urn:C speed + color] - 207: urn:C a success, and an error naming color, with urn:CSR:E
+========================================================================================================
+HTTP/1.1 207 Multi-Status
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 356
+
+{
+  "errors": [
+    {
+      "entityId": "urn:C",
+      "error": {
+        "detail": "not updated: color (read-only at the source)",
+        "status": 400,
+        "title": "Attributes not updated",
+        "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+      },
+      "registrationId": "urn:CSR:E"
+    }
+  ],
+  "success": [
+    "urn:C"
+  ]
+}
+
+7717:
+PATCH /ngsi-ld/v1/entities/urn:C/attrs {"color": {"type": "Property", "value": "blue"}, "speed": {"type": "Property", "value": 4}, "type": "Vehicle"}
+
+
+--TEARDOWN--
+coraineStop
+ftClientStop --port 7711
+ftClientStop --port 7713
+ftClientStop --port 7717
+corDbDrop
