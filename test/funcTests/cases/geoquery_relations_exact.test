@@ -1,0 +1,298 @@
+#
+# FILE            geoquery_relations_exact.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# TS 104-175 § 7.2.4: the reference geometry is any GeoJSON type but GeometryCollection, and within, contains,
+# overlaps and equals are the Simple Features relations [n.21] - a line within a line, a point within a
+# MultiPoint, two lines sharing a segment overlap. MongoDB has operators for none of these but within an areal
+# geometry; the mongoc store asks it for the entities that intersect the reference, and GEOS decides. Paging and
+# the count are of the matches.
+#
+# The distance of near is a PositiveNumber (§ 7.2.4): no minus, not 0, a JSON number and nothing after it.
+#
+# Found by the ETSI Test Cases 019_48_04, 019_48_06, 019_48_10 and 019_49_06.
+#
+# REQUIRE_FEATURE: GEOQ SUBSCRIPTIONS
+#
+--NAME--
+Geo-queries: within/contains/overlaps/equals with any reference geometry, exact; near's distance a PositiveNumber
+
+--TAGS--
+geoquery georel within contains overlaps equals near subscription temporal
+
+--INIT--
+corDbDrop
+corTroeInit
+coraineStart --troe timescale --troeSync
+
+--RUN--
+
+echo "01. Create four Buildings: B1 a LineString, B2 a Point on its middle vertex, B3 a Polygon around both, B4 far away"
+echo "==================================================================================================================="
+create()
+{
+  corCurl --url /ngsi-ld/v1/entities --payload "{\"id\":\"urn:$1\",\"type\":\"Building\",\"location\":{\"type\":\"GeoProperty\",\"value\":$2,\"observedAt\":\"2026-01-01T00:00:00Z\"}}" | head -1
+}
+create B1 '{"type":"LineString","coordinates":[[13.30,52.52],[13.35,52.50],[13.40,52.51]]}'
+create B2 '{"type":"Point","coordinates":[13.35,52.50]}'
+create B3 '{"type":"Polygon","coordinates":[[[13.0,52.0],[14.0,52.0],[14.0,53.0],[13.0,53.0],[13.0,52.0]]]}'
+create B4 '{"type":"Point","coordinates":[10.0,10.0]}'
+echo
+echo
+
+
+#
+# The status line, NGSILD-Results-Count, a next/prev Link and the ids of the answer, sorted
+#
+answer()
+{
+  python3 -c '
+import sys, json
+raw = sys.stdin.read()
+raw = raw.replace("\r\n", "\n")
+head, _, body = raw.partition("\n\n")
+lines = head.split("\n")
+print(lines[0])
+for l in lines[1:]:
+  k = l.split(":", 1)[0].lower()
+  if k == "ngsild-results-count":
+    print(l)
+  elif k == "link":
+    rels = [r for r in ("prev", "next") if ("rel=\"" + r + "\"") in l]
+    if rels:
+      print("links:", " ".join(rels))
+try:
+  b = json.loads(body)
+except Exception:
+  b = None
+if isinstance(b, list):
+  print("ids:", sorted(e.get("id") for e in b))
+elif isinstance(b, dict):
+  print("detail:", b.get("detail", b.get("id")))
+'
+}
+
+q()
+{
+  corCurl --url "/ngsi-ld/v1/entities?type=Building&$1" | answer
+}
+
+
+echo "02. within a LineString (B1 plus one more segment) - B1 (a line within a line) and B2 (a point inside the line)"
+echo "=============================================================================================================="
+q 'georel=within&geometry=LineString&coordinates=\[\[13.30,52.52\],\[13.35,52.50\],\[13.40,52.51\],\[13.42,52.53\]\]'
+echo
+echo
+
+
+echo "03. within a MultiPoint holding B2's point - B2"
+echo "==============================================="
+q 'georel=within&geometry=MultiPoint&coordinates=\[\[13.35,52.50\],\[1.0,1.0\]\]'
+echo
+echo
+
+
+echo "04. within a Point, B2's - B2 (a point is within itself)"
+echo "========================================================"
+q 'georel=within&geometry=Point&coordinates=\[13.35,52.50\]'
+echo
+echo
+
+
+echo "05. within a Polygon (MongoDB's \$geoWithin) - B1, B2 and B3's own square is not within the smaller one"
+echo "======================================================================================================"
+q 'georel=within&geometry=Polygon&coordinates=\[\[\[13.2,52.4\],\[13.5,52.4\],\[13.5,52.6\],\[13.2,52.6\],\[13.2,52.4\]\]\]'
+echo
+echo
+
+
+echo "06. overlaps a LineString sharing B1's second segment - B1 (neither contains the other)"
+echo "======================================================================================="
+q 'georel=overlaps&geometry=LineString&coordinates=\[\[13.35,52.50\],\[13.40,52.51\],\[13.42,52.53\]\]'
+echo
+echo
+
+
+echo "07. contains B1's first segment - B1 and B3; not B2, which only touches it"
+echo "=========================================================================="
+q 'georel=contains&geometry=LineString&coordinates=\[\[13.30,52.52\],\[13.35,52.50\]\]'
+echo
+echo
+
+
+echo "08. equals B1 written backwards - B1 (the same geometry, another document)"
+echo "========================================================================="
+q 'georel=equals&geometry=LineString&coordinates=\[\[13.40,52.51\],\[13.35,52.50\],\[13.30,52.52\]\]'
+echo
+echo
+
+
+echo "09. contains B1's first segment, count=true&limit=1 - count 2 (the matches), B1, a next link"
+echo "============================================================================================"
+R=$(corCurl --url "/ngsi-ld/v1/entities?type=Building&georel=contains&geometry=LineString&coordinates=\[\[13.30,52.52\],\[13.35,52.50\]\]&count=true&limit=1")
+echo "$R" | answer
+NEXT=$(echo "$R" | grep -i '^Link: .*rel="next"' | sed 's/^Link: <\([^>]*\)>.*/\1/' | sed 's/\[/\\[/g; s/\]/\\]/g')
+echo
+echo
+
+
+echo "10. Its next link - count 2, B3, a prev link"
+echo "============================================"
+corCurl --url "$NEXT" | answer
+echo
+echo
+
+
+echo "11. The same, count=true&limit=0 - count 2, no entity"
+echo "====================================================="
+q 'georel=contains&geometry=LineString&coordinates=\[\[13.30,52.52\],\[13.35,52.50\]\]&count=true&limit=0'
+echo
+echo
+
+
+echo "12. near;maxDistance==0, minDistance==0, maxDistance==10m, maxDistance==nan, maxDistance==-5 - 400 each"
+echo "======================================================================================================"
+for d in 'maxDistance%3D%3D0' 'minDistance%3D%3D0' 'maxDistance%3D%3D10m' 'maxDistance%3D%3Dnan' 'maxDistance%3D%3D-5'; do
+  q "georel=near%3B$d&geometry=Point&coordinates=\[13.35,52.50\]"
+done
+echo
+echo
+
+
+echo "13. near;maxDistance==0.5 and ==1e3 - a PositiveNumber: B1, B2 and B3 (B2's point is on B1 and in B3)"
+echo "================================================================================================="
+q 'georel=near%3BmaxDistance%3D%3D0.5&geometry=Point&coordinates=\[13.35,52.50\]'
+q 'georel=near%3BmaxDistance%3D%3D1e3&geometry=Point&coordinates=\[13.35,52.50\]'
+echo
+echo
+
+
+echo "14. A subscription whose geoQ is within a LineString - 201; with near;maxDistance==0 - 400"
+echo "=========================================================================================="
+corCurl --url /ngsi-ld/v1/subscriptions --payload '{"id":"urn:S1","type":"Subscription","entities":[{"type":"Building"}],"geoQ":{"georel":"within","geometry":"LineString","coordinates":[[13.30,52.52],[13.35,52.50],[13.40,52.51],[13.42,52.53]]},"notification":{"endpoint":{"uri":"http://localhost:9999/n"}}}' | head -1
+corCurl --url /ngsi-ld/v1/subscriptions --payload '{"id":"urn:S2","type":"Subscription","entities":[{"type":"Building"}],"geoQ":{"georel":"near;maxDistance==0","geometry":"Point","coordinates":[13.35,52.50]},"notification":{"endpoint":{"uri":"http://localhost:9999/n"}}}' | answer
+echo
+echo
+
+
+echo "15. Temporal: within the LineString of step 02 - B1 and B2"
+echo "=========================================================="
+corCurl --url '/ngsi-ld/v1/temporal/entities?type=Building&timerel=after&timeAt=2000-01-01T00:00:00Z&georel=within&geometry=LineString&coordinates=\[\[13.30,52.52\],\[13.35,52.50\],\[13.40,52.51\],\[13.42,52.53\]\]' | answer
+echo
+echo
+
+
+--EXPECT--
+01. Create four Buildings: B1 a LineString, B2 a Point on its middle vertex, B3 a Polygon around both, B4 far away
+===================================================================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+02. within a LineString (B1 plus one more segment) - B1 (a line within a line) and B2 (a point inside the line)
+==============================================================================================================
+HTTP/1.1 200 OK
+ids: ['urn:B1', 'urn:B2']
+
+
+03. within a MultiPoint holding B2's point - B2
+===============================================
+HTTP/1.1 200 OK
+ids: ['urn:B2']
+
+
+04. within a Point, B2's - B2 (a point is within itself)
+========================================================
+HTTP/1.1 200 OK
+ids: ['urn:B2']
+
+
+05. within a Polygon (MongoDB's $geoWithin) - B1, B2 and B3's own square is not within the smaller one
+======================================================================================================
+HTTP/1.1 200 OK
+ids: ['urn:B1', 'urn:B2']
+
+
+06. overlaps a LineString sharing B1's second segment - B1 (neither contains the other)
+=======================================================================================
+HTTP/1.1 200 OK
+ids: ['urn:B1']
+
+
+07. contains B1's first segment - B1 and B3; not B2, which only touches it
+==========================================================================
+HTTP/1.1 200 OK
+ids: ['urn:B1', 'urn:B3']
+
+
+08. equals B1 written backwards - B1 (the same geometry, another document)
+=========================================================================
+HTTP/1.1 200 OK
+ids: ['urn:B1']
+
+
+09. contains B1's first segment, count=true&limit=1 - count 2 (the matches), B1, a next link
+============================================================================================
+HTTP/1.1 200 OK
+NGSILD-Results-Count: 2
+links: next
+ids: ['urn:B1']
+
+
+10. Its next link - count 2, B3, a prev link
+============================================
+HTTP/1.1 200 OK
+NGSILD-Results-Count: 2
+links: prev
+ids: ['urn:B3']
+
+
+11. The same, count=true&limit=0 - count 2, no entity
+=====================================================
+HTTP/1.1 200 OK
+NGSILD-Results-Count: 2
+ids: []
+
+
+12. near;maxDistance==0, minDistance==0, maxDistance==10m, maxDistance==nan, maxDistance==-5 - 400 each
+======================================================================================================
+HTTP/1.1 400 Bad Request
+detail: the distance in georel is not a positive number (TS 104-175 § 7.2.4: not 0, no minus): '0'
+HTTP/1.1 400 Bad Request
+detail: the distance in georel is not a positive number (TS 104-175 § 7.2.4: not 0, no minus): '0'
+HTTP/1.1 400 Bad Request
+detail: the distance in georel is not a positive number (TS 104-175 § 7.2.4: not 0, no minus): '10m'
+HTTP/1.1 400 Bad Request
+detail: the distance in georel is not a positive number (TS 104-175 § 7.2.4: not 0, no minus): 'nan'
+HTTP/1.1 400 Bad Request
+detail: the distance in georel is not a positive number (TS 104-175 § 7.2.4: not 0, no minus): '-5'
+
+
+13. near;maxDistance==0.5 and ==1e3 - a PositiveNumber: B1, B2 and B3 (B2's point is on B1 and in B3)
+=================================================================================================
+HTTP/1.1 200 OK
+ids: ['urn:B1', 'urn:B2', 'urn:B3']
+HTTP/1.1 200 OK
+ids: ['urn:B1', 'urn:B2', 'urn:B3']
+
+
+14. A subscription whose geoQ is within a LineString - 201; with near;maxDistance==0 - 400
+==========================================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 400 Bad Request
+detail: 'geoQ.georel' is not a valid geo-relationship: 'near;maxDistance==0'
+
+
+15. Temporal: within the LineString of step 02 - B1 and B2
+==========================================================
+HTTP/1.1 200 OK
+ids: ['urn:B1', 'urn:B2']
+
+
+--TEARDOWN--
+coraineStop

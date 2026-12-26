@@ -1872,6 +1872,36 @@ static void bsonAppendNearCircles(bson_t* docP, const char* fieldPath, DbQueryFi
 
 // -----------------------------------------------------------------------------
 //
+// geoRelInBroker - is the georel one MongoDB cannot answer exactly, so geoMatch decides here?
+//
+// overlaps, contains, equals: no MongoDB operator. within: $geoWithin takes only a Polygon or a MultiPolygon as
+// the reference; within any other geometry (§ 7.2.4: every GeoJSON type but GeometryCollection - a line within
+// a line, a point within a MultiPoint) is decided here. MongoDB is asked for a superset ($geoIntersects).
+//
+static bool geoRelInBroker(DbQueryFilter* f)
+{
+  if ((f == NULL) || (f->geoRel == NULL))
+    return false;
+
+  switch (f->geoRel->rel)
+  {
+  case LdGeoOverlaps:
+  case LdGeoContains:
+  case LdGeoEquals:
+    return true;
+
+  case LdGeoWithin:
+    return (f->geometry == NULL) || ((strcmp(f->geometry, "Polygon") != 0) && (strcmp(f->geometry, "MultiPolygon") != 0));
+
+  default:
+    return false;
+  }
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // bsonAppendGeoClause - the geo-query on ONE field path (a GeoProperty's default instance), in filterP
 //
 // near is not here: one GeoProperty's near is the $geoNear pipeline's (mongocEntityQuery), geoproperty=*'s is
@@ -1882,50 +1912,30 @@ static void bsonAppendGeoClause(bson_t* filterP, const char* fieldPath, DbQueryF
   switch (f->geoRel->rel)
   {
   case LdGeoWithin:
-  {
-    bson_t fieldDoc;
-    bson_t withinDoc;
-    bson_append_document_begin(filterP, fieldPath, -1, &fieldDoc);
-    bson_append_document_begin(&fieldDoc, "$geoWithin", 10, &withinDoc);
-    bson_append_document(&withinDoc, "$geometry", 9, geometryP);
-    bson_append_document_end(&fieldDoc, &withinDoc);
-    bson_append_document_end(filterP, &fieldDoc);
-    break;
-  }
+    if (geoRelInBroker(f) == false)                 // an areal reference: $geoWithin is the relation
+    {
+      bson_t fieldDoc;
+      bson_t withinDoc;
+      bson_append_document_begin(filterP, fieldPath, -1, &fieldDoc);
+      bson_append_document_begin(&fieldDoc, "$geoWithin", 10, &withinDoc);
+      bson_append_document(&withinDoc, "$geometry", 9, geometryP);
+      bson_append_document_end(&fieldDoc, &withinDoc);
+      bson_append_document_end(filterP, &fieldDoc);
+      break;
+    }
+    // FALLTHROUGH - within a Point, a LineString, a MultiPoint, ...: $geoIntersects, then geoMatch
 
   case LdGeoIntersects:
-  {
-    bson_t fieldDoc;
-    bson_t intersectsDoc;
-    bson_append_document_begin(filterP, fieldPath, -1, &fieldDoc);
-    bson_append_document_begin(&fieldDoc, "$geoIntersects", 14, &intersectsDoc);
-    bson_append_document(&intersectsDoc, "$geometry", 9, geometryP);
-    bson_append_document_end(&fieldDoc, &intersectsDoc);
-    bson_append_document_end(filterP, &fieldDoc);
-    break;
-  }
-
   case LdGeoOverlaps:
+  case LdGeoContains:
+  case LdGeoEquals:
   {
     //
-    // § 7.2.4 overlap is the OGC 06-103r4 one: same dimension, interiors
-    // meeting, neither geometry containing the other. Mongo has no
-    // $geoOverlaps, so this is the closest pushdown: intersecting but not
-    // within the reference, which drops the "entity within reference" and
-    // "entity equals reference" cases.
-    //
-    // APPROXIMATION: an entity whose geometry CONTAINS the reference still
-    // matches here (Mongo cannot express containment in the other direction,
-    // see LdGeoContains below), and the same-dimension rule is not applied.
-    // The in-broker matcher (plugins/shared/geoMatch.c), which serves the
-    // corDB backend, subscriptions, snapshots and the temporal API, is
-    // exact — so the two backends deliberately differ for those cases.
-    //
-    // The negation goes in a top-level $nor rather than next to the
-    // $geoIntersects: Mongo lets no sibling share an operator document with a
-    // geo operator ("can't parse extra field"). $nor alone would also match
-    // Entities without the GeoProperty, but the $geoIntersects clause already
-    // requires it, keeping § 7.2.4's "no target GeoProperty ⇒ non-matching".
+    // intersects is $geoIntersects. For the others MongoDB has no operator (no $geoOverlaps, no
+    // $geoContains, no geometric equality; $geoWithin takes only a Polygon or a MultiPolygon as the
+    // reference), and each of them implies that the two geometries intersect: $geoIntersects is the
+    // superset, and mongocEntityQuery keeps the entities geoMatch (GEOS, exact - § 7.2.4's Simple
+    // Features relations) says match, and pages them itself (geoRelInBroker).
     //
     bson_t fieldDoc;
     bson_t intersectsDoc;
@@ -1934,20 +1944,6 @@ static void bsonAppendGeoClause(bson_t* filterP, const char* fieldPath, DbQueryF
     bson_append_document(&intersectsDoc, "$geometry", 9, geometryP);
     bson_append_document_end(&fieldDoc, &intersectsDoc);
     bson_append_document_end(filterP, &fieldDoc);
-
-    bson_t norArray;
-    bson_t norElem;
-    bson_t norField;
-    bson_t withinDoc;
-    mongocArrayBegin(filterP, "$nor", 4, &norArray);
-    bson_append_document_begin(&norArray, "0", 1, &norElem);
-    bson_append_document_begin(&norElem, fieldPath, -1, &norField);
-    bson_append_document_begin(&norField, "$geoWithin", 10, &withinDoc);
-    bson_append_document(&withinDoc, "$geometry", 9, geometryP);
-    bson_append_document_end(&norField, &withinDoc);
-    bson_append_document_end(&norElem, &norField);
-    bson_append_document_end(&norArray, &norElem);
-    bson_append_array_end(filterP, &norArray);
     break;
   }
 
@@ -1969,39 +1965,6 @@ static void bsonAppendGeoClause(bson_t* filterP, const char* fieldPath, DbQueryF
     bson_append_document_end(&notDoc, &intersectsDoc);
     bson_append_document_end(&fieldDoc, &notDoc);
     bson_append_bool(&fieldDoc, "$exists", 7, true);
-    bson_append_document_end(filterP, &fieldDoc);
-    break;
-  }
-
-  case LdGeoEquals:
-  {
-    //
-    // APPROXIMATION: an exact match on the stored GeoJSON sub-document, not
-    // the geometric equality § 7.2.4 asks for. The same square written from
-    // another starting vertex, or with the opposite ring orientation, is the
-    // same geometry but a different document, so it is missed here. Mongo has
-    // no geometric-equality operator; geoMatch.c uses GEOSEquals and is exact.
-    //
-    bson_append_document(filterP, fieldPath, -1, geometryP);
-    break;
-  }
-
-  case LdGeoContains:
-  {
-    //
-    // APPROXIMATION: § 7.2.4 asks for the ENTITY's geometry to contain the
-    // reference, and Mongo has no $geoContains — $geoWithin only tests the
-    // other direction. $geoIntersects is a superset of the right answer: it
-    // is exact when the reference is a Point (a polygon intersects a point
-    // iff it contains it, boundaries aside) and over-matches for anything
-    // larger. geoMatch.c uses GEOSContains and is exact.
-    //
-    bson_t fieldDoc;
-    bson_t intersectsDoc;
-    bson_append_document_begin(filterP, fieldPath, -1, &fieldDoc);
-    bson_append_document_begin(&fieldDoc, "$geoIntersects", 14, &intersectsDoc);
-    bson_append_document(&intersectsDoc, "$geometry", 9, geometryP);
-    bson_append_document_end(&fieldDoc, &intersectsDoc);
     bson_append_document_end(filterP, &fieldDoc);
     break;
   }
@@ -2401,10 +2364,24 @@ int mongocEntityQuery(Tenant* tenantP, DbQueryFilter* filterP, CorNode** arrayPP
   bool nearAny   = (filterP != NULL) && (filterP->geoRel != NULL) && (filterP->geoRel->rel == LdGeoNear) &&
                    (ldGeopropertyAny(filterP->geoproperty) == true) && (filterP->distGeoproperty == NULL) && (countOnly == false);
 
-  if (filterP != NULL && filterP->limit > 0 && !unpaged && !nearAny)
+  //
+  // A georel MongoDB answers with a superset (geoRelInBroker - overlaps, contains, equals, within a non-areal
+  // geometry): every candidate is read, geoMatch keeps the matches, and the page and the count are taken here, of
+  // the matches. No position paging (seekable): the store's order holds, but the page is cut here.
+  //
+  bool geoInBroker = geoRelInBroker(filterP);
+  bool countHere   = geoInBroker && (filterP->count == true);
+
+  if (geoInBroker)
+  {
+    countOnly           = false;                    // the count is the matches': the cursor is read for it
+    filterP->seekable   = false;
+  }
+
+  if (filterP != NULL && filterP->limit > 0 && !unpaged && !nearAny && !geoInBroker)
     BSON_APPEND_INT64(&opts, "limit", filterP->limit);
 
-  if (filterP != NULL && filterP->offset > 0 && !unpaged && !nearAny)
+  if (filterP != NULL && filterP->offset > 0 && !unpaged && !nearAny && !geoInBroker)
     BSON_APPEND_INT64(&opts, "skip", filterP->offset);
 
   //
@@ -2432,7 +2409,7 @@ int mongocEntityQuery(Tenant* tenantP, DbQueryFilter* filterP, CorNode** arrayPP
   //
   bool idsOnly = (filterP != NULL) && filterP->idsOnly;
 
-  if (idsOnly)
+  if (idsOnly && !geoInBroker)                      // geoMatch needs the GeoProperty, not only the _id
   {
     bson_t projection;
     bson_init(&projection);
@@ -2453,7 +2430,7 @@ int mongocEntityQuery(Tenant* tenantP, DbQueryFilter* filterP, CorNode** arrayPP
   //
   bool useGeoNearForCount = (filterP != NULL && filterP->geoRel != NULL && filterP->geoRel->rel == LdGeoNear && geoAny == false);
 
-  if (filterP != NULL && filterP->count)
+  if (filterP != NULL && filterP->count && !countHere)
   {
     if (useGeoNearForCount)
     {
@@ -2832,20 +2809,59 @@ int mongocEntityQuery(Tenant* tenantP, DbQueryFilter* filterP, CorNode** arrayPP
   int64_t bytes    = 0;
 #endif
 
+  int      geoMatchN  = 0;                          // geoInBroker: the matches so far
+  int      geoKeptN   = 0;                          // geoInBroker: the matches on the page
+  bool     pageFull   = false;                      // geoInBroker: the page has all it takes - only counting from here
+  int      geoOffset  = (geoInBroker && !unpaged) ? filterP->offset : 0;
+  int      geoLimit   = (geoInBroker && !unpaged) ? filterP->limit  : 0;   // 0: no limit (unpaged)
+  bool     geoNone    = geoInBroker && !unpaged && (filterP->limit == 0);  // limit=0 and count: the count alone
+
   while (mongoc_cursor_next(cursorP, &doc))
   {
+    CorNode* treeP = NULL;                          // the document as a tree, when geoMatch needed it
+
+    if (geoInBroker)
+    {
+      treeP = mongocEntityBsonToTree(&corRest.kalloc, doc);
+
+      if (geoMatch(treeP, filterP, NULL) == false)
+        continue;
+
+      geoMatchN++;
+
+      if ((pageFull == true) || (geoNone == true) || (geoMatchN <= geoOffset))
+        continue;
+
+      if ((geoLimit > 0) && (geoKeptN >= geoLimit))
+      {
+        pageFull = true;
+
+        if (countHere == false)
+          break;
+        continue;
+      }
+    }
+
 #if COR_FEATURE_RESPONSE_BUDGET
     if (maxBytes > 0)
     {
       if (bytes + doc->len > maxBytes)
       {
         filterP->budgetHit = true;
-        break;
+
+        if (countHere == false)
+          break;
+
+        pageFull = true;                            // the page ends here; the rest only counted
+        continue;
       }
 
       bytes += doc->len;
     }
 #endif
+
+    if (geoInBroker)
+      geoKeptN++;
 
     if (idsOnly)
     {
@@ -2860,7 +2876,7 @@ int mongocEntityQuery(Tenant* tenantP, DbQueryFilter* filterP, CorNode** arrayPP
       continue;
     }
 
-    CorNode* entityP = mongocEntityBsonToTree(&corRest.kalloc, doc);
+    CorNode* entityP = (treeP != NULL) ? treeP : mongocEntityBsonToTree(&corRest.kalloc, doc);
 
     if (nearAny)
     {
@@ -2923,6 +2939,9 @@ int mongocEntityQuery(Tenant* tenantP, DbQueryFilter* filterP, CorNode** arrayPP
   {
     if (nearAny && !idsOnly)
       nearAnyOrder(arrayP, unpaged ? 0 : filterP->offset, unpaged ? 0 : filterP->limit);
+
+    if (countHere)
+      filterP->totalCount = geoMatchN;
 
     *arrayPP = arrayP;
   }
