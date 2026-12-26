@@ -2179,7 +2179,7 @@ static bool entityMapServe(LdEntityMap* mapP)
   entityMapHeader(mapP);
 
   CorNode* arrayP = corTreeArray(corRest.kallocP, NULL);
-  int      limit  = (corNgsild.limit > 0) ? corNgsild.limit : 20;
+  int      limit  = corNgsild.limit;                 // 20 unless given; 0 = count-only (TS 104-176 § 6.4.6): the count, no entities
   int      added  = 0;   // entities on the page
   int      passed = 0;   // entries passed over that stay in the map (unsure) - the next page starts after them too
 

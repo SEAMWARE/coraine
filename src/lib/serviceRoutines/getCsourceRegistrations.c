@@ -344,7 +344,7 @@ bool getCsourceRegistrations(void)
     }
 
     int skip  = (corNgsild.offset > 0) ? corNgsild.offset : 0;
-    int limit = (corNgsild.limit  > 0) ? corNgsild.limit  : passN;
+    int limit = corNgsild.limit;                    // 20 unless given; 0 = count-only (TS 104-176 § 6.4.6): the count, no registrations
 
     // § 12.3.3.5 — return filtered RegistrationInfo. Compile the request
     // idPattern once for reuse across all matching items.
