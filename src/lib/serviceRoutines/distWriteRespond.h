@@ -69,27 +69,45 @@ extern void distWriteBatchNotFoundPrune(CorNode* errorsArrayP, CorNode* successA
 
 // -----------------------------------------------------------------------------
 //
-// DistWriteJoin - how distWriteBatchEntityBody joins the fragments of one Entity: the later Attribute replaces the
-// earlier one (Update Attributes), the first one stays (Append Attributes with noOverwrite), or an Attribute named
-// twice keeps the earlier one's members the later one lacks (Merge Entity)
+// DistWriteJoin - how distWriteBatchEntityJoin joins the fragments of one Entity: the later Attribute replaces the
+// earlier one (Update Attributes), the first one stays (Append Attributes with noOverwrite), an Attribute named twice
+// keeps the earlier one's members the later one lacks (Merge Entity), or the last fragment alone (Replace Entity)
 //
 typedef enum DistWriteJoin
 {
   DistWriteJoinLaterWins,
   DistWriteJoinFirstWins,
-  DistWriteJoinMerge
+  DistWriteJoinMerge,
+  DistWriteJoinLastOnly
 } DistWriteJoin;
 
 
 
 // -----------------------------------------------------------------------------
 //
-// distWriteBatchEntityBody - the body of the single-Entity request a batch write forwards for the Entity idV[first]
-// to a CSR without the batch operation (TS 104-175 § 10.3.x.4 "Otherwise, if the ... operation is supported by CSR")
+// distWriteTreeRender - a tree as JSON text, in the request's allocator
 //
-// Every fragment the CSR got for that Entity (fragV[first..count-1] with its id), in batch order, as ONE Entity
-// Fragment - one request per Entity, as the requests of one fan-out have no order among them. Compacted against the
-// forward context, as the batch bodies are; "id" (it is in the URL) and "@context" leave. The fragments are emptied.
+extern char* distWriteTreeRender(CorNode* treeP);
+
+
+
+// -----------------------------------------------------------------------------
+//
+// distWriteBatchEntityJoin - the Entity idV[first] as a batch write forwards it to a CSR without the batch operation
+// (TS 104-175 § 10.3.x.4 "Otherwise, if the ... operation is supported by CSR"), as a tree
+//
+// Every fragment the CSR got for that Entity (fragV[first..count-1] with its id), in batch order, joined by join into
+// ONE Entity - one request per Entity, as the requests of one fan-out have no order among them. Compacted against the
+// forward context, as the batch bodies are; "@context" leaves, "id" stays. The fragments are emptied.
+//
+extern CorNode* distWriteBatchEntityJoin(LdRegCacheItem* csr, CorNode** fragV, const char** idV, int count, int first, DistWriteJoin join);
+
+
+
+// -----------------------------------------------------------------------------
+//
+// distWriteBatchEntityBody - distWriteBatchEntityJoin's Entity as the body of a request with the id in its URL
+// (Update Attributes, Append Attributes, Merge Entity): "id" leaves too
 //
 extern char* distWriteBatchEntityBody(LdRegCacheItem* csr, CorNode** fragV, const char** idV, int count, int first, DistWriteJoin join);
 

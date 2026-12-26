@@ -232,14 +232,37 @@ static void batchErrorAdd(CorNode* errorsP, const char* entityId, int statusCode
 
 // -----------------------------------------------------------------------------
 //
-// distWriteBatchEntityBody -
+// distWriteTreeRender -
 //
-char* distWriteBatchEntityBody(LdRegCacheItem* csr, CorNode** fragV, const char** idV, int count, int first, DistWriteJoin join)
+char* distWriteTreeRender(CorNode* treeP)
+{
+  int   bufSize = corJsonFastRenderSize(treeP) + 1;
+  char* buf     = (char*) corAlloc(&corRest.kalloc, bufSize);
+
+  corJsonFastRender(treeP, buf);
+  return buf;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// distWriteBatchEntityJoin -
+//
+CorNode* distWriteBatchEntityJoin(LdRegCacheItem* csr, CorNode** fragV, const char** idV, int count, int first, DistWriteJoin join)
 {
   CorLdContext* fwdCtx = ldDistOpForwardContext(csr);
   CorNode*      bodyP  = corTreeObject(corRest.kallocP, NULL);
+  int           last   = first;                       // DistWriteJoinLastOnly: the Entity's last fragment, alone
 
-  for (int i = first; i < count; i++)
+  if (join == DistWriteJoinLastOnly)
+  {
+    for (int i = first + 1; i < count; i++)
+      if (strcmp(idV[i], idV[first]) == 0)
+        last = i;
+  }
+
+  for (int i = (join == DistWriteJoinLastOnly) ? last : first; i < count; i++)
   {
     if (strcmp(idV[i], idV[first]) != 0)
       continue;
@@ -254,7 +277,7 @@ char* distWriteBatchEntityBody(LdRegCacheItem* csr, CorNode** fragV, const char*
       CorNode* nextP = memberP->next;
 
       memberP->next = NULL;                           // ⚠ corTreeChildAdd would take the rest of the list along
-      if ((strcmp(memberP->name, "id") != 0) && (strcmp(memberP->name, "@context") != 0))
+      if (strcmp(memberP->name, "@context") != 0)
       {
         CorNode* earlierP = corTreeLookup(bodyP, memberP->name);
 
@@ -283,11 +306,24 @@ char* distWriteBatchEntityBody(LdRegCacheItem* csr, CorNode** fragV, const char*
     fragP->value.tail = NULL;
   }
 
-  int   bufSize = corJsonFastRenderSize(bodyP) + 1;
-  char* buf     = (char*) corAlloc(&corRest.kalloc, bufSize);
+  return bodyP;
+}
 
-  corJsonFastRender(bodyP, buf);
-  return buf;
+
+
+// -----------------------------------------------------------------------------
+//
+// distWriteBatchEntityBody -
+//
+char* distWriteBatchEntityBody(LdRegCacheItem* csr, CorNode** fragV, const char** idV, int count, int first, DistWriteJoin join)
+{
+  CorNode* bodyP = distWriteBatchEntityJoin(csr, fragV, idV, count, first, join);
+  CorNode* idP   = corTreeLookup(bodyP, "id");
+
+  if (idP != NULL)
+    corTreeChildRemove(bodyP, idP);
+
+  return distWriteTreeRender(bodyP);
 }
 
 
@@ -304,11 +340,7 @@ char* distWriteEntityRender(LdRegCacheItem* csr, CorNode* entityP)
   if (atCtxP != NULL)
     corTreeChildRemove(entityP, atCtxP);
 
-  int   bufSize = corJsonFastRenderSize(entityP) + 1;
-  char* buf     = (char*) corAlloc(&corRest.kalloc, bufSize);
-
-  corJsonFastRender(entityP, buf);
-  return buf;
+  return distWriteTreeRender(entityP);
 }
 
 

@@ -1,0 +1,212 @@
+#
+# FILE            distop_batch_upsert_single_op_fallback.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# REQUIRE_FEATURE: REGISTRATIONS
+#
+# A Batch Entity Upsert and a registration without Batch Entity Upsert (TS 104-175 § 10.3.3.4): per Entity a Create
+# Entity when the registration offers it, and on AlreadyExists a Replace Entity (replace mode) or an Update Attributes
+# (?options=update) when it offers that, an OperationNotSupported error otherwise; without Create Entity, the Replace
+# Entity or Update Attributes directly.
+#
+#   * 7711, inclusive, [createEntity, replaceEntity], answering 201: urn:A twice -> one POST /entities with urn:A's
+#                                                                     LAST fragment (a replace), one for urn:B
+#   * 7717, exclusive urn:C, [createEntity, replaceEntity]: POST -> 409 AlreadyExists, then PUT /entities/urn:C -> 204
+#   * 7718, exclusive urn:D, [createEntity, updateAttrs], ?options=update: POST -> 409, then PATCH .../attrs/ -> 204
+#   * 7719, exclusive urn:E, [createEntity]: POST -> 409 -> a 422 OperationNotSupported error with the registration
+#   * 7713, exclusive urn:F, [replaceEntity]: PUT /entities/urn:F directly
+#
+--NAME--
+Distributed Batch Entity Upsert - a registration without upsertBatch: Create Entity, then Replace Entity or Update Attributes
+
+--TAGS--
+distop distops registration batch 207
+
+--INIT--
+corDbDrop
+coraineStart -dist
+ftClientStart --port 7711 --status 201
+ftClientStart --port 7713 --status 204
+ftClientStart --port 7717 --status 204
+ftClientStart --port 7718 --status 204
+ftClientStart --port 7719 --status 204
+
+--RUN--
+forwards() {
+  ftClientDump --port $1 | python3 -c "
+import sys,json
+def q(e): return ('?' + '&'.join(k+'='+v for k,v in sorted(e['params'].items()))) if 'params' in e else ''
+for l in sorted(e['verb']+' '+e['url']+q(e)+' '+json.dumps(e.get('body'), sort_keys=True) for e in json.load(sys.stdin)): print(l)
+"
+}
+
+alreadyExists() {
+  corCurl --port $1 --url /mock/reply --payload '{"verb":"POST","path":"/entities","status":409,"body":{"type":"https://uri.etsi.org/ngsi-ld/errors/AlreadyExists","title":"Entity already exists","status":409,"detail":"exists"}}' | head -1
+}
+
+reg() {
+  corCurl --url /ngsi-ld/v1/csourceRegistrations --payload '{"id":"'$1'","type":"ContextSourceRegistration","mode":"exclusive","operations":'$2',"endpoint":"http://localhost:'$3'","information":[{"entities":[{"id":"'$4'","type":"Vehicle"}],"propertyNames":["speed"]}]}' | head -1
+}
+
+echo "01. An inclusive registration urn:CSR:I of Vehicles on 7711, operations createEntity + replaceEntity"
+echo "===================================================================================================="
+corCurl --url /ngsi-ld/v1/csourceRegistrations --payload '{"id":"urn:CSR:I","type":"ContextSourceRegistration","mode":"inclusive","operations":["createEntity","replaceEntity"],"endpoint":"http://localhost:7711","information":[{"entities":[{"type":"Vehicle"}]}]}' | head -1
+echo
+echo
+
+
+echo "02. Batch Upsert [urn:A speed 1, urn:B speed 2, urn:A speed 3 + color] - 201; 7711: a POST per Entity, urn:A's last fragment"
+echo "============================================================================================================================="
+corCurl --url /ngsi-ld/v1/entityOperations/upsert --payload '[
+  {"id":"urn:A","type":"Vehicle","speed":{"type":"Property","value":1},"name":{"type":"Property","value":"a"}},
+  {"id":"urn:B","type":"Vehicle","speed":{"type":"Property","value":2}},
+  {"id":"urn:A","type":"Vehicle","speed":{"type":"Property","value":3},"color":{"type":"Property","value":"red"}}
+]'
+echo "7711:"
+forwards 7711
+echo
+echo
+
+
+echo "03. urn:CSR:I dropped; exclusive registrations of the speed of urn:C (7717), urn:D (7718), urn:E (7719), urn:F (7713);"
+echo "    7717, 7718 and 7719 answer a POST /entities with 409 AlreadyExists"
+echo "======================================================================================================================"
+corCurl -X DELETE --url /ngsi-ld/v1/csourceRegistrations/urn:CSR:I | head -1
+reg urn:CSR:C '["createEntity","replaceEntity"]' 7717 urn:C
+reg urn:CSR:D '["createEntity","updateAttrs"]'   7718 urn:D
+reg urn:CSR:E '["createEntity"]'                 7719 urn:E
+reg urn:CSR:F '["replaceEntity"]'                7713 urn:F
+alreadyExists 7717
+alreadyExists 7718
+alreadyExists 7719
+echo
+echo
+
+
+echo "04. Batch Upsert [urn:C, urn:E, urn:F, each speed + name] - 207: urn:E's speed a 422 with urn:CSR:E;"
+echo "    7717: POST, then PUT; 7719: POST; 7713: PUT"
+echo "======================================================================================================"
+corCurl --url /ngsi-ld/v1/entityOperations/upsert --payload '[
+  {"id":"urn:C","type":"Vehicle","speed":{"type":"Property","value":4},"name":{"type":"Property","value":"c"}},
+  {"id":"urn:E","type":"Vehicle","speed":{"type":"Property","value":6},"name":{"type":"Property","value":"e"}},
+  {"id":"urn:F","type":"Vehicle","speed":{"type":"Property","value":7},"name":{"type":"Property","value":"f"}}
+]'
+echo "7717:"
+forwards 7717
+echo "7719:"
+forwards 7719
+echo "7713:"
+forwards 7713
+echo
+echo
+
+
+echo "05. Batch Upsert ?options=update [urn:D speed 5 + name] - 7718: POST, then PATCH /entities/urn:D/attrs/"
+echo "========================================================================================================"
+corCurl --url '/ngsi-ld/v1/entityOperations/upsert?options=update' --payload '[{"id":"urn:D","type":"Vehicle","speed":{"type":"Property","value":5},"name":{"type":"Property","value":"d"}}]'
+echo "7718:"
+forwards 7718
+echo
+echo
+
+
+--EXPECT--
+01. An inclusive registration urn:CSR:I of Vehicles on 7711, operations createEntity + replaceEntity
+====================================================================================================
+HTTP/1.1 201 Created
+
+
+02. Batch Upsert [urn:A speed 1, urn:B speed 2, urn:A speed 3 + color] - 201; 7711: a POST per Entity, urn:A's last fragment
+=============================================================================================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 25
+
+[
+  "urn:A",
+  "urn:B"
+]
+
+7711:
+POST /ngsi-ld/v1/entities {"color": {"type": "Property", "value": "red"}, "id": "urn:A", "speed": {"type": "Property", "value": 3}, "type": "Vehicle"}
+POST /ngsi-ld/v1/entities {"id": "urn:B", "speed": {"type": "Property", "value": 2}, "type": "Vehicle"}
+
+
+03. urn:CSR:I dropped; exclusive registrations of the speed of urn:C (7717), urn:D (7718), urn:E (7719), urn:F (7713);
+    7717, 7718 and 7719 answer a POST /entities with 409 AlreadyExists
+======================================================================================================================
+HTTP/1.1 204 No Content
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+04. Batch Upsert [urn:C, urn:E, urn:F, each speed + name] - 207: urn:E's speed a 422 with urn:CSR:E;
+    7717: POST, then PUT; 7719: POST; 7713: PUT
+======================================================================================================
+HTTP/1.1 207 Multi-Status
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 430
+
+{
+  "errors": [
+    {
+      "entityId": "urn:E",
+      "error": {
+        "detail": "the Entity exists at the source, which supports no replaceEntity",
+        "status": 422,
+        "title": "Operation not supported by the registration",
+        "type": "https://uri.etsi.org/ngsi-ld/errors/OperationNotSupported"
+      },
+      "registrationId": "urn:CSR:E"
+    }
+  ],
+  "success": [
+    "urn:C",
+    "urn:E",
+    "urn:F"
+  ]
+}
+
+7717:
+POST /ngsi-ld/v1/entities {"id": "urn:C", "speed": {"type": "Property", "value": 4}, "type": "Vehicle"}
+PUT /ngsi-ld/v1/entities/urn:C {"id": "urn:C", "speed": {"type": "Property", "value": 4}, "type": "Vehicle"}
+7719:
+POST /ngsi-ld/v1/entities {"id": "urn:E", "speed": {"type": "Property", "value": 6}, "type": "Vehicle"}
+7713:
+PUT /ngsi-ld/v1/entities/urn:F {"id": "urn:F", "speed": {"type": "Property", "value": 7}, "type": "Vehicle"}
+
+
+05. Batch Upsert ?options=update [urn:D speed 5 + name] - 7718: POST, then PATCH /entities/urn:D/attrs/
+========================================================================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 14
+
+[
+  "urn:D"
+]
+
+7718:
+PATCH /ngsi-ld/v1/entities/urn:D/attrs {"speed": {"type": "Property", "value": 5}, "type": "Vehicle"}
+POST /ngsi-ld/v1/entities {"id": "urn:D", "speed": {"type": "Property", "value": 5}, "type": "Vehicle"}
+
+
+--TEARDOWN--
+coraineStop
+ftClientStop --port 7711
+ftClientStop --port 7713
+ftClientStop --port 7717
+ftClientStop --port 7718
+ftClientStop --port 7719
+corDbDrop
