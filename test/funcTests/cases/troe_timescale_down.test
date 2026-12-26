@@ -186,12 +186,19 @@ echo
 echo
 
 
-echo "07. A start while the database is down - it waits, the database back after 2 s, it serves"
-echo "============================================================================================"
+echo "07. A start while the database is down - it waits, the database back once it says so, it serves"
+echo "==============================================================================================="
 corTroeDbBlock
 $COR_BROKER --port $XP --database ramDB $(corTroeBrokerArgs) --troeConnectTimeout 15 > $XLOG 2>&1 &
 xpid=$!
-sleep 2
+#
+# The database back only once the broker has said it waits: its first connection attempt takes up to ~2 s to
+# fail (mongoc's server selection), and a database back before that is simply found - nothing to say
+#
+for _ in $(seq 1 150); do
+  grep -qsE "the history database cannot be reached - trying again" $XLOG && break   # -s: the log may not be there yet
+  sleep 0.1
+done
 echo "serving while down: $(curl -s -o /dev/null -w '%{http_code}' "http://localhost:$XP/version")"
 corTroeDbUnblock
 for _ in $(seq 1 150); do
@@ -267,8 +274,8 @@ exit: 1
 1
 
 
-07. A start while the database is down - it waits, the database back after 2 s, it serves
-============================================================================================
+07. A start while the database is down - it waits, the database back once it says so, it serves
+===============================================================================================
 serving while down: 000
 201
 exit: 0
