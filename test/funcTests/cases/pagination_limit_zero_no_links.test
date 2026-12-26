@@ -1,0 +1,182 @@
+#
+# FILE            pagination_limit_zero_no_links.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# limit=0 with count=true is count-only (TS 104-176 § 6.4.6): the count, an empty array, and no pages - so
+# no Link rel="next" / rel="prev" (TS 104-175 § 7.4.2.2 points to the NEXT page; § 6.4.7.2). A link with
+# limit=0 is the very request it came with: a client that follows "next" asks it forever.
+#
+# Every paginated query: entities, subscriptions, csourceSubscriptions, csourceRegistrations, temporal
+# entities, a page of an EntityMap (entities and temporal), POST /entityOperations/query - at offset 0 and
+# at offset 1 (where a prev link used to repeat the request too). Two queries also returned elements for
+# limit=0: a page of an EntityMap (20 entities) and csourceRegistrations (every match).
+#
+# REQUIRE_FEATURE: AUTO_ENTITY_MAP REGISTRATIONS SUBSCRIPTIONS
+#
+--NAME--
+limit=0&count=true is count-only: no next/prev links, no entities, on every paginated query
+
+--TAGS--
+pagination count limit entitymap temporal subscription registration
+
+--INIT--
+corDbDrop
+corTroeInit
+coraineStart --troe timescale --troeSync --autoEntityMaps all
+
+--RUN--
+
+echo "01. Create 3 entities, 3 subscriptions, 3 context-source subscriptions and 3 registrations"
+echo "=========================================================================================="
+for i in 1 2 3; do
+  corCurl --url /ngsi-ld/v1/entities --payload "{\"id\":\"urn:E$i\",\"type\":\"T\",\"a\":{\"type\":\"Property\",\"value\":$i,\"observedAt\":\"2026-01-0${i}T00:00:00Z\"}}" | head -1
+  corCurl --url /ngsi-ld/v1/subscriptions --payload "{\"id\":\"urn:S$i\",\"type\":\"Subscription\",\"entities\":[{\"type\":\"T\"}],\"notification\":{\"endpoint\":{\"uri\":\"http://localhost:9999/n$i\"}}}" | head -1
+  corCurl --url /ngsi-ld/v1/csourceSubscriptions --payload "{\"id\":\"urn:CS$i\",\"type\":\"Subscription\",\"entities\":[{\"type\":\"T\"}],\"notification\":{\"endpoint\":{\"uri\":\"http://localhost:9999/c$i\"}}}" | head -1
+  corCurl --url /ngsi-ld/v1/csourceRegistrations --payload "{\"id\":\"urn:R$i\",\"type\":\"ContextSourceRegistration\",\"information\":[{\"entities\":[{\"type\":\"U$i\"}]}],\"endpoint\":\"http://localhost:9999\"}" | head -1
+done
+echo
+echo
+
+
+#
+# The status line, the count, any next/prev Link and the ids of the page
+#
+pageShow()
+{
+  grep -iE '^HTTP/|^NGSILD-Results-Count|^Link: .*rel="(next|prev|first|last)"|"id"'
+}
+
+
+echo "02. count=true&limit=0, offset 0 and 1, on each paginated query - the count, no link, no entity"
+echo "==============================================================================================="
+for p in 'entities?type=T&' 'subscriptions?' 'csourceSubscriptions?' 'csourceRegistrations?type=U1,U2,U3&' 'temporal/entities?type=T&timerel=after&timeAt=2000-01-01T00:00:00Z&'; do
+  for o in 0 1; do
+    echo "> ${p%[?&]}, offset=$o"
+    corCurl --url "/ngsi-ld/v1/${p}count=true&limit=0&offset=$o" | pageShow
+  done
+done
+echo "> POST /entityOperations/query, offset=1"
+corCurl --url "/ngsi-ld/v1/entityOperations/query?count=true&limit=0&offset=1" --payload '{"type":"Query","entities":[{"type":"T"}]}' | pageShow
+echo
+echo
+
+
+echo "03. GET /entities?type=T&limit=1 - an EntityMap of the 3 entities, a next link (limit 1)"
+echo "========================================================================================"
+R=$(corCurl --url "/ngsi-ld/v1/entities?type=T&limit=1&count=true")
+echo "$R" | grep -iE '^HTTP/|^NGSILD-Results-Count|^NGSILD-EntityMap|^Link: .*rel="next"'
+M=$(echo "$R" | grep -i '^NGSILD-EntityMap:' | awk '{print $2}' | tr -d '\r' | sed 's,.*/,,')
+echo
+echo
+
+
+echo "04. count=true&limit=0 on a page of the EntityMap, entities and temporal, offset 0 and 1 - the count, no link, no entity"
+echo "======================================================================================================================"
+for o in 0 1; do
+  echo "> entities, offset=$o"
+  corCurl --url "/ngsi-ld/v1/entities?entityMap=$M&count=true&limit=0&offset=$o" | pageShow
+  echo "> temporal entities, offset=$o"
+  corCurl --url "/ngsi-ld/v1/temporal/entities?entityMap=$M&type=T&timerel=after&timeAt=2000-01-01T00:00:00Z&count=true&limit=0&offset=$o" | pageShow
+done
+echo
+echo
+
+
+echo "05. Sanity: limit=1 on temporal entities still has its next link"
+echo "================================================================"
+corCurl --url "/ngsi-ld/v1/temporal/entities?type=T&timerel=after&timeAt=2000-01-01T00:00:00Z&count=true&limit=1" | pageShow
+echo
+echo
+
+
+--EXPECT--
+01. Create 3 entities, 3 subscriptions, 3 context-source subscriptions and 3 registrations
+==========================================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+02. count=true&limit=0, offset 0 and 1, on each paginated query - the count, no link, no entity
+===============================================================================================
+> entities?type=T, offset=0
+HTTP/1.1 200 OK
+NGSILD-Results-Count: 3
+> entities?type=T, offset=1
+HTTP/1.1 200 OK
+NGSILD-Results-Count: 3
+> subscriptions, offset=0
+HTTP/1.1 200 OK
+NGSILD-Results-Count: 3
+> subscriptions, offset=1
+HTTP/1.1 200 OK
+NGSILD-Results-Count: 3
+> csourceSubscriptions, offset=0
+HTTP/1.1 200 OK
+NGSILD-Results-Count: 3
+> csourceSubscriptions, offset=1
+HTTP/1.1 200 OK
+NGSILD-Results-Count: 3
+> csourceRegistrations?type=U1,U2,U3, offset=0
+HTTP/1.1 200 OK
+NGSILD-Results-Count: 3
+> csourceRegistrations?type=U1,U2,U3, offset=1
+HTTP/1.1 200 OK
+NGSILD-Results-Count: 3
+> temporal/entities?type=T&timerel=after&timeAt=2000-01-01T00:00:00Z, offset=0
+HTTP/1.1 200 OK
+NGSILD-Results-Count: 3
+> temporal/entities?type=T&timerel=after&timeAt=2000-01-01T00:00:00Z, offset=1
+HTTP/1.1 200 OK
+NGSILD-Results-Count: 3
+> POST /entityOperations/query, offset=1
+HTTP/1.1 200 OK
+NGSILD-Results-Count: 3
+
+
+03. GET /entities?type=T&limit=1 - an EntityMap of the 3 entities, a next link (limit 1)
+========================================================================================
+HTTP/1.1 200 OK
+NGSILD-Results-Count: 3
+NGSILD-EntityMap: /ngsi-ld/v1/entityMaps/REGEX(urn:ngsi-ld:EntityMap:[0-9a-f]+)
+REGEX(Link:\ </ngsi\-ld/v1/entities\?entityMap=urn:ngsi-ld:EntityMap:[0-9a-f]+\&type=T\&count=true\&limit=1\&offset=1>;rel="next";type="application/json",\ </ngsi\-ld/v1/entities\?entityMap=urn:ngsi-ld:EntityMap:[0-9a-f]+\&type=T\&count=true\&limit=1\&offset=2>;rel="last";type="application/json")
+
+
+04. count=true&limit=0 on a page of the EntityMap, entities and temporal, offset 0 and 1 - the count, no link, no entity
+======================================================================================================================
+> entities, offset=0
+HTTP/1.1 200 OK
+NGSILD-Results-Count: 3
+> temporal entities, offset=0
+HTTP/1.1 200 OK
+NGSILD-Results-Count: 3
+> entities, offset=1
+HTTP/1.1 200 OK
+NGSILD-Results-Count: 3
+> temporal entities, offset=1
+HTTP/1.1 200 OK
+NGSILD-Results-Count: 3
+
+
+05. Sanity: limit=1 on temporal entities still has its next link
+================================================================
+HTTP/1.1 200 OK
+NGSILD-Results-Count: 3
+Link: </ngsi-ld/v1/temporal/entities?type=T&timerel=after&timeAt=2000-01-01T00:00:00Z&count=true&limit=1&offset=1>;rel="next";type="application/json"
+    "id": "urn:E1",
+
+
+--TEARDOWN--
+coraineStop

@@ -294,6 +294,27 @@ char* distWriteBatchEntityBody(LdRegCacheItem* csr, CorNode** fragV, const char*
 
 // -----------------------------------------------------------------------------
 //
+// distWriteEntityRender -
+//
+char* distWriteEntityRender(LdRegCacheItem* csr, CorNode* entityP)
+{
+  corLdCompactTreeWith(entityP, ldDistOpForwardContext(csr), &corRest.kalloc);
+
+  CorNode* atCtxP = corTreeLookup(entityP, "@context");
+  if (atCtxP != NULL)
+    corTreeChildRemove(entityP, atCtxP);
+
+  int   bufSize = corJsonFastRenderSize(entityP) + 1;
+  char* buf     = (char*) corAlloc(&corRest.kalloc, bufSize);
+
+  corJsonFastRender(entityP, buf);
+  return buf;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // distWriteBatchEntityResult -
 //
 void distWriteBatchEntityResult(int status, CorNode* respTreeP, const char* errorDetail, const char* csrRegId, CorNode* errorsP,
