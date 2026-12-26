@@ -11,7 +11,12 @@ name: Nightly
 
 on:
   schedule:
-    - cron: '0 2 * * *'
+    #
+    # An odd minute, not the full hour: GitHub queues every scheduled workflow due on the hour together, and
+    # '0 2 * * *' started between 07:36 and 08:46 UTC (2026-12-17..26) - into the working day, where its 14 long
+    # jobs held the runners that pull requests wait for.
+    #
+    - cron: '41 1 * * *'
   workflow_dispatch:
     inputs:
       force:
@@ -74,6 +79,9 @@ env:
 jobs:
   gate:
     runs-on: ubuntu-latest
+    permissions:
+      actions: read                                    # the previous scheduled run, below
+      contents: read
     outputs:
       run: ${{ steps.check.outputs.run }}
       only: ${{ inputs.only || 'all' }}
@@ -84,11 +92,29 @@ jobs:
           ref: ${{ inputs.ref }}
 
       - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           if [ "${{ inputs.force }}" = "true" ]; then
             echo "forced"; echo "run=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
-          if [ -n "$(git log --since='24 hours ago' --oneline)" ]; then
+          #
+          # Run when main moved since the commit the previous scheduled run was on. Not "the last 24 hours":
+          # GitHub starts a scheduled run hours late, by a different amount each day (07:36..08:46 UTC for a
+          # 02:00 cron, 2026-12-17..26), so a fixed window left commits that neither run saw. The 24 hours
+          # stay as the fallback for when the previous run cannot be read.
+          #
+          prev=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow nightly.yml --event schedule --status completed \
+                   --limit 1 --json headSha -q '.[0].headSha' 2>/dev/null || true)
+          if [ -n "$prev" ] && git cat-file -e "$prev^{commit}" 2>/dev/null; then
+            if [ "$(git rev-parse HEAD)" != "$prev" ]; then
+              echo "main moved since the previous scheduled run (${prev:0:8}) - running"
+              echo "run=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "main is where the previous scheduled run left it (${prev:0:8}) - skipping"
+              echo "run=false" >> "$GITHUB_OUTPUT"
+            fi
+          elif [ -n "$(git log --since='24 hours ago' --oneline)" ]; then
             echo "main moved in the last 24h - running"
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
