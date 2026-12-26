@@ -2262,7 +2262,13 @@ int main(int argC, char* argV[])
   int loopsAuto = (corCpuCount() < 4) ? corCpuCount() : 4;     // --httpLoops 0, as resolved below
   int loops     = (httpLoops != 0) ? httpLoops : loopsAuto;
 
-  if ((notifyThreads == -1) && (corCpuCount() == 1) && (strcmp(coraineHttpServer, "builtin") == 0) && (loops == 1) && (corPort == 0))
+#if COR_FEATURE_COR_PROTOCOL
+  bool corListens = (corPort != 0);
+#else
+  bool corListens = false;                       // no cor:// in this build
+#endif
+
+  if ((notifyThreads == -1) && (corCpuCount() == 1) && (strcmp(coraineHttpServer, "builtin") == 0) && (loops == 1) && (corListens == false))
     notifySenderLocal = true;
 
   if (notifyThreads == -1)                       // one per CPU the process may run on (its affinity, its cgroup)
