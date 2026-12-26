@@ -97,6 +97,15 @@ extern char* distWriteBatchEntityBody(LdRegCacheItem* csr, CorNode** fragV, cons
 
 // -----------------------------------------------------------------------------
 //
+// distWriteEntityRender - the body of a Create Entity a batch write forwards for one Entity (fragment): compacted
+// against the forward context, as the batch bodies are, "@context" removed (the forward carries it in the Link header)
+//
+extern char* distWriteEntityRender(LdRegCacheItem* csr, CorNode* entityP);
+
+
+
+// -----------------------------------------------------------------------------
+//
 // distWriteBatchEntityResult - the outcome of one single-Entity request of a batch write, in its success/errors
 //
 // 2xx with no UpdateResult = *okP true. A 207 UpdateResult: *okP when anything was updated, and the notUpdated
