@@ -501,7 +501,7 @@ def idMap(db, ex):
 # Subscriptions - an NGSIv2 subscription (csubs) as an NGSI-LD Subscription that notifies as NGSIv2 notifies
 #
 # The NGSI-LD side of each NGSIv2 feature is the broker's (corNgsiV2's README): the formats x-ngsiv2-*, httpCustom
-# and mqttCustom (their templates, JEXL and contextReferences included), typePattern, alterationTypes
+# mqttCustom and kafkaCustom (their templates, JEXL and contextReferences included), typePattern, alterationTypes
 # (notificationTrigger + x-ngsiv2-notifyOn), jexlExpression (x-ngsiv2-jexlExpression), onlyChangedAttrs, covered,
 # maxFailsLimit, notification.metadata (x-ngsiv2-metadata), MQTT retain (notifierInfo MQTT-Retain).
 # q and mq become one NGSI-LD q (v2Q.py, as the NGSIv2 API translates them), the geo-query a geoQ on any GeoProperty,
@@ -509,7 +509,7 @@ def idMap(db, ex):
 # Fiware-ServicePath. The names are the export's: renamed (--rename), expanded with the @context.
 #
 # A subscription that cannot notify as it did is not migrated, and each reason is said (stderr, and the scan):
-# NGSIv1 notifications, Kafka, a name with no NGSI-LD name, a q the translation refuses, a JEXL (jexlExpression or a
+# NGSIv1 notifications, a name with no NGSI-LD name, a q the translation refuses, a JEXL (jexlExpression or a
 # template's macro) naming an attribute or a metadata that --rename renames - the expression is not rewritten. An MQTT
 # subscription is migrated (mqttEndpoint): it publishes in NGSIv2's format, the body alone, as Orion does.
 #
@@ -709,7 +709,46 @@ class SubExport:
             ep['x-ngsiv2-mqttCustom'] = custom
         return ep
 
-    # template - a custom notification's template (httpCustom, mqttCustom): the parts given of parts, ngsi's attributes
+    #
+    # kafkaEndpoint - an NGSIv2 Kafka notification (reference kafka://host[:port][,...], kafkaTopic, key, user, passwd,
+    # saslMechanism, securityProtocol) as coraine's Kafka endpoint, as the NGSIv2 API writes it: kafka://host[:port]/<topic>
+    # and the rest in notifierInfo (Kafka-Key, Kafka-User, ...). kafkaCustom: the endpoint's x-ngsiv2-kafkaCustom (topic,
+    # key, headers, payload, json, ngsi, contextReferences) - the uri's topic the topic up to its first macro, "_" when it
+    # starts with one.
+    #
+    def kafkaEndpoint(self, doc, ref, why):
+        if not ref.startswith('kafka://') or '/' in ref[8:] or len(ref) == 8:
+            why.append('Kafka url %s is no kafka://host[:port]' % ref)
+            return None
+        topic  = doc['kafkaTopic']
+        key    = doc.get('key')
+        info   = []
+        custom = None
+        if flag(doc, 'custom'):
+            custom = self.template(doc, ('headers', 'payload', 'json', 'ngsi'), why)
+            custom['topic'] = topic
+            if key is not None:
+                custom['key'] = key
+            if '${' in topic:
+                topic = topic[:topic.index('${')] or '_'
+            self.jexlRenamed('kafkaCustom', macros([custom]), why)
+        elif key is not None:
+            info.append({'key': 'Kafka-Key', 'value': key})
+        if doc.get('user') and doc.get('passwd'):
+            if not doc.get('saslMechanism'):
+                why.append('Kafka user and password without a saslMechanism')
+            info += [{'key': 'Kafka-User',              'value': doc['user']},
+                     {'key': 'Kafka-Password',          'value': doc['passwd']},
+                     {'key': 'Kafka-SASL-Mechanism',    'value': doc.get('saslMechanism') or ''},
+                     {'key': 'Kafka-Security-Protocol', 'value': doc.get('securityProtocol') or 'SASL_SSL'}]
+        ep = {'uri': '%s/%s' % (ref, topic)}
+        if info:
+            ep['notifierInfo'] = info
+        if custom is not None:
+            ep['x-ngsiv2-kafkaCustom'] = custom
+        return ep
+
+    # template - a custom notification's template (httpCustom, mqttCustom, kafkaCustom): the parts given of parts, ngsi's attributes
     # with their metadata as 'metadata', contextReferences as it is
     def template(self, doc, parts, why):
         custom = {}
@@ -762,8 +801,7 @@ class SubExport:
     def endpoint(self, doc, why):
         ref = doc.get('reference') or ''
         if doc.get('kafkaTopic'):
-            why.append('Kafka notifications - NGSI-LD has no Kafka endpoint')
-            return None
+            return self.kafkaEndpoint(doc, ref, why)
         if doc.get('topic'):
             return self.mqttEndpoint(doc, ref, why)
 

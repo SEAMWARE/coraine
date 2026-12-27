@@ -41,13 +41,13 @@ OUT="$(cd "$(dirname "$0")" && pwd)/vendor"
 # umbrella makefile builds every Cor-Lib, so a missing directory fails the image
 # build at `make -C corLibs di` rather than at the link. Which is how it was
 # found.
-LIBS=(corBase corLog corAlloc corArgs corHash corTree corJson corProm corPlugin corBridge corDdsBridge corModbusBridge corMqttBridge corCkanBridge corOpcuaBridge corAasBridge corCep corHttp corRest corJsonld corNgsild corDB corTools corTest corNgsiV2 corLibs)
+LIBS=(corBase corLog corAlloc corArgs corHash corTree corJson corProm corPlugin corBridge corDdsBridge corModbusBridge corMqttBridge corKafkaBridge corCkanBridge corOpcuaBridge corAasBridge corCep corHttp corRest corJsonld corNgsild corDB corTools corTest corNgsiV2 corLibs)
 #
 # VENDOR_BRIDGES: the bridge repositories to export - unset, all of them (the image); else a list, comma or space
 # separated, possibly empty ("none"): coraine-build exports only the bridges its --bridges names, so a build
 # without dds needs no corDdsBridge clone. corLibs' makefile builds the bridge directories that are there.
 #
-BRIDGE_LIBS=" corDdsBridge corModbusBridge corMqttBridge corCkanBridge corOpcuaBridge corAasBridge corCep "
+BRIDGE_LIBS=" corDdsBridge corModbusBridge corMqttBridge corKafkaBridge corCkanBridge corOpcuaBridge corAasBridge corCep "
 if [ -n "${VENDOR_BRIDGES+set}" ]; then
   wanted=" $(tr ',' ' ' <<< "$VENDOR_BRIDGES") "
   kept=()

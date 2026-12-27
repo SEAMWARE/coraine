@@ -311,6 +311,11 @@ to wherever it is kept - QuantumLeap, Cygnus, Kafnus.
 attributes, both ways ([Bridges and Channels](bridge-channels.md)). Needs libmosquitto (`libmosquitto-dev` to build). Size:
 **+0.13 MiB** - the plugin 27 KiB, libmosquitto 0.10 MiB.
 
+#### Bridge: Kafka
+
+`--bridges kafka` (default off). `kafka.so`: notifications to Kafka topics ([The Kafka bridge](kafka-bridge.md)). Needs
+librdkafka (`librdkafka-dev` to build). The plugin is 26 KiB.
+
 #### Bridge: Modbus
 
 `--bridges modbus` (default on). `modbus.so`: values between Modbus TCP registers and entities. No library.

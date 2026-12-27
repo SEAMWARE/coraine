@@ -1,0 +1,216 @@
+#
+# FILE            subscription_notify_kafka.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+#
+# A Subscription whose endpoint is kafka://<servers>/<topic> (kafka.so): the message is the Notification alone, and what
+# HTTP has in headers - Content-Type, Link, NGSILD-Tenant, receiverInfo - are the message's headers. Its key is the
+# entity's id (one entity in the Notification), or notifierInfo's Kafka-Key.
+#
+# The Kafka server is tools/kafkaMock.c: librdkafka's own mock cluster, and a reader that writes every message to a file.
+#
+--NAME--
+Notifications over Kafka: the Notification as the message, its headers and its key
+
+--TAGS--
+subscription
+notification
+kafka
+bridge
+
+--INIT--
+corDbDrop
+corDbDrop -tenant t1
+gcc -o /tmp/kafkaMock $REPO_ROOT/test/funcTests/tools/kafkaMock.c -lrdkafka -lpthread
+\rm -f /tmp/kafkaMock.servers /tmp/kafkaMock.messages
+/tmp/kafkaMock /tmp/kafkaMock.servers /tmp/kafkaMock.messages things keyed > /dev/null 2>&1 &
+echo $! > /tmp/kafkaMock.pid
+for i in $(seq 1 100); do [ -s /tmp/kafkaMock.servers ] && break; sleep 0.05; done
+coraineStart --bridges kafka
+
+--RUN--
+
+L=localhost:$CB_PORT/ngsi-ld/v1
+J='Content-Type: application/json'
+K=$(cat /tmp/kafkaMock.servers)
+
+#
+# messagesShow - what the reader got since the last call, once <N> messages are there (5 s at most)
+#
+seen=0
+function messagesShow()
+{
+  local n=0
+  for i in $(seq 1 100)
+  do
+    n=$(grep -c '^topic: ' /tmp/kafkaMock.messages)
+    [ $n -ge $((seen + $1)) ] && break
+    sleep 0.05
+  done
+  awk -v from=$seen '/^topic: /{ n++ } n > from' /tmp/kafkaMock.messages |
+    sed -E 's/"notifiedAt":"[^"]*"/"notifiedAt":"T"/; s/urn:ngsi-ld:Notification:[^"]*/urn:ngsi-ld:Notification:N/'
+  seen=$n
+}
+
+function post()
+{
+  local tenant=$1
+  curl -s -w '%{http_code}\n' -H "$J" ${tenant:+-H "NGSILD-Tenant: $tenant"} $L/$2 -d "$3" | jq -r 'if type == "object" then .detail else . end'
+}
+
+
+echo "01. A Subscription to kafka://<servers>/things, with a receiverInfo header; an entity created: one message"
+echo "=========================================================================================================="
+post "" subscriptions '{"id":"urn:S1","type":"Subscription","entities":[{"type":"T"}],"notification":{"endpoint":{"uri":"kafka://'$K'/things","accept":"application/json","receiverInfo":[{"key":"X-Plant","value":"north"}]}}}'
+post "" entities '{"id":"urn:E1","type":"T","a":{"type":"Property","value":1}}'
+messagesShow 1
+
+
+echo "02. Three updates: three messages, in order"
+echo "==========================================="
+for i in 2 3 4
+do
+  curl -s -X PATCH -H "$J" $L/entities/urn:E1/attrs/a -d '{"type":"Property","value":'$i'}'
+done
+messagesShow 3 > /tmp/kafkaMock.shown
+grep -o '^key.*\|"a":{[^}]*}' /tmp/kafkaMock.shown
+echo
+echo
+
+
+echo "03. Kafka-Key, and tenant t1: the key and the NGSILD-Tenant header"
+echo "=================================================================="
+post t1 subscriptions '{"id":"urn:S2","type":"Subscription","entities":[{"type":"T"}],"notification":{"format":"keyValues","endpoint":{"uri":"kafka://'$K'/keyed","accept":"application/ld+json","notifierInfo":[{"key":"Kafka-Key","value":"line-7"}]}}}'
+post t1 entities '{"id":"urn:E2","type":"T","a":{"type":"Property","value":"t1"}}'
+messagesShow 1
+
+
+echo "04. The Subscriptions count them"
+echo "================================"
+sleep 0.2
+curl -s $L/subscriptions/urn:S1 | jq -c '.notification | [.status, .timesSent, .timesFailed]'
+curl -s -H 'NGSILD-Tenant: t1' $L/subscriptions/urn:S2 | jq -c '.notification | [.status, .timesSent, .timesFailed]'
+echo
+echo
+
+
+echo "05. The credentials in notifierInfo: the password is not shown"
+echo "=============================================================="
+post "" subscriptions '{"id":"urn:S3","type":"Subscription","entities":[{"type":"X"}],"notification":{"endpoint":{"uri":"kafka://k1:9092,k2:9092/things","notifierInfo":[{"key":"Kafka-User","value":"kz"},{"key":"Kafka-Password","value":"secret/@:"},{"key":"Kafka-SASL-Mechanism","value":"SCRAM-SHA-512"}]}}}'
+curl -s $L/subscriptions/urn:S3 | jq -c .notification.endpoint
+echo
+echo
+
+
+echo "06. What is refused"
+echo "==================="
+function bad()
+{
+  post "" subscriptions '{"type":"Subscription","entities":[{"type":"X"}],"notification":{"endpoint":{"uri":"'$1'"'"${2:+,\"notifierInfo\":[$2]}"'}}}'
+}
+bad kafka://k1:9092
+bad kafka://k1:9092/a/b
+bad kafka:///topic
+bad kafka://kz:secret@k1:9092/topic
+bad kafka://k1/topic '{"key":"Kafka-User","value":"kz"}'
+bad kafka://k1/topic '{"key":"Kafka-User","value":"kz"},{"key":"Kafka-Password","value":"x"},{"key":"Kafka-SASL-Mechanism","value":"GSSAPI"}'
+bad kafka://k1/topic '{"key":"Kafka-Security-Protocol","value":"TLS"}'
+bad kafka://k1/topic '{"key":"Kafka-Security-Protocol","value":"SASL_SSL"}'
+echo
+echo
+
+
+echo "07. No server: the notification fails, and the Subscription says so"
+echo "==================================================================="
+post "" subscriptions '{"id":"urn:S4","type":"Subscription","entities":[{"type":"Y"}],"notification":{"endpoint":{"uri":"kafka://localhost:1/things"}}}'
+post "" entities '{"id":"urn:Y1","type":"Y"}'
+for i in $(seq 1 150)
+do
+  curl -s $L/subscriptions/urn:S4 | jq -e '.notification.timesFailed == 1' > /dev/null && break
+  sleep 0.1
+done
+curl -s $L/subscriptions/urn:S4 | jq -c '.notification | [.status, .timesSent, .timesFailed]'
+echo
+echo
+
+
+--EXPECT--
+01. A Subscription to kafka://<servers>/things, with a receiverInfo header; an entity created: one message
+==========================================================================================================
+201
+201
+topic: things
+key: urn:E1
+header: Content-Type: application/json
+header: Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+header: X-Plant: north
+value: {"id":"urn:ngsi-ld:Notification:N","type":"Notification","subscriptionId":"urn:S1","notifiedAt":"T","data":[{"id":"urn:E1","type":"T","a":{"type":"Property","value":1}}]}
+
+02. Three updates: three messages, in order
+===========================================
+key: urn:E1
+"a":{"type":"Property","value":2}
+key: urn:E1
+"a":{"type":"Property","value":3}
+key: urn:E1
+"a":{"type":"Property","value":4}
+
+
+03. Kafka-Key, and tenant t1: the key and the NGSILD-Tenant header
+==================================================================
+201
+201
+topic: keyed
+key: line-7
+header: Content-Type: application/ld+json
+header: NGSILD-Tenant: t1
+value: {"id":"urn:ngsi-ld:Notification:N","type":"Notification","subscriptionId":"urn:S2","notifiedAt":"T","data":[{"id":"urn:E2","type":"T","a":"t1","@context":"https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld"}]}
+
+04. The Subscriptions count them
+================================
+["ok",4,null]
+["ok",1,null]
+
+
+05. The credentials in notifierInfo: the password is not shown
+==============================================================
+201
+{"uri":"kafka://k1:9092,k2:9092/things","notifierInfo":[{"key":"Kafka-User","value":"kz"},{"key":"Kafka-Password","value":"***"},{"key":"Kafka-SASL-Mechanism","value":"SCRAM-SHA-512"}]}
+
+
+06. What is refused
+===================
+'notification.endpoint.uri' must be kafka://host[:port][,host[:port]]/topic - a topic is 1-249 of A-Z a-z 0-9 . _ -
+400
+'notification.endpoint.uri' must be kafka://host[:port][,host[:port]]/topic - a topic is 1-249 of A-Z a-z 0-9 . _ -
+400
+'notification.endpoint.uri' must be kafka://host[:port][,host[:port]]/topic - a topic is 1-249 of A-Z a-z 0-9 . _ -
+400
+'notification.endpoint.uri': a kafka:// URI has no user information - Kafka-User and Kafka-Password go in 'notification.endpoint.notifierInfo'
+400
+'notification.endpoint.notifierInfo': Kafka-User, Kafka-Password and Kafka-SASL-Mechanism go together, with Kafka-Security-Protocol SASL_SSL (the default) or SASL_PLAINTEXT
+400
+'Kafka-SASL-Mechanism' must be 'PLAIN', 'SCRAM-SHA-256' or 'SCRAM-SHA-512'
+400
+'Kafka-Security-Protocol' must be 'PLAINTEXT', 'SSL', 'SASL_PLAINTEXT' or 'SASL_SSL'
+400
+'notification.endpoint.notifierInfo': Kafka-User, Kafka-Password and Kafka-SASL-Mechanism go together, with Kafka-Security-Protocol SASL_SSL (the default) or SASL_PLAINTEXT
+400
+
+
+07. No server: the notification fails, and the Subscription says so
+===================================================================
+201
+201
+["failed",1,1]
+
+
+--TEARDOWN--
+coraineStop
+kill $(cat /tmp/kafkaMock.pid)
+\rm -f /tmp/kafkaMock /tmp/kafkaMock.pid /tmp/kafkaMock.servers /tmp/kafkaMock.messages /tmp/kafkaMock.shown
+corDbDrop
+corDbDrop -tenant t1

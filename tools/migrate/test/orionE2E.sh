@@ -9,7 +9,7 @@
 #
 # The NGSIv2 migration, end to end, on a made-up Orion deployment:
 #
-#   1. fabricate an Orion MongoDB: 'migtestv2' (default service) + 'migtestv2-t1' ... 'migtestv2-t4'
+#   1. fabricate an Orion MongoDB: 'migtestv2' (default service) + 'migtestv2-t1' ... 'migtestv2-t5'
 #      - orionFabricate.js
 #   2. scan it with orionExport.py --scan, and check what the scan says the export would need: a long
 #      name for the NGSIv2 type Text (a Text whose value is null becomes a JsonProperty with valueType Text), and
@@ -17,7 +17,7 @@
 #   3. what the export refuses: an id rule that gives two entities one id, a @context without Text, names that
 #      are no NGSI-LD names (service t2) - and the same names renamed (--rename), and a rename to no NGSI-LD name;
 #      the subscriptions that cannot notify as they did (service t3), each with its reason; JEXL naming renamed
-#      attributes (service t4)
+#      attributes (service t4); and Kafka subscriptions, exported (service t5)
 #   4. export it (the default service and t1), and compare the stream with the one the broker's functest imports
 #      (test/funcTests/fixtures/migrate/orion-stream.ndjson) - the reader's test
 #   5. import the stream with coraine-import into corDB and into mongoc
@@ -212,6 +212,19 @@ grep -q 'httpCustom names co2-level, renamed (--rename)' "$W/refuse8.err" || { c
 grep -q 'jexlExpression names hum, renamed (--rename)' "$W/refuse8.err" || { cat "$W/refuse8.err"; fail "the renamed jexlExpression name not said"; }
 grep -q '"kind":"subscription"' "$W/t4.ndjson" && fail "a subscription whose JEXL names a renamed attribute was exported"
 echo "   service t4: JEXL naming renamed attributes (\${co2-level}, hum in a jexlExpression) - said, not exported"
+
+"${EXPORT[@]}" --tenants t5 --context "$CONTEXT" --idRule "$RULE" --out "$W/t5.ndjson" 2> "$W/t5.err" || { cat "$W/t5.err"; fail "the Kafka subscriptions"; }
+$PYTHON - "$W/t5.ndjson" <<'EOF5' || fail "the Kafka endpoints"
+import json, sys
+e = [r['data']['notification']['endpoint'] for r in map(json.loads, open(sys.argv[1])) if r['kind'] == 'subscription']
+assert e == [
+  {'uri': 'kafka://k1:9092,k2:9092/rooms',
+   'notifierInfo': [{'key': 'Kafka-Key', 'value': 'line-7'}, {'key': 'Kafka-User', 'value': 'orion'}, {'key': 'Kafka-Password', 'value': 'p@ss:/w'},
+                    {'key': 'Kafka-SASL-Mechanism', 'value': 'SCRAM-SHA-256'}, {'key': 'Kafka-Security-Protocol', 'value': 'SASL_SSL'}]},
+  {'uri': 'kafka://k1:9092/_',
+   'x-ngsiv2-kafkaCustom': {'headers': {'X-T': '${temperature}'}, 'payload': 'T=${temperature}', 'topic': '${id}-t', 'key': '${id}'}}], e
+print('   service t5: two Kafka subscriptions, their credentials in notifierInfo, the custom one its template - exported')
+EOF5
 
 T2=("${EXPORT[@]}" --tenants t2 --context "$CONTEXT" --vocab)
 "${T2[@]}" > "$W/t2.ndjson" 2> "$W/refuse3.err" && fail "names that are no NGSI-LD names were taken"

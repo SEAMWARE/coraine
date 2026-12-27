@@ -51,6 +51,7 @@ that).
 | HTTP server | `libmicrohttpd-dev` |
 | TLS | `libssl-dev` |
 | MQTT bridge plugin, `mqtt.so` ([corMqttBridge](https://github.com/SEAMWARE-cor/corMqttBridge)) | `libmosquitto-dev` |
+| Kafka bridge plugin, `kafka.so` ([corKafkaBridge](https://github.com/SEAMWARE-cor/corKafkaBridge)), skipped without it | `librdkafka-dev` |
 | Geo queries | `libgeos-dev` |
 | MongoDB driver (mongoc plugin) | mongo-c **v2** (`mongoc2.pc` via pkg-config) |
 | TimescaleDB plugin | `libpq-dev` |

@@ -20,7 +20,7 @@ MHD_VERSION=${MHD_VERSION:-1.0.10}
 sudo apt-get update
 sudo apt-get install -y --no-install-recommends \
   build-essential cmake git pkg-config ca-certificates curl gnupg \
-  libssl-dev libgeos-dev libmosquitto-dev libpq-dev libicu-dev \
+  libssl-dev libgeos-dev libmosquitto-dev librdkafka-dev libpq-dev libicu-dev \
   libsasl2-dev libzstd-dev zlib1g-dev libgnutls28-dev \
   python3 coreutils postgresql-client jq procps psmisc openssl mosquitto socat
 

@@ -30,7 +30,7 @@
 # with the `container:` image in .github/workflows/ci.yml - the same image,
 # used for the two things the stack is for.
 #
-ARG CI_IMAGE=quay.io/seamware/coraine-ci:2026-12-16-785ab35
+ARG CI_IMAGE=quay.io/seamware/coraine-ci:2026-12-27-db7584b
 
 #
 # The Ubuntu every stage but the DDS one is FROM. Upstream's name here, for a build anywhere; CI's
@@ -89,7 +89,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
       build-essential cmake git pkg-config ca-certificates curl wrk python3 libjemalloc2 libtcmalloc-minimal4 \
-      libssl-dev libgeos-dev libmosquitto-dev libpq-dev \
+      libssl-dev libgeos-dev libmosquitto-dev librdkafka-dev libpq-dev \
       libsasl2-dev libzstd-dev zlib1g-dev libgnutls28-dev \
       nlohmann-json3-dev libyaml-cpp-dev \
     && rm -rf /var/lib/apt/lists/*
@@ -241,7 +241,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 
 # Runtime shared libraries only. curl is here for the healthcheck below.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      libssl3t64 libgeos-c1t64 libmosquitto1 libpq5 \
+      libssl3t64 libgeos-c1t64 libmosquitto1 librdkafka1 libpq5 \
       libsasl2-2 libzstd1 zlib1g libgnutls30t64 curl ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
@@ -325,8 +325,8 @@ RUN coraine --bridges cep -U 2>&1 | grep -q -- "--cep-tenant" \
     && echo "cep bridge plugin present, and coraine loads it"
 
 #
-# The CKAN and AAS bridges, ckan.so and aas.so (--bridges ckan, aas): built by corLibs' umbrella, as mqtt.so and
-# modbus.so - they need nothing the broker does not have (libc; OpenSSL). Loaded here once, so an image whose
+# The CKAN, AAS and Kafka bridges, ckan.so, aas.so and kafka.so (--bridges ckan, aas, kafka): built by corLibs' umbrella, as mqtt.so and
+# modbus.so - they need nothing the broker does not have (libc; OpenSSL), Kafka's librdkafka excepted. Loaded here once, so an image whose
 # plugin is missing or does not resolve fails to build: a plugin that does not load is named in a line
 # "bridge plugin '<name>' ...". The OPC UA bridge too when the image is built with OPCUA=on - and its library.
 #
@@ -334,7 +334,7 @@ ARG OPCUA
 RUN if [ "$OPCUA" = on ]; then \
       apt-get update && apt-get install -y --no-install-recommends libopen62541-1.4 && rm -rf /var/lib/apt/lists/*; \
     fi
-RUN B=ckan,aas; if [ "$OPCUA" = on ]; then B=$B,opcua; fi; \
+RUN B=ckan,aas,kafka; if [ "$OPCUA" = on ]; then B=$B,opcua; fi; \
     if coraine --bridges $B -U 2>&1 | grep "bridge plugin '"; then exit 1; fi \
     && echo "bridge plugins $B present, and coraine loads them"
 

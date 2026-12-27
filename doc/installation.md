@@ -40,6 +40,7 @@ writes 25 % ([Performance](performance.md#mongodb-90-against-82)). 8.2, a minor 
 | HTTP server | `libmicrohttpd-dev` |
 | TLS | `libssl-dev` |
 | MQTT bridge plugin (`mqtt.so`, notifications to `mqtt://`) | `libmosquitto-dev` |
+| Kafka bridge plugin (`kafka.so`, notifications to `kafka://`), skipped without it | `librdkafka-dev` |
 | Geo queries | `libgeos-dev` |
 | `orderBy` collation | `libicu-dev` |
 | MongoDB driver (`mongoc` plugin) | mongo-c **v2** (`mongoc2.pc` via pkg-config) |
@@ -176,7 +177,7 @@ coraine-<version>/
 ├── coraine/
 ├── corBase/  corLog/  corAlloc/  corArgs/  corHash/  corTree/  corJson/  corProm/
 ├── corPlugin/  corBridge/  corHttp/  corRest/  corJsonld/  corNgsild/  corDB/
-├── corDdsBridge/  corModbusBridge/  corMqttBridge/  corCkanBridge/  corOpcuaBridge/
+├── corDdsBridge/  corModbusBridge/  corMqttBridge/  corKafkaBridge/  corCkanBridge/  corOpcuaBridge/
 ├── corTools/  corTest/  corLibs/
 └── c3/
 ```

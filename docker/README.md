@@ -91,7 +91,7 @@ installation's directories: **`SEAMWARE_PLUGIN_DIR`**, where plugins are loaded 
 The port is not fixed in the image: pass `--port` and publish what you chose.
 
 The bridge plugins in the image (`--bridges`, their configuration a `bridges.json` mounted over
-`/opt/seamware/etc/bridges.json`): `mqtt`, `modbus`, `ckan`, `aas`, `cep`, and `dds` unless the image was
+`/opt/seamware/etc/bridges.json`): `mqtt`, `kafka`, `modbus`, `ckan`, `aas`, `cep`, and `dds` unless the image was
 built with `DDS=off`. `opcua` only in an image built with `OPCUA=on` (`make docker OPCUA=on`, or
 `--build-arg OPCUA=on`): it links open62541, which the image then carries too, with mbedTLS: 12 MB more (253 against 241 MB, 2026-11-26).
 

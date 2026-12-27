@@ -127,11 +127,11 @@ d.entities.insertOne(entity('urn:ngsi-ld:Room:R9', 'Room', '/', { temperature: a
 d = db.getSiblingDB('migtestv2-t3');
 d.dropDatabase();
 d.csubs.insertMany([
-  // NGSIv1, Kafka, a name with no NGSI-LD name, a q that has no NGSI-LD form, an anchored id pattern the id rule
+  // NGSIv1, a Kafka url with a path, a name with no NGSI-LD name, a q that has no NGSI-LD form, an anchored id pattern the id rule
   // cannot follow (the rule names the scope, the subscription is on every service path)
   { _id: ObjectId('65a1b2c3d4e5f6a7b8c9d0f4'), servicePath: '/#', reference: 'http://r/5', format: 'JSON', status: 'active',
     entities: [ { id: '.*', type: 'Room', isPattern: true } ] },
-  { _id: ObjectId('65a1b2c3d4e5f6a7b8c9d0f5'), servicePath: '/#', reference: 'kafka://k:9092', kafkaTopic: 't', format: 'normalized',
+  { _id: ObjectId('65a1b2c3d4e5f6a7b8c9d0f5'), servicePath: '/#', reference: 'kafka://k:9092/t', kafkaTopic: 't', format: 'normalized',
     status: 'active', entities: [ { id: '.*', type: 'Room', isPattern: true } ] },
   { _id: ObjectId('65a1b2c3d4e5f6a7b8c9d0f8'), servicePath: '/#', reference: 'http://r/9', format: 'normalized', status: 'active',
     entities: [ { id: '.*', type: 'Room', isPattern: true } ], conditions: [ 'temp-in' ] },
@@ -149,6 +149,18 @@ d.csubs.insertMany([
     entities: [ { id: '.*', type: 'Air', isPattern: true } ], custom: true, payload: 'CO2 ${co2-level}' },
   { _id: ObjectId('65a1b2c3d4e5f6a7b8c9d0b2'), servicePath: '/#', reference: 'http://r/b2', format: 'normalized', status: 'active',
     entities: [ { id: '.*', type: 'Air', isPattern: true } ], jexlExpression: 'hum > 50 && humidity < 90' }
+]);
+
+// service t5: Kafka - with a key and credentials (a password no URI could carry), and custom with macros in topic and key
+d = db.getSiblingDB('migtestv2-t5');
+d.dropDatabase();
+d.csubs.insertMany([
+  { _id: ObjectId('65a1b2c3d4e5f6a7b8c9d0c1'), servicePath: '/#', reference: 'kafka://k1:9092,k2:9092', kafkaTopic: 'rooms', format: 'normalized',
+    status: 'active', custom: false, key: 'line-7', user: 'orion', passwd: 'p@ss:/w', saslMechanism: 'SCRAM-SHA-256', securityProtocol: 'SASL_SSL',
+    entities: [ { id: '.*', type: 'Room', isPattern: true } ] },
+  { _id: ObjectId('65a1b2c3d4e5f6a7b8c9d0c2'), servicePath: '/#', reference: 'kafka://k1:9092', kafkaTopic: '${id}-t', format: 'normalized',
+    status: 'active', custom: true, key: '${id}', headers: { 'X-T': '${temperature}' }, payload: 'T=${temperature}',
+    entities: [ { id: '.*', type: 'Room', isPattern: true } ] }
 ]);
 
 d = db.getSiblingDB('migtestv2-t2');
