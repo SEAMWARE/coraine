@@ -36,7 +36,7 @@ options, and its options are also documented with the plugin.
 
 - [The program](#the-program) - 16
 - [Listening](#listening) - 15
-- [Limits and memory](#limits-and-memory) - 7
+- [Limits and memory](#limits-and-memory) - 8
 - [The HTTP server](#the-http-server) - 1
 - [Built-in HTTP server (corHttp)](#built-in-http-server-corhttp) - 1
 - [libmicrohttpd HTTP server (the default build)](#libmicrohttpd-http-server-the-default-build) - 1
@@ -677,6 +677,34 @@ also the base of `--maxResponseSize`'s default. [Memory budget](installation.md#
 
     coraine -db corDB -v --memoryLimit 512
     # V: ... memoryBudgetInit: memory budget: 512 MiB (writes refused above 460 MiB)
+
+### `--entityCache`
+
+`-ec` · `CORAINE_ENTITYCACHE` · Int · default: `0` (no cache)
+· values: 0-1048576 (MiB) · plugin: core · feature: `ENTITY_CACHE`
+
+RAM, in MiB, for the entities read by id, in front of a database outside the broker (`mongoc`). `GET /entities/{id}`,
+`.../attrs/{attr}` and `.../attrs/{attr}/value` are served from it when the entity is there, and leave it there when it is not;
+when the cache is full the entities read longest ago go out. An entity of five attributes takes about 3 KiB.
+
+- **What is written is read**: a write - of an entity, an attribute, a batch - drops its entities from the cache before the
+  database is written and after, and a read that overlaps it keeps nothing. No client is answered with an entity older than
+  a write already answered.
+- **For one broker on the database.** What another process writes - a second broker, `coraine-import`, a `mongosh` - is not
+  seen: an entity in the cache is served as it was. The broker refuses to start with it and `--high-availability`.
+- **Queries go to the database**, `GET /entities?id=...` included, and so does what a write reads first.
+- `corDB` and `ramDB` hold every entity in RAM: the broker refuses the option with them.
+- The cache is part of the [memory budget](#--memorylimit)'s figure; one of more than half the budget is warned about at the start.
+
+Metrics: `ngsild_entity_cache_hits_total`, `ngsild_entity_cache_misses_total`, `ngsild_entity_cache_evictions_total`,
+`ngsild_entity_cache_entities`, `ngsild_entity_cache_bytes`.
+[What it gains](performance.md#the-entity-cache---entitycache): x2.3 - 2.6 when every entity read is in it, with `--dbCoroutines`.
+
+    coraine --entityCache 256
+    # I: ... entityCacheStart: --entityCache: up to 256 MiB of entities read by id kept in RAM
+
+    coraine --database corDB --entityCache 256
+    # X: ... --entityCache: corDB has every entity in RAM already
 
 ### `--connectionPoolSize`
 
