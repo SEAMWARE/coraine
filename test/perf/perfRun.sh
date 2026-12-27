@@ -885,8 +885,10 @@ rssKib() { awk '/^VmRSS:/{print $2}' "/proc/$1/status" 2>/dev/null || echo 0; }
 bigBrokerRss=$(rssKib "$brokerPid")
 bigMongodRss=0
 if [ "$DB" = mongoc ]; then
-  mongodPid=$(pgrep -x mongod | head -1 || true)
-  [ -n "$mongodPid" ] && bigMongodRss=$(rssKib "$mongodPid")
+  # asked of the mongod this run uses (its host and port): a pgrep found the first mongod on the machine - another
+  # one's (a test container's) as often as this one's
+  bigMongodRss=$(mongosh --quiet --host "$HOST" ${MONGO_PORT:+--port $MONGO_PORT} \
+      --eval 'print(db.serverStatus().mem.resident * 1024)' 2>/dev/null || echo 0)
 fi
 #
 # mongod's RSS holds its cache of everything this run did before, a dropped database included - the store's
