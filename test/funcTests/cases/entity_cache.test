@@ -128,7 +128,8 @@ echo
 
 echo "06. An entity with an expiresAt, in the cache when it passes: gone"
 echo "=================================================================="
-curl -s -o /dev/null -w '%{http_code}\n' -H "$J" $E -d '{"id":"urn:X","type":"T","expiresAt":"'$(date -u -d '+2 seconds' +%Y-%m-%dT%H:%M:%S.%3NZ)'","a":{"type":"Property","value":1}}'
+X=$(date -u -d '+2 seconds' +%Y-%m-%dT%H:%M:%S.%N); X="${X:0:23}Z"   # %N whole, then cut: uutils date drops the leading zeros of %3N
+curl -s -o /dev/null -w '%{http_code}\n' -H "$J" $E -d '{"id":"urn:X","type":"T","expiresAt":"'$X'","a":{"type":"Property","value":1}}'
 curl -s -o /dev/null -w '%{http_code}\n' $E/urn:X
 sleep 2.1
 curl -s -o /dev/null -w '%{http_code}\n' $E/urn:X
