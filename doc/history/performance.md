@@ -59,6 +59,28 @@ the loss - a fixed cost a request, large on a cheap request and lost in a large 
 2026-12-25, so that is a guess. What stands: the code of 2026-12-24 measures the same as today's, and `performance.md` keeps
 the `corDB` figures of 2026-12-17.
 
+**`wrk` on another machine.** A Dell XPS 13 9370 (i7-8550U, Ubuntu 24.04) with an RTL8153 USB 3 gigabit adapter, cabled straight to
+this machine's RTL8168h. coraine `6a803a44`, `make i` (release, no PGO), libmicrohttpd, `corDB` on tmpfs, one entity of five
+attributes; "local" is `wrk` on CPUs 8-15 to the same address. `wrk -t8`, 3 s a run (4 s with the broker on CPU 0), every run
+listed; the CPU is the broker process's own (user + system):
+
+| Request | `wrk` | broker on CPU 0, which has the network card's interrupts: requests/s | broker on CPU 2: requests/s | CPU 2: µs a request | CPU 2: p99 ms |
+|---|---|---:|---:|---:|---:|
+| retrieve | cable, 48 connections | 74 217 / 76 394 | 76 244 / 75 190 | 9.0 / 8.6 | 0.95 / 0.77 |
+| retrieve | cable, 128 | | 75 886 / 76 464 | 8.8 / 8.1 | 3.60 / 2.87 |
+| retrieve | local, 48 | 91 624 / 91 142 | 88 329 | 11.3 | 0.58 |
+| one attribute | cable, 48 | 97 387 / 98 002 | 125 612 / 95 713 | 7.3 / 7.2 | 0.81 / 1.62 |
+| one attribute | cable, 128 | | 127 078 / 123 763 | 6.9 / 7.0 | 3.91 / 1.94 |
+| one attribute | local, 48 | 101 930 / 100 934 | 98 957 | 10.1 | 0.53 |
+| `PATCH` | cable, 48 | 79 147 / 80 135 | 86 891 / 87 132 | 9.2 / 9.2 | 1.96 / 1.88 |
+| `PATCH` | cable, 128 | | 111 713 / 113 476 | 8.9 / 8.7 | 8.85 / 10.12 |
+| `PATCH` | local, 48 | 84 509 / 85 039 | 84 091 | 11.9 | 0.63 |
+
+Over the cable the reads are the laptop's limit: one of its CPUs is 99 % busy, 82 - 99 % of it receiving packets for the one USB
+adapter, with the broker at 62 - 92 % of its core. `PATCH`, whose answers are small, fills the broker's core at 128 connections: a
+third more than with `wrk` beside the broker, for 41 % of CPU 0 on the network card. Its p99 at 128 connections, 9 - 10 ms, is that
+of a full core with more connections than the local run's 48.
+
 ## 2026-12-27 - Every scenario measured again: the machine slower, not the code
 
 Every `perfRun.sh` scenario on the four builds of [Every scenario](../performance.md#every-scenario-2026-12-17), and

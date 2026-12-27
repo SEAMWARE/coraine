@@ -116,6 +116,19 @@ any figure here - and a cost no client on another machine causes is: the loopbac
 | the other die (CPUs 8-15) | ~100 500 | 40 900 | 13 000 |
 | the broker's die (CPUs 1-7) | **~132 800** | 27 300 | 12 800 |
 
+**From another machine**, over a gigabit cable, the broker on one core that takes no network interrupts (2026-12-27, the release
+build, libmicrohttpd + `corDB`):
+
+| | `wrk` on the same machine | on the other machine | the broker's CPU a request |
+|---|---:|---:|---:|
+| `PATCH` | ~84 100 | **~112 600** | 11.9 -> 8.8 µs |
+| read one attribute | ~99 000 | ≥ ~125 000 (86 % of the core) | 10.1 -> 6.9 µs |
+| retrieve | ~88 300 | ≥ ~76 200 (64 % of the core) | 11.3 -> 8.4 µs |
+
+The two reads stop at what the other machine, a small laptop of 2018 with a USB network adapter, can receive: the broker has
+CPU to spare. So the loopback figures of this page are not flattered by the missing network; for one core they are on the low
+side. The network's interrupts take ~20 - 40 % of another core.
+
 The broker executes the same instructions in both. So a rate here compares with another one only when both had `wrk` in the
 same place, on the same machine; the user cycles and instructions of a request are the broker's own, and hardly move.
 [How it was measured](history/performance.md#2026-12-27---cordbs-lower-rates-not-the-uptime-not-glibc-what-the-load-generators-place-costs).
