@@ -4,6 +4,88 @@ What was tried for speed and dropped, regressions and how they were found, and t
 of the changes behind today's numbers. The numbers as they are now are in
 [Performance and footprint](../performance.md). Newest first.
 
+## 2026-12-27 - Every scenario measured again: the machine slower, not the code
+
+Every `perfRun.sh` scenario on the four builds of [Every scenario](../performance.md#every-scenario-2026-12-17), and
+`mongoc` with `--dbCoroutines` (coraine `f19f6a26`, `feat/mongoc-coroutines` on `main` `54a20613`, 0.11.1+dev),
+one core, the median of three 5 s runs, requests/s; the last four columns against 2026-12-17:
+
+| One core | libmicrohttpd, `corDB` | `corHttp`, `corDB` | libmicrohttpd, `mongoc` | `corHttp`, `mongoc` | `corHttp`, `mongoc --dbCoroutines` | libmicrohttpd, `corDB`: vs 12-17 | `corHttp`, `corDB`: vs 12-17 | libmicrohttpd, `mongoc`: vs 12-17 | `corHttp`, `mongoc`: vs 12-17 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| query, 1 entity | 82 381 | 82 774 | 22 239 | 18 541 | 32 733 | -17.7 % | -11.5 % | +3.7 % | +0.6 % |
+| query, 20 entities | 23 149 | 23 215 | 9 412 | 8 205 | 11 171 | -1.9 % | -0.1 % | +3.2 % | -3.6 % |
+| query, 100 entities | 5 610 | 5 667 | 2 042 | 2 032 | 2 986 | +1.0 % | -0.2 % | -0.6 % | -1.4 % |
+| query, 20 entities, 200 connections | 23 158 | 23 214 | 9 338 | 7 624 | 10 758 | -1.4 % | -0.7 % | +0.2 % | -3.0 % |
+| retrieve | 92 005 | 91 394 | 25 614 | 20 780 | 40 616 | -19.2 % | -14.3 % | +1.5 % | -0.3 % |
+| PATCH, 50 connections | 85 472 | 83 268 | 14 186 | 13 143 | 19 418 | -19.7 % | -14.6 % | -3.5 % | +0.8 % |
+| create | 57 826 | 57 860 | 24 702 | 19 690 | 35 958 | -11.7 % | -8.9 % | +1.7 % | +0.8 % |
+| merge | 77 448 | 76 236 | 17 034 | 15 557 | 26 322 | -18.3 % | -11.6 % | -0.1 % | +1.1 % |
+| delete | 104 543 | 98 914 | 20 403 | 17 312 | 30 579 | -19.6 % | -14.3 % | -2.9 % | +0.2 % |
+| batch update (20) | 9 901 | 12 970 | 5 776 | 5 833 | 6 567 | -12.3 % | -0.2 % | +0.5 % | +0.7 % |
+| batch create (20) | 6 704 | 8 199 | 7 070 | 6 961 | 8 177 | -5.3 % | +0.9 % | +1.4 % | +2.4 % |
+| batch delete (20) | 23 129 | 34 696 | 8 617 | 8 590 | 8 587 | -6.8 % | +3.8 % | -0.2 % | +0.6 % |
+| PATCH, 1 subscriber | 31 518 | 37 392 | 9 875 | 9 199 | 12 161 | -11.9 % | +4.5 % | +1.4 % | -1.4 % |
+| PATCH, ~210 subscriptions | 28 571 | 33 694 | 9 094 | 8 753 | 12 108 | -11.9 % | +3.8 % | -4.2 % | -1.7 % |
+| PATCH, 10 subscribers (10 notifications a PATCH) | 5 150 | 6 474 | 3 044 | 2 980 | 4 523 | -11.3 % | +11.3 % | -0.8 % | +2.7 % |
+
+- **`mongoc` is within -4.2 - +3.7 % of 2026-12-17** on both servers; its table, with `--dbCoroutines`, went into
+  [mongoc coroutines](../performance.md#mongoc-coroutines).
+- **`corDB`'s single-entity requests are 12 - 20 % lower** (libmicrohttpd's retrieve 113 829 -> 92 005, PATCH
+  106 455 -> 85 472; the built-in server's -9 - 15 %); the queries of 20 and 100 entities and the batches within
+  -2 - +4 % on the built-in server, libmicrohttpd's batches and notifying PATCHes -5 - -12 %. The built-in server's notifying PATCHes
+  +4 - +11 %: the sender on the HTTP loop (2026-12-25).
+- **The code of 2026-12-24 measures the same**: coraine `fde4a1ea` - the build whose `perfRun.sh` gave 111 349
+  retrieves and 102 812 PATCHes a second on 2026-12-24 ([Six sections measured again](#2026-12-24---six-sections-measured-again))
+  - built again with the libraries as they were on 2026-12-24 20:00 (corAlloc and corDB at today's `main`, as that
+  run had them), libmicrohttpd, PGO, measured the same night with the same `perfRun.sh` (2026-12-27 02:02-02:17):
+
+| One core, libmicrohttpd, `corDB`, 2026-12-27 | coraine `fde4a1ea` and the libraries of 2026-12-24 | `feat/mongoc-coroutines` `f19f6a26` | |
+|---|---:|---:|---:|
+| query, 1 entity | 83 656 | 82 381 | -1.5 % |
+| query, 20 entities | 22 849 | 23 149 | +1.3 % |
+| query, 100 entities | 5 597 | 5 610 | +0.2 % |
+| query, 20 entities, 200 connections | 22 864 | 23 158 | +1.3 % |
+| retrieve | 91 924 | 92 005 | +0.1 % |
+| PATCH, 50 connections | 87 294 | 85 472 | -2.1 % |
+| create | 56 037 | 57 826 | +3.2 % |
+| merge | 77 427 | 77 448 | +0.0 % |
+| delete | 104 208 | 104 543 | +0.3 % |
+| batch update (20) | 9 752 | 9 901 | +1.5 % |
+| batch create (20) | 6 545 | 6 704 | +2.4 % |
+| batch delete (20) | 23 105 | 23 129 | +0.1 % |
+| PATCH, 1 subscriber | 31 345 | 31 518 | +0.6 % |
+| PATCH, ~210 subscriptions | 28 090 | 28 571 | +1.7 % |
+| PATCH, 10 subscribers (10 notifications a PATCH) | 5 058 | 5 150 | +1.8 % |
+
+  Within -2.1 - +3.2 % on every scenario. So `performance.md`'s `corDB` figures stay those of 2026-12-17 until a
+  run on a machine back at 2026-12-24's rates.
+- **Shorter A/Bs that same night** (the broker on CPU 0, `corDB` in a fresh `--dbDir`, 100 entities, `wrk -t8 -c50`
+  on CPUs 8-15, retrieve and `patchAttr.lua`, the median of three 5 s runs): `corDB.so` of corDB `main` against corDB
+  before #76 (the response byte budget, release builds under one broker), A B B A: retrieve 99 374 / 99 151 /
+  99 220 / 98 737, PATCH 88 540 / 88 994 / 89 480 / 87 955. PGO builds of libmicrohttpd: `main` `54a20613` 100 056 /
+  98 850 retrieves, 89 261 / 88 469 PATCHes; this branch 98 728 / 88 931; `fde4a1ea` with today's libraries
+  99 612 / 98 441 and 89 073 / 89 009; `fde4a1ea` with 2026-12-24's libraries 99 113 / 98 615 and 88 553 / 89 024.
+- **Not found: what changed in the machine.** The same kernel (7.0.0-48) as on 2026-12-17 and 2026-12-24 (one boot
+  since 2026-12-20, the 2026-12-24 runs on it too); glibc 2.43-2ubuntu2.9 on 2026-12-25 (three CVE fixes, none on a
+  request's path); clocksource `tsc`; CPU 0 at 5.2 - 5.3 GHz under the load, the broker on it 100 % of the time;
+  nothing else on CPUs 0 and 16 (its sibling); the test `mongod`'s 20 GiB released by a restart - no change.
+  A PATCH on `corDB` (`perf stat`, the broker alone): 48 700 user instructions in 19 600 cycles and 20 100 kernel
+  instructions in 38 700 cycles - the kernel's IPC 0.52; on 2026-10-13 45 000 user and 18 700 kernel
+  instructions ran 108 000 PATCHes a second. The kernel's share of the broker's cycles 65 %, netfilter 5.6 % of it
+  (the loopback through `nft` and conntrack), system-call entry with the SRSO mitigation 5.9 %. A `mongoc` request is
+  ~40 µs of the broker's CPU on one core: the same fixed cost added would be -5 %, within its runs' spread.
+- **`perfRun.sh` fixed**: `PERF_DB_DIR` gave a `mongoc` run `--dbDir`, an option `mongoc` does not have, and the broker
+  exited at start. Now it is `corDB`'s only (and `mongoc`'s with `PERF_TROE=corDB`).
+
+| | |
+|---|---|
+| Source | coraine `f19f6a26` with corBase `feat/co-mutex-lock`, corHttp and corRest `perf/coroutine-keeps-registration`, the other libraries' `main`; the A/B above `fde4a1ea` |
+| Builds | `make pgo PGO_RESTORE_DEBUG=0` + `make install_pgo`, once with libmicrohttpd and once with `COR_HTTP_SERVER=builtin`, each trained by `pgoTrain.sh` |
+| Machine | AMD Ryzen 9 8940HX, governor `powersave`, platform profile balanced, on AC, idle states **deep**; no browser running |
+| Load | `perfRun.sh`, `PERF_BROKER_CORES=1` (the broker on CPU 0), `PERF_RESERVED_CORES=7`, 5 s x 3 per scenario, `PERF_RARE_ENTITIES=100 PERF_BIG_ENTITIES=1000` (those scenarios not reported); `--httpLoops 1` on `corHttp` |
+| Store | `corDB` with `--dbDir` on tmpfs (`/tmp`, emptied before every run - 2026-12-17's was on the NVMe disk; 2026-12-24's on tmpfs, as here); `mongoc` against MongoDB 9.0.8 (`mongo:9.0`, standalone) in a container on the host network, `--cpuset-cpus 1-7`; the load generator on CPUs 8-15 |
+| Runs | 2026-12-26 23:21-23:36 libmicrohttpd `corDB`, 23:50-00:05 `corHttp` `corDB`; 2026-12-27 00:05-00:37 `corHttp` `mongoc` (without, then with `--dbCoroutines`), 00:51-01:07 libmicrohttpd `mongoc`; each run waited for the load average to drop below 1.5 |
+
 ## 2026-12-26 - mongoc as coroutines: the prototype and the two steps after it
 
 Attribute GET on `mongoc`, 4 cores, the placement of [mongoc coroutines](../performance.md#mongoc-coroutines):
