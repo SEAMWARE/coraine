@@ -219,6 +219,24 @@ one core, the median of three 5 s runs, requests/s; the last four columns agains
 | Store | `corDB` with `--dbDir` on tmpfs (`/tmp`, emptied before every run - 2026-12-17's was on the NVMe disk; 2026-12-24's on tmpfs, as here); `mongoc` against MongoDB 9.0.8 (`mongo:9.0`, standalone) in a container on the host network, `--cpuset-cpus 1-7`; the load generator on CPUs 8-15 |
 | Runs | 2026-12-26 23:21-23:36 libmicrohttpd `corDB`, 23:50-00:05 `corHttp` `corDB`; 2026-12-27 00:05-00:37 `corHttp` `mongoc` (without, then with `--dbCoroutines`), 00:51-01:07 libmicrohttpd `mongoc`; each run waited for the load average to drop below 1.5 |
 
+## 2026-12-26 - An entity cache in the broker: estimated with ramDB
+
+Before it was built ([`--entityCache`](../performance.md#the-entity-cache---entitycache)): what a read served from RAM gains over one
+from MongoDB, with `ramDB` standing in for a cache hit - the same broker path, the entity in RAM. Attribute GET, a
+random one of 10 000 entities, 50 connections, the placement of [mongoc coroutines](../performance.md#mongoc-coroutines), libmicrohttpd:
+
+| | 1 core: req/s | p99 | 4 cores: req/s | p99 |
+|---|---:|---:|---:|---:|
+| `mongoc` | ~26 000 | 4.3 - 4.5 ms | ~75 000 | 1.5 ms |
+| `ramDB` (a cache hit) | ~95 000 | 0.54 - 0.57 ms | ~341 000 | 0.18 ms |
+| hit / `mongoc` | x3.7 | | x4.5 | |
+
+`corDB` serves the same as `ramDB` (within noise): it already is that cache, for the whole store. A rendered cache -
+the response and its headers kept, sent as they are - would gain about x1.2 more: a `ramDB` GET costs 10.8 µs of
+CPU, 7 of them in the kernel (one `recvfrom`, one `sendmsg` - libmicrohttpd already sends headers and body in one
+call), and rendering is about half of the rest. Keeping a cache coherent costs a write little (dropping an entry,
+under 1 % of a `mongoc` PATCH; updating it in place 1 - 5 %); not measured: a hit rate under 100 %, and the memory.
+
 ## 2026-12-26 - mongoc as coroutines: the prototype and the two steps after it
 
 Attribute GET on `mongoc`, 4 cores, the placement of [mongoc coroutines](../performance.md#mongoc-coroutines):

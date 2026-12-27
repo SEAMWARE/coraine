@@ -41,6 +41,9 @@
 #include "corJsonld/corLdInit.h"                   // corLdCoreContext
 
 #include "db/DbDriver.h"                           // db
+#if COR_FEATURE_ENTITY_CACHE
+#include "db/entityCache.h"                        // entityCacheStats, EntityCacheStats
+#endif
 #include "troe/TroeDriver.h"                       // troe
 #endif
 
@@ -101,6 +104,17 @@ static CorPromMetric*  memUsed;
 static CorPromMetric*  memResident;
 static CorPromMetric*  memRefused;
 static MetricsMemoryValuesFunc memoryValuesFunc = NULL;
+
+#if COR_FEATURE_ENTITY_CACHE
+//
+// The entity cache (--entityCache): its own counters, read at every scrape. All 0 without the option
+//
+static CorPromMetric*  cacheHits;
+static CorPromMetric*  cacheMisses;
+static CorPromMetric*  cacheEvictions;
+static CorPromMetric*  cacheEntities;
+static CorPromMetric*  cacheBytes;
+#endif
 
 //
 // The store's pause (src/app/coraine/storePause.h): paused or not, and the requests refused for it
@@ -277,6 +291,19 @@ bool metricsInit(void)
                                          "1 while the store cannot keep a write (its log cannot be written to its disk) and writes are refused");
   storePauseRefused   = corPromCounterCreate("ngsild_requests_refused_store_paused_total",
                                            "Requests refused (503) while the store was paused");
+
+#if COR_FEATURE_ENTITY_CACHE
+  cacheHits           = corPromCounterCreate("ngsild_entity_cache_hits_total",
+                                           "Entities read by id and served from the entity cache (--entityCache)");
+  cacheMisses         = corPromCounterCreate("ngsild_entity_cache_misses_total",
+                                           "Entities read by id that were not in the entity cache - read from the database");
+  cacheEvictions      = corPromCounterCreate("ngsild_entity_cache_evictions_total",
+                                           "Entities put out of the entity cache to make room (the least recently read)");
+  cacheEntities       = corPromGaugeCreate("ngsild_entity_cache_entities",
+                                         "Entities in the entity cache");
+  cacheBytes          = corPromGaugeCreate("ngsild_entity_cache_bytes",
+                                         "Memory the entity cache's entities take (the cap is --entityCache)");
+#endif
 
 #if COR_FEATURE_SSE
   sseStreams          = corPromGaugeCreate("ngsild_sse_streams",
@@ -568,6 +595,31 @@ static void memoryCounts(void)
 
 
 
+#if COR_FEATURE_ENTITY_CACHE
+// -----------------------------------------------------------------------------
+//
+// entityCacheCounts - the gauges, and the counters brought up to date (as memoryCounts)
+//
+static void entityCacheCounts(void)
+{
+  static pthread_mutex_t  mtx = PTHREAD_MUTEX_INITIALIZER;
+  static EntityCacheStats seen;
+  EntityCacheStats        now;
+
+  pthread_mutex_lock(&mtx);                          // around the read as well: two scrapes, the older figures last
+  entityCacheStats(&now);
+  corPromCounterAdd(cacheHits,      (int64_t) (now.hits      - seen.hits));
+  corPromCounterAdd(cacheMisses,    (int64_t) (now.misses    - seen.misses));
+  corPromCounterAdd(cacheEvictions, (int64_t) (now.evictions - seen.evictions));
+  corPromGaugeSet(cacheEntities, (double) now.entities);
+  corPromGaugeSet(cacheBytes,    (double) now.bytes);
+  seen = now;
+  pthread_mutex_unlock(&mtx);
+}
+#endif
+
+
+
 #if COR_FEATURE_SSE
 // -----------------------------------------------------------------------------
 //
@@ -836,6 +888,9 @@ bool metricsRender(void)
   tenantCounts();
   dispatchCounts();
   memoryCounts();
+#if COR_FEATURE_ENTITY_CACHE
+  entityCacheCounts();
+#endif
   storePauseCounts();
 #if COR_FEATURE_SSE
   sseCounts();

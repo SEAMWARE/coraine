@@ -16,6 +16,7 @@ TRoE - attr-modify and entity-delete events captured by troeRamdb
 troe patch delete
 
 --INIT--
+unset CORAINE_ENTITYCACHE   # refused with ramDB; the CI job entity-cache sets it
 COR_DB_TYPE=ramDB coraineStart --troe ramDB --apiPlugins admin --troeSync
 
 --RUN--

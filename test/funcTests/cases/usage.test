@@ -144,6 +144,7 @@ Usage: coraine  [--usage/-u (usage)]
                 [--insecureNotif/-insecureNotif (accept any TLS certificate (a self-signed one) on every outgoing HTTPS request - notifications, forwards, @context downloads, and mqtts:// with the MQTT bridge (endpoints inside a trusted network))]
                 [--noInline/-noInline (hand every request to a worker thread - no request runs on the I/O thread that read it)]
                 [--memoryLimit/-memoryLimit <memory budget in MiB - over 90% of it writes are refused (503), over all of it everything but deletes and monitoring (0: 85% of the container's memory limit, none outside a container)>]
+                [--entityCache/-ec <MiB of RAM for the entities read by id, in front of a database outside the broker (mongoc) - for ONE broker on the database: what another process writes is not seen (0: no cache)>]
                 [--healthPort/-healthPort <TCP port for the health probes - GET /live, GET /ready and a JSON report, served outside the HTTP server (0: off)>]
                 [--healthStallTimeout/-healthStallTimeout <seconds a request may be in flight, with no request finishing, before GET /live on the health port answers 503>]
                 [--high-availability/-ha <keep the caches in sync with the other broker instances: 'mongo' (MongoDB change streams - a replica set), 'peers' (the broker that writes pushes the change to the others over cor://, and answers once they have it - any MongoDB, --corPort needed), or both: 'mongo,peers'>]
@@ -228,6 +229,7 @@ Usage: coraine  [--usage/-u (usage)]
                 [--insecureNotif/-insecureNotif (accept any TLS certificate (a self-signed one) on every outgoing HTTPS request - notifications, forwards, @context downloads, and mqtts:// with the MQTT bridge (endpoints inside a trusted network))]
                 [--noInline/-noInline (hand every request to a worker thread - no request runs on the I/O thread that read it)]
                 [--memoryLimit/-memoryLimit <memory budget in MiB - over 90% of it writes are refused (503), over all of it everything but deletes and monitoring (0: 85% of the container's memory limit, none outside a container)>]
+                [--entityCache/-ec <MiB of RAM for the entities read by id, in front of a database outside the broker (mongoc) - for ONE broker on the database: what another process writes is not seen (0: no cache)>]
                 [--healthPort/-healthPort <TCP port for the health probes - GET /live, GET /ready and a JSON report, served outside the HTTP server (0: off)>]
                 [--healthStallTimeout/-healthStallTimeout <seconds a request may be in flight, with no request finishing, before GET /live on the health port answers 503>]
                 [--high-availability/-ha <keep the caches in sync with the other broker instances: 'mongo' (MongoDB change streams - a replica set), 'peers' (the broker that writes pushes the change to the others over cor://, and answers once they have it - any MongoDB, --corPort needed), or both: 'mongo,peers'>]
@@ -316,6 +318,7 @@ Usage: coraine  [--usage/-u (usage)]
                 [--insecureNotif/-insecureNotif (accept any TLS certificate (a self-signed one) on every outgoing HTTPS request - notifications, forwards, @context downloads, and mqtts:// with the MQTT bridge (endpoints inside a trusted network))]
                 [--noInline/-noInline (hand every request to a worker thread - no request runs on the I/O thread that read it)]
                 [--memoryLimit/-memoryLimit <memory budget in MiB - over 90% of it writes are refused (503), over all of it everything but deletes and monitoring (0: 85% of the container's memory limit, none outside a container)>]
+                [--entityCache/-ec <MiB of RAM for the entities read by id, in front of a database outside the broker (mongoc) - for ONE broker on the database: what another process writes is not seen (0: no cache)>]
                 [--healthPort/-healthPort <TCP port for the health probes - GET /live, GET /ready and a JSON report, served outside the HTTP server (0: off)>]
                 [--healthStallTimeout/-healthStallTimeout <seconds a request may be in flight, with no request finishing, before GET /live on the health port answers 503>]
                 [--high-availability/-ha <keep the caches in sync with the other broker instances: 'mongo' (MongoDB change streams - a replica set), 'peers' (the broker that writes pushes the change to the others over cor://, and answers once they have it - any MongoDB, --corPort needed), or both: 'mongo,peers'>]
@@ -391,6 +394,7 @@ Usage: coraine  [--usage/-u (usage)]
   --insecureNotif         (-insecureNotif)      CORAINE_INSECURENOTIF         Optional   Bool     false
   --noInline              (-noInline)           CORAINE_NOINLINE              Optional   Bool     false
   --memoryLimit           (-memoryLimit)        CORAINE_MEMORYLIMIT           Optional   Int      0
+  --entityCache           (-ec)                 CORAINE_ENTITYCACHE           Optional   Int      0
   --healthPort            (-healthPort)         CORAINE_HEALTHPORT            Optional   UShort   0
   --healthStallTimeout    (-healthStallTimeout) CORAINE_HEALTHSTALLTIMEOUT    Optional   Int      30
   --high-availability     (-ha)                 CORAINE_HIGH_AVAILABILITY     Optional   String   -

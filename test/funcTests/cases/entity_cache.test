@@ -1,0 +1,257 @@
+#
+# FILE            entity_cache.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# REQUIRE_DB: mongoc
+# REQUIRE_FEATURE: ENTITY_CACHE
+#
+# --entityCache <MiB>: entities read by id are kept in the broker's RAM, in front of the database.
+#   - step 02: the first GET is a miss, the ones after it - the entity, an attribute, its value - are hits and answer
+#     the same;
+#   - steps 03 and 04: after every kind of write the next GET answers what was written: a write drops its entities;
+#   - step 05: and the entity is kept again by the next GET;
+#   - step 06: an entity whose expiresAt passes while it is in the cache is not served;
+#   - step 07: a tenant's entity is not another's;
+#   - step 08: a cache of 1 MiB holds no more than that: the least recently read go out;
+#   - step 09: it is refused where it makes no sense (a store in RAM) or would be wrong (--high-availability).
+# The counters are the broker's own (/metrics), so a hit is told from an answer that came from the database.
+#
+--NAME--
+Entity cache (--entityCache): entities read by id served from RAM, never older than the last write
+
+--TAGS--
+mongoc
+entity
+metrics
+
+--INIT--
+corDbDrop
+corDbDrop -tenant t1
+coraineStart --apiPlugins admin --entityCache 1
+
+--RUN--
+
+E=localhost:$CB_PORT/ngsi-ld/v1/entities
+J='Content-Type: application/json'
+
+#
+# cacheCounts - what the counters moved since the last call: hits and misses; and the entities there now
+#
+hitsSeen=0
+missesSeen=0
+function cacheCounts()
+{
+  local m=$(curl -s localhost:$CB_PORT/metrics)
+  local h=$(echo "$m" | awk '/^ngsild_entity_cache_hits_total /{ print $2 }')
+  local s=$(echo "$m" | awk '/^ngsild_entity_cache_misses_total /{ print $2 }')
+
+  echo "hits +$((h - hitsSeen)), misses +$((s - missesSeen)), entities $(echo "$m" | awk '/^ngsild_entity_cache_entities /{ print $2 }')"
+  hitsSeen=$h
+  missesSeen=$s
+}
+
+#
+# writeThenRead - an entity in the cache, a write, and what the next GET says
+#
+function writeThenRead()
+{
+  local what=$1
+  shift
+  curl -s -o /dev/null $E/urn:E1
+  local code=$(curl -s -o /dev/null -w '%{http_code}' -H "$J" "$@")
+  echo "$what: $code -> $(curl -s "$E/urn:E1?options=keyValues" | jq -cS 'del(."@context") | if .status then .title else . end')"
+}
+
+
+echo "01. Create urn:E1"
+echo "================="
+curl -s -o /dev/null -w '%{http_code}\n' -H "$J" $E -d '{"id":"urn:E1","type":"T","a":{"type":"Property","value":1,"s":{"type":"Property","value":2}},"b":{"type":"Property","value":[1,{"x":2}]}}'
+cacheCounts
+echo
+echo
+
+
+echo "02. Read four times: one miss, three hits - and a hit answers what the database did"
+echo "==================================================================================="
+first=$(curl -s "$E/urn:E1?options=sysAttrs")
+second=$(curl -s "$E/urn:E1?options=sysAttrs")
+[ "$first" == "$second" ] && echo "the same entity" || echo "DIFFERENT: $first / $second"
+attr=$(curl -s "$E/urn:E1/attrs/a?options=sysAttrs" | jq -cS 'del(."@context")')
+[ "$attr" == "$(echo "$first" | jq -cS .a)" ] && echo "the same attribute" || echo "DIFFERENT: $attr"
+curl -s $E/urn:E1/attrs/a/value
+echo
+cacheCounts
+echo
+echo
+
+
+echo "03. After every kind of write, the GET answers what was written"
+echo "==============================================================="
+writeThenRead "PATCH attrs/a     " -X PATCH $E/urn:E1/attrs/a -d '{"type":"Property","value":10}'
+writeThenRead "PUT attrs/a       " -X PUT $E/urn:E1/attrs/a -d '{"type":"Property","value":11}'
+writeThenRead "PATCH attrs       " -X PATCH $E/urn:E1/attrs -d '{"a":{"type":"Property","value":12}}'
+writeThenRead "POST attrs        " $E/urn:E1/attrs -d '{"c":{"type":"Property","value":13}}'
+writeThenRead "merge             " -X PATCH $E/urn:E1 -d '{"a":{"type":"Property","value":14}}'
+writeThenRead "DELETE attrs/c    " -X DELETE $E/urn:E1/attrs/c
+writeThenRead "replace           " -X PUT $E/urn:E1 -d '{"id":"urn:E1","type":"T","a":{"type":"Property","value":15}}'
+writeThenRead "batch update      " localhost:$CB_PORT/ngsi-ld/v1/entityOperations/update -d '[{"id":"urn:E1","type":"T","a":{"type":"Property","value":16}}]'
+writeThenRead "batch upsert      " localhost:$CB_PORT/ngsi-ld/v1/entityOperations/upsert -d '[{"id":"urn:E1","type":"T","a":{"type":"Property","value":17}}]'
+writeThenRead "batch merge       " localhost:$CB_PORT/ngsi-ld/v1/entityOperations/merge -d '[{"id":"urn:E1","type":"T","a":{"type":"Property","value":18}}]'
+echo
+echo
+
+
+echo "04. Deleted, created again, deleted in a batch"
+echo "=============================================="
+writeThenRead "DELETE            " -X DELETE $E/urn:E1
+writeThenRead "create            " $E -d '{"id":"urn:E1","type":"T","a":{"type":"Property","value":20}}'
+writeThenRead "batch delete      " localhost:$CB_PORT/ngsi-ld/v1/entityOperations/delete -d '["urn:E1"]'
+writeThenRead "batch create      " localhost:$CB_PORT/ngsi-ld/v1/entityOperations/create -d '[{"id":"urn:E1","type":"T","a":{"type":"Property","value":21}}]'
+echo
+echo
+
+
+echo "05. After all of that urn:E1 is kept again: read twice, the second a hit"
+echo "======================================================================="
+cacheCounts > /dev/null
+curl -s -o /dev/null -X PATCH -H "$J" $E/urn:E1/attrs/a -d '{"type":"Property","value":22}'
+cacheCounts > /dev/null
+curl -s $E/urn:E1/attrs/a/value; echo
+curl -s $E/urn:E1/attrs/a/value; echo
+cacheCounts | cut -d, -f1,2
+echo
+echo
+
+
+echo "06. An entity with an expiresAt, in the cache when it passes: gone"
+echo "=================================================================="
+curl -s -o /dev/null -w '%{http_code}\n' -H "$J" $E -d '{"id":"urn:X","type":"T","expiresAt":"'$(date -u -d '+2 seconds' +%Y-%m-%dT%H:%M:%S.%3NZ)'","a":{"type":"Property","value":1}}'
+curl -s -o /dev/null -w '%{http_code}\n' $E/urn:X
+sleep 2.1
+curl -s -o /dev/null -w '%{http_code}\n' $E/urn:X
+echo
+echo
+
+
+echo "07. The same id in tenant t1 is another entity"
+echo "=============================================="
+curl -s -o /dev/null -w '%{http_code}\n' -H "$J" -H 'NGSILD-Tenant: t1' $E -d '{"id":"urn:E1","type":"T","a":{"type":"Property","value":"t1"}}'
+for i in 1 2
+do
+  curl -s $E/urn:E1/attrs/a/value; echo
+  curl -s -H 'NGSILD-Tenant: t1' $E/urn:E1/attrs/a/value; echo
+done
+echo
+echo
+
+
+echo "08. 1 MiB: 1000 entities of ~3 KiB read, no more kept than fits, the last ones read again are hits"
+echo "=================================================================================================="
+for from in 0 250 500 750
+do
+  jq -nc --argjson from $from '[range($from; $from + 250) | {id: "urn:F\(.)", type: "F", t: {type: "Property", value: ("x" * 3000)}}]' > /tmp/entity_cache.json
+  curl -s -o /dev/null -w '%{http_code}\n' -H "$J" localhost:$CB_PORT/ngsi-ld/v1/entityOperations/create -d @/tmp/entity_cache.json
+done
+curl -s -o /dev/null "$E/urn:F[0-999]"
+curl -s localhost:$CB_PORT/metrics | awk '/^ngsild_entity_cache_bytes /     { print (($2 > 500000) && ($2 <= 1048576)) ? "bytes: within 1 MiB" : "bytes: " $2 }
+                                           /^ngsild_entity_cache_evictions_total / { print ($2 > 500) ? "evictions: yes" : "evictions: " $2 }'
+cacheCounts > /dev/null
+curl -s -o /dev/null $E/urn:F999
+cacheCounts | cut -d, -f1,2
+echo
+echo
+
+
+echo "09. Refused: a store that is in RAM already, and more than one broker"
+echo "====================================================================="
+$COR_BROKER --port $CP1_PORT --database ramDB --entityCache 1 2>&1 | grep -o 'entityCache[: ].*'
+$COR_BROKER --port $CP1_PORT --database mongoc --dbHost $COR_MONGO_HOST --dbPort $COR_MONGO_PORT --dbName ftec --entityCache 1 -ha mongo 2>&1 | grep -o 'entityCache[: ].*'
+echo
+echo
+
+
+--EXPECT--
+01. Create urn:E1
+=================
+201
+hits +0, misses +0, entities 0
+
+
+02. Read four times: one miss, three hits - and a hit answers what the database did
+===================================================================================
+the same entity
+the same attribute
+1
+hits +3, misses +1, entities 1
+
+
+03. After every kind of write, the GET answers what was written
+===============================================================
+PATCH attrs/a     : 204 -> {"a":10,"b":[1,{"x":2}],"id":"urn:E1","type":"T"}
+PUT attrs/a       : 204 -> {"a":11,"b":[1,{"x":2}],"id":"urn:E1","type":"T"}
+PATCH attrs       : 204 -> {"a":12,"b":[1,{"x":2}],"id":"urn:E1","type":"T"}
+POST attrs        : 204 -> {"a":12,"b":[1,{"x":2}],"c":13,"id":"urn:E1","type":"T"}
+merge             : 204 -> {"a":14,"b":[1,{"x":2}],"c":13,"id":"urn:E1","type":"T"}
+DELETE attrs/c    : 204 -> {"a":14,"b":[1,{"x":2}],"id":"urn:E1","type":"T"}
+replace           : 204 -> {"a":15,"id":"urn:E1","type":"T"}
+batch update      : 204 -> {"a":16,"id":"urn:E1","type":"T"}
+batch upsert      : 204 -> {"a":17,"id":"urn:E1","type":"T"}
+batch merge       : 204 -> {"a":18,"id":"urn:E1","type":"T"}
+
+
+04. Deleted, created again, deleted in a batch
+==============================================
+DELETE            : 204 -> "Entity not found"
+create            : 201 -> {"a":20,"id":"urn:E1","type":"T"}
+batch delete      : 204 -> "Entity not found"
+batch create      : 201 -> {"a":21,"id":"urn:E1","type":"T"}
+
+
+05. After all of that urn:E1 is kept again: read twice, the second a hit
+=======================================================================
+22
+22
+hits +1, misses +1
+
+
+06. An entity with an expiresAt, in the cache when it passes: gone
+==================================================================
+201
+200
+404
+
+
+07. The same id in tenant t1 is another entity
+==============================================
+201
+22
+"t1"
+22
+"t1"
+
+
+08. 1 MiB: 1000 entities of ~3 KiB read, no more kept than fits, the last ones read again are hits
+==================================================================================================
+201
+201
+201
+201
+evictions: yes
+bytes: within 1 MiB
+hits +1, misses +0
+
+
+09. Refused: a store that is in RAM already, and more than one broker
+=====================================================================
+entityCache: ramDB has every entity in RAM already
+entityCache is for one broker on the database - not with --high-availability
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop
+corDbDrop -tenant t1
+\rm -f /tmp/entity_cache.json

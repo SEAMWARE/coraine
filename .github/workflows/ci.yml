@@ -278,6 +278,11 @@ jobs:
           # suite with the option ran locally: 1058 of 1058.
           #
           - { db: mongoc, name: 'db-coroutines', from: 1, to: 0, http: builtin, dbCoroutines: 'yes', tags: 'mongoc,coroutines,tenant,service,channel' }
+          #
+          # --entityCache (CORAINE_ENTITYCACHE, MiB) in front of mongoc: the tests that write an entity and read it back, with the
+          # cache on - none may see an entity from before a write.
+          #
+          - { db: mongoc, name: 'entity-cache', from: 1, to: 0, entityCache: '64', tags: 'attribute,attrs,expiry,merge,delete,purge,linked-entities' }
           # corCep's rule engine as the bridge plugin cep.so (--bridges cep), built against THIS stack, its 38
           # plugin-form tests run against THIS coraine - a change here that breaks the plugin (the bridge contract,
           # notification delivery, start and stop, the exported cor-lib symbols) fails here, not in corCep's CI.
@@ -479,6 +484,7 @@ jobs:
           tg=""
           [ -n "${{ matrix.shard.tags }}" ] && tg="--tags ${{ matrix.shard.tags }}"
           [ -n "${{ matrix.shard.dbCoroutines }}" ] && export CORAINE_DBCOROUTINES=true
+          [ -n "${{ matrix.shard.entityCache }}" ] && export CORAINE_ENTITYCACHE=${{ matrix.shard.entityCache }}
           # `only` names a single test file; empty means the shard's index range.
           ../corLibs/bin/corTest -db ${{ matrix.shard.db }} --noColor $bt $tr $tg \
               --fromIx ${{ matrix.shard.from }} $to ${{ matrix.shard.only }}
