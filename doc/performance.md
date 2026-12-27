@@ -107,9 +107,11 @@ checked for non-2xx answers and the run stops if it finds any.
 
 `wrk` runs beside the broker, on cores of its own, and talks to it over the loopback. No network card, driver or cable is in
 any figure here - and a cost no client on another machine causes is: the loopback hands each request over in memory, from
-`wrk`'s core to the broker's. The CPU these are measured on has two dies of eight cores; `perfRun.sh`, with
-`PERF_RESERVED_CORES=7`, has the broker on one and `wrk` on the other. A retrieve, one core, `corHttp` + `corDB`
-(2026-12-27, coraine `6a803a44`, PGO):
+`wrk`'s core to the broker's. The CPU these are measured on has two dies of eight cores (CPUs 0-7
+and 8-15), and crossing from one to the other is the dear part of that. `perfRun.sh` gives `wrk` every core the broker does not
+have: CPUs 1-15, on both dies. With `PERF_RESERVED_CORES=7` (cores for the database, the `mongoc` runs) `wrk` is on 8-15, the other
+die alone, and a small request is 15 - 25 % slower for it. A retrieve, one core, `corHttp` + `corDB` (2026-12-27, coraine
+`6a803a44`, PGO):
 
 | `wrk` on | requests/s | kernel cycles a request | user cycles a request |
 |---|---:|---:|---:|
@@ -119,19 +121,20 @@ any figure here - and a cost no client on another machine causes is: the loopbac
 **From another machine**, over a gigabit cable, the broker on one core that takes no network interrupts (2026-12-27, the release
 build, libmicrohttpd + `corDB`):
 
-| | `wrk` on the same machine | on the other machine | the broker's CPU a request |
+| | `wrk` on the same machine, on the other die | on the other machine | the broker's CPU a request |
 |---|---:|---:|---:|
 | `PATCH` | ~84 100 | **~112 600** | 11.9 -> 8.8 µs |
 | read one attribute | ~99 000 | ≥ ~125 000 (86 % of the core) | 10.1 -> 6.9 µs |
 | retrieve | ~88 300 | ≥ ~76 200 (64 % of the core) | 11.3 -> 8.4 µs |
 
 The two reads stop at what the other machine, a small laptop of 2018 with a USB network adapter, can receive: the broker has
-CPU to spare. So the loopback figures of this page are not flattered by the missing network; for one core they are on the low
-side. The network's interrupts take ~20 - 40 % of another core.
+CPU to spare. The local column is the loopback at its slowest; with `wrk` on both dies (CPUs 8-15, 0 and 1, the broker on CPU 2) the
+same build does ~104 600 `PATCH`es and ~109 700 retrieves a second, so a `PATCH` over the loopback costs the broker about what it
+costs over a network. The network's interrupts take ~20 - 40 % of another core.
 
 The broker executes the same instructions in both. So a rate here compares with another one only when both had `wrk` in the
 same place, on the same machine; the user cycles and instructions of a request are the broker's own, and hardly move.
-[How it was measured](history/performance.md#2026-12-27---cordbs-lower-rates-not-the-uptime-not-glibc-what-the-load-generators-place-costs).
+[How it was measured](history/performance.md#2026-12-27---cordbs-lower-rates-the-load-generators-place).
 
 <a id="size-on-disk--what-installing-coraine-adds"></a>
 
@@ -741,15 +744,13 @@ with a receiver that is slow to answer the sender keeps the writes going ([Subsc
 | Builds | `make pgo PGO_RESTORE_DEBUG=0` + `make install_pgo`, once with libmicrohttpd and once with `COR_HTTP_SERVER=builtin`, each trained by `pgoTrain.sh`; no `COR_T_ON` marker in the broker or its plugins |
 | Machine | AMD Ryzen 9 8940HX, governor `powersave`, idle states **deep**; no browser running |
 | Load | `perfRun.sh`, `PERF_BROKER_CORES=1` (the broker on CPU 0), 5 s x 3 per scenario, `PERF_RARE_ENTITIES=100 PERF_BIG_ENTITIES=1000` (those scenarios not reported); `--httpLoops 1` on `corHttp` |
-| Store | `corDB` on disk (`--dbDir`, the default `--dbSync`, emptied before every run, in a directory the desktop's file indexer skips); `mongoc` against MongoDB 9.0 (`mongo:9.0`, standalone - MongoDB's default write concern: a write acknowledged once in the journal's buffer, synced every 100 ms) in a container on the host network, `--cpuset-cpus 1-7`, `PERF_RESERVED_CORES=7`, the load generator on CPUs 8-15 |
+| Store | `corDB` on disk (`--dbDir`, the default `--dbSync`, emptied before every run, in a directory the desktop's file indexer skips), the load generator on CPUs 1-15; `mongoc` against MongoDB 9.0 (`mongo:9.0`, standalone - MongoDB's default write concern: a write acknowledged once in the journal's buffer, synced every 100 ms) in a container on the host network, `--cpuset-cpus 1-7`, `PERF_RESERVED_CORES=7`, the load generator on CPUs 8-15 |
 | Runs | 2026-12-16 21:45-23:23 libmicrohttpd (`corDB`, then `mongoc`), 2026-12-17 03:58-05:32 `corHttp` (the same); each run waited for the load average to drop below 1.5 |
 
-Measured again 2026-12-27 (coraine `f19f6a26`): `mongoc` within -4.2 - +3.7 % on both servers (with
-`--dbCoroutines`: [mongoc coroutines](#mongoc-coroutines)); `corDB`'s single-entity requests 12 - 20 % lower - and the
-code of 2026-12-24, built again, the same that night: the machine's, not the code's
-([the history](history/performance.md#2026-12-27---every-scenario-measured-again-the-machine-slower-not-the-code)). The same
-again after a reboot; the cause is not found
-([what was ruled out](history/performance.md#2026-12-27---cordbs-lower-rates-not-the-uptime-not-glibc-what-the-load-generators-place-costs)).
+Measured again 2026-12-27: `mongoc` (coraine `f19f6a26`) within -4.2 - +3.7 % on both servers (with `--dbCoroutines`:
+[mongoc coroutines](#mongoc-coroutines)); `corDB` (coraine `6a803a44`, `wrk` on CPUs 1-15 as here) -4.4 - +5.1 % on
+libmicrohttpd and -0.4 - +9.3 % on `corHttp`, whose notifying `PATCH`es are 21 - 31 % faster (its sender is on the HTTP loop
+since 2026-12-25): [every figure](history/performance.md#2026-12-27---cordbs-lower-rates-the-load-generators-place).
 
 **Core scaling** (`coreScale.sh`: `limit=20` queries on its own fixture, libmicrohttpd, `ramDB`,
 2026-12-16): 24 442 requests/s on one physical core, 46 645 on two, 81 063 on four,
