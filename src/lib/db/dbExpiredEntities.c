@@ -23,6 +23,8 @@
 // Two consequences worth stating, since they are deliberate:
 //   - An Entity nobody reads is never deleted. It is also never served, so it
 //     is invisible rather than wrong.
+//     The same for an Attribute: a read of another one (DbDriver.entityAttrRetrieve)
+//     does not come across it.
 //   - The read paths must NOT push an expiresAt predicate into the database.
 //     The expired rows have to reach RAM for the broker to notice them at all;
 //     filtering them away in SQL/mongo would hide exactly what we came for.

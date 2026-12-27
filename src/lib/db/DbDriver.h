@@ -406,6 +406,14 @@ typedef bool (*DbPausedFunc)(char* reason, int reasonLen, uint64_t* sinceNsP);
 //
 typedef int  (*DbEntityTypesFunc)(Tenant* tenantP, const char* entityId, CorNode** typePP);
 
+//
+// DbEntityAttrRetrieveFunc - entityRetrieve's tree with ONE of its attributes: the entity's own members (id, type,
+// scope, its times and expiresAt) and the attribute 'attrName' (its stored name), every instance of it; without it when
+// the entity does not have it (DB_OK), DB_NOT_FOUND without the entity. For a read of one attribute: what it costs does
+// not grow with the attributes nobody asked for. NULL: the broker retrieves the entity.
+//
+typedef int  (*DbEntityAttrRetrieveFunc)(Tenant* tenantP, const char* entityId, const char* attrName, CorNode** entityPP);
+
 
 
 // -----------------------------------------------------------------------------
@@ -539,6 +547,9 @@ typedef struct DbDriver
   // that uses it may run as a coroutine of its HTTP loop (mongoc --dbCoroutines). false: it blocks its thread
   //
   bool                    waitsYield;
+
+  // Appended: NULL-allowed (see the typedef)
+  DbEntityAttrRetrieveFunc entityAttrRetrieve;
 } DbDriver;
 
 

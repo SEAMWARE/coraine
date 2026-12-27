@@ -1,0 +1,210 @@
+#
+# FILE            entity_attr_same_as_in_entity.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# GET /entities/{id}/attrs/{attr} reads the entity's own members and that one attribute from the store
+# (DbDriver.entityAttrRetrieve), GET /entities/{id} the entity whole. An attribute is the same in both - its
+# createdAt and modifiedAt above all: the stores keep only the times that differ from the entity's createdAt,
+# and the read puts the others back.
+#
+# Steps 03 and 05: for every attribute, GET .../attrs/{attr}?options=sysAttrs against the member of that name in
+# GET /entities/{id}?options=sysAttrs - "same", or both of them when they differ.
+#
+--NAME--
+Retrieve Attribute: an attribute read alone is what it is in its entity, system timestamps included
+
+--TAGS--
+entity attribute sysAttrs
+
+--INIT--
+corDbDrop
+coraineStart
+
+--RUN--
+
+#
+# attrCompare - each attribute read alone against the same attribute in its entity
+#
+function attrCompare()
+{
+  for attr in p r l j d q added
+  do
+    entity=$(curl -s "localhost:$CB_PORT/ngsi-ld/v1/entities/urn:E1?options=sysAttrs" | jq -cS ".$attr")
+    alone=$(curl -s "localhost:$CB_PORT/ngsi-ld/v1/entities/urn:E1/attrs/$attr?options=sysAttrs" | jq -cS 'del(."@context")')
+
+    if   [ "$entity" == "null" ];   then echo "$attr: not in the entity - alone: $(echo "$alone" | jq -r .title)"
+    elif [ "$entity" == "$alone" ]; then echo "$attr: same ($(echo "$alone" | jq -r '[.. | objects | select(has("createdAt") and has("modifiedAt"))] | length') objects with createdAt and modifiedAt)"
+    else                                 echo "$attr: DIFFERENT"; echo "  entity: $entity"; echo "  alone:  $alone"
+    fi
+  done
+}
+
+echo "01. Create urn:E1 with a scope, six attributes, p with two levels of sub-attributes"
+echo "==================================================================================="
+payload='{
+  "id": "urn:E1",
+  "type": ["T1", "T2"],
+  "scope": ["/a/b", "/c"],
+  "p": { "type": "Property", "value": 1, "s1": { "type": "Property", "value": 2, "s2": { "type": "Property", "value": 3 } } },
+  "r": { "type": "Relationship", "object": "urn:E2" },
+  "l": { "type": "LanguageProperty", "languageMap": { "en": "one", "es": "uno" } },
+  "j": { "type": "JsonProperty", "json": { "createdAt": 1, "type": "x", "a": [ { "b": 1 } ] } },
+  "d": { "type": "Property", "value": { "modifiedAt": "mine", "deep": [ 1, { "c": 2 } ] } },
+  "q": { "type": "Property", "value": 5, "unitCode": "CEL", "observedAt": "2026-01-01T00:00:00Z" }
+}'
+corCurl --url /ngsi-ld/v1/entities --payload "$payload" | head -1
+echo
+echo
+
+
+echo "02. GET attrs/p?options=sysAttrs - the times of p, s1 and s2"
+echo "============================================================"
+corCurl --url '/ngsi-ld/v1/entities/urn:E1/attrs/p?options=sysAttrs'
+echo
+echo
+
+
+echo "03. As created: every attribute alone is what it is in the entity"
+echo "================================================================="
+attrCompare
+echo
+echo
+
+
+echo "04. PATCH q, replace r, add an attribute"
+echo "========================================"
+corCurl --url /ngsi-ld/v1/entities/urn:E1/attrs/q -X PATCH --payload '{ "type": "Property", "value": 6 }' | head -1
+corCurl --url /ngsi-ld/v1/entities/urn:E1/attrs/r -X PUT --payload '{ "type": "Relationship", "object": "urn:E3" }' | head -1
+corCurl --url /ngsi-ld/v1/entities/urn:E1/attrs --payload '{ "added": { "type": "Property", "value": 7, "s1": { "type": "Property", "value": 8 } } }' | head -1
+echo
+echo
+
+
+echo "05. With times of their own: the same"
+echo "====================================="
+attrCompare
+echo
+echo
+
+
+echo "06. q was modified after it was created, p was not"
+echo "=================================================="
+for attr in q p
+do
+  curl -s "localhost:$CB_PORT/ngsi-ld/v1/entities/urn:E1/attrs/$attr?options=sysAttrs" | jq -r --arg a $attr '"\($a): \(if .modifiedAt == .createdAt then "not modified" else "modified" end)"'
+done
+echo
+echo
+
+
+echo "07. The type is the entity's: ?type=T2 finds it, ?type=T3 does not"
+echo "=================================================================="
+corCurl --url '/ngsi-ld/v1/entities/urn:E1/attrs/q/value?type=T2' | grep -E '^HTTP/|^[0-9]'
+corCurl --url '/ngsi-ld/v1/entities/urn:E1/attrs/q/value?type=T3' | grep -E '^HTTP/|"title"'
+echo
+echo
+
+
+echo "08. No such attribute, an entity member by its name, no such entity: 404"
+echo "========================================================================"
+corCurl --url /ngsi-ld/v1/entities/urn:E1/attrs/nope  | grep -E '^HTTP/|"title"'
+corCurl --url /ngsi-ld/v1/entities/urn:E1/attrs/scope | grep -E '^HTTP/|"title"'
+corCurl --url /ngsi-ld/v1/entities/urn:E9/attrs/p     | grep -E '^HTTP/|"title"'
+echo
+echo
+
+
+--EXPECT--
+01. Create urn:E1 with a scope, six attributes, p with two levels of sub-attributes
+===================================================================================
+HTTP/1.1 201 Created
+
+
+02. GET attrs/p?options=sysAttrs - the times of p, s1 and s2
+============================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: REGEX(\d+)
+
+{
+  "createdAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+  "modifiedAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+  "s1": {
+    "createdAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+    "modifiedAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+    "s2": {
+      "createdAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "modifiedAt": "REGEX(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z)",
+      "type": "Property",
+      "value": 3
+    },
+    "type": "Property",
+    "value": 2
+  },
+  "type": "Property",
+  "value": 1
+}
+
+
+
+03. As created: every attribute alone is what it is in the entity
+=================================================================
+p: same (3 objects with createdAt and modifiedAt)
+r: same (1 objects with createdAt and modifiedAt)
+l: same (1 objects with createdAt and modifiedAt)
+j: same (1 objects with createdAt and modifiedAt)
+d: same (1 objects with createdAt and modifiedAt)
+q: same (1 objects with createdAt and modifiedAt)
+added: not in the entity - alone: Attribute not found
+
+
+04. PATCH q, replace r, add an attribute
+========================================
+HTTP/1.1 204 No Content
+HTTP/1.1 204 No Content
+HTTP/1.1 204 No Content
+
+
+05. With times of their own: the same
+=====================================
+p: same (3 objects with createdAt and modifiedAt)
+r: same (1 objects with createdAt and modifiedAt)
+l: same (1 objects with createdAt and modifiedAt)
+j: same (1 objects with createdAt and modifiedAt)
+d: same (1 objects with createdAt and modifiedAt)
+q: same (1 objects with createdAt and modifiedAt)
+added: same (2 objects with createdAt and modifiedAt)
+
+
+06. q was modified after it was created, p was not
+==================================================
+q: modified
+p: not modified
+
+
+07. The type is the entity's: ?type=T2 finds it, ?type=T3 does not
+==================================================================
+HTTP/1.1 200 OK
+6
+HTTP/1.1 404 Not Found
+  "title": "Entity not found",
+
+
+08. No such attribute, an entity member by its name, no such entity: 404
+========================================================================
+HTTP/1.1 404 Not Found
+  "title": "Attribute not found",
+HTTP/1.1 404 Not Found
+  "title": "Attribute not found",
+HTTP/1.1 404 Not Found
+  "title": "Entity not found",
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop

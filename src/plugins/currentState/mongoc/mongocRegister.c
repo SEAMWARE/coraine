@@ -110,6 +110,7 @@ void dbRegister(DbDriver* driverP)
   driverP->entityBulkDelete = mongocEntityBulkDelete;
   driverP->entityRetrieve  = mongocEntityRetrieve;
   driverP->entityTypes     = mongocEntityTypes;
+  driverP->entityAttrRetrieve = mongocEntityAttrRetrieve;
   driverP->entityQuery     = mongocEntityQuery;
   driverP->entityDelete    = mongocEntityDelete;
   driverP->entityChangesApply = mongocEntityChangesApply;

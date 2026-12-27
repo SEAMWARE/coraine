@@ -22,4 +22,12 @@
 //
 extern int mongocEntityRetrieve(Tenant* tenantP, const char* entityId, CorNode** entityPP);
 
+
+
+// -----------------------------------------------------------------------------
+//
+// mongocEntityAttrRetrieve - the entity with one of its attributes (DbDriver.entityAttrRetrieve)
+//
+extern int mongocEntityAttrRetrieve(Tenant* tenantP, const char* entityId, const char* attrName, CorNode** entityPP);
+
 #endif  // MONGOC_MONGOCENTITYRETRIEVE_H_

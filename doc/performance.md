@@ -3923,6 +3923,27 @@ a batch, every notification, and the stored entity's types before a write. The s
   (`*_o*`) and `big_r01_l20_c50` read 11-26 % higher in the second, the position effect of a long run: their
   `n20` column is not a cost.
 
+### One attribute read alone (`DbDriver.entityAttrRetrieve`)
+
+`GET /entities/{id}/attrs/{attr}` and `.../value` take the entity's own members and that attribute from the store, not the
+entity: `corDB` copies no other attribute, `mongoc` finds the document with a projection. So the read costs the same however many
+attributes the entity has. Requests/s, one core, each value with `unitCode` and `observedAt`:
+
+| Attributes in the entity | `corDB`: the whole entity read | one attribute read | | `mongoc`: the whole document read | one attribute read | |
+|---:|---:|---:|---:|---:|---:|---:|
+| 5 | 130 438 | **140 777** | +7.9 % | 27 422 | 26 961 | -1.7 % |
+| 15 | | | | 22 747 | **26 169** | +15.0 % |
+| 50 | 80 952 | **137 560** | +69.9 % | 20 711 | **27 718** | +33.8 % |
+
+`mongoc`'s -1.7 % with five attributes is within its runs' spread (26 244 - 28 195). The read of the entity itself is unchanged.
+An expired attribute is deleted by a read that comes across it: a read of another attribute no longer does.
+
+| | |
+|---|---|
+| Builds | Release, no PGO, libmicrohttpd: coraine `2504d43e` against the same + `DbDriver.entityAttrRetrieve`, corDB `main` against its branch |
+| Runs | 2026-12-27, `wrk -t8 -c50`, the median of three 3 s runs per broker start; the mean of two starts of each build, A B B A - of four for `mongoc` with 5 and 15 attributes |
+| Placement | The broker on CPU 0; `wrk` on CPUs 1-15 - for `mongoc` with 5 and 15 attributes on 8-15, with MongoDB 9.0 on 1-7 |
+
 ### The stored entity's types alone (`DbDriver.entityTypes`)
 
 The types of the stored entity, for the decision before a write, read alone: corDB clones the entity's

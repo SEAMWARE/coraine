@@ -91,7 +91,12 @@ static bool entityAttrRetrieve(const char* entityId)
   Tenant* tenantP = (Tenant*) corNgsild.tenantP;
 
   CorNode* entityP = NULL;
-  int     r       = db.entityRetrieve(tenantP, entityId, &entityP);
+  int     r;
+
+  if (db.entityAttrRetrieve != NULL)                 // the entity's own members and this attribute - not the others
+    r = db.entityAttrRetrieve(tenantP, entityId, attrIri, &entityP);
+  else
+    r = db.entityRetrieve(tenantP, entityId, &entityP);
 
   // § 5.2.6.4.1: an expired Entity is not there; an expired Attribute instance leaves entityP (both deleted after the response)
   if ((r == DB_OK) && dbExpiredEntityIs(tenantP, entityP, NULL))
