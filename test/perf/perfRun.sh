@@ -69,10 +69,41 @@ BROKER_CORES=${PERF_BROKER_CORES:-}
 #
 # PERF_RESERVED_CORES - with PERF_BROKER_CORES: this many physical cores after the broker's are given to
 # neither the broker nor the load - a gateway's (gatewayCompare.sh). Every configuration of a comparison
-# reserves the same, so that the load generator is the same in each
+# reserves the same, so that the load generator is the same in each.
+#
+# It moves the load, and on a CPU of two dies that alone is 25 - 30 % on a cheap request: 7 of 16 cores reserved puts wrk
+# on the other die, where every request crosses between them. Two runs compare only with the same broker_cpus and
+# load_cpus - both are in the result (doc/performance.md, "The load generator is on the same machine").
 #
 RESERVED_CORES=${PERF_RESERVED_CORES:-0}
+#
+# PERF_BROKER_FIRST_CPU - with PERF_BROKER_CORES: the CPU the broker's cores start at (default: the first one, CPU 0).
+# The reserved cores follow the broker's, and the load gets all others, those before it included. For a load that comes
+# over a network card (PERF_LOAD_SSH): the card's interrupts land on one CPU (/proc/interrupts,
+# /proc/irq/<n>/effective_affinity_list), and a broker on that one shares it with them.
+#
+BROKER_FIRST_CPU=${PERF_BROKER_FIRST_CPU:-}
+if [ -n "$BROKER_FIRST_CPU" ] && [ -z "$BROKER_CORES" ]; then
+  echo "perfRun.sh: PERF_BROKER_FIRST_CPU needs PERF_BROKER_CORES" >&2
+  exit 1
+fi
+#
+# PERF_LOAD_SSH - user@host: wrk runs on that machine, over ssh (a key, no password prompt), not beside the broker.
+# PERF_LOAD_HOST - this machine's address as seen from there: where that wrk sends its requests. One needs the other.
+# The other machine needs wrk; the Lua scripts are copied to a directory of its own there, removed at the end. The
+# fixture, the subscriptions and the notification receiver stay on this machine, over the loopback.
+#
+# The other machine or the network can be the limit instead of the broker: PERF_CPU_LOG says how busy the broker was.
+#
+LOAD_SSH=${PERF_LOAD_SSH:-}
+LOAD_HOST=${PERF_LOAD_HOST:-}
+if [ -n "$LOAD_SSH" ] && [ -z "$LOAD_HOST" ]; then missing=PERF_LOAD_HOST; elif [ -z "$LOAD_SSH" ] && [ -n "$LOAD_HOST" ]; then missing=PERF_LOAD_SSH; else missing=""; fi
+if [ -n "$missing" ]; then
+  echo "perfRun.sh: PERF_LOAD_SSH and PERF_LOAD_HOST go together - $missing is not set" >&2
+  exit 1
+fi
 brokerPin=() ; loadPin=()
+brokerCpus="" ; loadCpus=""               # for the result: "" - not pinned
 if [ -n "$BROKER_CORES" ]; then
   mapfile -t physCpus < <(
     for d in /sys/devices/system/cpu/cpu[0-9]*; do
@@ -82,6 +113,12 @@ if [ -n "$BROKER_CORES" ]; then
     done | sort -n
   )
   physical=${#physCpus[@]}
+  if [ -n "$BROKER_FIRST_CPU" ]; then
+    first=-1
+    for i in "${!physCpus[@]}"; do [ "${physCpus[i]}" = "$BROKER_FIRST_CPU" ] && first=$i; done
+    [ "$first" -ge 0 ] || { echo "perfRun.sh: PERF_BROKER_FIRST_CPU=$BROKER_FIRST_CPU is not the first CPU of a physical core (${physCpus[*]})" >&2; exit 1; }
+    physCpus=( "${physCpus[@]:first}" "${physCpus[@]:0:first}" )
+  fi
   if [ $((BROKER_CORES + RESERVED_CORES)) -ge "$physical" ]; then
     echo "perfRun.sh: PERF_BROKER_CORES=$BROKER_CORES leaves nothing to drive the load ($physical physical cores)" >&2
     exit 1
@@ -93,9 +130,16 @@ if [ -n "$BROKER_CORES" ]; then
   #
   brokerPin=( taskset -c "$(IFS=,; echo "${physCpus[*]:0:BROKER_CORES}")" )
   loadPin=(   taskset -c "$(IFS=,; echo "${physCpus[*]:BROKER_CORES+RESERVED_CORES}")" )
-  echo "perfRun.sh: broker on ${brokerPin[2]}, load generator on ${loadPin[2]}" >&2
+  brokerCpus=${brokerPin[2]} ; loadCpus=${loadPin[2]}
+  if [ -n "$LOAD_SSH" ]; then
+    echo "perfRun.sh: broker on ${brokerPin[2]}, load generator on $LOAD_SSH, notification receiver on ${loadPin[2]}" >&2
+  else
+    echo "perfRun.sh: broker on ${brokerPin[2]}, load generator on ${loadPin[2]}" >&2
+  fi
   [ "$RESERVED_CORES" = 0 ] || echo "perfRun.sh: reserved: $(IFS=,; echo "${physCpus[*]:BROKER_CORES:RESERVED_CORES}")" >&2
 fi
+
+[ -z "$LOAD_SSH" ] || loadCpus="another machine"
 
 case "$DB" in
   mongoc) dbArgs="--database mongoc --dbHost $HOST --dbName corperf${MONGO_PORT:+ --dbPort $MONGO_PORT}" ;;
@@ -187,7 +231,7 @@ if [[ "$BROKER_CMD" == *"{CPUS}"* ]]; then
   brokerPin=()
 fi
 
-command -v wrk >/dev/null || { echo "perfRun.sh: wrk is not installed" >&2; exit 1; }
+[ -n "$LOAD_SSH" ] || command -v wrk >/dev/null || { echo "perfRun.sh: wrk is not installed" >&2; exit 1; }
 
 #
 # The notification receiver of the PATCH-with-subscriptions scenarios: corTestClient of the corLibs
@@ -394,11 +438,57 @@ resetStore() {
   fixture
 }
 
-trap 'stopBroker; [ -n "$OWN_DB_DIR" ] && rm -rf "$OWN_DB_DIR"' EXIT
+#
+# loadWrk - wrk, with the arguments given: beside the broker on the load generator's CPUs, or on PERF_LOAD_SSH. There, the
+# Lua scripts' directory and the broker's address are that machine's, and the scripts' environment (PERF_*) goes along.
+# One ssh connection serves the whole run, so a wrk run is not also a login.
+#
+sshDir="" ; remoteDir=""
+loadSsh() { ssh -n -o BatchMode=yes -o ConnectTimeout=10 -o ControlPath="$sshDir/s" "$LOAD_SSH" "$@"; }
+
+loadWrk() {
+  if [ -z "$LOAD_SSH" ]; then
+    "${loadPin[@]}" wrk "$@"
+    return
+  fi
+  local cmd="env" v a
+  for v in $(compgen -e PERF_); do cmd+=" $v=$(printf %q "${!v}")"; done
+  cmd+=" wrk"
+  for a in "$@"; do
+    a=${a/#"$SCRIPTDIR/"/"$remoteDir/"}
+    a=${a/#"http://localhost:$LOAD_PORT"/"http://$LOAD_HOST:$LOAD_PORT"}
+    cmd+=" $(printf %q "$a")"
+  done
+  loadSsh "$cmd"
+}
+
+loadSetup() {
+  [ -n "$LOAD_SSH" ] || return 0
+  sshDir=$(mktemp -d)
+  ssh -fN -M -o BatchMode=yes -o ConnectTimeout=10 -o ControlPath="$sshDir/s" "$LOAD_SSH" 2> "$sshDir/err" \
+    || { echo "perfRun.sh: no ssh to $LOAD_SSH without a password: $(cat "$sshDir/err")" >&2; exit 1; }
+  loadSsh 'command -v wrk > /dev/null' || { echo "perfRun.sh: wrk is not installed on $LOAD_SSH" >&2; exit 1; }
+  remoteDir=$(loadSsh 'mktemp -d /tmp/perfRun.XXXXXX')
+  scp -q -o ControlPath="$sshDir/s" "$SCRIPTDIR"/*.lua "$LOAD_SSH:$remoteDir/"
+}
+
+loadTeardown() {
+  [ -n "$sshDir" ] || return 0
+  [ -z "$remoteDir" ] || loadSsh "rm -rf $remoteDir" || true
+  ssh -O exit -o ControlPath="$sshDir/s" "$LOAD_SSH" 2> /dev/null || true
+  rm -rf "$sshDir"
+}
+
+trap 'stopBroker; loadTeardown; [ -n "$OWN_DB_DIR" ] && rm -rf "$OWN_DB_DIR"' EXIT
+loadSetup
 dropMongo          # whatever a previous run left behind is not this run's store
 dropDbDir
 startBroker
 fixture
+if [ -n "$LOAD_SSH" ]; then
+  reach=$(loadWrk -t1 -c1 -d1s "http://localhost:$LOAD_PORT/ngsi-ld/v1/types" 2>&1) || true
+  [[ "$reach" == *Requests/sec* ]] || { echo "perfRun.sh: the broker does not answer $LOAD_SSH on $LOAD_HOST:$LOAD_PORT: $reach" >&2; exit 1; }
+fi
 
 #
 # wrk refuses -c below -t ("number of connections must be >= threads") and says
@@ -451,6 +541,11 @@ wrkRun() {                      # wrkRun <label> <wrk args...>  -> "<requests/s>
   if [ -n "$bad" ]; then
     echo "perfRun.sh: $bad requests were answered with an error in: $label" >&2
     echo "perfRun.sh: a rate measured over error responses is not a rate - fix the scenario" >&2
+    printf '%s\n' "$out" | sed 's/^/    /' >&2
+    exit 1
+  fi
+  if [[ "$out" != *Requests/sec* ]]; then
+    echo "perfRun.sh: no result from wrk in: $label" >&2
     printf '%s\n' "$out" | sed 's/^/    /' >&2
     exit 1
   fi
@@ -516,10 +611,10 @@ cpuLog() {                      # cpuLog <label> <mark before>
 measure() {
   local url="$1" conns="$2" rpsList=() t mark
   t=$(wrkThreads "$conns")
-  wrkRun "warmup $url" "${loadPin[@]}" wrk "${authH[@]}" --latency -t"$t" -c"$conns" -d2s -s "$SCRIPTDIR/latency.lua" "$url" > /dev/null
+  wrkRun "warmup $url" loadWrk "${authH[@]}" --latency -t"$t" -c"$conns" -d2s -s "$SCRIPTDIR/latency.lua" "$url" > /dev/null
   [ -z "$CPU_LOG" ] || mark=$(cpuMark)
   for _ in $(seq 1 "$REPEATS"); do
-    rpsList+=( "$(wrkRun "-t$t -c$conns $url" "${loadPin[@]}" wrk "${authH[@]}" --latency -t"$t" -c"$conns" -d"$DURATION" -s "$SCRIPTDIR/latency.lua" "$url")" )
+    rpsList+=( "$(wrkRun "-t$t -c$conns $url" loadWrk "${authH[@]}" --latency -t"$t" -c"$conns" -d"$DURATION" -s "$SCRIPTDIR/latency.lua" "$url")" )
   done
   cpuLog "-c$conns ${url#*/ngsi-ld/v1}" "${mark:-}"
   median "-t$t -c$conns $url" "${rpsList[@]}"
@@ -535,10 +630,10 @@ measure() {
 measureScript() {
   local script="$1" conns="$2" rpsList=() t mark
   t=$(wrkThreads "$conns")
-  PERF_ENTITIES="$ENTITIES" PERF_BATCH="${PERF_BATCH:-20}" wrkRun "warmup $(basename "$script")" "${loadPin[@]}" wrk "${authH[@]}" --latency -t"$t" -c"$conns" -d2s -s "$script" "http://localhost:$LOAD_PORT" > /dev/null
+  PERF_ENTITIES="$ENTITIES" PERF_BATCH="${PERF_BATCH:-20}" wrkRun "warmup $(basename "$script")" loadWrk "${authH[@]}" --latency -t"$t" -c"$conns" -d2s -s "$script" "http://localhost:$LOAD_PORT" > /dev/null
   [ -z "$CPU_LOG" ] || mark=$(cpuMark)
   for _ in $(seq 1 "$REPEATS"); do
-    rpsList+=( "$(PERF_ENTITIES="$ENTITIES" PERF_BATCH="${PERF_BATCH:-20}" wrkRun "-t$t -c$conns -s $(basename "$script")" "${loadPin[@]}" wrk "${authH[@]}" --latency -t"$t" -c"$conns" -d"$DURATION" -s "$script" "http://localhost:$LOAD_PORT")" )
+    rpsList+=( "$(PERF_ENTITIES="$ENTITIES" PERF_BATCH="${PERF_BATCH:-20}" wrkRun "-t$t -c$conns -s $(basename "$script")" loadWrk "${authH[@]}" --latency -t"$t" -c"$conns" -d"$DURATION" -s "$script" "http://localhost:$LOAD_PORT")" )
   done
   cpuLog "-c$conns $(basename "$script")" "${mark:-}"
   median "-t$t -c$conns -s $(basename "$script")" "${rpsList[@]}"
@@ -636,10 +731,10 @@ measureGrowing() {
   local script="$1" conns="$2" rpsList=() t
   t=$(wrkThreads "$conns")
   resetStore
-  PERF_ENTITIES="$ENTITIES" PERF_BATCH="${PERF_BATCH:-20}" wrkRun "warmup $(basename "$script")" "${loadPin[@]}" wrk "${authH[@]}" --latency -t"$t" -c"$conns" -d2s -s "$script" "http://localhost:$LOAD_PORT" > /dev/null
+  PERF_ENTITIES="$ENTITIES" PERF_BATCH="${PERF_BATCH:-20}" wrkRun "warmup $(basename "$script")" loadWrk "${authH[@]}" --latency -t"$t" -c"$conns" -d2s -s "$script" "http://localhost:$LOAD_PORT" > /dev/null
   for _ in $(seq 1 "$REPEATS"); do
     resetStore
-    rpsList+=( "$(PERF_ENTITIES="$ENTITIES" PERF_BATCH="${PERF_BATCH:-20}" wrkRun "-t$t -c$conns -s $(basename "$script")" "${loadPin[@]}" wrk "${authH[@]}" --latency -t"$t" -c"$conns" -d"$DURATION" -s "$script" "http://localhost:$LOAD_PORT")" )
+    rpsList+=( "$(PERF_ENTITIES="$ENTITIES" PERF_BATCH="${PERF_BATCH:-20}" wrkRun "-t$t -c$conns -s $(basename "$script")" loadWrk "${authH[@]}" --latency -t"$t" -c"$conns" -d"$DURATION" -s "$script" "http://localhost:$LOAD_PORT")" )
   done
   #
   # And once more afterwards, so whatever runs next sees the store this script
@@ -703,7 +798,7 @@ measureConsuming() {
   for _ in $(seq 1 "$REPEATS"); do
     resetStore
     poolFill
-    rpsList+=( "$(PERF_POOL="$POOL" PERF_THREADS="$t" PERF_BATCH="${PERF_BATCH:-20}" wrkRun "-t$t -c$conns -s $(basename "$script") (pool $POOL)" "${loadPin[@]}" wrk "${authH[@]}" --latency -t"$t" -c"$conns" -d60s -s "$script" "http://localhost:$LOAD_PORT")" )
+    rpsList+=( "$(PERF_POOL="$POOL" PERF_THREADS="$t" PERF_BATCH="${PERF_BATCH:-20}" wrkRun "-t$t -c$conns -s $(basename "$script") (pool $POOL)" loadWrk "${authH[@]}" --latency -t"$t" -c"$conns" -d60s -s "$script" "http://localhost:$LOAD_PORT")" )
   done
   resetStore
   MEASURED=$(median "-t$t -c$conns -s $(basename "$script") (pool $POOL, refilled per repeat)" "${rpsList[@]}")
@@ -933,7 +1028,7 @@ scen measureScript "$SCRIPTDIR/bigCreate.lua" 50                                
 # or queued: libmicrohttpd reaches a higher peak than corHttp and pays for it in
 # p99, and a table with only the rate column makes that look like a clean win.
 #
-printf '{"db":"%s"'                                        "$DB"
+printf '{"db":"%s","broker_cpus":"%s","load_cpus":"%s"'    "$DB" "$brokerCpus" "$loadCpus"
 printf ',"query_c50":%s,"query_c50_p50us":%s,"query_c50_p95us":%s,"query_c50_p99us":%s' "$queryC50" "$queryC50P50" "$queryC50P95" "$queryC50P99"
 printf ',"query_c200":%s,"query_c200_p50us":%s,"query_c200_p95us":%s,"query_c200_p99us":%s' "$queryC200" "$queryC200P50" "$queryC200P95" "$queryC200P99"
 printf ',"query_l1_c50":%s,"query_l1_c50_p50us":%s,"query_l1_c50_p95us":%s,"query_l1_c50_p99us":%s' "$queryL1C50" "$queryL1C50P50" "$queryL1C50P95" "$queryL1C50P99"

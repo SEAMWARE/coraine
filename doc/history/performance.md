@@ -4,11 +4,49 @@ What was tried for speed and dropped, regressions and how they were found, and t
 of the changes behind today's numbers. The numbers as they are now are in
 [Performance and footprint](../performance.md). Newest first.
 
-## 2026-12-27 - corDB's lower rates: not the uptime, not glibc; what the load generator's place costs
+## 2026-12-27 - corDB's lower rates: the load generator's place
 
-The 12 - 20 % that `corDB`'s single-entity requests lost between the evening of 2026-12-24 and 2026-12-26 23:21 (the entry
-below), looked into on the same machine. **What changed is not found.** The same runs after a reboot (coraine `6a803a44`,
-`main`, PGO, `perfRun.sh corDB`, one core, requests/s):
+`corDB`'s single-entity requests measured 12 - 20 % lower on 2026-12-26 23:21 (the entry below) than on 2026-12-17 and
+2026-12-24. **Neither coraine nor the machine got slower: `wrk` was on other CPUs.** The runs of 2026-12-17 and 2026-12-24 gave
+`PERF_RESERVED_CORES=7` to `mongoc` only, so for `corDB` `wrk` had CPUs 1-15, seven of them on the broker's die. The runs from
+2026-12-26 on gave it to `corDB` too: `wrk` on 8-15, all on the other die. `mongoc`'s placement never changed, and its rates did
+not either.
+
+The same runs with `wrk` back on CPUs 1-15 (coraine `6a803a44` with the perf scripts of `8edecaf9`, PGO, `perfRun.sh corDB`, the
+broker on CPU 0, 5 s x 3, `--dbDir` on tmpfs, 16:09-16:52), requests/s:
+
+| One core, `corDB` | libmicrohttpd, 2026-12-17 | `wrk` on 8-15 | `wrk` on 1-15 | vs 12-17 | `corHttp`, 2026-12-17 | `wrk` on 8-15 | `wrk` on 1-15 | vs 12-17 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| query, 1 entity | 100 055 | 82 391 | 101 134 | +1.1 % | 93 530 | 81 897 | 102 227 | +9.3 % |
+| query, 20 entities | 23 589 | 22 842 | 24 363 | +3.3 % | 23 238 | 22 896 | 24 040 | +3.5 % |
+| query, 100 entities | 5 554 | 5 539 | 5 739 | +3.3 % | 5 676 | 5 470 | 5 652 | -0.4 % |
+| query, 20 entities, 200 connections | 23 485 | 22 868 | 24 208 | +3.1 % | 23 367 | 22 829 | 23 763 | +1.7 % |
+| retrieve | 113 829 | 91 580 | 116 234 | +2.1 % | 106 607 | 90 096 | 115 842 | +8.7 % |
+| PATCH, 50 connections | 106 455 | 86 528 | 111 911 | +5.1 % | 97 465 | 83 659 | 104 796 | +7.5 % |
+| create | 65 454 | 57 685 | 67 224 | +2.7 % | 63 495 | 53 371 | 66 317 | +4.4 % |
+| merge | 94 815 | 78 941 | 95 351 | +0.6 % | 86 227 | 76 304 | 92 888 | +7.7 % |
+| delete | 129 955 | 103 443 | 132 168 | +1.7 % | 115 407 | 100 123 | 124 476 | +7.9 % |
+| batch update (20) | 11 295 | 9 858 | 10 800 | -4.4 % | 12 996 | 12 711 | 12 990 | -0.0 % |
+| batch create (20) | 7 076 | 6 899 | 6 981 | -1.3 % | 8 126 | 7 991 | 8 356 | +2.8 % |
+| batch delete (20) | 24 818 | 23 303 | 25 236 | +1.7 % | 33 430 | 34 307 | 35 545 | +6.3 % |
+| PATCH, 1 subscriber | 35 766 | 31 034 | 36 586 | +2.3 % | 35 787 | 37 409 | 45 662 | +27.6 % |
+| PATCH, ~210 subscriptions | 32 430 | 27 908 | 32 608 | +0.5 % | 32 445 | 34 303 | 39 218 | +20.9 % |
+| PATCH, 10 subscribers | 5 807 | 5 070 | 5 948 | +2.4 % | 5 818 | 6 682 | 7 645 | +31.4 % |
+
+`corHttp`'s notifying `PATCH`es are faster than on 2026-12-17 for another reason: its sender is on the HTTP loop since 2026-12-25.
+
+The placement alone, the release build on libmicrohttpd, the broker on CPU 0, `wrk -t8 -c50`, two runs each:
+
+| `wrk` on CPUs | requests/s |
+|---|---:|
+| 8-15 | 94 131 / 100 180 |
+| 1-15 | 126 486 / 131 198 |
+| 8-15, 1, 2 | 126 949 / 128 965 |
+| 1-7 | 128 951 / 129 761 |
+
+`perfRun.sh` now writes both placements into its result (`broker_cpus`, `load_cpus`).
+
+**Before that was found**, the same runs after a reboot, `wrk` on 8-15 in both columns:
 
 | One core, `corDB` | libmicrohttpd, before | after the reboot | | `corHttp`, before | after the reboot | |
 |---|---:|---:|---:|---:|---:|---:|
@@ -54,13 +92,12 @@ The last row's profile (`perf stat`, `perf record`, the broker alone, 5 s each),
 
 The same instructions; the other die's 13 600 extra cycles are the kernel waiting for memory the other die wrote last: socket
 buffers (`skb_release_data` 227 against 39 ns), the socket's and the wait queue's locks, wake-ups. A cache line's round trip
-between two cores: 51 ns within a die, 370 - 400 ns between the two. A slower link between the dies would give the pattern of
-the loss - a fixed cost a request, large on a cheap request and lost in a large one - but there is no figure of it from before
-2026-12-25, so that is a guess. What stands: the code of 2026-12-24 measures the same as today's, and `performance.md` keeps
-the `corDB` figures of 2026-12-17.
+between two cores: 51 ns within a die, 370 - 400 ns between the two. A fixed cost a request, then: large on a cheap request, lost in
+a large one - the pattern of the loss.
 
 **`wrk` on another machine.** A Dell XPS 13 9370 (i7-8550U, Ubuntu 24.04) with an RTL8153 USB 3 gigabit adapter, cabled straight to
-this machine's RTL8168h. coraine `6a803a44`, `make i` (release, no PGO), libmicrohttpd, `corDB` on tmpfs, one entity of five
+this machine's RTL8168h. coraine `6a803a44`, `make i` (release; `corNgsild` and `corJsonld`
+most likely still the profile-guided objects of the PGO build before it: corNgsild#211, corJsonld#38), libmicrohttpd, `corDB` on tmpfs, one entity of five
 attributes; "local" is `wrk` on CPUs 8-15 to the same address. `wrk -t8`, 3 s a run (4 s with the broker on CPU 0), every run
 listed; the CPU is the broker process's own (user + system):
 
@@ -81,7 +118,26 @@ adapter, with the broker at 62 - 92 % of its core. `PATCH`, whose answers are sm
 third more than with `wrk` beside the broker, for 41 % of CPU 0 on the network card. Its p99 at 128 connections, 9 - 10 ms, is that
 of a full core with more connections than the local run's 48.
 
-## 2026-12-27 - Every scenario measured again: the machine slower, not the code
+The whole of `perfRun.sh corDB` both ways (`PERF_LOAD_SSH`; the same release build, the broker on CPU 2, 3 s x 3, 50 connections;
+local `wrk` on CPUs 8-15, 0 and 1), requests/s:
+
+| | local | over the cable |
+|---|---:|---:|
+| query, 1 entity | 95 898 | 70 841 |
+| query, 20 entities | 21 901 | 10 290 |
+| query, 100 entities | 5 319 | 2 107 |
+| retrieve | 109 707 | 75 139 |
+| PATCH, 50 connections | 104 642 | 85 791 |
+| create | 64 272 | 71 251 |
+| merge | 90 234 | 88 334 |
+| delete | 123 064 | 78 965 |
+| batch update (20) | 9 636 | 10 373 |
+| PATCH, 1 subscriber | 34 969 | 37 816 |
+| PATCH, 10 subscribers | 5 882 | 6 022 |
+
+A query of 20 entities fills the gigabit cable; the reads and the delete stop at the laptop. The writes are where the two compare.
+
+## 2026-12-27 - Every scenario measured again: the load generator on the other die
 
 Every `perfRun.sh` scenario on the four builds of [Every scenario](../performance.md#every-scenario-2026-12-17), and
 `mongoc` with `--dbCoroutines` (coraine `f19f6a26`, `feat/mongoc-coroutines` on `main` `54a20613`, 0.11.1+dev),
@@ -107,7 +163,8 @@ one core, the median of three 5 s runs, requests/s; the last four columns agains
 
 - **`mongoc` is within -4.2 - +3.7 % of 2026-12-17** on both servers; its table, with `--dbCoroutines`, went into
   [mongoc coroutines](../performance.md#mongoc-coroutines).
-- **`corDB`'s single-entity requests are 12 - 20 % lower** (libmicrohttpd's retrieve 113 829 -> 92 005, PATCH
+- **`corDB`'s single-entity requests are 12 - 20 % lower, for `wrk`'s place** (CPUs 8-15 here, 1-15 on 2026-12-17:
+  [the entry above](#2026-12-27---cordbs-lower-rates-the-load-generators-place)) (libmicrohttpd's retrieve 113 829 -> 92 005, PATCH
   106 455 -> 85 472; the built-in server's -9 - 15 %); the queries of 20 and 100 entities and the batches within
   -2 - +4 % on the built-in server, libmicrohttpd's batches and notifying PATCHes -5 - -12 %. The built-in server's notifying PATCHes
   +4 - +11 %: the sender on the HTTP loop (2026-12-25).
@@ -134,15 +191,14 @@ one core, the median of three 5 s runs, requests/s; the last four columns agains
 | PATCH, ~210 subscriptions | 28 090 | 28 571 | +1.7 % |
 | PATCH, 10 subscribers (10 notifications a PATCH) | 5 058 | 5 150 | +1.8 % |
 
-  Within -2.1 - +3.2 % on every scenario. So `performance.md`'s `corDB` figures stay those of 2026-12-17 until a
-  run on a machine back at 2026-12-24's rates.
+  Within -2.1 - +3.2 % on every scenario: `wrk` on CPUs 8-15 in both.
 - **Shorter A/Bs that same night** (the broker on CPU 0, `corDB` in a fresh `--dbDir`, 100 entities, `wrk -t8 -c50`
   on CPUs 8-15, retrieve and `patchAttr.lua`, the median of three 5 s runs): `corDB.so` of corDB `main` against corDB
   before #76 (the response byte budget, release builds under one broker), A B B A: retrieve 99 374 / 99 151 /
   99 220 / 98 737, PATCH 88 540 / 88 994 / 89 480 / 87 955. PGO builds of libmicrohttpd: `main` `54a20613` 100 056 /
   98 850 retrieves, 89 261 / 88 469 PATCHes; this branch 98 728 / 88 931; `fde4a1ea` with today's libraries
   99 612 / 98 441 and 89 073 / 89 009; `fde4a1ea` with 2026-12-24's libraries 99 113 / 98 615 and 88 553 / 89 024.
-- **Not found: what changed in the machine.** The same kernel (7.0.0-48) as on 2026-12-17 and 2026-12-24 (one boot
+- **Nothing had changed in the machine.** The same kernel (7.0.0-48) as on 2026-12-17 and 2026-12-24 (one boot
   since 2026-12-20, the 2026-12-24 runs on it too); glibc 2.43-2ubuntu2.9 on 2026-12-25 (three CVE fixes, none on a
   request's path); clocksource `tsc`; CPU 0 at 5.2 - 5.3 GHz under the load, the broker on it 100 % of the time;
   nothing else on CPUs 0 and 16 (its sibling); the test `mongod`'s 20 GiB released by a restart - no change.
