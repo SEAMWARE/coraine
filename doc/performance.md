@@ -3933,10 +3933,10 @@ entity: `corDB` copies no other attribute, `mongoc` decodes no other attribute o
 |---|---:|---:|---:|---:|
 | `corDB`, libmicrohttpd, 1 core | 5 | 130 438 | **140 777** | +7.9 % |
 | | 50 | 80 952 | **137 560** | +69.9 % |
-| `mongoc --dbCoroutines`, 1 core | 5 | 44 005 | 45 998 | +4.5 % |
-| | 50 | 27 896 | **41 141** | +47.5 % |
-| `mongoc --dbCoroutines`, 4 cores | 5 | 138 699 | 141 462 | +2.0 % |
-| | 50 | 92 905 | **128 913** | +38.8 % |
+| `mongoc --dbCoroutines`, 1 core | 5 | 42 968 | 44 189 | +2.8 % |
+| | 50 | 27 015 | **39 706** | +47.0 % |
+| `mongoc --dbCoroutines`, 4 cores | 5 | 132 501 | 136 826 | +3.3 % |
+| | 50 | 92 053 | **122 621** | +33.2 % |
 
 An expired attribute is deleted by a read that comes across it: a read of another attribute no longer does.
 
@@ -3949,14 +3949,14 @@ An expired attribute is deleted by a read that comes across it: a read of anothe
 | a projection to the attribute | 108 214 | 73 | 103 077 | 77 |
 | a projection to it and the entity's five own members | 61 594 | 129 | 60 434 | 132 |
 
-With that last projection, the broker on 4 cores read one attribute 58 516 times a second (5 attributes), against 141 379 without.
+With that last projection, the broker on 4 cores read one attribute 57 230 times a second (5 attributes), against 136 826 without.
 The stored entity's types (below) are taken from the whole document for the same reason.
 
 | | |
 |---|---|
 | Builds | Release, no PGO. `corDB`: coraine `2504d43e` and the same + `DbDriver.entityAttrRetrieve`. `mongoc`: coraine `5e92f086` + this change, without and with the function; "with that last projection" is `5e92f086` |
 | Runs | 2026-12-27; the mean of two broker starts of each build, A B B A. `corDB`: `wrk -t8 -c50`, the median of three 3 s runs, `unitCode` in every value. `mongoc`: 3 s, a random one of 1 000 entities |
-| Placement | `corDB`: the broker on CPU 0, `wrk` on 1-15. `mongoc`: the broker on CPUs 0 or 0-3, MongoDB on 4-7, `wrk` on 8-15; a browser open during these |
+| Placement | `corDB`: the broker on CPU 0, `wrk` on 1-15. `mongoc`: the broker on CPUs 0 or 0-3, MongoDB on 4-7, `wrk` on 8-15 |
 
 ### The stored entity's types alone (`DbDriver.entityTypes`)
 
