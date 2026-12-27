@@ -90,7 +90,7 @@ try:
 except FileNotFoundError:
     pass
 
-metrics = [k for k in today if k not in ("db", "date", "sha", "run", "cpu", "big_entities")]   # big_entities: the size, not a result
+metrics = [k for k in today if k not in ("db", "date", "sha", "run", "cpu", "broker_cpus", "load_cpus", "big_entities")]   # big_entities: the size, *_cpus: the placement - not results
 print(f"### Performance — `{db}`\n")
 print(f"On `{machine}` - compared with the {min(len(history), WINDOW)} latest runs on the same CPU.\n")
 print("| metric | now | median of last %d | change | | " % WINDOW)

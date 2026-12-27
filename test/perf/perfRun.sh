@@ -69,7 +69,11 @@ BROKER_CORES=${PERF_BROKER_CORES:-}
 #
 # PERF_RESERVED_CORES - with PERF_BROKER_CORES: this many physical cores after the broker's are given to
 # neither the broker nor the load - a gateway's (gatewayCompare.sh). Every configuration of a comparison
-# reserves the same, so that the load generator is the same in each
+# reserves the same, so that the load generator is the same in each.
+#
+# It moves the load, and on a CPU of two dies that alone is 25 - 30 % on a cheap request: 7 of 16 cores reserved puts wrk
+# on the other die, where every request crosses between them. Two runs compare only with the same broker_cpus and
+# load_cpus - both are in the result (doc/performance.md, "The load generator is on the same machine").
 #
 RESERVED_CORES=${PERF_RESERVED_CORES:-0}
 #
@@ -99,6 +103,7 @@ if [ -n "$missing" ]; then
   exit 1
 fi
 brokerPin=() ; loadPin=()
+brokerCpus="" ; loadCpus=""               # for the result: "" - not pinned
 if [ -n "$BROKER_CORES" ]; then
   mapfile -t physCpus < <(
     for d in /sys/devices/system/cpu/cpu[0-9]*; do
@@ -125,6 +130,7 @@ if [ -n "$BROKER_CORES" ]; then
   #
   brokerPin=( taskset -c "$(IFS=,; echo "${physCpus[*]:0:BROKER_CORES}")" )
   loadPin=(   taskset -c "$(IFS=,; echo "${physCpus[*]:BROKER_CORES+RESERVED_CORES}")" )
+  brokerCpus=${brokerPin[2]} ; loadCpus=${loadPin[2]}
   if [ -n "$LOAD_SSH" ]; then
     echo "perfRun.sh: broker on ${brokerPin[2]}, load generator on $LOAD_SSH, notification receiver on ${loadPin[2]}" >&2
   else
@@ -132,6 +138,8 @@ if [ -n "$BROKER_CORES" ]; then
   fi
   [ "$RESERVED_CORES" = 0 ] || echo "perfRun.sh: reserved: $(IFS=,; echo "${physCpus[*]:BROKER_CORES:RESERVED_CORES}")" >&2
 fi
+
+[ -z "$LOAD_SSH" ] || loadCpus="another machine"
 
 case "$DB" in
   mongoc) dbArgs="--database mongoc --dbHost $HOST --dbName corperf${MONGO_PORT:+ --dbPort $MONGO_PORT}" ;;
@@ -1020,7 +1028,7 @@ scen measureScript "$SCRIPTDIR/bigCreate.lua" 50                                
 # or queued: libmicrohttpd reaches a higher peak than corHttp and pays for it in
 # p99, and a table with only the rate column makes that look like a clean win.
 #
-printf '{"db":"%s"'                                        "$DB"
+printf '{"db":"%s","broker_cpus":"%s","load_cpus":"%s"'    "$DB" "$brokerCpus" "$loadCpus"
 printf ',"query_c50":%s,"query_c50_p50us":%s,"query_c50_p95us":%s,"query_c50_p99us":%s' "$queryC50" "$queryC50P50" "$queryC50P95" "$queryC50P99"
 printf ',"query_c200":%s,"query_c200_p50us":%s,"query_c200_p95us":%s,"query_c200_p99us":%s' "$queryC200" "$queryC200P50" "$queryC200P95" "$queryC200P99"
 printf ',"query_l1_c50":%s,"query_l1_c50_p50us":%s,"query_l1_c50_p95us":%s,"query_l1_c50_p99us":%s' "$queryL1C50" "$queryL1C50P50" "$queryL1C50P95" "$queryL1C50P99"
