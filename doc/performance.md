@@ -4270,6 +4270,15 @@ thing. Linux only: the broker runs with `--network host`.
   `PERF_BROKER_CORES=n` to pin the broker to *n* physical cores and the load
   generator off them; `PERF_ENTITIES` sizes the store; `PERF_BROKER_ARGS` and
   `PERF_BROKER_CMD` say what to start, so a documented number names its flags.
+- **The load from another machine** — the same script, `wrk` started there over ssh:
+
+      PERF_BROKER_CORES=1 PERF_BROKER_FIRST_CPU=2 PERF_CPU_LOG=/tmp/cpu.log \
+      PERF_LOAD_SSH=user@client PERF_LOAD_HOST=10.77.0.1 test/perf/perfRun.sh corDB
+
+  `PERF_LOAD_SSH` needs a key (no password prompt) and `wrk` on that machine; `PERF_LOAD_HOST` is this machine's address
+  as seen from there. `PERF_BROKER_FIRST_CPU` keeps the broker off the CPU that takes the network card's interrupts.
+  `PERF_CPU_LOG` gets the cores the broker used in each scenario: well below one (~0.9), the client or the network was the
+  limit, not the broker.
 - **Core scaling** — [`test/perf/coreScale.sh`](https://github.com/SEAMWARE/coraine/blob/main/test/perf/coreScale.sh)
   reads the CPU topology rather than assuming it.
 - **Forwarding** — [`test/perf/corChain.sh`](https://github.com/SEAMWARE/coraine/blob/main/test/perf/corChain.sh)
