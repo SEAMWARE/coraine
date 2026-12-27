@@ -301,7 +301,7 @@ jobs:
     # is a commit. corLibs prints the tag to paste when it publishes.
     #
     container:
-      image: quay.io/seamware/coraine-ci:2026-12-16-785ab35
+      image: quay.io/seamware/coraine-ci:2026-12-27-db7584b
 
     services:
       #

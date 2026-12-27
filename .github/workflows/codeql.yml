@@ -51,7 +51,7 @@ jobs:
     # The same base image as ci.yml: the compilers and the two dependencies no distribution packages
     #
     container:
-      image: quay.io/seamware/coraine-ci:2026-12-16-785ab35
+      image: quay.io/seamware/coraine-ci:2026-12-27-db7584b
 
     steps:
       - name: Check out coraine
