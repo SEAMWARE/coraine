@@ -287,7 +287,7 @@ different accounts; 2 forks. The apt repository: 46 clones, 27 unique, in the sa
 | Issue and pull-request templates | ✅ | `.github/ISSUE_TEMPLATE`, `.github/PULL_REQUEST_TEMPLATE.md` — the PR template asks for the evidence that a fix's test fails without the fix |
 | Repository homepage set | ✅ | `coraine.readthedocs.io` |
 | Secret scanning | ✅ | enabled (detection). Push protection deliberately left off: the test fixtures contain token-shaped strings and a false positive that blocks a push costs more than it saves |
-| Tests, run automatically | ✅ | 1,105 functional tests (2026-12-20) on every pull request, against both `corDB` and `mongoc`; nightly: the ETSI conformance suite (1,505 test cases, 1,495 pass - the other 10 are coraine's listed [deviations](https://github.com/SEAMWARE/coraine/blob/main/test/etsi/deviations.txt), each with its reason), valgrind, arm64, coverage |
+| Tests, run automatically | ✅ | 1,134 functional tests (2026-12-27) on every pull request, against both `corDB` and `mongoc`; nightly: the ETSI conformance suite (1,780 test cases, all 1,780 pass on 2026-12-27, the suite's `integration/all-fixes` at `ce7037b`; the [deviations](https://github.com/SEAMWARE/coraine/blob/main/test/etsi/deviations.txt) list is empty), valgrind, arm64, coverage |
 | Linter / automated code format | ⚠️ | Style is enforced by review; nothing wired in. Deliberate for now — a formatter imposed on this codebase would rewrite comment alignment that carries meaning, so it needs a configuration written for it rather than a default |
 | Tutorial provided | ✅ | [`doc/api-walkthrough.md`](api-walkthrough.md), and coraine is now a broker option in the FIWARE tutorials |
 

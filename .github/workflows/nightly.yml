@@ -673,7 +673,7 @@ jobs:
         run: $GITHUB_WORKSPACE/stack/coraine/test/etsi/etsiCiRun.sh /tmp/etsi-out TP/NGSI-LD/
 
       #
-      # The history in MongoDB (--troe mongoc), on the mhd/mongoc leg only: the temporal test purposes (185)
+      # The history in MongoDB (--troe mongoc), on the mhd/mongoc leg only: the temporal test purposes
       # again, on a fresh broker and fresh databases. The other test purposes write the history but never
       # read it back, and the history is written by the plugin's writer threads, so a plugin fault cannot
       # change a Core API answer - the temporal ones are where the MongoDB history shows. About a minute,
