@@ -103,6 +103,23 @@ query returns about 11 KB — a realistic page rather than a toy.
 A rate measured over error responses is not a rate, so every `wrk` run is
 checked for non-2xx answers and the run stops if it finds any.
 
+### The load generator is on the same machine
+
+`wrk` runs beside the broker, on cores of its own, and talks to it over the loopback. No network card, driver or cable is in
+any figure here - and a cost no client on another machine causes is: the loopback hands each request over in memory, from
+`wrk`'s core to the broker's. The CPU these are measured on has two dies of eight cores; `perfRun.sh`, with
+`PERF_RESERVED_CORES=7`, has the broker on one and `wrk` on the other. A retrieve, one core, `corHttp` + `corDB`
+(2026-12-27, coraine `6a803a44`, PGO):
+
+| `wrk` on | requests/s | kernel cycles a request | user cycles a request |
+|---|---:|---:|---:|
+| the other die (CPUs 8-15) | ~100 500 | 40 900 | 13 000 |
+| the broker's die (CPUs 1-7) | **~132 800** | 27 300 | 12 800 |
+
+The broker executes the same instructions in both. So a rate here compares with another one only when both had `wrk` in the
+same place, on the same machine; the user cycles and instructions of a request are the broker's own, and hardly move.
+[How it was measured](history/performance.md#2026-12-27---cordbs-lower-rates-not-the-uptime-not-glibc-what-the-load-generators-place-costs).
+
 <a id="size-on-disk--what-installing-coraine-adds"></a>
 
 ## Size on disk — what installing coraine adds
@@ -717,7 +734,9 @@ with a receiver that is slow to answer the sender keeps the writes going ([Subsc
 Measured again 2026-12-27 (coraine `f19f6a26`): `mongoc` within -4.2 - +3.7 % on both servers (with
 `--dbCoroutines`: [mongoc coroutines](#mongoc-coroutines)); `corDB`'s single-entity requests 12 - 20 % lower - and the
 code of 2026-12-24, built again, the same that night: the machine's, not the code's
-([the history](history/performance.md#2026-12-27---every-scenario-measured-again-the-machine-slower-not-the-code)).
+([the history](history/performance.md#2026-12-27---every-scenario-measured-again-the-machine-slower-not-the-code)). The same
+again after a reboot; the cause is not found
+([what was ruled out](history/performance.md#2026-12-27---cordbs-lower-rates-not-the-uptime-not-glibc-what-the-load-generators-place-costs)).
 
 **Core scaling** (`coreScale.sh`: `limit=20` queries on its own fixture, libmicrohttpd, `ramDB`,
 2026-12-16): 24 442 requests/s on one physical core, 46 645 on two, 81 063 on four,

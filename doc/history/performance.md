@@ -4,6 +4,61 @@ What was tried for speed and dropped, regressions and how they were found, and t
 of the changes behind today's numbers. The numbers as they are now are in
 [Performance and footprint](../performance.md). Newest first.
 
+## 2026-12-27 - corDB's lower rates: not the uptime, not glibc; what the load generator's place costs
+
+The 12 - 20 % that `corDB`'s single-entity requests lost between the evening of 2026-12-24 and 2026-12-26 23:21 (the entry
+below), looked into on the same machine. **What changed is not found.** The same runs after a reboot (coraine `6a803a44`,
+`main`, PGO, `perfRun.sh corDB`, one core, requests/s):
+
+| One core, `corDB` | libmicrohttpd, before | after the reboot | | `corHttp`, before | after the reboot | |
+|---|---:|---:|---:|---:|---:|---:|
+| query, 1 entity | 82 381 | 82 391 | +0.0 % | 82 774 | 81 897 | -1.1 % |
+| query, 20 entities | 23 149 | 22 842 | -1.3 % | 23 215 | 22 896 | -1.4 % |
+| query, 100 entities | 5 610 | 5 539 | -1.3 % | 5 667 | 5 470 | -3.5 % |
+| retrieve | 92 005 | 91 580 | -0.5 % | 91 394 | 90 096 | -1.4 % |
+| PATCH, 50 connections | 85 472 | 86 528 | +1.2 % | 83 268 | 83 659 | +0.5 % |
+| create | 57 826 | 57 685 | -0.2 % | 57 860 | 53 371 | -7.8 % |
+| merge | 77 448 | 78 941 | +1.9 % | 76 236 | 76 304 | +0.1 % |
+| delete | 104 543 | 103 443 | -1.1 % | 98 914 | 100 123 | +1.2 % |
+| batch update (20) | 9 901 | 9 858 | -0.4 % | 12 970 | 12 711 | -2.0 % |
+| batch create (20) | 6 704 | 6 899 | +2.9 % | 8 199 | 7 991 | -2.5 % |
+| batch delete (20) | 23 129 | 23 303 | +0.8 % | 34 696 | 34 307 | -1.1 % |
+| PATCH, 1 subscriber | 31 518 | 31 034 | -1.5 % | 37 392 | 37 409 | +0.0 % |
+| PATCH, ~210 subscriptions | 28 571 | 27 908 | -2.3 % | 33 694 | 34 303 | +1.8 % |
+| PATCH, 10 subscribers | 5 150 | 5 070 | -1.6 % | 6 474 | 6 682 | +3.2 % |
+
+"Before" is the entry below (coraine `f19f6a26`). The reboot brought nothing back: within -3.5 - +3.2 %, but for `corHttp`'s create, -7.8 %. Shorter runs, a retrieve of one
+entity, the `corHttp` PGO build on CPU 0, `corDB` on tmpfs, `wrk -c48` for 3 or 5 s a run, two or three runs a start, the
+variants interleaved:
+
+| Tried | requests/s | |
+|---|---:|---|
+| glibc 2.43-2ubuntu2.8, the one before 2026-12-25 / 2.43-2ubuntu2.9 | ~100 400 / ~100 800 | not it |
+| started from the terminal / as a systemd unit of its own | ~100 900 / ~100 900 | not it |
+| the broker on CPU 0 / on CPU 2 | ~100 900 / ~98 200 | not it |
+| power profile balanced / performance | ~100 100 / ~100 300 | not it |
+| two cores copying memory meanwhile | ~78 000 | the link between the dies was not asleep |
+| powered off for a minute (the battery in) | ~100 800 | not it |
+| external monitor and USB hub unplugged | ~100 600 | not it |
+| a container on the host network / with a loopback of its own, no firewall rules | ~99 400 / ~107 300 | 7 - 8 %, there on any host with such rules; not shown to have changed |
+| `wrk` on the other die (CPUs 8-15) / on the broker's own (CPUs 1-7) | ~100 500 / ~132 800 | the largest cost found |
+
+The last row's profile (`perf stat`, `perf record`, the broker alone, 5 s each), per request:
+
+| | `wrk` on the other die | on the broker's die |
+|---|---:|---:|
+| user instructions | 36 100 | 35 400 |
+| user cycles | 13 000 | 12 800 |
+| kernel instructions | 21 500 | 21 000 |
+| kernel cycles | **40 900** | **27 300** |
+
+The same instructions; the other die's 13 600 extra cycles are the kernel waiting for memory the other die wrote last: socket
+buffers (`skb_release_data` 227 against 39 ns), the socket's and the wait queue's locks, wake-ups. A cache line's round trip
+between two cores: 51 ns within a die, 370 - 400 ns between the two. A slower link between the dies would give the pattern of
+the loss - a fixed cost a request, large on a cheap request and lost in a large one - but there is no figure of it from before
+2026-12-25, so that is a guess. What stands: the code of 2026-12-24 measures the same as today's, and `performance.md` keeps
+the `corDB` figures of 2026-12-17.
+
 ## 2026-12-27 - Every scenario measured again: the machine slower, not the code
 
 Every `perfRun.sh` scenario on the four builds of [Every scenario](../performance.md#every-scenario-2026-12-17), and
