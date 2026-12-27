@@ -8,6 +8,7 @@
 //
 #include <stddef.h>                                  // NULL
 #include <string.h>                                  // strlen, strstr, strcspn, memcpy, strcpy
+#include <strings.h>                                 // strcasecmp
 
 #include "corBase/corUriPasswordMask.h"              // corUriPasswordMask
 #include "corBase/corUriHasUserinfo.h"               // corUriHasUserinfo
@@ -56,7 +57,7 @@ static void uriMask(CorNode* uriP)
 
 // -----------------------------------------------------------------------------
 //
-// keyValueMask - a [ { key, value } ] array of headers (receiverInfo, contextSourceInfo): a credential's value as "***"
+// keyValueMask - a [ { key, value } ] array (receiverInfo, notifierInfo, contextSourceInfo): a credential's value as "***"
 //
 static void keyValueMask(CorNode* arrayP)
 {
@@ -71,7 +72,7 @@ static void keyValueMask(CorNode* arrayP)
     CorNode* keyP   = corTreeLookup(kvP, "key");
     CorNode* valueP = corTreeLookup(kvP, "value");
 
-    if ((keyP != NULL) && (keyP->type == CorString) && (valueP != NULL) && (valueP->type == CorString) && (corHeaderIsCredential(keyP->value.s) == true))
+    if ((keyP != NULL) && (keyP->type == CorString) && (valueP != NULL) && (valueP->type == CorString) && ((corHeaderIsCredential(keyP->value.s) == true) || (strcasecmp(keyP->value.s, "Kafka-Password") == 0)))
       valueP->value.s = (char*) "***";
   }
 }
@@ -116,6 +117,7 @@ void endpointCredentialsMask(CorNode* treeP)
     {
       uriMask(corTreeLookup(endpointP, "uri"));
       keyValueMask(corTreeLookup(endpointP, "receiverInfo"));
+      keyValueMask(corTreeLookup(endpointP, "notifierInfo"));           // Kafka-Password
 
       CorNode* hcP = corTreeLookup(endpointP, "x-ngsiv2-httpCustom");
 
@@ -124,6 +126,11 @@ void endpointCredentialsMask(CorNode* treeP)
         uriMask(corTreeLookup(hcP, "url"));
         headersMask(corTreeLookup(hcP, "headers"));
       }
+
+      CorNode* kcP = corTreeLookup(endpointP, "x-ngsiv2-kafkaCustom");
+
+      if ((kcP != NULL) && (kcP->type == CorObject))
+        headersMask(corTreeLookup(kcP, "headers"));
     }
   }
 

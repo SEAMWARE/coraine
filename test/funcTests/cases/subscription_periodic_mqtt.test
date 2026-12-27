@@ -22,7 +22,10 @@ subscription periodic mqtt
 --INIT--
 corDbDrop
 echo "listener 11890
-allow_anonymous true" > /tmp/mqtt-pernot.conf
+allow_anonymous true
+log_type all
+log_dest file /tmp/mqtt-pernot.log" > /tmp/mqtt-pernot.conf
+\rm -f /tmp/mqtt-pernot.log
 mosquitto -d -c /tmp/mqtt-pernot.conf
 mosquittoWait 11890
 ftClientStart --mqttPort 11890 --mqttTopic ngsild/pernot
@@ -32,8 +35,9 @@ coraineStart --bridges mqtt
 
 #
 # 01. An entity of the type
-# 02. The periodic subscription, timeInterval 2, endpoint mqtt://localhost:11890/ngsild/pernot
+# 02. The periodic subscription, timeInterval 2, endpoint mqtt://localhost:11890/ngsild/pernot, MQTT-QoS 1
 # 03. 5.5 s later: 2 or more publishes - no more than one per 2 s since the first - each with the entity
+# 04. Every publish had the QoS of the subscription's notifierInfo
 #
 
 echo "01. An entity of the type"
@@ -43,14 +47,14 @@ echo
 echo
 
 
-echo "02. The periodic subscription, timeInterval 2, endpoint mqtt://localhost:11890/ngsild/pernot"
+echo "02. The periodic subscription, timeInterval 2, endpoint mqtt://localhost:11890/ngsild/pernot, MQTT-QoS 1"
 echo "============================================================================================"
 payload='{
   "id":"urn:ngsi-ld:Subscription:P1",
   "type":"Subscription",
   "entities":[{"type":"Vehicle"}],
   "timeInterval":2,
-  "notification":{ "endpoint":{ "uri":"mqtt://localhost:11890/ngsild/pernot" } }
+  "notification":{ "endpoint":{ "uri":"mqtt://localhost:11890/ngsild/pernot", "notifierInfo":[ { "key":"MQTT-QoS", "value":"1" } ] } }
 }'
 corCurl --url /ngsi-ld/v1/subscriptions --payload "$payload" | head -1
 echo
@@ -90,13 +94,21 @@ echo
 echo
 
 
+echo "04. Every publish with the QoS of notifierInfo"
+echo "=============================================="
+# mosquitto's log: Received PUBLISH from <client> (d0, q1, r0, m1, 'ngsild/pernot', ...
+grep "Received PUBLISH.*'ngsild/pernot'" /tmp/mqtt-pernot.log | sed -E 's/.*\(d[01], q([0-2]),.*/QoS \1/' | sort -u
+echo
+echo
+
+
 --EXPECT--
 01. An entity of the type
 =========================
 HTTP/1.1 201 Created
 
 
-02. The periodic subscription, timeInterval 2, endpoint mqtt://localhost:11890/ngsild/pernot
+02. The periodic subscription, timeInterval 2, endpoint mqtt://localhost:11890/ngsild/pernot, MQTT-QoS 1
 ============================================================================================
 HTTP/1.1 201 Created
 
@@ -106,9 +118,14 @@ HTTP/1.1 201 Created
 yes
 
 
+04. Every publish with the QoS of notifierInfo
+==============================================
+QoS 1
+
+
 --TEARDOWN--
 coraineStop
 ftClientStop
 corDbDrop
 mosquittoStop /tmp/mqtt-pernot.conf 11890
-\rm -f /tmp/mqtt-pernot.conf
+\rm -f /tmp/mqtt-pernot.conf /tmp/mqtt-pernot.log

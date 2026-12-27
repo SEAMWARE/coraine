@@ -11,7 +11,7 @@
 
 #include "corBridge/BridgeDriver.h"                   // BridgeDriver, bridges, bridgeCount
 #include "corBridge/BridgeBroker.h"                   // BRIDGE_OK
-#include "corNgsild/ldNotifyTransport.h"              // ldNotifyTransportSet
+#include "corNgsild/ldNotifyTransport.h"              // ldNotifyTransportSet, ldNotifyMessageSet, LdNotifyMessage
 #if COR_FEATURE_TRANSPORTS
 #include "transport/transport.h"                       // transportNotifyHas, transportNotifySend
 #endif
@@ -61,6 +61,17 @@ static bool schemeIn(const char* uri, const char* schemes)
 
 // -----------------------------------------------------------------------------
 //
+// messageDriver - does the bridge take a notification as a message with headers and a key (notifyMessage, ABI 18)?
+//
+static bool messageDriver(BridgeDriver* driverP)
+{
+  return (driverP->abiVersion >= 18) && (driverP->notifyMessage != NULL);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // notifyBridge - the loaded bridge that delivers notifications to this URI's scheme, or NULL
 //
 static BridgeDriver* notifyBridge(const char* uri)
@@ -73,7 +84,7 @@ static BridgeDriver* notifyBridge(const char* uri)
     // ABI 10 or later: an older plugin's struct ends before these slots - the host zeroed them, but
     // the plugin's own ABI is what says whether it meant anything by them
     //
-    if ((driverP->abiVersion < 10) || (driverP->notifySchemes == NULL) || (driverP->notify == NULL))
+    if ((driverP->abiVersion < 10) || (driverP->notifySchemes == NULL) || ((driverP->notify == NULL) && (messageDriver(driverP) == false)))
       continue;
 
     if (schemeIn(uri, driverP->notifySchemes) == true)
@@ -117,10 +128,31 @@ static bool transportSend(const char* uri, const char* payload, const char* noti
 
   BridgeDriver* driverP = notifyBridge(uri);
 
-  if (driverP == NULL)
+  if ((driverP == NULL) || (driverP->notify == NULL))
     return false;
 
   return driverP->notify(uri, payload, notifierInfoJson, tlsInsecure) == BRIDGE_OK;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// messageHas / messageSend - corNgsild's, for a scheme whose messages have headers and a key (kafka://)
+//
+static bool messageHas(const char* uri)
+{
+  BridgeDriver* driverP = notifyBridge(uri);
+
+  return (driverP != NULL) && (messageDriver(driverP) == true);
+}
+
+static bool messageSend(const LdNotifyMessage* messageP)
+{
+  BridgeDriver* driverP = notifyBridge(messageP->uri);
+  BridgeMessage message = { messageP->uri, messageP->body, messageP->key, messageP->headersJson, messageP->notifierInfoJson, tlsInsecure };
+
+  return driverP->notifyMessage(&message) == BRIDGE_OK;
 }
 
 
@@ -133,4 +165,5 @@ void bridgeNotifyInit(bool _tlsInsecure)
 {
   tlsInsecure = _tlsInsecure;
   ldNotifyTransportSet(transportHas, transportSend);
+  ldNotifyMessageSet(messageHas, messageSend);
 }

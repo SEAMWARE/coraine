@@ -51,6 +51,7 @@ nav:
   - Speaking to devices directly: device-protocols.md
   - The Modbus bridge: modbus-bridge.md
   - The MQTT bridge: mqtt-bridge.md
+  - The Kafka bridge: kafka-bridge.md
   - The cor format and cor://: cor-protocol.md
   - "/ngsi-ld/ex/v1 - beyond the NGSI-LD API": ex-prefix.md
   - WebSocket: websocket.md

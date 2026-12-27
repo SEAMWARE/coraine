@@ -335,7 +335,7 @@ the headers — read these before writing a plugin:
   `CorRestServiceSimplified[]` (verb + path + handler), optional URL `params`,
   optional `args`, and `init`/`close`/`versionInfo` hooks.
 - **`corBridge`** — the bridge contract, three structs in three headers, at
-  `BRIDGE_ABI_VERSION` **17**. Each slot below carries the revision that added it;
+  `BRIDGE_ABI_VERSION` **18**. Each slot below carries the revision that added it;
   the history comments in `BridgeBroker.h` and `BridgeDriver.h` are the reference.
   - **`BridgeDriver.h`** — what a bridge `.so` fills in (`BridgeDriver`):
     `alias`, `version`, `abiVersion`, `args`; ABI 1: `init`, `close`,
@@ -347,7 +347,8 @@ the headers — read these before writing a plugin:
     `channelTypedAdd`; ABI 17: `bridgeAdd`, `bridgeUpdate`, `bridgeDel` and the
     per-instance slots `instChannelAdd`, `instChannelDel`, `instPublish`,
     `instServiceInvoke`, `instGoalSend`, `instGoalCancel`, `instPayloadCheck`,
-    `instInventory` - more Bridges of one plugin, made over the API, opt-in. The
+    `instInventory` - more Bridges of one plugin, made over the API, opt-in; ABI 18:
+    `notifyMessage` - a notification with a key and headers. The
     broker calls `channelDel` when a channel made over the API is changed or
     deleted.
   - **`BridgeBroker.h`** — what the broker hands the plugin in `init()`
@@ -391,6 +392,7 @@ the headers — read these before writing a plugin:
 | **loopback** | Bridge | Not a transport: it hands back what it is given, **from a thread of its own**, which is the one property of a real bridge the broker has to survive. It makes an arriving value testable with no transport, publisher or network, and it is the reference a new bridge is written against — every entry point, one page, libc and pthreads. |
 | **modbus** | Bridge | Modbus TCP registers and coils ↔ entity attributes: polled in, attribute writes out. Lives in [`corModbusBridge`](https://github.com/SEAMWARE-cor/corModbusBridge), libc only, ships in the ordinary image, loaded only on `--bridges modbus`. See [The Modbus bridge](modbus-bridge.md). |
 | **mqtt** | Bridge | MQTT, through libmosquitto. Delivers Subscription notifications to `mqtt://` and `mqtts://` endpoints (TS 104 243), which therefore need `--bridges mqtt` - without it such a Subscription is refused. Its Channels map MQTT topics to attributes, both ways. See [The MQTT bridge](mqtt-bridge.md). Lives in [`corMqttBridge`](https://github.com/SEAMWARE-cor/corMqttBridge); the broker itself does not link libmosquitto. |
+| **kafka** | Bridge | Notifications to `kafka://` endpoints, through librdkafka: a message with a key and headers. Without `--bridges kafka` such a Subscription is refused. No Channels. See [The Kafka bridge](kafka-bridge.md). Lives in [`corKafkaBridge`](https://github.com/SEAMWARE-cor/corKafkaBridge). |
 | **dds** | Bridge | DDS topics ↔ entity attributes, via eProsima's DDS Enabler. Lives in [`corDdsBridge`](https://github.com/SEAMWARE-cor/corDdsBridge) and ships in the ordinary image, loaded only on `--bridges dds`. It links 21.4 MiB over nine libraries against the broker's own 4.28 MiB over three; an image that carries it and never loads it costs that disk space and nothing else. |
 | **ckan** | Bridge | An open data portal's datasets (CKAN's API), discovered and read into entities through DataChannels. Lives in [`corCkanBridge`](https://github.com/SEAMWARE-cor/corCkanBridge), no library, ships in the image, loaded only on `--bridges ckan`. |
 | **aas** | Bridge | An Asset Administration Shell server's shells and submodels as AssetChannels, its Operations as services. Lives in [`corAasBridge`](https://github.com/SEAMWARE-cor/corAasBridge), OpenSSL, ships in the image, loaded only on `--bridges aas`. See [AAS](aas.md). |

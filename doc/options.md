@@ -994,7 +994,7 @@ verified against the system CA store, and a notification to such an endpoint fai
 `status` becomes `failed`). The setting is process-wide: it covers every outgoing HTTPS request of
 the broker - notifications, requests forwarded to Context Sources, @context downloads - not
 notifications alone. With `--bridges mqtt` it also accepts the certificate of an `mqtts://` endpoint
-([The MQTT bridge](mqtt-bridge.md)). Meant for endpoints inside a trusted network.
+([The MQTT bridge](mqtt-bridge.md)), with `--bridges kafka` that of a Kafka server ([The Kafka bridge](kafka-bridge.md)). Meant for endpoints inside a trusted network.
 
     coraine --database corDB --insecureNotif
 
@@ -1318,11 +1318,11 @@ sooner when it is only slow.
 
 ## Bridges
 
-Bridges connect the broker to peers that do not speak NGSI-LD (DDS and ROS 2, MQTT, Modbus, CKAN, ...),
+Bridges connect the broker to peers that do not speak NGSI-LD (DDS and ROS 2, MQTT, Kafka, Modbus, CKAN, ...),
 each one a plugin. The options here load them, name their configuration file, and set how a write that
 calls a service on the other side waits for its reply. The configuration file itself is documented
 with each bridge: [DDS and ROS 2](dds.md), [The MQTT bridge](mqtt-bridge.md),
-[The Modbus bridge](modbus-bridge.md), and the bridge repositories
+[The Kafka bridge](kafka-bridge.md), [The Modbus bridge](modbus-bridge.md), and the bridge repositories
 ([corDdsBridge](https://github.com/SEAMWARE-cor/corDdsBridge), [corMqttBridge](https://github.com/SEAMWARE-cor/corMqttBridge),
 [corModbusBridge](https://github.com/SEAMWARE-cor/corModbusBridge), [corCkanBridge](https://github.com/SEAMWARE-cor/corCkanBridge)).
 

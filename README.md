@@ -403,6 +403,7 @@ repository, which is where to read them offline or alongside a checkout:
 | ↳ [Bridges and Channels](doc/bridge-channels.md) | the model: a Channel ties a foreign endpoint to one attribute |
 | ↳ [DDS and ROS 2](doc/dds.md) | what coraine does with DDS, and where it differs from Orion-LD |
 | ↳ [MQTT](doc/mqtt-bridge.md) | MQTT topics as Channels, and notifications to MQTT |
+| ↳ [Kafka](doc/kafka-bridge.md) | Notifications to Kafka topics |
 | ↳ [Rules (corCep)](doc/cep-plugin.md) | corCep's rule engine in the broker: its events in process (`inproc://`) |
 | ↳ [Modbus](doc/modbus-bridge.md) | Modbus TCP registers as Channels |
 | ↳ [OPC UA](https://github.com/SEAMWARE-cor/corOpcuaBridge) | OPC UA Variables as attributes, Methods as Service Executions, the server's node tree as the bridge's inventory (`--bridges opcua`) |

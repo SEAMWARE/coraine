@@ -469,9 +469,12 @@ the MQTT ones need the MQTT bridge too (`--bridges mqtt`), on the importer and o
 | MQTT: `qos` | `notification.endpoint.notifierInfo` `MQTT-QoS`; and `MQTT-Version` `mqtt3.1.1`, the version Orion publishes with |
 | MQTT: `retain` | `notification.endpoint.notifierInfo` `MQTT-Retain` `true` |
 | MQTT, `custom` (`mqttCustom`): `topic`, `payload`, `json`, `ngsi` | `notification.endpoint.x-ngsiv2-mqttCustom`: the topic and the template, as they are; the endpoint's uri has the topic up to its first macro (`/rooms/${id}`: `mqtt://host:1883//rooms/`) |
+| Kafka: `reference`, `kafkaTopic` | `notification.endpoint.uri`: `kafka://host[:port][,host[:port]]/<topic>` |
+| Kafka: `key`, `user`, `passwd`, `saslMechanism`, `securityProtocol` | `notification.endpoint.notifierInfo`: `Kafka-Key`, `Kafka-User`, `Kafka-Password`, `Kafka-SASL-Mechanism`, `Kafka-Security-Protocol` |
+| Kafka, `custom` (`kafkaCustom`): `kafkaTopic`, `key`, `headers`, `payload`, `json`, `ngsi` | `notification.endpoint.x-ngsiv2-kafkaCustom`: the topic, the key and the template, as they are; the endpoint's uri has the topic up to its first macro, `_` when it starts with one |
 | `timeout` | `notification.endpoint.timeout`; custom: `x-ngsiv2-httpCustom.timeout` |
 | `custom`: `headers`, `qs`, `method`, `payload`, `json`, `ngsi` | `notification.endpoint.x-ngsiv2-httpCustom`, as they are (`ngsi`'s `md`: `metadata`), JEXL in the macros included; a `reference` with macros is its `url`, the endpoint's `uri` its scheme and host |
-| `contextReferences` (custom) | in the template (`x-ngsiv2-httpCustom`, `x-ngsiv2-mqttCustom`): an `id` with no macro the NGSI-LD id of the entity it names, by `--idRule` (one), a `type` with no macro renamed (`--rename`); one with macros as it is |
+| `contextReferences` (custom) | in the template (`x-ngsiv2-httpCustom`, `x-ngsiv2-mqttCustom`, `x-ngsiv2-kafkaCustom`): an `id` with no macro the NGSI-LD id of the entity it names, by `--idRule` (one), a `type` with no macro renamed (`--rename`); one with macros as it is |
 | `count` | `notification.timesSent` |
 | `lastNotification`, `lastSuccess`, `lastFailure` | the same, as DateTimes |
 
@@ -484,7 +487,7 @@ counts from 0 after a restart too), `statusLastChange`.
 - has a `jexlExpression`, or a custom template's macro, naming an attribute or a metadata that `--rename` renames:
   the JEXL is not rewritten (`${co2-level}`, `hum > 50` with `hum` renamed)
 - has a `contextReferences` id that names several migrated entities
-- notifies over Kafka
+- notifies over Kafka with a `user` and no `saslMechanism`, or a `reference` that is not `kafka://host[:port]`
 - notifies over MQTT with a `user` or `passwd` that holds `:`, `@` or `/` (the endpoint URI carries them as they are)
 - names an entity type, attribute or metadata that has no NGSI-LD name and is not renamed, or no long name
 - has a `q` or `mq` NGSI-LD's q cannot say (a value with a double quote; a quoted, dotted attribute name), or a

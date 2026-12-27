@@ -23,6 +23,7 @@
 // - the value of a credential header (corHeaderIsCredential: Authorization, Cookie, X-Auth-Token, Fiware-Token, ...):
 //   notification.endpoint.receiverInfo, x-ngsiv2-httpCustom.headers, a registration's contextSourceInfo, a Service
 //   Registration's receiverInfo
+// - Kafka-Password in notification.endpoint.notifierInfo
 //
 // Subscriptions, csource subscriptions, registrations, Service Registrations and Service Executions - treeP a copy,
 // the response's.
