@@ -128,9 +128,11 @@ esac
 # corDB is always on disk (--dbDir defaults to /var/lib/coraine/db - a store perfRun.sh would empty). Without
 # PERF_DB_DIR, perfRun.sh corDB gives the broker a directory of its own under ${TMPDIR:-/tmp}, removed at
 # the end. A PERF_DB_DIR goes outside $HOME or below a .trackerignore (doc/performance.md, the file
-# indexer). corDB in RAM is ramDB.
+# indexer). corDB in RAM is ramDB. mongoc has no --dbDir: there PERF_DB_DIR counts only with --troe corDB
+# (PERF_TROE), so one environment serves a run of each database.
 #
 DB_DIR=${PERF_DB_DIR:-}
+[ "$DB" = mongoc ] && [ "${PERF_TROE:-none}" != corDB ] && DB_DIR=""
 OWN_DB_DIR=""
 if [ "$DB" = corDB ] && [ -z "$DB_DIR" ] && [ -z "${PERF_BROKER_CMD:-}" ]; then
   OWN_DB_DIR=$(mktemp -d "${TMPDIR:-/tmp}/perfRun-corDB.XXXXXX")
