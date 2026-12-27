@@ -3926,29 +3926,43 @@ a batch, every notification, and the stored entity's types before a write. The s
 ### One attribute read alone (`DbDriver.entityAttrRetrieve`)
 
 `GET /entities/{id}/attrs/{attr}` and `.../value` take the entity's own members and that attribute from the store, not the
-entity: `corDB` copies no other attribute, `mongoc` finds the document with a projection. So the read costs the same however many
-attributes the entity has. Requests/s, one core, each value with `unitCode` and `observedAt`:
+entity: `corDB` copies no other attribute, `mongoc` decodes no other attribute of the document. Requests/s, each value with
+`observedAt`:
 
-| Attributes in the entity | `corDB`: the whole entity read | one attribute read | | `mongoc`: the whole document read | one attribute read | |
-|---:|---:|---:|---:|---:|---:|---:|
-| 5 | 130 438 | **140 777** | +7.9 % | 27 422 | 26 961 | -1.7 % |
-| 15 | | | | 22 747 | **26 169** | +15.0 % |
-| 50 | 80 952 | **137 560** | +69.9 % | 20 711 | **27 718** | +33.8 % |
+| | Attributes in the entity | the whole entity read | one attribute read | |
+|---|---:|---:|---:|---:|
+| `corDB`, libmicrohttpd, 1 core | 5 | 130 438 | **140 777** | +7.9 % |
+| | 50 | 80 952 | **137 560** | +69.9 % |
+| `mongoc --dbCoroutines`, 1 core | 5 | 44 005 | 45 998 | +4.5 % |
+| | 50 | 27 896 | **41 141** | +47.5 % |
+| `mongoc --dbCoroutines`, 4 cores | 5 | 138 699 | 141 462 | +2.0 % |
+| | 50 | 92 905 | **128 913** | +38.8 % |
 
-`mongoc`'s -1.7 % with five attributes is within its runs' spread (26 244 - 28 195). The read of the entity itself is unchanged.
 An expired attribute is deleted by a read that comes across it: a read of another attribute no longer does.
+
+**`mongoc` uses no projection**: MongoDB (9.0.8) spends more CPU on a `find` by `_id` with one than on sending the whole document.
+32 threads of the C driver, no broker, MongoDB on four cores:
+
+| | 5 attributes: finds/s | mongod, µs a find | 50 attributes: finds/s | mongod, µs a find |
+|---|---:|---:|---:|---:|
+| the whole document | **167 726** | 47 | **150 009** | 53 |
+| a projection to the attribute | 108 214 | 73 | 103 077 | 77 |
+| a projection to it and the entity's five own members | 61 594 | 129 | 60 434 | 132 |
+
+With that last projection, the broker on 4 cores read one attribute 58 516 times a second (5 attributes), against 141 379 without.
+The stored entity's types (below) are taken from the whole document for the same reason.
 
 | | |
 |---|---|
-| Builds | Release, no PGO, libmicrohttpd: coraine `2504d43e` against the same + `DbDriver.entityAttrRetrieve`, corDB `main` against its branch |
-| Runs | 2026-12-27, `wrk -t8 -c50`, the median of three 3 s runs per broker start; the mean of two starts of each build, A B B A - of four for `mongoc` with 5 and 15 attributes |
-| Placement | The broker on CPU 0; `wrk` on CPUs 1-15 - for `mongoc` with 5 and 15 attributes on 8-15, with MongoDB 9.0 on 1-7 |
+| Builds | Release, no PGO. `corDB`: coraine `2504d43e` and the same + `DbDriver.entityAttrRetrieve`. `mongoc`: coraine `5e92f086` + this change, without and with the function; "with that last projection" is `5e92f086` |
+| Runs | 2026-12-27; the mean of two broker starts of each build, A B B A. `corDB`: `wrk -t8 -c50`, the median of three 3 s runs, `unitCode` in every value. `mongoc`: 3 s, a random one of 1 000 entities |
+| Placement | `corDB`: the broker on CPU 0, `wrk` on 1-15. `mongoc`: the broker on CPUs 0 or 0-3, MongoDB on 4-7, `wrk` on 8-15; a browser open during these |
 
 ### The stored entity's types alone (`DbDriver.entityTypes`)
 
 The types of the stored entity, for the decision before a write, read alone: corDB clones the entity's
-`type` node under the read lock, mongoc finds the document projected to `type` - no copy of the
-attributes. The same harness and `n20`; two builds, run in the order none, `n20` (before) and `n20`, none
+`type` node under the read lock, mongoc decodes only the document's `type` - no copy of the
+attributes. (In the runs below mongoc's part was a projection.) The same harness and `n20`; two builds, run in the order none, `n20` (before) and `n20`, none
 (after).
 
 | | |

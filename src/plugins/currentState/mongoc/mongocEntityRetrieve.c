@@ -33,9 +33,46 @@ extern mongoc_client_pool_t*  poolP;
 
 // -----------------------------------------------------------------------------
 //
-// entityFind - the entity's document as a tree: all of it, or what the projection in optsP leaves (NULL: all)
+// oneAttrToTree - the entity's own members and one attribute of its document as a tree: the others are not decoded
 //
-static int entityFind(Tenant* tenantP, const char* entityId, const bson_t* optsP, CorNode** entityPP)
+static CorNode* oneAttrToTree(const bson_t* docP, const char* attrName)
+{
+  static const char* memberV[] = { "_id", "type", "scope", "createdAt", "modifiedAt", "expiresAt" };
+  const char*        attrKey   = mongocEscapeDotsInKey(attrName);
+  bson_t             partial;
+  bson_iter_t        iter;
+
+  bson_init(&partial);
+  bson_iter_init(&iter, docP);
+
+  while (bson_iter_next(&iter))
+  {
+    const char* key  = bson_iter_key(&iter);
+    bool        keep = (strcmp(key, attrKey) == 0);
+
+    for (unsigned int i = 0; (keep == false) && (i < sizeof(memberV) / sizeof(memberV[0])); i++)
+      keep = (strcmp(key, memberV[i]) == 0);
+
+    if (keep == true)
+      bson_append_iter(&partial, NULL, -1, &iter);
+  }
+
+  CorNode* treeP = mongocEntityBsonToTree(&corRest.kalloc, &partial);
+
+  bson_destroy(&partial);
+  return treeP;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// entityFind - the entity's document as a tree: all of it, or with an attrName the entity's own members and that attribute
+//
+// No projection for the latter: finding by _id, mongod spends two to three times the CPU on a projection that it spends
+// on the whole document, with 5 attributes and with 50 (doc/performance.md, "One attribute read alone").
+//
+static int entityFind(Tenant* tenantP, const char* entityId, const char* attrName, CorNode** entityPP)
 {
   mongoc_client_t*      clientP = mongocClientPop(poolP);
   mongoc_collection_t*  collP   = mongoc_client_get_collection(clientP, tenantP->dbName, "entities");
@@ -50,14 +87,14 @@ static int entityFind(Tenant* tenantP, const char* entityId, const bson_t* optsP
   //
   // Query
   //
-  mongoc_cursor_t* cursorP = mongoc_collection_find_with_opts(collP, &filter, optsP, NULL);
+  mongoc_cursor_t* cursorP = mongoc_collection_find_with_opts(collP, &filter, NULL, NULL);
 
   const bson_t* doc;
   int           result;
 
   if (mongoc_cursor_next(cursorP, &doc))
   {
-    *entityPP = mongocEntityBsonToTree(&corRest.kalloc, doc);
+    *entityPP = (attrName == NULL) ? mongocEntityBsonToTree(&corRest.kalloc, doc) : oneAttrToTree(doc, attrName);
     result = DB_OK;
   }
   else
@@ -98,33 +135,9 @@ int mongocEntityRetrieve(Tenant* tenantP, const char* entityId, CorNode** entity
 
 // -----------------------------------------------------------------------------
 //
-// mongocEntityAttrRetrieve - the document projected to the entity's own members and one attribute: mongod sends no other
+// mongocEntityAttrRetrieve - the entity's own members and one attribute (DbDriver.entityAttrRetrieve)
 //
 int mongocEntityAttrRetrieve(Tenant* tenantP, const char* entityId, const char* attrName, CorNode** entityPP)
 {
-  static const char* memberV[] = { "type", "scope", "createdAt", "modifiedAt", "expiresAt" };   // "_id" comes along
-  bson_t             opts;
-  bson_t             projection;
-  bool               isMember  = false;
-
-  bson_init(&opts);
-  BSON_APPEND_DOCUMENT_BEGIN(&opts, "projection", &projection);
-
-  for (unsigned int i = 0; i < sizeof(memberV) / sizeof(memberV[0]); i++)
-  {
-    BSON_APPEND_INT32(&projection, memberV[i], 1);
-
-    if (strcmp(attrName, memberV[i]) == 0)
-      isMember = true;                               // not an attribute - and a field is named once in a projection
-  }
-
-  if ((isMember == false) && (attrName[0] != 0))
-    BSON_APPEND_INT32(&projection, mongocEscapeDotsInKey(attrName), 1);
-
-  bson_append_document_end(&opts, &projection);
-
-  int r = entityFind(tenantP, entityId, &opts, entityPP);
-
-  bson_destroy(&opts);
-  return r;
+  return entityFind(tenantP, entityId, attrName, entityPP);
 }
