@@ -32,6 +32,9 @@
 #include "corNgsild/LdEntityMap.h"                  // LdEntityMapStore, LdEntityMap
 
 #include "db/Tenant.h"                             // tenant0, tenantList
+#if COR_FEATURE_ENTITY_CACHE
+#include "db/entityCache.h"                        // entityCacheStats, EntityCacheStats
+#endif
 #if COR_FEATURE_DB_INDEXES
 #include <stdio.h>                                 // snprintf, vsnprintf
 #include <stdarg.h>                                // va_list
@@ -41,9 +44,6 @@
 #include "corJsonld/corLdInit.h"                   // corLdCoreContext
 
 #include "db/DbDriver.h"                           // db
-#if COR_FEATURE_ENTITY_CACHE
-#include "db/entityCache.h"                        // entityCacheStats, EntityCacheStats
-#endif
 #include "troe/TroeDriver.h"                       // troe
 #endif
 
