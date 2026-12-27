@@ -123,16 +123,27 @@ echo
 echo
 
 
-echo "07. No server: the notification fails, and the Subscription says so"
-echo "==================================================================="
+echo "07. No server: the notification fails at once, not after 10 s of retries"
+echo "======================================================================"
 post "" subscriptions '{"id":"urn:S4","type":"Subscription","entities":[{"type":"Y"}],"notification":{"endpoint":{"uri":"kafka://localhost:1/things"}}}'
 post "" entities '{"id":"urn:Y1","type":"Y"}'
-for i in $(seq 1 150)
+for i in $(seq 1 30)
 do
   curl -s $L/subscriptions/urn:S4 | jq -e '.notification.timesFailed == 1' > /dev/null && break
   sleep 0.1
 done
 curl -s $L/subscriptions/urn:S4 | jq -c '.notification | [.status, .timesSent, .timesFailed]'
+echo
+echo
+
+
+echo "08. Two dead servers before the good one in the list: delivered"
+echo "==============================================================="
+post "" subscriptions '{"id":"urn:S5","type":"Subscription","entities":[{"type":"Z"}],"notification":{"format":"keyValues","endpoint":{"uri":"kafka://localhost:1,127.0.0.1:2,'$K'/things","accept":"application/json"}}}'
+post "" entities '{"id":"urn:Z1","type":"Z","a":{"type":"Property","value":8}}'
+messagesShow 1 > /tmp/kafkaMock.shown
+grep '^topic\|^key' /tmp/kafkaMock.shown
+grep -o '"a":[0-9]*' /tmp/kafkaMock.shown
 echo
 echo
 
@@ -201,11 +212,20 @@ value: {"id":"urn:ngsi-ld:Notification:N","type":"Notification","subscriptionId"
 400
 
 
-07. No server: the notification fails, and the Subscription says so
-===================================================================
+07. No server: the notification fails at once, not after 10 s of retries
+======================================================================
 201
 201
 ["failed",1,1]
+
+
+08. Two dead servers before the good one in the list: delivered
+===============================================================
+201
+201
+topic: things
+key: urn:Z1
+"a":8
 
 
 --TEARDOWN--

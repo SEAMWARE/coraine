@@ -52,8 +52,14 @@ is refused (400) when it is created or updated.
 - **Key**: Kafka keeps the order of the messages of one key, so by default the changes of one entity arrive in
   order. NGSIv2-format notifications have no default key, as in Orion.
 
-A message counts as sent when every in-sync replica has it (`acks=all`, idempotent producer). One that is not
-within 10 seconds is a failed notification: `status` `failed`, `timesFailed`, and the reason in the broker's log.
+A message counts as sent when every in-sync replica has it (`acks=all`, idempotent producer). When it is not:
+
+- **no server of the list can be used** - none answers, or they refuse the credentials or the certificate: the
+  notification fails at once;
+- **a connection that has delivered before** is lost: the message is tried again for 10 seconds, so a short outage
+  loses nothing.
+
+A failed notification is `status` `failed` and `timesFailed` in the Subscription, and the reason in the broker's log.
 
 The connections are kept: one producer per list of servers and settings, whatever the number of Subscriptions.
 
