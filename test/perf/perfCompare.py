@@ -120,6 +120,9 @@ for m in metrics:
         rows.append((m, now, None, None, None))
         continue
     ref    = statistics.median(past)
+    if ref == 0:                                     # corDB's index and mongod sizes: nothing to take a percentage of
+        rows.append((m, now, ref, None, None))
+        continue
     change = (now - ref) / ref * 100.0
     # `delta` is the change expressed as "better or worse", whichever way the
     # metric runs. Every threshold below is on delta; the table still prints
@@ -137,6 +140,9 @@ worst, verdict = 0.0, 0
 for m, now, ref, change, delta in rows:
     if ref is None:
         print(f"| {m} | {now} | — | first run |")
+        continue
+    if change is None:
+        print(f"| {m} | {now} | 0 | — | |")
         continue
     counts = not (isTail(m) and delta <= -FAIL_PCT and not confirmed(m))
     if delta >= -WARN_PCT:
