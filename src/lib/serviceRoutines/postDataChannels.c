@@ -14,6 +14,7 @@
 #include <string.h>                                   // strlen
 #include <pthread.h>                                  // pthread_mutex_lock, pthread_mutex_unlock
 
+#include "corRest/corRestWait.h"                       // corRestMutexLock
 #include "corAlloc/corAlloc.h"                        // corAlloc
 #include "corRest/CorRestState.h"                     // corRest
 #include "corRest/corRestOutHeader.h"                 // corRestOutHeaderAdd
@@ -156,7 +157,7 @@ static bool postDataChannelsLocked(void)
 //
 bool postDataChannels(void)
 {
-  pthread_mutex_lock(&channelCrudMutex);
+  corRestMutexLock(&channelCrudMutex);
   bool r = postDataChannelsLocked();
   pthread_mutex_unlock(&channelCrudMutex);
 

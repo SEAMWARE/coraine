@@ -2505,6 +2505,8 @@ int main(int argC, char* argV[])
   if (dbStart() != 0)
     COR_X(1, "dbStart failed");
 
+  inlineDispatchDbStarted(coraineHttpServer);
+
 #if COR_FEATURE_HEALTH
   healthStoreLoaded();
 #endif
@@ -2697,7 +2699,8 @@ int main(int argC, char* argV[])
   //
   // The worker pool. A request that waits - on mongod, on a forwarded request - holds its worker for the
   // wait, so a store that waits needs more workers than cores: 32. One that never waits (corDB, ramDB, and
-  // no distributed operations) keeps every worker busy, and more of them than cores is the kernel taking
+  // no distributed operations) keeps every worker busy - and one whose waits yield (mongoc --dbCoroutines) runs
+  // its requests as coroutines, a worker only for what cannot (?ddsSync) - and more of them than cores is the kernel taking
   // them off the CPU in turn: 32 on 8 cores was 74 000 involuntary context switches a second and a p95 of
   // 0.81 ms on a retrieve; 8 was 522 a second, 0.20 ms, and 6 % more requests (doc/history/performance.md).
   //

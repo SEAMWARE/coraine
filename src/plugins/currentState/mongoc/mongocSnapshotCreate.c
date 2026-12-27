@@ -21,6 +21,7 @@
 #include "currentState/mongoc/mongocTreeToBson.h"    // mongocTreeToBson
 #include "currentState/mongoc/mongocInjectType.h"    // mongocStripTypeDecouple, mongocStripTypeRestore
 #include "currentState/mongoc/mongocSnapshotCreate.h" // Own interface
+#include "currentState/mongoc/mongocCoStream.h"      // mongocClientPop
 
 
 extern mongoc_client_pool_t* poolP;
@@ -29,7 +30,7 @@ extern mongoc_client_pool_t* poolP;
 int mongocSnapshotCreate(Tenant* tenantP, const char* snapId, CorNode* snapP)
 {
   (void) snapId;  // _id comes from the tree's "id" via mongocTreeToBson
-  mongoc_client_t*     clientP = mongoc_client_pool_pop(poolP);
+  mongoc_client_t*     clientP = mongocClientPop(poolP);
   mongoc_collection_t* collP   = mongoc_client_get_collection(clientP, tenantP->dbName, "snapshots");
   bson_t bson;
 

@@ -29,6 +29,7 @@
 #include "currentState/mongoc/mongocArrayBegin.h"    // mongocArrayBegin
 #include "currentState/mongoc/mongocBsonToTree.h"        // mongocEntityBsonToTree
 #include "currentState/mongoc/mongocEntityBulkDelete.h"  // Own interface
+#include "currentState/mongoc/mongocCoStream.h"      // mongocClientPop
 
 
 
@@ -52,7 +53,7 @@ int mongocEntityBulkDelete(Tenant* tenantP, const char** idV, int N,
     snapshotsV[i] = NULL;
   }
 
-  mongoc_client_t*     clientP = mongoc_client_pool_pop(poolP);
+  mongoc_client_t*     clientP = mongocClientPop(poolP);
   mongoc_collection_t* collP   = mongoc_client_get_collection(clientP, tenantP->dbName, "entities");
 
   //

@@ -32,6 +32,7 @@
 #include <pthread.h>                                  // pthread_mutex_t
 #include <sys/random.h>                               // getrandom
 
+#include "corRest/corRestWait.h"                       // corRestMutexLock
 #include "corLog/corLog.h"                            // COR_I, COR_E
 #include "corAlloc/corAlloc.h"                        // corAlloc
 #include "corTree/CorNode.h"                          // CorNode
@@ -417,7 +418,7 @@ static bool policyCreate(void)
   if (uid == NULL)
     return true;
 
-  pthread_mutex_lock(&writeMutex);
+  corRestMutexLock(&writeMutex);
 
   char* id = idMake();
 
@@ -447,7 +448,7 @@ static bool policyPut(void)
   if (uid == NULL)
     return true;
 
-  pthread_mutex_lock(&writeMutex);
+  corRestMutexLock(&writeMutex);
   store(id, uid, byId(id));
   pthread_mutex_unlock(&writeMutex);
 
@@ -482,7 +483,7 @@ static bool policyDelete(void)
 {
   const char* id = corRest.in.wildcard[0];
 
-  pthread_mutex_lock(&writeMutex);
+  corRestMutexLock(&writeMutex);
   if (db.docDelete(&tenant0, collection, id) == DB_OK)
     COR_I("policy %s deleted", id);
   pthread_mutex_unlock(&writeMutex);
@@ -517,7 +518,7 @@ static bool policyGetByUid(void)
 //
 static bool policyDeleteByUid(void)
 {
-  pthread_mutex_lock(&writeMutex);
+  corRestMutexLock(&writeMutex);
 
   CorNode* docP = byUid(corRest.in.wildcard[0]);
 

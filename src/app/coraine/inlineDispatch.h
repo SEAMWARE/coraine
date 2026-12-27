@@ -50,9 +50,19 @@ extern void inlineDispatchInit(const char* dbName, const char* troeName, bool di
 
 // -----------------------------------------------------------------------------
 //
-// inlineDispatchNeverWaits - is the store one that never waits on I/O (corDB, ramDB, with TRoE none or
-// corDB) - known after inlineDispatchInit
+// inlineDispatchNeverWaits - does a request never block its thread on the store: one that never waits on I/O
+// (corDB, ramDB, with TRoE none or corDB) - known after inlineDispatchInit - or one whose waits yield (mongoc
+// --dbCoroutines) - known after inlineDispatchDbStarted
 //
 extern bool inlineDispatchNeverWaits(void);
+
+
+
+// -----------------------------------------------------------------------------
+//
+// inlineDispatchDbStarted - after dbStart: a store whose waits yield (db.waitsYield, mongoc --dbCoroutines) makes
+// requests coroutines - with TRoE none or corDB, and the builtin HTTP server (httpServer: --httpServer)
+//
+extern void inlineDispatchDbStarted(const char* httpServer);
 
 #endif  // SRC_APP_CORAINE_INLINEDISPATCH_H_

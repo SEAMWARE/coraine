@@ -128,9 +128,11 @@ esac
 # corDB is always on disk (--dbDir defaults to /var/lib/coraine/db - a store perfRun.sh would empty). Without
 # PERF_DB_DIR, perfRun.sh corDB gives the broker a directory of its own under ${TMPDIR:-/tmp}, removed at
 # the end. A PERF_DB_DIR goes outside $HOME or below a .trackerignore (doc/performance.md, the file
-# indexer). corDB in RAM is ramDB.
+# indexer). corDB in RAM is ramDB. mongoc has no --dbDir: there PERF_DB_DIR counts only with --troe corDB
+# (PERF_TROE), so one environment serves a run of each database.
 #
 DB_DIR=${PERF_DB_DIR:-}
+[ "$DB" = mongoc ] && [ "${PERF_TROE:-none}" != corDB ] && DB_DIR=""
 OWN_DB_DIR=""
 if [ "$DB" = corDB ] && [ -z "$DB_DIR" ] && [ -z "${PERF_BROKER_CMD:-}" ]; then
   OWN_DB_DIR=$(mktemp -d "${TMPDIR:-/tmp}/perfRun-corDB.XXXXXX")
@@ -883,8 +885,10 @@ rssKib() { awk '/^VmRSS:/{print $2}' "/proc/$1/status" 2>/dev/null || echo 0; }
 bigBrokerRss=$(rssKib "$brokerPid")
 bigMongodRss=0
 if [ "$DB" = mongoc ]; then
-  mongodPid=$(pgrep -x mongod | head -1 || true)
-  [ -n "$mongodPid" ] && bigMongodRss=$(rssKib "$mongodPid")
+  # asked of the mongod this run uses (its host and port): a pgrep found the first mongod on the machine - another
+  # one's (a test container's) as often as this one's
+  bigMongodRss=$(mongosh --quiet --host "$HOST" ${MONGO_PORT:+--port $MONGO_PORT} \
+      --eval 'print(db.serverStatus().mem.resident * 1024)' 2>/dev/null || echo 0)
 fi
 #
 # mongod's RSS holds its cache of everything this run did before, a dropped database included - the store's

@@ -6,6 +6,7 @@ SET(SOURCES
   mongocGlobals.c
   mongocRegister.c
   mongocInit.c
+  mongocCoStream.c
   mongocClose.c
   mongocEntityCreate.c
   mongocEntityBulkCreate.c

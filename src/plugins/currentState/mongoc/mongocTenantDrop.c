@@ -16,6 +16,7 @@
 
 #include "db/DbDriver.h"                             // DB_OK, DB_ERR
 #include "currentState/mongoc/mongocTenantDrop.h"    // Own interface
+#include "currentState/mongoc/mongocCoStream.h"      // mongocClientPop
 
 
 extern mongoc_client_pool_t* poolP;
@@ -26,7 +27,7 @@ int mongocTenantDrop(Tenant* tenantP)
   if (tenantP == NULL || tenantP->dbName[0] == 0)
     return DB_ERR;
 
-  mongoc_client_t*    clientP = mongoc_client_pool_pop(poolP);
+  mongoc_client_t*    clientP = mongocClientPop(poolP);
   mongoc_database_t*  dbP     = mongoc_client_get_database(clientP, tenantP->dbName);
 
   bson_error_t error;

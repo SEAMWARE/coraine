@@ -14,6 +14,7 @@
 
 #include "shared/mongocServerVersion.h"                // mongocServerVersionRead, mongocServerVersionLog
 #include "currentState/mongoc/mongocVersion.h"         // Own interface
+#include "currentState/mongoc/mongocCoStream.h"      // mongocClientPop
 
 
 
@@ -52,7 +53,7 @@ int mongocServerVersionGet(void)
   if (poolP == NULL)
     return -1;
 
-  mongoc_client_t* clientP = mongoc_client_pool_pop(poolP);
+  mongoc_client_t* clientP = mongocClientPop(poolP);
   bson_error_t     error;
   bool             ok      = mongocServerVersionRead(clientP, mongocServerVersion, sizeof(mongocServerVersion), &error);
 

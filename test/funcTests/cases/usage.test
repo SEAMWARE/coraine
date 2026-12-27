@@ -243,6 +243,7 @@ Usage: coraine  [--usage/-u (usage)]
                 [--dbPwd/-dbPwd <database password - percent-encoded; used only with --dbUser>]
                 [--dbURI/-dbURI <full database URI - replaces --dbHost, --dbPort, --dbUser, --dbPwd; the database names still come from --dbName and --globalDb>]
                 [--dbTimeout/-dbTimeout <database connection timeout (s)>]
+                [--dbCoroutines/-dbCoroutines (a request that waits for MongoDB runs as a coroutine of its HTTP loop, not on a worker thread - with --httpServer builtin; not with TLS to MongoDB nor a Unix socket (doc/coroutines.md))]
                 [--dbValueIndexes/-dbValueIndexes <declared indexes - the attributes whose q an index serves, expanded (IRIs): comma-separated, or a JSON array of {attribute, type, tenant}>]
 
                 Plugins are loaded from /opt/seamware/plugins

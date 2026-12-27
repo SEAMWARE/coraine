@@ -19,6 +19,7 @@
 #include "currentState/mongoc/mongocTreeToBson.h"    // mongocNodeAppend
 #include "currentState/mongoc/mongocBsonToTree.h"    // mongocBsonToTree
 #include "currentState/mongoc/mongocDoc.h"           // Own interface
+#include "currentState/mongoc/mongocCoStream.h"      // mongocClientPop
 
 
 
@@ -52,7 +53,7 @@ static void docToBson(const char* docId, CorNode* docP, bson_t* bsonP)
 //
 int mongocDocCreate(Tenant* tenantP, const char* collection, const char* docId, CorNode* docP)
 {
-  mongoc_client_t*      clientP = mongoc_client_pool_pop(poolP);
+  mongoc_client_t*      clientP = mongocClientPop(poolP);
   mongoc_collection_t*  collP   = mongoc_client_get_collection(clientP, tenantP->dbName, collection);
   bson_t                bson;
   bson_error_t          error;
@@ -85,7 +86,7 @@ int mongocDocCreate(Tenant* tenantP, const char* collection, const char* docId, 
 //
 int mongocDocRetrieve(Tenant* tenantP, const char* collection, const char* docId, CorNode** docPP)
 {
-  mongoc_client_t*      clientP = mongoc_client_pool_pop(poolP);
+  mongoc_client_t*      clientP = mongocClientPop(poolP);
   mongoc_collection_t*  collP   = mongoc_client_get_collection(clientP, tenantP->dbName, collection);
   bson_t                filter;
   const bson_t*         doc;
@@ -128,7 +129,7 @@ int mongocDocRetrieve(Tenant* tenantP, const char* collection, const char* docId
 //
 int mongocDocQuery(Tenant* tenantP, const char* collection, CorNode** arrayPP)
 {
-  mongoc_client_t*      clientP = mongoc_client_pool_pop(poolP);
+  mongoc_client_t*      clientP = mongocClientPop(poolP);
   mongoc_collection_t*  collP   = mongoc_client_get_collection(clientP, tenantP->dbName, collection);
   bson_t                filter;
   const bson_t*         doc;
@@ -172,7 +173,7 @@ int mongocDocQuery(Tenant* tenantP, const char* collection, CorNode** arrayPP)
 //
 int mongocDocReplace(Tenant* tenantP, const char* collection, const char* docId, CorNode* docP)
 {
-  mongoc_client_t*      clientP = mongoc_client_pool_pop(poolP);
+  mongoc_client_t*      clientP = mongocClientPop(poolP);
   mongoc_collection_t*  collP   = mongoc_client_get_collection(clientP, tenantP->dbName, collection);
   bson_t                filter;
   bson_t                bson;
@@ -214,7 +215,7 @@ int mongocDocReplace(Tenant* tenantP, const char* collection, const char* docId,
 //
 int mongocDocDelete(Tenant* tenantP, const char* collection, const char* docId)
 {
-  mongoc_client_t*      clientP = mongoc_client_pool_pop(poolP);
+  mongoc_client_t*      clientP = mongocClientPop(poolP);
   mongoc_collection_t*  collP   = mongoc_client_get_collection(clientP, tenantP->dbName, collection);
   bson_t                filter;
   bson_t                reply;

@@ -27,6 +27,7 @@
 
 #include "currentState/mongoc/mongocGlobals.h"         // mongocGlobalDb
 #include "currentState/mongoc/mongocContext.h"         // Own interface
+#include "currentState/mongoc/mongocCoStream.h"      // mongocClientPop
 
 
 
@@ -57,7 +58,7 @@ int mongocContextSave(const char* id, const char* url, int kind, const char* bod
   if (id == NULL || body == NULL || poolP == NULL)
     return DB_ERR;
 
-  mongoc_client_t*     clientP = mongoc_client_pool_pop(poolP);
+  mongoc_client_t*     clientP = mongocClientPop(poolP);
   mongoc_collection_t* collP   = mongoc_client_get_collection(clientP, mongocGlobalDb, CONTEXT_COLLECTION);
 
   bson_t filter;
@@ -106,7 +107,7 @@ int mongocContextDelete(const char* id)
   if (id == NULL || poolP == NULL)
     return DB_ERR;
 
-  mongoc_client_t*     clientP = mongoc_client_pool_pop(poolP);
+  mongoc_client_t*     clientP = mongocClientPop(poolP);
   mongoc_collection_t* collP   = mongoc_client_get_collection(clientP, mongocGlobalDb, CONTEXT_COLLECTION);
 
   bson_t filter;
@@ -143,7 +144,7 @@ int mongocContextGet(const char* id, CorAlloc* allocP, DbContextRow* rowOut)
   rowOut->kind = 0;
   rowOut->body = NULL;
 
-  mongoc_client_t*     clientP = mongoc_client_pool_pop(poolP);
+  mongoc_client_t*     clientP = mongocClientPop(poolP);
   mongoc_collection_t* collP   = mongoc_client_get_collection(clientP, mongocGlobalDb, CONTEXT_COLLECTION);
 
   bson_t filter;
@@ -206,7 +207,7 @@ int mongocContextList(CorAlloc* allocP, DbContextRow** rowsPP, int* countP)
   if (poolP == NULL)
     return DB_ERR;
 
-  mongoc_client_t*     clientP = mongoc_client_pool_pop(poolP);
+  mongoc_client_t*     clientP = mongocClientPop(poolP);
   mongoc_collection_t* collP   = mongoc_client_get_collection(clientP, mongocGlobalDb, CONTEXT_COLLECTION);
 
   bson_t emptyFilter;

@@ -51,7 +51,7 @@ options, and its options are also documented with the plugin.
 
 ## The plugins
 
-- [Plugin: mongoc - loaded by `--database mongoc` (the default)](#plugin-mongoc-loaded-by-database-mongoc-the-default) - 9
+- [Plugin: mongoc - loaded by `--database mongoc` (the default)](#plugin-mongoc-loaded-by-database-mongoc-the-default) - 10
 - [Plugin: corDB - loaded by `--database corDB`](#plugin-cordb-loaded-by-database-cordb) - 8
 - [Plugin: timescale - loaded by `--troe timescale`](#plugin-timescale-loaded-by-troe-timescale) - 12
 - [Plugin: mongoc-troe - loaded by `--troe mongoc`](#plugin-mongoc-troe-loaded-by-troe-mongoc) - 11
@@ -68,7 +68,7 @@ repository), timescale's [README](https://github.com/SEAMWARE/coraine/blob/main/
 
 ## The programs beside the broker
 
-- [coraine-import](#coraine-import) - 19
+- [coraine-import](#coraine-import) - 20
 - [coraine-build](#coraine-build) - 18
 
 ---
@@ -1715,6 +1715,33 @@ operation while it runs (a server gone, an election in a replica set).
     $ coraine --dbTimeout 1          # no MongoDB running
     E: ... mongoc: ping failed: No suitable servers found: `serverSelectionTimeoutMS` expired: [Failed to connect to target host: localhost:27017]. Topology type: Single
 
+### `--dbCoroutines`
+
+`-dbCoroutines` · `CORAINE_DBCOROUTINES` · Bool · default: `false` · plugin: mongoc · feature: `DB_COROUTINES`
+
+A request that waits for MongoDB runs as a **coroutine** of the HTTP loop that read it, not on a worker
+thread. The pool's connections to MongoDB are the plugin's own stream (`mongocCoStream.c`): a non-blocking
+socket whose every wait - connect, send, the reply - goes through corRest's `corRestWaitFd`, so a request
+waiting for MongoDB yields and its loop serves the other connections meanwhile ([Coroutines](coroutines.md)
+§ 1). Outside a request - libmongoc's server monitors, a worker - the same stream waits with `poll()`.
+
+Every condition below must hold, else the requests keep the workers and a warning says which is missing:
+
+- `--httpServer builtin` - coroutines are the built-in HTTP server's; libmicrohttpd keeps its workers
+- `--troe none` or `--troe corDB` - a TRoE plugin that blocks its thread (`timescale`, `mongoc`) would stop the loop
+- MongoDB over plain TCP - with TLS in the URI (`--dbURI ...?tls=true`) or a Unix socket, libmongoc keeps its own
+  streams (`mongoc: coroutine stream: not with TLS - libmongoc's own streams, requests on workers`)
+
+Measured on 4 cores (attribute GET, PATCH, wrk, 50 connections): see [Performance](performance.md#mongoc-coroutines).
+
+    $ coraine --httpServer builtin --dbCoroutines -v
+    I: ... mongocCoStreamInstall: mongoc: coroutine stream installed - every wait for MongoDB through corRestWaitFd
+    I: ... inlineDispatchDbStarted: --dbCoroutines: a request that waits for the database runs as a coroutine of its HTTP loop
+
+    $ coraine --dbCoroutines -v               # libmicrohttpd, the default server: the stream, still, waiting with poll()
+    I: ... mongocCoStreamInstall: mongoc: coroutine stream installed - every wait for MongoDB through corRestWaitFd
+    W: ... inlineDispatchDbStarted: --dbCoroutines: off - coroutines are the builtin HTTP server's (--httpServer builtin); requests keep the workers
+
 ### `--dbValueIndexes`
 
 `-dbValueIndexes` · `CORAINE_DBVALUEINDEXES` · String · no default - no declared indexes (the admin API can add some)
@@ -2911,6 +2938,14 @@ How long the connection to MongoDB is tried before the import gives up (`mongoc:
 servers found` ... `main: dbStart failed`, exit code 1), as the broker's `--dbTimeout`.
 
     coraine-import --database mongoc --dbHost mongo --dbTimeout 5 --file stream.ndjson
+
+### `--dbCoroutines`
+
+`-dbCoroutines` · `CORAINE_DBCOROUTINES` · Bool · default: `false` · plugin: mongoc · feature: `DB_COROUTINES`
+
+The broker's `--dbCoroutines`, accepted because the mongoc plugin's options are this program's too - and it
+changes nothing an import does: coraine-import has no HTTP loop and runs no coroutine, so the plugin's stream
+(installed, as in the broker) waits with `poll()`, as libmongoc's own does.
 
 ### `--dbValueIndexes`
 

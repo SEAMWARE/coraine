@@ -63,7 +63,8 @@ extern void channelUncarry(const char* bridgeName, const char* endpoint);
 // -----------------------------------------------------------------------------
 //
 // channelCrudMutex - held by every POST, PATCH and DELETE of a Channel, a DataChannel or an AssetChannel, whole: two of them at
-// once could each find an endpoint free in the other's cache, and both take it
+// once could each find an endpoint free in the other's cache, and both take it. Taken with corRestMutexLock: it is held
+// across the database calls, and a request that waits for its database there is a coroutine that yields
 //
 extern pthread_mutex_t channelCrudMutex;
 

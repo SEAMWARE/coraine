@@ -27,6 +27,7 @@
 #include "corNgsild/CorNgsild.h"                      // corNgsild (geoConflictAttr)
 #include "currentState/mongoc/mongocGeoIndex.h"       // mongocGeoIndexEnsure
 #include "currentState/mongoc/mongocEntityBulkCreate.h"  // Own interface
+#include "currentState/mongoc/mongocCoStream.h"      // mongocClientPop
 
 
 
@@ -158,7 +159,7 @@ int mongocEntityBulkCreate(Tenant* tenantP, CorNode* entitiesArr, int* resultsV)
   bson_t** docPtrs = (bson_t**) bson_malloc0(sizeof(bson_t*) * n);
   int*     batchIx = (int*)     bson_malloc0(sizeof(int)     * n);   // batch slot -> entity index
 
-  mongoc_client_t*     clientP = mongoc_client_pool_pop(poolP);
+  mongoc_client_t*     clientP = mongocClientPop(poolP);
   mongoc_collection_t* collP   = mongoc_client_get_collection(clientP, tenantP->dbName, "entities");
 
   //

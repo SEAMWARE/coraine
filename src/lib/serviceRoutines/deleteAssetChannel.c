@@ -12,6 +12,7 @@
 #include <stddef.h>                                   // NULL
 #include <pthread.h>                                  // pthread_mutex_lock, pthread_mutex_unlock
 
+#include "corRest/corRestWait.h"                       // corRestMutexLock
 #include "corRest/CorRestState.h"                     // corRest
 #include "corNgsild/CorNgsild.h"                      // corNgsild
 #include "corNgsild/ldError.h"                        // ldError
@@ -78,7 +79,7 @@ static bool deleteAssetChannelLocked(void)
 //
 bool deleteAssetChannel(void)
 {
-  pthread_mutex_lock(&channelCrudMutex);
+  corRestMutexLock(&channelCrudMutex);
   bool r = deleteAssetChannelLocked();
   pthread_mutex_unlock(&channelCrudMutex);
 

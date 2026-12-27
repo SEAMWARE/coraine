@@ -33,6 +33,7 @@
 #include "corNgsild/CorNgsild.h"                       // corNgsild (geoConflictAttr, entityReadP)
 #include "currentState/mongoc/mongocGeoIndex.h"        // mongocGeoIndexEnsure
 #include "currentState/mongoc/mongocEntityAttrsSet.h"  // Own interface
+#include "currentState/mongoc/mongocCoStream.h"      // mongocClientPop
 
 
 
@@ -72,7 +73,7 @@ int mongocEntityAttrsSet(Tenant*        tenantP,
                          uint64_t       ts,
                          LdMergeReport* reportP)
 {
-  mongoc_client_t*     clientP = mongoc_client_pool_pop(poolP);
+  mongoc_client_t*     clientP = mongocClientPop(poolP);
   mongoc_collection_t* collP   = mongoc_client_get_collection(clientP, tenantP->dbName, "entities");
 
   //
