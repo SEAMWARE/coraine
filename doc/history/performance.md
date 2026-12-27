@@ -96,7 +96,8 @@ between two cores: 51 ns within a die, 370 - 400 ns between the two. A fixed cos
 a large one - the pattern of the loss.
 
 **`wrk` on another machine.** A Dell XPS 13 9370 (i7-8550U, Ubuntu 24.04) with an RTL8153 USB 3 gigabit adapter, cabled straight to
-this machine's RTL8168h. coraine `6a803a44`, `make i` (release, no PGO), libmicrohttpd, `corDB` on tmpfs, one entity of five
+this machine's RTL8168h. coraine `6a803a44`, `make i` (release; `corNgsild` and `corJsonld`
+most likely still the profile-guided objects of the PGO build before it: corNgsild#211, corJsonld#38), libmicrohttpd, `corDB` on tmpfs, one entity of five
 attributes; "local" is `wrk` on CPUs 8-15 to the same address. `wrk -t8`, 3 s a run (4 s with the broker on CPU 0), every run
 listed; the CPU is the broker process's own (user + system):
 
