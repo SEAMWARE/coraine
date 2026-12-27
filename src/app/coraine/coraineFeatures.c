@@ -72,6 +72,7 @@ const CoraineFeature coraineFeatures[] =
   { "AUTH_METADATA",     COR_FEATURE_AUTH_METADATA     },
   { "Q_PREFILTER",       COR_FEATURE_Q_PREFILTER       },
   { "DB_INDEXES",        COR_FEATURE_DB_INDEXES        },
+  { "ENTITY_CACHE",      COR_FEATURE_ENTITY_CACHE      },
   { "DB_COROUTINES",     COR_FEATURE_DB_COROUTINES     },
   { "PROBES",            COR_FEATURE_PROBES            },
   { "LOG_LINES",         COR_FEATURE_LOG_LINES         },

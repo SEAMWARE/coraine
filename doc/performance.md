@@ -1175,21 +1175,7 @@ was 130-558 ms ([history](history/performance.md#2026-12-25---the-notification-s
 Link-time optimisation (`-flto`) is noise for the broker - three quarters of a small request's cycles
 are in the kernel.
 
-**An entity cache in the broker** (measured 2026-12-26, not built): what a read served from RAM gains over one
-from MongoDB, with `ramDB` standing in for a cache hit - the same broker path, the entity in RAM. Attribute GET, a
-random one of 10 000 entities, 50 connections, the placement of [mongoc coroutines](#mongoc-coroutines), libmicrohttpd:
-
-| | 1 core: req/s | p99 | 4 cores: req/s | p99 |
-|---|---:|---:|---:|---:|
-| `mongoc` | ~26 000 | 4.3 - 4.5 ms | ~75 000 | 1.5 ms |
-| `ramDB` (a cache hit) | ~95 000 | 0.54 - 0.57 ms | ~341 000 | 0.18 ms |
-| hit / `mongoc` | x3.7 | | x4.5 | |
-
-`corDB` serves the same as `ramDB` (within noise): it already is that cache, for the whole store. A rendered cache -
-the response and its headers kept, sent as they are - would gain about x1.2 more: a `ramDB` GET costs 10.8 µs of
-CPU, 7 of them in the kernel (one `recvfrom`, one `sendmsg` - libmicrohttpd already sends headers and body in one
-call), and rendering is about half of the rest. Keeping a cache coherent costs a write little (dropping an entry,
-under 1 % of a `mongoc` PATCH; updating it in place 1 - 5 %); not measured: a hit rate under 100 %, and the memory. What else was tried and left out, and why, is in [the history](history/performance.md).
+What else was tried and left out, and why, is in [the history](history/performance.md).
 
 ### Service Execution
 
@@ -3922,6 +3908,36 @@ a batch, every notification, and the stored entity's types before a write. The s
 - **The control**: the second no-auth run of each is within -5.3 to +5.6 % of the first. The deep-offset queries
   (`*_o*`) and `big_r01_l20_c50` read 11-26 % higher in the second, the position effect of a long run: their
   `n20` column is not a cost.
+
+### The entity cache (`--entityCache`)
+
+Entities read by id kept in the broker's RAM, in front of MongoDB ([options](options.md#--entitycache)). A random one of
+10 000 entities of five attributes, 50 connections, requests/s and p99:
+
+| | no cache | p99 | `--entityCache 256`: every entity in it | p99 | |
+|---|---:|---:|---:|---:|---:|
+| **Built-in server, `--dbCoroutines`, 4 cores**: one attribute | 138 403 | 0.44 / 2.59 ms | **356 465** | 0.15 ms | x2.6 |
+| the entity | 129 117 | 1.81 / 0.50 ms | **292 655** | 0.17 ms | x2.3 |
+| one attribute, 10 % of the requests a `PATCH` | 105 263 | 3.3 / 3.5 ms | **171 853** | 3.9 / 17.3 ms | x1.6 |
+| **the same, 1 core**: one attribute | 42 583 | 1.2 ms | **97 779** | 0.52 ms | x2.3 |
+| the entity | 37 356 | 1.3 ms | **82 206** | 0.61 ms | x2.2 |
+| one attribute, 10 % `PATCH` | 36 429 | 2.9 ms | **59 952** | 2.8 ms | x1.6 |
+| **libmicrohttpd, 4 cores**: one attribute | 74 571 | 1.6 ms | **117 369** | 1.3 ms | x1.6 |
+| the entity | 71 134 | 1.6 ms | **113 581** | 1.4 ms | x1.6 |
+| one attribute, 10 % `PATCH` | 66 333 | 2.5 ms | **89 018** | 2.5 ms | x1.3 |
+
+- **With libmicrohttpd a hit still crosses to a worker thread and back**: the gain is smaller.
+- **Too small for the entities read**: 16 MiB, about half of them, 190 917 attribute reads/s on 4 cores (x1.4); 8 MiB, a quarter,
+  153 203 (x1.1).
+- **Memory**: the broker's resident set with the 10 000 entities in the cache is 58 MiB, 23 - 30 MiB without.
+- **With `PATCH`es the broker sends MongoDB more of them** (17 000 a second against 10 500): MongoDB is the limit then, and the
+  p99 is a `PATCH`'s.
+
+| | |
+|---|---|
+| Build | Release, no PGO, `COR_HTTP_SERVER=both`; coraine `5e92f086` + the one-attribute read without a projection + the cache |
+| Placement | The broker on CPUs 0 or 0-3, MongoDB 9.0.8 on 4-7 and their siblings, `wrk -t8 -c50` on 8-15 |
+| Runs | 2026-12-27, 3 s each, without, with, with, without: the mean of the two; two p99s are the two runs' |
 
 ### One attribute read alone (`DbDriver.entityAttrRetrieve`)
 

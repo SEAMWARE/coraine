@@ -94,6 +94,9 @@
 #include "db/Tenant.h"                            // tenantPreServiceHook, tenantApiName
 #include "db/contextCache.h"                      // contextCacheReload
 #include "ha/haInit.h"                            // haInit, haChannel
+#if COR_FEATURE_ENTITY_CACHE
+#include "db/entityCache.h"                       // entityCacheStart
+#endif
 #include "ha/haPeers.h"                           // haAckTimeoutMs, haPeersStop
 #include "serviceRoutines/ldSnapshotRead.h"       // ldSnapshotWriteGuard
 
@@ -295,6 +298,9 @@ bool           https           = false;     // --https: the API over TLS - libmi
 char*          httpsKey        = NULL;      // --key: the server's private key, a PEM file
 char*          httpsCert       = NULL;      // --cert: the server's certificate (chain), a PEM file
 bool           noInline        = false;     // hand every request to a worker (see inlineDispatch.h)
+#if COR_FEATURE_ENTITY_CACHE
+int            entityCacheMiB  = 0;         // 0: no entity cache
+#endif
 int            memoryLimit     = 0;         // MiB; 0: 85% of the cgroup limit, if there is one (see memoryBudget.h)
 #if COR_FEATURE_POLICY_API
 unsigned short policyApiPort   = 0;         // 0: no policy API (see policyApi.h)
@@ -399,6 +405,9 @@ static CorArg kargV[] =
   { "--insecureNotif",      "-insecureNotif",CorArgBool,  _vp &insecureNotif, CorArgOpt, _vp false, _vp false, _vp true, "accept any TLS certificate (a self-signed one) on every outgoing HTTPS request - notifications, forwards, @context downloads, and mqtts:// with the MQTT bridge (endpoints inside a trusted network)" },
   { "--noInline",           "-noInline",    CorArgBool,  _vp &noInline,    CorArgOpt, _vp false, _vp false, _vp true, "hand every request to a worker thread - no request runs on the I/O thread that read it" },
   { "--memoryLimit",        "-memoryLimit", CorArgInt,   _vp &memoryLimit, CorArgOpt, _vp 0,     _vp 0,     _vp 1048576, "memory budget in MiB - over 90% of it writes are refused (503), over all of it everything but deletes and monitoring (0: 85% of the container's memory limit, none outside a container)" },
+#if COR_FEATURE_ENTITY_CACHE
+  { "--entityCache",        "-ec",          CorArgInt,   _vp &entityCacheMiB, CorArgOpt, _vp 0,   _vp 0,     _vp 1048576, "MiB of RAM for the entities read by id, in front of a database outside the broker (mongoc) - for ONE broker on the database: what another process writes is not seen (0: no cache)" },
+#endif
 #if COR_FEATURE_POLICY_API
   { "--policyApiPort",      "-policyApiPort", CorArgUShort, _vp &policyApiPort, CorArgOpt, _vp 0,  _vp 0,     _vp 65535, "TCP port for the ODRL-PAP's /policy API - the policies fdsc.so reads (--fdscPap), held by the broker; no authentication, as the PAP's (0: off)" },
   { "--policyApiHost",      "-policyApiHost", CorArgString, _vp &policyApiHost, CorArgOpt, _vp "127.0.0.1", NULL, NULL, "the address the policy API listens on - the default keeps it to this machine" },
@@ -2504,6 +2513,25 @@ int main(int argC, char* argV[])
 
   if (dbStart() != 0)
     COR_X(1, "dbStart failed");
+
+#if COR_FEATURE_ENTITY_CACHE
+  if (entityCacheMiB > 0)
+  {
+    if ((strcmp(db.alias, "corDB") == 0) || (strcmp(db.alias, "ramDB") == 0))
+      COR_X(1, "--entityCache: %s has every entity in RAM already", db.alias);
+    if (haChannel != NULL)
+      COR_X(1, "--entityCache is for one broker on the database - not with --high-availability");
+
+    uint64_t budget, used, resident, refused;
+
+    memoryBudgetValues(&budget, &used, &resident, &refused);
+    if ((budget != 0) && (((uint64_t) entityCacheMiB) * 1024 * 1024 > budget / 2))
+      COR_W("--entityCache %d MiB is more than half the memory budget (%llu MiB) - a full cache can make the broker refuse writes",
+            entityCacheMiB, (unsigned long long) (budget / (1024 * 1024)));
+
+    entityCacheStart(entityCacheMiB);
+  }
+#endif
 
   inlineDispatchDbStarted(coraineHttpServer);
 
