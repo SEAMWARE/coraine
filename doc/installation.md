@@ -983,9 +983,9 @@ history. What the MongoDB history keeps for a timepoint is not quite what corDB'
 [Timepoint](timepoint.md#where-the-history-comes-from).
 
 The ETSI test purposes of the temporal API (`TP/NGSI-LD/ContextInformation/Provision/TemporalEntity`,
-`.../Provision/TemporalEntityAttributes`, `.../Consumption/TemporalEntity`: 185) give the same result on the MongoDB
-history as on corDB's (`--database corDB` both, `--troeSync`; 2026-12-02, the suite's `integration/all-fixes` at
-`a44dcb4`, MongoDB 8.2.12): 184 pass. The one that fails, 020_08_01, fails on both: a [deviation](https://github.com/SEAMWARE/coraine/blob/main/test/etsi/deviations.txt).
+`.../Provision/TemporalEntityAttributes`, `.../Consumption/TemporalEntity`: 243) all pass on the MongoDB history
+(`--database mongoc --troe mongoc`), as they do on corDB's (`--troe corDB`) and on TimescaleDB (`--troe timescale`):
+the nightly of 2026-12-27, the suite's `integration/all-fixes` at `ce7037b`.
 
 ### Environment variables
 
