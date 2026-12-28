@@ -51,7 +51,7 @@ options, and its options are also documented with the plugin.
 
 ## The plugins
 
-- [Plugin: mongoc - loaded by `--database mongoc` (the default)](#plugin-mongoc-loaded-by-database-mongoc-the-default) - 10
+- [Plugin: mongoc - loaded by `--database mongoc` (the default)](#plugin-mongoc-loaded-by-database-mongoc-the-default) - 11
 - [Plugin: corDB - loaded by `--database corDB`](#plugin-cordb-loaded-by-database-cordb) - 8
 - [Plugin: timescale - loaded by `--troe timescale`](#plugin-timescale-loaded-by-troe-timescale) - 12
 - [Plugin: mongoc-troe - loaded by `--troe mongoc`](#plugin-mongoc-troe-loaded-by-troe-mongoc) - 11
@@ -68,7 +68,7 @@ repository), timescale's [README](https://github.com/SEAMWARE/coraine/blob/main/
 
 ## The programs beside the broker
 
-- [coraine-import](#coraine-import) - 20
+- [coraine-import](#coraine-import) - 21
 - [coraine-build](#coraine-build) - 18
 
 ---
