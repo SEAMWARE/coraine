@@ -1,0 +1,113 @@
+#
+# FILE            csource_reg_discovery_near.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# georel=near in the discovery of registrations - § 12.3.3.4: a registration matches when its location "possibly contains
+# locations that would match". maxDistance: some of it is in the buffer around the reference. minDistance: some of it is
+# outside. minDistance was not looked at: every registration matched.
+#
+#   csr:Near    a Point 1112 m north of the reference
+#   csr:Far     a Point 11 km north of it
+#   csr:Area    a Polygon from 556 m north of it to 11 km north of it - partly in a buffer of 2 km, so it matches both
+#   csr:NoGeo   no location: it covers everywhere, and matches (a restriction that is not there)
+#
+# REQUIRE_FEATURE: REGISTRATIONS GEOQ
+#
+--NAME--
+Registration discovery with georel=near: maxDistance and minDistance
+
+--TAGS--
+csource registration geo query georel
+
+--INIT--
+corDbDrop
+coraineStart
+
+--RUN--
+
+#
+# 01. Create the four registrations
+# 02. maxDistance 2000 - Area, Near, NoGeo
+# 03. minDistance 2000 - Area, Far, NoGeo
+# 04. minDistance 500 - all four
+#
+
+reg() {
+  corCurl --url /ngsi-ld/v1/csourceRegistrations --payload '{ "id": "urn:ngsi-ld:ContextSourceRegistration:'$1'", "type": "ContextSourceRegistration", "information": [{ "entities": [{ "type": "Building" }] }], "endpoint": "http://localhost:9999"'"$2"' }' | grep "^HTTP"
+}
+
+ids() {
+  local out
+  out=$(corCurl --url "/ngsi-ld/v1/csourceRegistrations?type=Building&georel=near%3B$1&geometry=Point&coordinates=%5B13.37,52.56%5D")
+  echo "$out" | grep "^HTTP"
+  echo "$out" | grep -oE '"id": "[^"]*"' | sort
+}
+
+echo "01. Create the four registrations"
+echo "================================="
+reg Near  ', "location": { "type": "Point", "coordinates": [13.37,52.57] }'
+reg Far   ', "location": { "type": "Point", "coordinates": [13.37,52.66] }'
+reg Area  ', "location": { "type": "Polygon", "coordinates": [[[13.36,52.565],[13.38,52.565],[13.38,52.66],[13.36,52.66],[13.36,52.565]]] }'
+reg NoGeo ''
+echo
+echo
+
+
+echo "02. maxDistance 2000 - Area, Near, NoGeo"
+echo "========================================"
+ids maxDistance==2000
+echo
+echo
+
+
+echo "03. minDistance 2000 - Area, Far, NoGeo"
+echo "================================="
+ids minDistance==2000
+echo
+echo
+
+
+echo "04. minDistance 500 - all four"
+echo "=============================="
+ids minDistance==500
+echo
+
+--EXPECT--
+01. Create the four registrations
+=================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+02. maxDistance 2000 - Area, Near, NoGeo
+========================================
+HTTP/1.1 200 OK
+"id": "urn:ngsi-ld:ContextSourceRegistration:Area"
+"id": "urn:ngsi-ld:ContextSourceRegistration:Near"
+"id": "urn:ngsi-ld:ContextSourceRegistration:NoGeo"
+
+
+03. minDistance 2000 - Area, Far, NoGeo
+=================================
+HTTP/1.1 200 OK
+"id": "urn:ngsi-ld:ContextSourceRegistration:Area"
+"id": "urn:ngsi-ld:ContextSourceRegistration:Far"
+"id": "urn:ngsi-ld:ContextSourceRegistration:NoGeo"
+
+
+04. minDistance 500 - all four
+==============================
+HTTP/1.1 200 OK
+"id": "urn:ngsi-ld:ContextSourceRegistration:Area"
+"id": "urn:ngsi-ld:ContextSourceRegistration:Far"
+"id": "urn:ngsi-ld:ContextSourceRegistration:Near"
+"id": "urn:ngsi-ld:ContextSourceRegistration:NoGeo"
+
+--TEARDOWN--
+coraineStop
+corDbDrop

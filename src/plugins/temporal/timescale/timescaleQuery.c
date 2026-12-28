@@ -1298,6 +1298,44 @@ static int geoRefGeometry(char* buf, int sz, int p, const char* geometry, const 
 
 // -----------------------------------------------------------------------------
 //
+// geoNearWithin - near;maxDistance: the geometry WITHIN the buffer around the reference, not only reaching into it
+//
+// § 7.2.4 and OGC 06-103r4, as geoMatch.c's geoInBuffer does it. A Point is, when ST_DWithin says so. Of any other
+// geometry (x), against the reference (g): every vertex; then, when the reference is not a Point, points along its
+// segments as well (a 50th of the distance apart, 10000 of them at most) - between two vertices near two parts of the
+// reference, there may be one near neither - and no hole of the buffer in a polygon (a park, seen from the road all
+// around it; looked for up to 500 km). Half of the earth's circumference reaches everything.
+//
+static int geoNearWithin(char* buf, int sz, int p, TroeQueryFilter* fP, const char* maxDistance)
+{
+  if (fP->geoMaxDistance >= 20037508)
+    return p;
+
+  corStrAppendf(buf, sz, &p, " AND (SELECT CASE WHEN GeometryType(x) = 'POINT' THEN true"
+                             " WHEN EXISTS (SELECT 1 FROM ST_DumpPoints(x) AS d WHERE NOT ST_DWithin(d.geom::geography, g::geography, %s)) THEN false",
+                maxDistance);
+
+  if (strcmp(fP->geoGeometry, "Point") != 0)
+  {
+    corStrAppendf(buf, sz, &p, " WHEN EXISTS (SELECT 1 FROM ST_DumpPoints(ST_Segmentize(x, GREATEST(%s / 5566000, (ST_Length(x) + ST_Perimeter(x)) / 10000, 1e-7))) AS d"
+                               " WHERE NOT ST_DWithin(d.geom::geography, g::geography, %s)) THEN false", maxDistance, maxDistance);
+
+    if (fP->geoMaxDistance < 500000)
+      corStrAppendf(buf, sz, &p, " WHEN ST_Dimension(x) = 2 AND EXISTS (SELECT 1 FROM ST_Dump(ST_Buffer(g::geography, %s * 1.003, 'quad_segs=32')::geometry) AS b,"
+                                 " ST_DumpRings(b.geom) AS h WHERE h.path[1] > 0 AND ST_Intersects(h.geom, x)) THEN false", maxDistance);
+  }
+
+  corStrAppendf(buf, sz, &p, " ELSE true END FROM (SELECT ST_Force2D(geo::geometry) AS x, ");
+  p  = geoRefGeometry(buf, sz, p, fP->geoGeometry, fP->geoCoordinates);
+  corStrAppendf(buf, sz, &p, " AS g) AS near)");
+
+  return p;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // geoPredicateCorrelated - § 11.3.3 geoquery as a correlated EXISTS.
 //
 // Restricts to entities that have a GeoProperty instance which (a) carries the
@@ -1309,9 +1347,9 @@ static int geoRefGeometry(char* buf, int sz, int p, const char* geometry, const 
 // Relation mapping (parity with the broker-side GEOS matcher, geoMatch.c — the
 // engine the temporal store used before this pushdown; PostGIS uses GEOS for
 // these predicates, so results are identical):
-//   near       → ST_DWithin(geo, ref, metres)         (geography; spherical
-//                metres, matching the current-state 2dsphere store). minDistance
-//                → AND NOT ST_DWithin(...).
+//   near       → maxDistance: ST_DWithin(geo, ref, metres) and, for a geometry
+//                that is not a Point, all of it within (geoNearWithin).
+//                minDistance: NOT ST_DWithin(...). (geography; metres)
 //   within     → ST_Within   (entity within reference)
 //   contains   → ST_Contains (entity contains reference)
 //   intersects → ST_Intersects
@@ -1339,9 +1377,9 @@ static const char* geoPredicateCorrelated(TroeQueryFilter* fP, const char* tCol,
   const char* geoProp = (fP->geoProperty != NULL) ? fP->geoProperty : "location";
 
   int   sz  = (int) strlen(geoProp) * 2
-            + (int) strlen(fP->geoGeometry) * 4
-            + (int) strlen(fP->geoCoordinates) * 4
-            + (int) strlen(timePred) + (int) strlen(opPred) + 768;
+            + (int) strlen(fP->geoGeometry) * 6
+            + (int) strlen(fP->geoCoordinates) * 6
+            + (int) strlen(timePred) + (int) strlen(opPred) + 2048;
 
   //
   // The distances as text first, and their length in the size: a distance is the client's number, and "%f" of 1e308
@@ -1353,7 +1391,7 @@ static const char* geoPredicateCorrelated(TroeQueryFilter* fP, const char* tCol,
   if ((maxDistance == NULL) || (minDistance == NULL))
     return NULL;
 
-  sz += (int) strlen(maxDistance) + (int) strlen(minDistance);
+  sz += (int) strlen(maxDistance) * 6 + (int) strlen(minDistance);
 
   char* buf = (char*) corAlloc(kaP, sz);
 
@@ -1371,9 +1409,13 @@ static const char* geoPredicateCorrelated(TroeQueryFilter* fP, const char* tCol,
   {
   case LdGeoNear:
     // geography column, spherical metres — matches the current-state 2dsphere.
-    corStrAppendf(buf, sz, &p, " AND ST_DWithin(geo, geography(");
-    p  = geoRefGeometry(buf, sz, p, fP->geoGeometry, fP->geoCoordinates);
-    corStrAppendf(buf, sz, &p, "), %s)", maxDistance);
+    if (fP->geoMaxDistance >= 0)
+    {
+      corStrAppendf(buf, sz, &p, " AND ST_DWithin(geo, geography(");
+      p  = geoRefGeometry(buf, sz, p, fP->geoGeometry, fP->geoCoordinates);
+      corStrAppendf(buf, sz, &p, "), %s)", maxDistance);
+      p  = geoNearWithin(buf, sz, p, fP, maxDistance);
+    }
     if (fP->geoMinDistance >= 0)
     {
       corStrAppendf(buf, sz, &p, " AND NOT ST_DWithin(geo, geography(");

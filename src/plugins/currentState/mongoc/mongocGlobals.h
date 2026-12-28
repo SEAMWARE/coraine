@@ -26,6 +26,7 @@ extern char*           mongocDbUser;
 extern char*           mongocDbPwd;
 extern char*           mongocDbURI;
 extern unsigned short  mongocDbTimeout;
+extern bool            mongocDbGeoExact;
 #if COR_FEATURE_DB_COROUTINES
 extern bool            mongocDbCoroutines;
 #endif

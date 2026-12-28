@@ -1,0 +1,161 @@
+#
+# FILE            geoquery_dbGeoExact.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# mongoc --dbGeoExact: the six relations of § 7.2.4 as OGC 06-103r4 has them, in the plane. MongoDB calculates on the globe:
+# without the option an entity on the boundary may be on either side of it, and the long side of a polygon is a great circle -
+# PtBulge, 3 km north of the reference, is then in it, and PtDent, 3 km inside of its south side, is not.
+#
+# The other stores have no such option (the variable says nothing to them) and answer the same: this test runs on them too.
+#
+# The reference: a "square", longitude 2 to 8, latitude 52 to 58.
+#
+# REQUIRE_FEATURE: GEOQ
+#
+--NAME--
+Geo-queries on the boundary and with long sides, exact: mongoc with --dbGeoExact, corDB as it is
+
+--TAGS--
+geoquery geo georel within intersects disjoint mongoc
+
+--INIT--
+corDbDrop
+export CORAINE_DBGEOEXACT=true
+coraineStart
+
+--RUN--
+
+#
+# 01. Create twenty entities
+# 02. The six relations to a Polygon
+# 03. Within a Polygon with a hole
+# 04. The six relations to a LineString
+# 05. Within the Polygon, limit=2, offset=2, count
+#
+
+create() {
+  corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:'$1'","type":"T","location":{"type":"GeoProperty","value":{"type":"'$2'","coordinates":'$3'}}}' | grep "^HTTP"
+}
+
+ids() {
+  echo $1: $(corCurl --url "/ngsi-ld/v1/entities?type=T&georel=$2&geometry=$3&coordinates=$4&limit=100" | grep '^    "id"' | sed 's/.*urn:\([A-Za-z]*\).*/\1/' | sort)
+}
+
+SQUARE='%5B%5B%5B2,52%5D,%5B8,52%5D,%5B8,58%5D,%5B2,58%5D,%5B2,52%5D%5D%5D'
+HOLE='%5B%5B%5B0,50%5D,%5B10,50%5D,%5B10,60%5D,%5B0,60%5D,%5B0,50%5D%5D,%5B%5B4,54%5D,%5B4,56%5D,%5B6,56%5D,%5B6,54%5D,%5B4,54%5D%5D%5D'
+LINE='%5B%5B4,54%5D,%5B6,56%5D%5D'
+
+echo "01. Create twenty entities"
+echo "=========================="
+create PtInside  Point '[5,55]'
+create PtOnSide  Point '[2,55]'
+create PtOnTop   Point '[5,58]'
+create PtCorner  Point '[2,52]'
+create PtOut     Point '[1,55]'
+create PolyIn    Polygon '[[[4,54],[6,54],[6,56],[4,56],[4,54]]]'
+create PolySame  Polygon '[[[2,52],[8,52],[8,58],[2,58],[2,52]]]'
+create PolyInSide Polygon '[[[2,54],[4,54],[4,56],[2,56],[2,54]]]'
+create PolyOutSide Polygon '[[[0,54],[2,54],[2,56],[0,56],[0,54]]]'
+create PolyOver  Polygon '[[[1,54],[4,54],[4,56],[1,56],[1,54]]]'
+create PolyAround Polygon '[[[0,50],[10,50],[10,60],[0,60],[0,50]]]'
+create PolyHole  Polygon '[[[0,50],[10,50],[10,60],[0,60],[0,50]],[[1,51],[1,59],[9,59],[9,51],[1,51]]]'
+create LineSide  LineString '[[2,53],[2,57]]'
+create LineTopIn LineString '[[3,58],[7,58]]'
+create LineIn    LineString '[[3,55],[7,55]]'
+create LineCross LineString '[[1,55],[7,55]]'
+create PtBulge   Point '[5,58.03]'
+create PtDent    Point '[5,52.03]'
+create PtSlant Point '[5.005,55.005]'
+create PtAlong Point '[2,52.00001]'
+echo
+echo
+
+
+echo "02. The six relations to a Polygon"
+echo "=================================="
+for rel in within intersects disjoint contains overlaps equals; do ids $rel $rel Polygon $SQUARE; done
+echo
+echo
+
+
+echo "03. Within a Polygon with a hole"
+echo "================================"
+ids "within, with a hole" within Polygon $HOLE
+echo
+echo
+
+
+echo "04. The six relations to a LineString"
+echo "====================================="
+for rel in within intersects disjoint contains overlaps equals; do ids $rel $rel LineString $LINE; done
+echo
+echo
+
+
+echo "05. Within the Polygon, limit=2, offset=2, count"
+echo "================================================"
+corCurl --url "/ngsi-ld/v1/entities?type=T&georel=within&geometry=Polygon&coordinates=$SQUARE&limit=2&offset=2&count=true" | grep '^    "id"\|Results-Count'
+echo
+
+--EXPECT--
+01. Create twenty entities
+==========================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+02. The six relations to a Polygon
+==================================
+within: LineIn PolyIn PolyInSide PolySame PtDent PtInside PtSlant
+intersects: LineCross LineIn LineSide LineTopIn PolyAround PolyIn PolyInSide PolyOutSide PolyOver PolySame PtAlong PtCorner PtDent PtInside PtOnSide PtOnTop PtSlant
+disjoint: PolyHole PtBulge PtOut
+contains: PolyAround PolySame
+overlaps: PolyOver
+equals: PolySame
+
+
+03. Within a Polygon with a hole
+================================
+within, with a hole: LineSide LineTopIn PolyHole PolyInSide PolyOutSide PolyOver PtAlong PtBulge PtCorner PtDent PtOnSide PtOnTop PtOut
+
+
+04. The six relations to a LineString
+=====================================
+within: PtInside
+intersects: LineCross LineIn PolyAround PolyIn PolyInSide PolyOver PolySame PtInside
+disjoint: LineSide LineTopIn PolyHole PolyOutSide PtAlong PtBulge PtCorner PtDent PtOnSide PtOnTop PtOut PtSlant
+contains: PolyAround PolyIn PolySame
+overlaps:
+equals:
+
+
+05. Within the Polygon, limit=2, offset=2, count
+================================================
+NGSILD-Results-Count: 7
+    "id": "urn:PolySame",
+    "id": "urn:PolyInSide",
+
+--TEARDOWN--
+coraineStop
+corDbDrop

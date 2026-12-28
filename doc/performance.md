@@ -1292,6 +1292,26 @@ That is CB's CPU only: CP1's, answering the `GET`, is not in it. One connection:
 notification takes 21 µs longer. Each further source registered for the entity is one more `GET`, and each
 further entity in a notification one more round of them (the parts are fetched per entity).
 
+## Exact geo-queries on MongoDB
+
+[`--dbGeoExact`](options.md#--dbgeoexact) on the mongoc store (2026-12-28, release build of the branch that adds it): 20 000
+entities with a Point in one degree by one degree, a reference polygon of 20 by 20 km (1 113 matches), a `near` of 11 km
+(1 084). The broker on 4 CPUs, `wrk` on 8 others, 16 connections, pages of 20 entities, idle states `deep`; two runs of 2
+seconds each, in the order off, on, on, off - differences under 10 % are within the runs' own spread.
+
+| req/s | off | on |
+|---|---|---|
+| `within`, a page | 3 586 | 586 |
+| `within`, a page and the count | 767 | 721 |
+| `disjoint`, a page | 23 750 | 12 969 |
+| `disjoint`, a page and the count | 73 | 61 |
+| `near` from a Point, a page | 2 070 | 1 989 |
+| `near` from a Point, a page and the count | 279 | 232 |
+
+A page alone costs the most: every candidate is brought to the broker, to be put in order, where MongoDB sends 20. A count
+reads them all anyway. One of the 20 000 Points got another answer: `within` 1 113 matches for 1 112, `disjoint` 18 887 for
+18 888.
+
 ## In a container
 
 Every rate above is the broker running **natively**. In a container, the same

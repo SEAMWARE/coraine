@@ -245,6 +245,7 @@ Usage: coraine  [--usage/-u (usage)]
                 [--dbPwd/-dbPwd <database password - percent-encoded; used only with --dbUser>]
                 [--dbURI/-dbURI <full database URI - replaces --dbHost, --dbPort, --dbUser, --dbPwd; the database names still come from --dbName and --globalDb>]
                 [--dbTimeout/-dbTimeout <database connection timeout (s)>]
+                [--dbGeoExact/-dbGeoExact (geo-queries to the letter (OGC 06-103r4), as the other stores answer them: MongoDB preselects, the broker decides - slower (doc/geo-queries.md))]
                 [--dbCoroutines/-dbCoroutines (a request that waits for MongoDB runs as a coroutine of its HTTP loop, not on a worker thread - with --httpServer builtin; not with TLS to MongoDB nor a Unix socket (doc/coroutines.md))]
                 [--dbValueIndexes/-dbValueIndexes <declared indexes - the attributes whose q an index serves, expanded (IRIs): comma-separated, or a JSON array of {attribute, type, tenant}>]
 

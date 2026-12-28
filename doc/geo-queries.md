@@ -18,8 +18,8 @@ curl -G 'localhost:1026/ngsi-ld/v1/entities' --data-urlencode 'type=Room,Bus' \
 
 | georel | an entity matches when |
 |---|---|
-| `near;maxDistance==N` | one of its GeoProperties is at most N metres away |
-| `near;minDistance==N` | one of its GeoProperties is at least N metres away |
+| `near;maxDistance==N` | one of its GeoProperties is, all of it, at most N metres away |
+| `near;minDistance==N` | one of its GeoProperties is, all of it, more than N metres away |
 | `within`, `contains`, `intersects`, `overlaps`, `equals` | one of its GeoProperties is |
 | `disjoint` | one of its GeoProperties is disjoint - an entity with a GeoProperty in Paris and another in Madrid is disjoint from a box around Madrid |
 
@@ -47,10 +47,45 @@ geo-query (`coords`) names no `geoproperty`: an NGSIv2 entity has one geo attrib
 - **mongoc**: an `$or` of the geo-query on every GeoProperty the database has had (the names its 2dsphere
   indexes are built for, `mongocGeoIndex.c`). A database with none answers `[]` without asking MongoDB. `near`
   is not `$near` (MongoDB takes `$near` neither inside an `$or` nor more than once): `maxDistance` is
-  `$geoWithin` a `$centerSphere` of that radius - § 7.2.4's "within the buffer" - and `minDistance` is not
-  `$geoWithin` one. For a Point value both are exact. A LineString or Polygon partly inside the circle matches
-  `minDistance`, where § 7.2.4 asks it to be disjoint from the buffer. The entities come in the store's order,
-  not by distance.
+  `$geoWithin` a `$centerSphere` of that radius; with a `minDistance` the broker decides, on the entities that have a
+  GeoProperty. The entities come nearest first: every match is read, and its distance taken by the broker.
+
+## near, from any geometry
+
+The reference geometry of `near` is any GeoJSON geometry but a GeometryCollection. § 7.2.4 defines the two distances by
+the buffer around it - every point at that distance or less (OGC 06-103r4 § 6.1.2.4):
+
+| | an entity matches when |
+|---|---|
+| `maxDistance` | its geometry is **within** the buffer: all of it, so a line or a polygon that is partly farther away does not match |
+| `minDistance` | its geometry is **disjoint** from the buffer: its nearest point is farther away |
+
+A geometry partly in the buffer matches neither. For a Point the two are simply its distance. The entities come nearest
+first, by the shortest distance between the two geometries.
+
+```bash
+# every building within 1500 m of a stretch of road
+curl -G 'localhost:1026/ngsi-ld/v1/entities' --data-urlencode 'type=Building' \
+     --data-urlencode 'georel=near;maxDistance==1500' --data-urlencode 'geometry=LineString' \
+     --data-urlencode 'coordinates=[[13.35,52.56],[13.39,52.56]]'
+```
+
+On **mongoc**, from a Point, MongoDB does it (`$geoNear`, by the 2dsphere index). From any other geometry it cannot:
+MongoDB is asked for the entities that the rest of the query selects and that have the GeoProperty, and the broker takes
+each one's distance. The cost follows the number of those entities, not the number of matches: a `type`, a `q` or a
+`scopeQ` beside the geo-query keeps it down.
+
+Which part of a line or a polygon has to be within `maxDistance`, from a Point, is one of the differences below.
+
+## MongoDB's answer, or OGC's
+
+§ 7.2.4 takes the relations from OGC 06-103r4, which has them in the plane: a side is a straight line in longitude and
+latitude. `corDB`, `ramDB`, subscriptions and the temporal stores calculate that way. MongoDB calculates on the globe, and
+on **mongoc** its answer to `within` a polygon, `intersects`, `disjoint` and `near` from a Point is the broker's. The two
+differ on the boundary, along long sides, and in `near;maxDistance` for lines and polygons partly farther away.
+
+With [`--dbGeoExact`](options.md#--dbgeoexact) (default off) the broker decides, and `mongoc` answers as the others do.
+[What it costs](performance.md#exact-geo-queries-on-mongodb).
 
 ## The build switch
 

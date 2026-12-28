@@ -1,0 +1,391 @@
+#
+# FILE            geoquery_near_any_geometry.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# georel=near from a reference geometry other than a Point - § 7.2.4: maxDistance is within the buffer around the
+# reference geometry, minDistance disjoint from it, and the reference is any GeoJSON geometry but a GeometryCollection.
+# MongoDB's $geoNear measures from a Point only: mongoc answered 500, and with geoproperty=* it took the first
+# coordinate for a Point.
+#
+# Within, as [n.21] = OGC 06-103r4 has it: all of the entity's geometry, not only its nearest point. A geometry partly in
+# the buffer is neither within it nor disjoint from it.
+#
+# The reference: a line of 2.7 km along latitude 52.56, longitude 13.35 to 13.39. In the order they are created:
+#
+#   Building:P828    a Point 828 m north of the line's middle
+#   Building:E1352   a Point 1352 m east of the line's end (4 km from its start)
+#   Building:S1112   a LineString from 1112 m north of the line to 10 km north of it
+#   Building:L1112   a LineString from 1112 m north of the line to 1390 m north of it
+#   Building:A328    a Polygon, its nearest side 328 m south of the line
+#   Building:F5600   a Point 5600 m north of the line
+#   Building:None    no location
+#
+# The entities come nearest first, and a page (offset, limit) is a page of that order.
+#
+# REQUIRE_FEATURE: SUBSCRIPTIONS GEOQ GEOPROPERTY_ANY
+#
+--NAME--
+georel=near from a LineString, a Polygon and a MultiPoint
+
+--TAGS--
+geo query georel subscription
+
+--INIT--
+corDbDrop
+ftClientStart
+export CORAINE_DBGEOEXACT=true          # mongoc: all of the geometry within the distance, from a Point too
+coraineStart
+
+--RUN--
+
+#
+# 01. A subscription: near the line, 1500 m
+# 02. Create the seven Buildings
+# 03. maxDistance 1500 from the line - A328, P828, L1112, E1352
+# 04. minDistance 1000 from the line - S1112, L1112, E1352, F5600
+# 05. minDistance 1000 and maxDistance 1392 - L1112, E1352
+# 06. As 03, offset=1, limit=2, count=true - P828, L1112, and a count of 4
+# 07. As 03, limit=0, count=true - none, and a count of 4
+# 08. From a Polygon around the line's western half, 1500 m - A328, P828, L1112
+# 09. From a MultiPoint - the line's two ends, 1400 m - E1352 (A328's corners are within, its middle is not)
+# 10. As 03 with geoproperty=* - the same four
+# 11. As 03, by POST entityOperations/query
+# 12. As 03, an EntityMap, limit=2 - A328, P828, and its next page: L1112, E1352
+# 13. The subscription's notifications: the same four
+# 14. From a Point 340 m into the line, 1700 m - P828, and a count of 1: MongoDB's own near
+# 15. The same with geoproperty=*
+# 16. geoproperty=*, minDistance 1000 from the line's middle - S1112, L1112, E1352, F5600
+# 17. A park with a road all around it, 200 m from its edge: within 500 m of the road - none. Its gate - Gate
+# 18. A mast 2311 m from a road that runs north-east: within 2400 m - Mast, within 2200 m - none
+#
+
+ids() {
+  local out
+  out=$(corCurl "$@")
+  echo "$out" | grep "^HTTP"
+  echo "$out" | grep -E '^NGSILD-Results-Count'
+  echo "$out" | grep -E '^    "id"'
+}
+
+near() { echo "/ngsi-ld/v1/entities?type=Building&georel=near%3B$1&geometry=$2&coordinates=$3"; }
+
+LINE='%5B%5B13.35,52.56%5D,%5B13.39,52.56%5D%5D'
+AREA='%5B%5B%5B13.35,52.5599%5D,%5B13.37,52.5599%5D,%5B13.37,52.56%5D,%5B13.35,52.56%5D,%5B13.35,52.5599%5D%5D%5D'
+
+echo "01. A subscription: near the line, 1500 m"
+echo "========================================="
+payload='{
+  "id": "urn:ngsi-ld:Subscription:NearLine",
+  "type": "Subscription",
+  "entities": [{"type": "Building"}],
+  "geoQ": {"georel": "near;maxDistance==1500", "geometry": "LineString", "coordinates": [[13.35,52.56],[13.39,52.56]]},
+  "notification": {"endpoint": {"uri": "http://localhost:'$FT_CLIENT_PORT'/notify"}}
+}'
+corCurl --url /ngsi-ld/v1/subscriptions --payload "$payload" | grep "^HTTP"
+echo
+echo
+
+
+echo "02. Create the seven Buildings"
+echo "=============================="
+building() {
+  corCurl --url /ngsi-ld/v1/entities --payload '{ "id": "urn:ngsi-ld:Building:'$1'", "type": "Building"'"$2"' }' | grep "^HTTP"
+}
+location() { echo ', "location": { "type": "GeoProperty", "value": { "type": "'$1'", "coordinates": '"$2"' } }'; }
+
+building P828  "$(location Point      '[13.37,52.567446]')"
+building E1352 "$(location Point      '[13.41,52.56]')"
+building S1112 "$(location LineString '[[13.37,52.57],[13.37,52.65]]')"
+building L1112 "$(location LineString '[[13.37,52.57],[13.37,52.5725]]')"
+building A328  "$(location Polygon    '[[[13.36,52.55],[13.38,52.55],[13.38,52.55705],[13.36,52.55705],[13.36,52.55]]]')"
+building F5600 "$(location Point      '[13.37,52.610362]')"
+building None  ''
+echo
+echo
+
+
+echo "03. maxDistance 1500 from the line - A328, P828, L1112, E1352"
+echo "============================================================="
+ids --url "$(near maxDistance==1500 LineString $LINE)"
+echo
+echo
+
+
+echo "04. minDistance 1000 from the line - S1112, L1112, E1352, F5600"
+echo "==============================================================="
+ids --url "$(near minDistance==1000 LineString $LINE)"
+echo
+echo
+
+
+echo "05. minDistance 1000 and maxDistance 1392 - L1112, E1352"
+echo "========================================================"
+ids --url "$(near 'minDistance==1000;maxDistance==1392' LineString $LINE)"
+echo
+echo
+
+
+echo "06. As 03, offset=1, limit=2, count=true - P828, L1112, and a count of 4"
+echo "========================================================================"
+ids --url "$(near maxDistance==1500 LineString $LINE)&offset=1&limit=2&count=true"
+echo
+echo
+
+
+echo "07. As 03, limit=0, count=true - none, and a count of 4"
+echo "======================================================="
+ids --url "$(near maxDistance==1500 LineString $LINE)&limit=0&count=true"
+echo
+echo
+
+
+echo "08. From a Polygon around the line's western half, 1500 m - A328, P828, L1112"
+echo "============================================================================="
+ids --url "$(near maxDistance==1500 Polygon $AREA)"
+echo
+echo
+
+
+echo "09. From a MultiPoint - the line's two ends, 1400 m - E1352 (A328's corners are within, its middle is not)"
+echo "========================================================================================================"
+ids --url "$(near maxDistance==1400 MultiPoint $LINE)"
+echo
+echo
+
+
+echo "10. As 03 with geoproperty=* - the same four"
+echo "============================================"
+ids --url "$(near maxDistance==1500 LineString $LINE)&geoproperty=*"
+echo
+echo
+
+
+echo "11. As 03, by POST entityOperations/query"
+echo "========================================="
+payload='{
+  "type": "Query",
+  "entities": [{"type": "Building"}],
+  "geoQ": {"georel": "near;maxDistance==1500", "geometry": "LineString", "coordinates": [[13.35,52.56],[13.39,52.56]]}
+}'
+ids --url /ngsi-ld/v1/entityOperations/query --payload "$payload"
+echo
+echo
+
+
+echo "12. As 03, an EntityMap, limit=2 - A328, P828, and its next page: L1112, E1352"
+echo "=============================================================================="
+out=$(corCurl --url "$(near maxDistance==1500 LineString $LINE)&limit=2&entityMap=true")
+mapId=$(echo "$out" | grep -i '^NGSILD-EntityMap:' | sed 's/^[^:]*: *//' | tr -d '\r')
+echo "$out" | grep -E '^HTTP|^    "id"'
+ids --url "$(near maxDistance==1500 LineString $LINE)&limit=2&offset=2" --header "NGSILD-EntityMap: $mapId"
+echo
+echo
+
+
+echo "13. The subscription's notifications: the same four"
+echo "==================================================="
+ftClientWait 4
+ftClientDump | grep -oE '"id": "urn:ngsi-ld:Building:[A-Z0-9a-z]*"' | sort
+echo
+
+ftClientSettle
+ftClientDump
+echo
+echo
+
+
+echo "14. From a Point 340 m into the line, 1700 m - P828, and a count of 1: MongoDB's own near"
+echo "======================================================================================"
+ids --url "$(near maxDistance==1700 Point %5B13.355,52.56%5D)&count=true"
+echo
+echo
+
+
+echo "15. The same with geoproperty=*"
+echo "==============================="
+ids --url "$(near maxDistance==1700 Point %5B13.355,52.56%5D)&count=true&geoproperty=*"
+echo
+echo
+
+
+echo "16. geoproperty=*, minDistance 1000 from the line's middle - S1112, L1112, E1352, F5600"
+echo "======================================================================================="
+ids --url "$(near minDistance==1000 Point %5B13.37,52.56%5D)&geoproperty=*&count=true"
+echo
+echo
+
+
+echo "17. A park with a road all around it, 200 m from its edge: within 500 m of the road - none. Its gate - Gate"
+echo "==========================================================================================================="
+place() {
+  corCurl --url /ngsi-ld/v1/entities --payload '{ "id": "urn:ngsi-ld:'$1':1", "type": "'$2'"'"$3"' }' | grep "^HTTP"
+}
+place Park Green "$(location Polygon '[[[13.303,52.5018],[13.397,52.5018],[13.397,52.5582],[13.303,52.5582],[13.303,52.5018]]]')"
+place Gate Green "$(location Polygon '[[[13.303,52.5018],[13.304,52.5018],[13.304,52.5022],[13.303,52.5022],[13.303,52.5018]]]')"
+ROAD='%5B%5B13.30,52.50%5D,%5B13.40,52.50%5D,%5B13.40,52.56%5D,%5B13.30,52.56%5D,%5B13.30,52.50%5D%5D'
+ids --url "/ngsi-ld/v1/entities?type=Green&georel=near%3BmaxDistance==500&geometry=LineString&coordinates=$ROAD"
+echo
+echo
+
+
+echo "18. A mast 2311 m from a road that runs north-east: within 2400 m - Mast, within 2200 m - none"
+echo "=============================================================================================="
+place Mast Mast "$(location Point '[13.39,52.56]')"
+ROAD='%5B%5B13.35,52.56%5D,%5B13.39,52.60%5D%5D'
+ids --url "/ngsi-ld/v1/entities?type=Mast&georel=near%3BmaxDistance==2400&geometry=LineString&coordinates=$ROAD"
+ids --url "/ngsi-ld/v1/entities?type=Mast&georel=near%3BmaxDistance==2200&geometry=LineString&coordinates=$ROAD"
+echo
+
+--EXPECT--
+01. A subscription: near the line, 1500 m
+=========================================
+HTTP/1.1 201 Created
+
+
+02. Create the seven Buildings
+==============================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+03. maxDistance 1500 from the line - A328, P828, L1112, E1352
+=============================================================
+HTTP/1.1 200 OK
+    "id": "urn:ngsi-ld:Building:A328",
+    "id": "urn:ngsi-ld:Building:P828",
+    "id": "urn:ngsi-ld:Building:L1112",
+    "id": "urn:ngsi-ld:Building:E1352",
+
+
+04. minDistance 1000 from the line - S1112, L1112, E1352, F5600
+===============================================================
+HTTP/1.1 200 OK
+    "id": "urn:ngsi-ld:Building:S1112",
+    "id": "urn:ngsi-ld:Building:L1112",
+    "id": "urn:ngsi-ld:Building:E1352",
+    "id": "urn:ngsi-ld:Building:F5600",
+
+
+05. minDistance 1000 and maxDistance 1392 - L1112, E1352
+========================================================
+HTTP/1.1 200 OK
+    "id": "urn:ngsi-ld:Building:L1112",
+    "id": "urn:ngsi-ld:Building:E1352",
+
+
+06. As 03, offset=1, limit=2, count=true - P828, L1112, and a count of 4
+========================================================================
+HTTP/1.1 200 OK
+NGSILD-Results-Count: 4
+    "id": "urn:ngsi-ld:Building:P828",
+    "id": "urn:ngsi-ld:Building:L1112",
+
+
+07. As 03, limit=0, count=true - none, and a count of 4
+=======================================================
+HTTP/1.1 200 OK
+NGSILD-Results-Count: 4
+
+
+08. From a Polygon around the line's western half, 1500 m - A328, P828, L1112
+=============================================================================
+HTTP/1.1 200 OK
+    "id": "urn:ngsi-ld:Building:A328",
+    "id": "urn:ngsi-ld:Building:P828",
+    "id": "urn:ngsi-ld:Building:L1112",
+
+
+09. From a MultiPoint - the line's two ends, 1400 m - E1352 (A328's corners are within, its middle is not)
+========================================================================================================
+HTTP/1.1 200 OK
+    "id": "urn:ngsi-ld:Building:E1352",
+
+
+10. As 03 with geoproperty=* - the same four
+============================================
+HTTP/1.1 200 OK
+    "id": "urn:ngsi-ld:Building:A328",
+    "id": "urn:ngsi-ld:Building:P828",
+    "id": "urn:ngsi-ld:Building:L1112",
+    "id": "urn:ngsi-ld:Building:E1352",
+
+
+11. As 03, by POST entityOperations/query
+=========================================
+HTTP/1.1 200 OK
+    "id": "urn:ngsi-ld:Building:A328",
+    "id": "urn:ngsi-ld:Building:P828",
+    "id": "urn:ngsi-ld:Building:L1112",
+    "id": "urn:ngsi-ld:Building:E1352",
+
+
+12. As 03, an EntityMap, limit=2 - A328, P828, and its next page: L1112, E1352
+==============================================================================
+HTTP/1.1 201 Created
+    "id": "urn:ngsi-ld:Building:A328",
+    "id": "urn:ngsi-ld:Building:P828",
+HTTP/1.1 200 OK
+    "id": "urn:ngsi-ld:Building:L1112",
+    "id": "urn:ngsi-ld:Building:E1352",
+
+
+13. The subscription's notifications: the same four
+===================================================
+"id": "urn:ngsi-ld:Building:A328"
+"id": "urn:ngsi-ld:Building:E1352"
+"id": "urn:ngsi-ld:Building:L1112"
+"id": "urn:ngsi-ld:Building:P828"
+
+[]
+
+14. From a Point 340 m into the line, 1700 m - P828, and a count of 1: MongoDB's own near
+======================================================================================
+HTTP/1.1 200 OK
+NGSILD-Results-Count: 1
+    "id": "urn:ngsi-ld:Building:P828",
+
+
+15. The same with geoproperty=*
+===============================
+HTTP/1.1 200 OK
+NGSILD-Results-Count: 1
+    "id": "urn:ngsi-ld:Building:P828",
+
+
+16. geoproperty=*, minDistance 1000 from the line's middle - S1112, L1112, E1352, F5600
+=======================================================================================
+HTTP/1.1 200 OK
+NGSILD-Results-Count: 4
+    "id": "urn:ngsi-ld:Building:S1112",
+    "id": "urn:ngsi-ld:Building:L1112",
+    "id": "urn:ngsi-ld:Building:E1352",
+    "id": "urn:ngsi-ld:Building:F5600",
+
+
+17. A park with a road all around it, 200 m from its edge: within 500 m of the road - none. Its gate - Gate
+===========================================================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 200 OK
+    "id": "urn:ngsi-ld:Gate:1",
+
+
+18. A mast 2311 m from a road that runs north-east: within 2400 m - Mast, within 2200 m - none
+==============================================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 200 OK
+    "id": "urn:ngsi-ld:Mast:1",
+HTTP/1.1 200 OK
+
+--TEARDOWN--
+coraineStop
+ftClientStop
+corDbDrop
