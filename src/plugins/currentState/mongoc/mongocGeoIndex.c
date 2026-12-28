@@ -153,32 +153,14 @@ void mongocGeoIndexCacheRelease(Tenant* tenantP)
 
 // -----------------------------------------------------------------------------
 //
-// mongocGeoIndexExists - is there a 2dsphere index for this GeoProperty?
+// mongocGeoIndexPaths - see header
 //
-// The indexes are driven entirely by the data (see the file header), so "no index" means
-// no Entity in this database has ever had that GeoProperty - and an Entity that does not
-// have it cannot match a geoquery on it.
-//
-bool mongocGeoIndexExists(Tenant* tenantP, const char* geoproperty)
+int mongocGeoIndexPaths(Tenant* tenantP, const char* geoproperty, const char** pathV, int pathMax)
 {
-  char fieldPath[1024];
-
-  snprintf(fieldPath, sizeof(fieldPath), "%s.@none.value", mongocEscapeDotsInKey(geoproperty));
-
-  return geoIndexCacheLookup(tenantP, fieldPath);
-}
-
-
-
-#if COR_FEATURE_GEOPROPERTY_ANY
-// -----------------------------------------------------------------------------
-//
-// mongocGeoIndexDefaultPaths - see header
-//
-int mongocGeoIndexDefaultPaths(Tenant* tenantP, const char** pathV, int pathMax)
-{
-  MongocGeoCache* cacheP = geoCacheGet(tenantP);
-  int             n      = 0;
+  MongocGeoCache* cacheP  = geoCacheGet(tenantP);
+  const char*     name    = (geoproperty != NULL) ? mongocEscapeDotsInKey(geoproperty) : "";
+  int             nameLen = strlen(name);
+  int             n       = 0;
 
   if (cacheP == NULL)
     return 0;
@@ -187,16 +169,14 @@ int mongocGeoIndexDefaultPaths(Tenant* tenantP, const char** pathV, int pathMax)
   for (int ix = 0; (ix < cacheP->count) && (n < pathMax); ix++)
   {
     const char* path = cacheP->fieldPaths[ix];
-    int         len  = strlen(path);
 
-    if ((len > (int) sizeof(".@none.value") - 1) && (strcmp(&path[len - (sizeof(".@none.value") - 1)], ".@none.value") == 0))
+    if ((geoproperty == NULL) || ((strncmp(path, name, nameLen) == 0) && (path[nameLen] == '.')))
       pathV[n++] = path;
   }
   pthread_mutex_unlock(&cacheP->mutex);
 
   return n;
 }
-#endif
 
 
 

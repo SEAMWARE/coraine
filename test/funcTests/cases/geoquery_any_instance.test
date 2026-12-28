@@ -1,0 +1,190 @@
+#
+# FILE            geoquery_any_instance.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# TS 104 175 § 10.4.3.4: "if there are multiple instances of the GeoProperty on which the geoquery is based, it is sufficient
+# if any of these instances meets the geospatial restrictions". Only the default instance was looked at.
+#
+# The reference: a Point at 13.40, 52.50. Near it is 1112 m north of it, nearer 556 m, far 111 km.
+#
+#   urn:Default   one instance, the default one, near
+#   urn:Second    the default instance far, the one with a datasetId nearer
+#   urn:NoDefault one instance, with another datasetId, near
+#   urn:Far       both instances far
+#
+# REQUIRE_FEATURE: SUBSCRIPTIONS GEOQ GEOPROPERTY_ANY
+#
+--NAME--
+A geo-query matches on any instance of the GeoProperty, not only the default one
+
+--TAGS--
+geoquery geo georel datasetId near within disjoint subscription
+
+--INIT--
+corDbDrop
+ftClientStart
+coraineStart
+
+--RUN--
+
+#
+# 01. Create the four entities
+# 02. near, maxDistance 2000 - nearest first: Second, Default, NoDefault
+# 03. The same, limit=1, offset=1, count
+# 04. near, minDistance 2000 - Second and Far: one instance beyond is enough
+# 05. within a box around the reference - Default, Second, NoDefault
+# 06. disjoint from it - Second, Far
+# 07. geoproperty=*, near - as 02
+# 08. A subscription with the near of 02: Second and Far are updated - one notification, for Second
+#
+
+geo() {
+  echo '{ "type": "GeoProperty", "value": { "type": "Point", "coordinates": '$1' }'"$2"' }'
+}
+
+create() {
+  corCurl --url /ngsi-ld/v1/entities --payload '{ "id": "urn:'$1'", "type": "T", "location": '"$2"' }' | grep "^HTTP"
+}
+
+ids() {
+  corCurl --url "/ngsi-ld/v1/entities?type=T&$1" | grep '^HTTP\|Results-Count\|^    "id"'
+}
+
+NEAR='geometry=Point&coordinates=%5B13.40,52.50%5D'
+BOX='geometry=Polygon&coordinates=%5B%5B%5B13.3,52.4%5D,%5B13.5,52.4%5D,%5B13.5,52.6%5D,%5B13.3,52.6%5D,%5B13.3,52.4%5D%5D%5D'
+A=', "datasetId": "urn:ds:a"'
+B=', "datasetId": "urn:ds:b.c"'
+
+echo "01. Create the four entities"
+echo "============================"
+create Default "$(geo '[13.40,52.51]')"
+create Second "[ $(geo '[13.40,53.50]'), $(geo '[13.40,52.505]' "$A") ]"
+create NoDefault "$(geo '[13.40,52.512]' "$B")"
+create Far "[ $(geo '[13.40,53.50]'), $(geo '[13.40,51.50]' "$A") ]"
+echo
+echo
+
+
+echo "02. near, maxDistance 2000 - nearest first: Second, Default, NoDefault"
+echo "======================================================================"
+ids "georel=near%3BmaxDistance==2000&$NEAR"
+echo
+echo
+
+
+echo "03. The same, limit=1, offset=1, count - Default, 3"
+echo "==================================================="
+ids "georel=near%3BmaxDistance==2000&$NEAR&limit=1&offset=1&count=true"
+echo
+echo
+
+
+echo "04. near, minDistance 2000 - Second and Far: one instance beyond is enough"
+echo "=========================================================================="
+ids "georel=near%3BminDistance==2000&$NEAR"
+echo
+echo
+
+
+echo "05. within a box around the reference - Default, Second, NoDefault"
+echo "=================================================================="
+ids "georel=within&$BOX&count=true"
+echo
+echo
+
+
+echo "06. disjoint from it - Second, Far"
+echo "=================================="
+ids "georel=disjoint&$BOX&count=true"
+echo
+echo
+
+
+echo "07. geoproperty=*, near - as 02"
+echo "==============================="
+ids "georel=near%3BmaxDistance==2000&$NEAR&geoproperty=*"
+echo
+echo
+
+
+echo "08. A subscription with the near of 02, Second and Far updated - one notification, for Second"
+echo "============================================================================================="
+corCurl --url /ngsi-ld/v1/subscriptions --payload '{ "id": "urn:S", "type": "Subscription", "entities": [{ "type": "T" }], "watchedAttributes": ["p"], "geoQ": { "georel": "near;maxDistance==2000", "geometry": "Point", "coordinates": [13.40,52.50] }, "notification": { "endpoint": { "uri": "http://localhost:'$FT_CLIENT_PORT'/notify" } } }' | grep "^HTTP"
+for e in Far Second; do
+  corCurl --url /ngsi-ld/v1/entities/urn:$e/attrs --payload '{ "p": { "type": "Property", "value": 1 } }' | grep "^HTTP"
+done
+ftClientWait 1
+ftClientSettle
+ftClientDump | grep -oE '"id": "urn:[A-Z][A-Za-z]*"'
+echo
+
+--EXPECT--
+01. Create the four entities
+============================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+02. near, maxDistance 2000 - nearest first: Second, Default, NoDefault
+======================================================================
+HTTP/1.1 200 OK
+    "id": "urn:Second",
+    "id": "urn:Default",
+    "id": "urn:NoDefault",
+
+
+03. The same, limit=1, offset=1, count - Default, 3
+===================================================
+HTTP/1.1 200 OK
+NGSILD-Results-Count: 3
+    "id": "urn:Default",
+
+
+04. near, minDistance 2000 - Second and Far: one instance beyond is enough
+==========================================================================
+HTTP/1.1 200 OK
+    "id": "urn:Second",
+    "id": "urn:Far",
+
+
+05. within a box around the reference - Default, Second, NoDefault
+==================================================================
+HTTP/1.1 200 OK
+NGSILD-Results-Count: 3
+    "id": "urn:Default",
+    "id": "urn:Second",
+    "id": "urn:NoDefault",
+
+
+06. disjoint from it - Second, Far
+==================================
+HTTP/1.1 200 OK
+NGSILD-Results-Count: 2
+    "id": "urn:Second",
+    "id": "urn:Far",
+
+
+07. geoproperty=*, near - as 02
+===============================
+HTTP/1.1 200 OK
+    "id": "urn:Second",
+    "id": "urn:Default",
+    "id": "urn:NoDefault",
+
+
+08. A subscription with the near of 02, Second and Far updated - one notification, for Second
+=============================================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 204 No Content
+HTTP/1.1 204 No Content
+"id": "urn:Second"
+
+--TEARDOWN--
+coraineStop
+ftClientStop
+corDbDrop

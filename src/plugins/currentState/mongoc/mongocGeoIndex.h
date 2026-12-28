@@ -35,24 +35,13 @@ extern void mongocGeoIndexCacheRelease(Tenant* tenantP);
 
 // -----------------------------------------------------------------------------
 //
-// mongocGeoIndexExists - is there a 2dsphere index for this GeoProperty?
+// mongocGeoIndexPaths - the field path ("<attr>.<datasetId, or @none>.value") of every instance of the GeoProperty this
+// database has had - of every GeoProperty when geoproperty is NULL (geoproperty=*)
 //
-// "No index" means no Entity in this database has that GeoProperty, so no Entity can
-// match a geoquery on it - the answer is an empty array, not an error.
+// None means that no Entity in this database has that GeoProperty, so no Entity can match a geoquery on it - the answer is
+// an empty array, not an error. At most pathMax in pathV; the number given. The strings live as long as the tenant.
 //
-extern bool mongocGeoIndexExists(Tenant* tenantP, const char* geoproperty);
-
-
-
-#if COR_FEATURE_GEOPROPERTY_ANY
-// -----------------------------------------------------------------------------
-//
-// mongocGeoIndexDefaultPaths - the field path ("<attr>.@none.value") of every GeoProperty this database has had,
-// its default instance - what geoproperty=* is on. At most pathMax in pathV; the number given. The strings live as
-// long as the tenant.
-//
-extern int mongocGeoIndexDefaultPaths(Tenant* tenantP, const char** pathV, int pathMax);
-#endif
+extern int mongocGeoIndexPaths(Tenant* tenantP, const char* geoproperty, const char** pathV, int pathMax);
 
 
 
