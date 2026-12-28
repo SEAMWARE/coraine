@@ -2841,12 +2841,13 @@ int mongocEntityQuery(Tenant* tenantP, DbQueryFilter* filterP, CorNode** arrayPP
   //
   int64_t maxBytes = (filterP != NULL) ? filterP->maxBytes : 0;
   int64_t bytes    = 0;
+
+  int     docLenVSize = 0;                          // docLenV: allocated
+  int     docLens     = 0;                          // docLenV: in use
 #else
   int64_t maxBytes = 0;
 #endif
-  uint32_t* docLenV     = NULL;                     // nearHere under a byte budget: each match's BSON length
-  int       docLenVSize = 0;
-  int       docLens     = 0;
+  uint32_t* docLenV = NULL;                         // nearHere under a byte budget: each match's BSON length
 
   int      geoMatchN  = 0;                          // geoInBroker: the matches so far
   int      geoKeptN   = 0;                          // geoInBroker: the matches on the page

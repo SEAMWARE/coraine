@@ -14,7 +14,7 @@
 #   csr:Area    a Polygon from 556 m north of it to 11 km north of it - partly in a buffer of 2 km, so it matches both
 #   csr:NoGeo   no location: it covers everywhere, and matches (a restriction that is not there)
 #
-# REQUIRE_FEATURE: GEOQ
+# REQUIRE_FEATURE: REGISTRATIONS GEOQ
 #
 --NAME--
 Registration discovery with georel=near: maxDistance and minDistance
