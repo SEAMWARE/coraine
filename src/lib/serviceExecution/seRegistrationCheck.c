@@ -28,7 +28,6 @@
 #include "corNgsild/ldHeaderIsTransport.h"            // ldHeaderIsTransport
 #include "bridge/bridgeService.h"                     // bridgeServiceHas
 #include "corNgsild/ldForwarding.h"                   // ldForwardingForEndpoint
-#include "serviceExecution/seExecution.h"             // seRemoteExecutors
 #include "serviceExecution/seRegistrationCheck.h"     // Own interface
 #if !COR_FEATURE_GEOQ
 #include "serviceRoutines/geoNotInThisBuild.h"       // geoQueryRefused, geoQRefused
@@ -299,13 +298,11 @@ bool seRegistrationCheck(CorNode* regP)
   {
     if (ldForwardingForEndpoint(endpointP->value.s) == NULL)
       return bad("'endpoint': no cor:// transport loaded");
-    seRemoteExecutors = true;
   }
   else if (ldNotifyIsHttp(endpointP->value.s) == true)
   {
     if (corUriHasUserinfo(endpointP->value.s) == true)   // RFC 9110 4.2.4 - nothing would send it
       return bad("'endpoint': an http(s) URI has no user information (RFC 9110 4.2.4)");
-    seRemoteExecutors = true;                         // an invocation now may wait for the network (inlineDispatch.c)
   }
   else if ((ldNotifyIsHttp(endpointP->value.s) == false) && (bridgeServiceHas(endpointP->value.s) == false))
     return bad("'endpoint': no loaded bridge executes services of that scheme");

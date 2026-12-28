@@ -9,11 +9,16 @@
 #include <stdio.h>                                    // snprintf
 #include <stdlib.h>                                   // malloc, free, calloc
 #include <string.h>                                   // strcmp, strdup, strstr, strncmp, strlen
-#include <pthread.h>                                  // pthread_mutex_t, pthread_cond_t
-#include <time.h>                                     // clock_gettime
+#include <errno.h>                                    // errno
+#include <poll.h>                                     // POLLIN
+#include <pthread.h>                                  // pthread_mutex_t
+#include <stdint.h>                                   // uint64_t
+#include <sys/eventfd.h>                              // eventfd
+#include <unistd.h>                                   // write, close
 
 #include "corBase/corUriPasswordMask.h"               // corUriPasswordMask
 #include "corLog/corLog.h"                            // COR_T, COR_W
+#include "corRest/corRestWait.h"                      // corRestWaitFd
 #include "corBridge/BridgeBroker.h"                   // BRIDGE_OK, ...
 #include "corBridge/BridgeDriver.h"                   // BridgeDriver, bridges, bridgeCount
 
@@ -52,7 +57,7 @@ typedef struct Running
   char             status[16];
   char*            outputJson;
   char*            errorJson;
-  pthread_cond_t   cond;
+  int              doneFd;                            // an eventfd, written when done; -1: not waiting
   bool             inExecute;                         // the bridge's serviceExecute has not returned yet
   pthread_t        executeThread;                     // the thread that called it
   Deferred*        deferredP;                         // what the bridge reported on that thread, in order
@@ -166,7 +171,7 @@ static char* dupOrNull(const char* s)
 static void runningFree(Running* rP)
 {
   deferredFree(rP->deferredP);
-  pthread_cond_destroy(&rP->cond);
+  if (rP->doneFd != -1) close(rP->doneFd);
   free(rP->executionId);
   free(rP->tenantName);
   free(rP->outputJson);
@@ -242,7 +247,14 @@ int bridgeServiceExecute(const char* url, const char* executionId, const char* t
   rP->waiting       = (waitMs > 0);
   rP->inExecute     = true;
   rP->executeThread = pthread_self();
-  pthread_cond_init(&rP->cond, NULL);
+  rP->doneFd        = (waitMs > 0) ? eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK) : -1;
+
+  if ((waitMs > 0) && (rP->doneFd == -1))
+  {
+    COR_E("Service Execution '%s': eventfd: %s", executionId, strerror(errno));
+    runningFree(rP);
+    return BRIDGE_ERR;
+  }
 
   pthread_mutex_lock(&mutex);
   rP->next = running;
@@ -288,25 +300,13 @@ int bridgeServiceExecute(const char* url, const char* executionId, const char* t
   deferredFree(deferredP);                            // a synchronous service: its waiter reads rP->done
 
   //
-  // A synchronous service: its outcome, or the deadline
+  // A synchronous service: its outcome, or the deadline. In a coroutine of a server loop the wait yields, and the loop
+  // serves its other connections meanwhile; on a worker it is a poll()
   //
-  struct timespec until;
-
-  clock_gettime(CLOCK_REALTIME, &until);
-  until.tv_sec  += waitMs / 1000;
-  until.tv_nsec += (long) (waitMs % 1000) * 1000000L;
-  if (until.tv_nsec >= 1000000000L)
-  {
-    until.tv_sec  += 1;
-    until.tv_nsec -= 1000000000L;
-  }
+  corRestWaitFd(rP->doneFd, POLLIN, waitMs, NULL);
 
   pthread_mutex_lock(&mutex);
-
-  while ((rP->done == false) && (pthread_cond_timedwait(&rP->cond, &mutex, &until) == 0))
-    ;
-
-  runningRemove(rP);
+  runningRemove(rP);                                  // the bridge finds it no more: done, doneFd are this thread's
   pthread_mutex_unlock(&mutex);
 
   if (rP->done == true)
@@ -416,13 +416,16 @@ static int updateApply(const char* bridgeName, const char* executionId, const ch
     //
     // A synchronous service: only its outcome matters - the waiting request applies it
     //
-    if (terminal == true)
+    if ((terminal == true) && (rP->done == false))
     {
       snprintf(rP->status, sizeof(rP->status), "%s", status);
       rP->outputJson = (outputJson != NULL) ? strdup(outputJson) : NULL;
       rP->errorJson  = (errorJson  != NULL) ? strdup(errorJson)  : NULL;
       rP->done       = true;
-      pthread_cond_signal(&rP->cond);
+
+      uint64_t one = 1;
+      if (write(rP->doneFd, &one, sizeof(one)) != sizeof(one))
+        COR_E("Service Execution '%s': its request not woken: %s", executionId, strerror(errno));
     }
 
     pthread_mutex_unlock(&mutex);

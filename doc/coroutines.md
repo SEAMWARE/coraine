@@ -13,7 +13,7 @@ How it came about - the design, the steps, what each one measured: [history](his
 | request | runs |
 |---|---|
 | cannot wait (the entities family or an `onIoThread` plugin route, `corDB`, everything it needs cached) | **inline**, on the loop that read it - no coroutine |
-| can wait, on the built-in HTTP server or the cor:// server | **a coroutine** of that loop |
+| can wait (the invocation of a service among them), on the built-in HTTP server or the cor:// server | **a coroutine** of that loop |
 | can wait, on libmicrohttpd | a worker thread |
 | can wait, with `mongoc --dbCoroutines`, TRoE `none` or `corDB`, on the built-in HTTP server | **a coroutine** of that loop (§ 2, the MongoDB stream) |
 | any request with `mongoc` (no `--dbCoroutines`), TRoE `timescale` or `mongoc`, or a PATCH that waits for a bridge service (`?ddsSync`) | a worker thread (HTTP); a thread of its own for the connection (cor://) |

@@ -21,9 +21,6 @@
 
 #include "db/DbDriver.h"                               // db
 #include "bridge/bridgeServiceSync.h"                  // bridgeSyncDefault
-#if COR_FEATURE_SERVICE_EXECUTION
-#include "serviceExecution/seExecution.h"             // seRemoteExecutors
-#endif
 
 #include "inlineDispatch.h"                            // Own interface
 
@@ -330,11 +327,10 @@ static bool ddsSyncWaits(void)
 //
 // serviceInvocation - is the route POST /ngsi-ld/v1/entities/{id}/services/{name}? (Service Execution)
 //
-// An invocation waits for the service's executor. With every executor a bridge (in the broker) that is
-// no wait at all, and the invocation runs inline. Once a service is executed over http(s):// or cor://
-// (seRemoteExecutors) it may wait for the network - and an executor that answers by calling this broker
-// back (an HTTP executor's PATCH report) could be read by this very I/O thread, which waits: both would
-// wait until the call timed out.
+// An invocation can wait for the service's executor: for a synchronous service's outcome, up to its
+// executionTimeout, whoever executes it (a bridge too), and for the network over http(s):// or cor://. The
+// other connections of the I/O thread would wait with it - the executor's own call back to this broker (an
+// HTTP executor's PATCH report) among them: both would wait until the call timed out.
 //
 static bool serviceInvocation(const CorRestService* routeP)
 {
@@ -373,8 +369,8 @@ static bool inlineDispatchCheck(void)
     return false;                                        // it waits for a bridge service's reply
 
 #if COR_FEATURE_SERVICE_EXECUTION
-  if ((seRemoteExecutors == true) && (serviceInvocation(routeP) == true))
-    return false;                                        // it may wait for an executor over the network - which may call back
+  if (serviceInvocation(routeP) == true)
+    return false;                                        // it may wait for the service's executor - which may call back
 #endif
 
   if (corRest.in.contentMime == CorMimeLdJson)
