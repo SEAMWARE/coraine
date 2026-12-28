@@ -162,7 +162,7 @@ echo
 echo
 
 
-echo "13. near;maxDistance==0.5 and ==1e3 - a PositiveNumber: B1, B2 and B3 (B2's point is on B1 and in B3)"
+echo "13. near;maxDistance==0.5 and ==1e3 - a PositiveNumber: B2 (B1 and B3 reach farther: not within)"
 echo "================================================================================================="
 q 'georel=near%3BmaxDistance%3D%3D0.5&geometry=Point&coordinates=\[13.35,52.50\]'
 q 'georel=near%3BmaxDistance%3D%3D1e3&geometry=Point&coordinates=\[13.35,52.50\]'
@@ -273,12 +273,12 @@ HTTP/1.1 400 Bad Request
 detail: the distance in georel is not a positive number (TS 104-175 § 7.2.4: not 0, no minus): '-5'
 
 
-13. near;maxDistance==0.5 and ==1e3 - a PositiveNumber: B1, B2 and B3 (B2's point is on B1 and in B3)
+13. near;maxDistance==0.5 and ==1e3 - a PositiveNumber: B2 (B1 and B3 reach farther: not within)
 =================================================================================================
 HTTP/1.1 200 OK
-ids: ['urn:B1', 'urn:B2', 'urn:B3']
+ids: ['urn:B2']
 HTTP/1.1 200 OK
-ids: ['urn:B1', 'urn:B2', 'urn:B3']
+ids: ['urn:B2']
 
 
 14. A subscription whose geoQ is within a LineString - 201; with near;maxDistance==0 - 400

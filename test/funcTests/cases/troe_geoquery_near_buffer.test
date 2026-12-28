@@ -1,0 +1,168 @@
+#
+# FILE            troe_geoquery_near_buffer.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# georel=near in a temporal query, as geoquery_near_any_geometry.test has it for the current state: the reference is any
+# geometry, maxDistance is WITHIN the buffer around it (§ 7.2.4, OGC 06-103r4) - all of the geometry - and minDistance
+# DISJOINT from it. With only a minDistance, timescale asked PostGIS for a maximum distance of -1.
+#
+# The reference: a line of 2.7 km along latitude 52.56, longitude 13.35 to 13.39
+#
+#   Building:P828    a Point 828 m north of the line's middle
+#   Building:E1352   a Point 1352 m east of the line's end
+#   Building:S1112   a LineString from 1112 m north of the line to 10 km north of it
+#   Building:L1112   a LineString from 1112 m north of the line to 1390 m north of it
+#   Building:A328    a Polygon, its nearest side 328 m south of the line, its farthest 1112 m
+#   Green:Park       a Polygon, a road all around it 200 m from its edge
+#   Green:Gate       a small Polygon in the Park's corner
+#
+# REQUIRE_FEATURE: GEOQ
+#
+--NAME--
+Temporal georel=near: from any geometry, within the buffer or disjoint from it
+
+--TAGS--
+troe temporal geo query georel
+
+--INIT--
+corDbDrop
+corTroeInit
+coraineStart --troe timescale --troeSync
+
+--RUN--
+
+#
+# 01. Create the seven entities
+# 02. maxDistance 1500 from the line - A328, E1352, L1112, P828
+# 03. minDistance 1000 from the line - E1352, L1112, S1112
+# 04. minDistance 1000 and maxDistance 1392 - E1352, L1112
+# 05. From a MultiPoint - the line's two ends, 1400 m - E1352 (A328's corners are within, its middle is not)
+# 06. From a Point 340 m into the line, 1700 m - P828
+# 07. 500 m from the road around the Park - Gate
+#
+
+ids() {
+  local out
+  out=$(corCurl --url "/ngsi-ld/v1/temporal/entities?timerel=after&timeAt=2025-01-01T00:00:00Z&type=$1&georel=near%3B$2&geometry=$3&coordinates=$4")
+  echo "$out" | grep "^HTTP"
+  echo "$out" | grep -oE '"id": "[^"]*"' | sort
+}
+
+create() {
+  corCurl --url /ngsi-ld/v1/entities --payload '{ "id": "urn:ngsi-ld:'$1':'$2'", "type": "'$1'", "location": { "type": "GeoProperty", "value": { "type": "'$3'", "coordinates": '"$4"' }, "observedAt": "2026-01-01T00:00:00Z" } }' | grep "^HTTP"
+}
+
+LINE='%5B%5B13.35,52.56%5D,%5B13.39,52.56%5D%5D'
+
+echo "01. Create the seven entities"
+echo "============================="
+create Building P828  Point      '[13.37,52.567446]'
+create Building E1352 Point      '[13.41,52.56]'
+create Building S1112 LineString '[[13.37,52.57],[13.37,52.65]]'
+create Building L1112 LineString '[[13.37,52.57],[13.37,52.5725]]'
+create Building A328  Polygon    '[[[13.36,52.55],[13.38,52.55],[13.38,52.55705],[13.36,52.55705],[13.36,52.55]]]'
+create Green    Park  Polygon    '[[[13.303,52.5018],[13.397,52.5018],[13.397,52.5582],[13.303,52.5582],[13.303,52.5018]]]'
+create Green    Gate  Polygon    '[[[13.303,52.5018],[13.304,52.5018],[13.304,52.5022],[13.303,52.5022],[13.303,52.5018]]]'
+echo
+echo
+
+
+echo "02. maxDistance 1500 from the line - A328, E1352, L1112, P828"
+echo "============================================================="
+ids Building maxDistance==1500 LineString $LINE
+echo
+echo
+
+
+echo "03. minDistance 1000 from the line - E1352, L1112, S1112"
+echo "========================================================"
+ids Building minDistance==1000 LineString $LINE
+echo
+echo
+
+
+echo "04. minDistance 1000 and maxDistance 1392 - E1352, L1112"
+echo "========================================================"
+ids Building 'minDistance==1000;maxDistance==1392' LineString $LINE
+echo
+echo
+
+
+echo "05. From a MultiPoint - the line's two ends, 1400 m - E1352 (A328's corners are within, its middle is not)"
+echo "=========================================================================================================="
+ids Building maxDistance==1400 MultiPoint $LINE
+echo
+echo
+
+
+echo "06. From a Point 340 m into the line, 1700 m - P828"
+echo "==================================================="
+ids Building maxDistance==1700 Point %5B13.355,52.56%5D
+echo
+echo
+
+
+echo "07. 500 m from the road around the Park - Gate"
+echo "=============================================="
+ids Green maxDistance==500 LineString '%5B%5B13.30,52.50%5D,%5B13.40,52.50%5D,%5B13.40,52.56%5D,%5B13.30,52.56%5D,%5B13.30,52.50%5D%5D'
+echo
+
+--EXPECT--
+01. Create the seven entities
+=============================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+02. maxDistance 1500 from the line - A328, E1352, L1112, P828
+=============================================================
+HTTP/1.1 200 OK
+"id": "urn:ngsi-ld:Building:A328"
+"id": "urn:ngsi-ld:Building:E1352"
+"id": "urn:ngsi-ld:Building:L1112"
+"id": "urn:ngsi-ld:Building:P828"
+
+
+03. minDistance 1000 from the line - E1352, L1112, S1112
+========================================================
+HTTP/1.1 200 OK
+"id": "urn:ngsi-ld:Building:E1352"
+"id": "urn:ngsi-ld:Building:L1112"
+"id": "urn:ngsi-ld:Building:S1112"
+
+
+04. minDistance 1000 and maxDistance 1392 - E1352, L1112
+========================================================
+HTTP/1.1 200 OK
+"id": "urn:ngsi-ld:Building:E1352"
+"id": "urn:ngsi-ld:Building:L1112"
+
+
+05. From a MultiPoint - the line's two ends, 1400 m - E1352 (A328's corners are within, its middle is not)
+==========================================================================================================
+HTTP/1.1 200 OK
+"id": "urn:ngsi-ld:Building:E1352"
+
+
+06. From a Point 340 m into the line, 1700 m - P828
+===================================================
+HTTP/1.1 200 OK
+"id": "urn:ngsi-ld:Building:P828"
+
+
+07. 500 m from the road around the Park - Gate
+==============================================
+HTTP/1.1 200 OK
+"id": "urn:ngsi-ld:Green:Gate"
+
+--TEARDOWN--
+coraineStop
+corDbDrop

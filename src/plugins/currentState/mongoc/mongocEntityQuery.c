@@ -859,20 +859,20 @@ static void timeCompareAppend(bson_t* docP, const char* path, LdQOperator op, in
 
 // -----------------------------------------------------------------------------
 //
-// NearAnyItem / nearAnyCompare - an entity and its distance (its geoDistance; none: last), nearest first, the
+// NearItem / nearCompare - an entity and its distance (its geoDistance; none: last), nearest first, the
 // order the entities came in (createdAt, _id) between equal distances
 //
-typedef struct NearAnyItem
+typedef struct NearItem
 {
   CorNode* entityP;
   double   distance;
   int      ix;
-} NearAnyItem;
+} NearItem;
 
-static int nearAnyCompare(const void* a, const void* b)
+static int nearCompare(const void* a, const void* b)
 {
-  const NearAnyItem* aP = (const NearAnyItem*) a;
-  const NearAnyItem* bP = (const NearAnyItem*) b;
+  const NearItem* aP = (const NearItem*) a;
+  const NearItem* bP = (const NearItem*) b;
 
   if (aP->distance < bP->distance) return -1;
   if (aP->distance > bP->distance) return 1;
@@ -884,20 +884,23 @@ static int nearAnyCompare(const void* a, const void* b)
 
 // -----------------------------------------------------------------------------
 //
-// nearAnyOrder - arrayP's entities nearest first (nearAny in mongocEntityQuery), then the page: offset entities
-// skipped, up to limit kept (0: all)
+// nearOrder - arrayP's entities nearest first (nearHere in mongocEntityQuery), then the page: offset entities
+// skipped, up to limit kept (0: all), and no more than maxBytes of them (0: no such limit; docLenV: each one's BSON
+// length, in arrayP's order). true: maxBytes ended the page
 //
-static void nearAnyOrder(CorNode* arrayP, int offset, int limit)
+static bool nearOrder(CorNode* arrayP, int offset, int limit, int64_t maxBytes, const uint32_t* docLenV)
 {
+  bool    budgetHit = false;
+  int64_t bytes     = 0;
   int n = 0;
   for (CorNode* eP = arrayP->value.head; eP != NULL; eP = eP->next)
     n++;
 
   if (n == 0)
-    return;
+    return false;
 
-  NearAnyItem* itemV = (NearAnyItem*) corAlloc(corRest.kallocP, n * sizeof(NearAnyItem));
-  int          ix    = 0;
+  NearItem* itemV = (NearItem*) corAlloc(corRest.kallocP, n * sizeof(NearItem));
+  int       ix    = 0;
 
   for (CorNode* eP = arrayP->value.head; eP != NULL; eP = eP->next, ix++)
   {
@@ -908,7 +911,7 @@ static void nearAnyOrder(CorNode* arrayP, int offset, int limit)
     itemV[ix].ix       = ix;
   }
 
-  qsort(itemV, n, sizeof(NearAnyItem), nearAnyCompare);
+  qsort(itemV, n, sizeof(NearItem), nearCompare);
 
   arrayP->value.head = NULL;
   arrayP->value.tail = NULL;
@@ -916,9 +919,22 @@ static void nearAnyOrder(CorNode* arrayP, int offset, int limit)
   int end = ((limit > 0) && (offset + limit < n)) ? offset + limit : n;
   for (ix = offset; ix < end; ix++)
   {
+    if (maxBytes > 0)
+    {
+      bytes += docLenV[itemV[ix].ix];
+
+      if (bytes > maxBytes)
+      {
+        budgetHit = true;
+        break;
+      }
+    }
+
     itemV[ix].entityP->next = NULL;
     corTreeChildAdd(arrayP, itemV[ix].entityP);
   }
+
+  return budgetHit;
 }
 
 
@@ -1779,60 +1795,15 @@ static const char* bsonAppendCoordValue(bson_t* arrayP, int* indexP, const char*
 
 
 
-#if COR_FEATURE_GEOPROPERTY_ANY
 // -----------------------------------------------------------------------------
 //
-// bsonAppendCircle - { "$geoWithin": { "$centerSphere": [ [lon,lat], radius ] } } as fieldPath's condition, in docP
+// bsonAppendCircle - near;maxDistance of a Point as a circle: { fieldPath: { "$geoWithin": { "$centerSphere": [ [lon,lat], radius ] } } }
 //
-// The radius in radians, as $centerSphere takes it: metres over MongoDB's earth radius - the one its $near measures
-// with - so a distance means the same in both.
+// $geoWithin: the whole geometry is in the circle - § 7.2.4's "within the buffer". The radius in radians, as
+// $centerSphere takes it: metres over MongoDB's earth radius - the one its $geoNear measures with - so a distance means
+// the same in both.
 //
-static void bsonAppendCircle(bson_t* docP, const char* fieldPath, double lon, double lat, double meters, bool negate)
-{
-  bson_t fieldDoc;
-  bson_t notDoc;
-  bson_t withinDoc;
-  bson_t sphereArray;
-  bson_t centerArray;
-  bson_t* opDocP = &fieldDoc;
-
-  bson_append_document_begin(docP, fieldPath, -1, &fieldDoc);
-  if (negate == true)
-  {
-    bson_append_document_begin(&fieldDoc, "$not", 4, &notDoc);
-    opDocP = &notDoc;
-  }
-
-  bson_append_document_begin(opDocP, "$geoWithin", 10, &withinDoc);
-  mongocArrayBegin(&withinDoc, "$centerSphere", 13, &sphereArray);
-  mongocArrayBegin(&sphereArray, "0", 1, &centerArray);
-  bson_append_double(&centerArray, "0", 1, lon);
-  bson_append_double(&centerArray, "1", 1, lat);
-  bson_append_array_end(&sphereArray, &centerArray);
-  bson_append_double(&sphereArray, "1", 1, meters / 6378100.0);
-  bson_append_array_end(&withinDoc, &sphereArray);
-  bson_append_document_end(opDocP, &withinDoc);
-
-  if (negate == true)
-  {
-    bson_append_document_end(&fieldDoc, &notDoc);
-    bson_append_bool(&fieldDoc, "$exists", 7, true);   // $not matches a missing field too
-  }
-
-  bson_append_document_end(docP, &fieldDoc);
-}
-
-
-
-// -----------------------------------------------------------------------------
-//
-// bsonAppendNearCircles - near as circles, for geoproperty=*: $near cannot sit in an $or (nor can $geoNear, the
-// pipeline's first stage, be more than one), so maxDistance is "within a circle of that radius" - § 7.2.4's
-// "within the buffer" - and minDistance "not within one". Exact for Point values; a line or polygon partly inside
-// the circle matches minDistance, where § 7.2.4 asks it to be disjoint from the buffer. The reference is a
-// Point - [lon,lat].
-//
-static void bsonAppendNearCircles(bson_t* docP, const char* fieldPath, DbQueryFilter* f)
+static void bsonAppendCircle(bson_t* docP, const char* fieldPath, DbQueryFilter* f)
 {
   const char* p = f->coordinates;
   char*       end;
@@ -1848,26 +1819,63 @@ static void bsonAppendNearCircles(bson_t* docP, const char* fieldPath, DbQueryFi
 
   double lat = strtod(p, NULL);
 
-  if ((f->geoRel->maxDistance >= 0) && (f->geoRel->minDistance >= 0))
-  {
-    bson_t andArray;
-    bson_t elem;
+  bson_t fieldDoc;
+  bson_t withinDoc;
+  bson_t sphereArray;
+  bson_t centerArray;
 
-    mongocArrayBegin(docP, "$and", 4, &andArray);
-    bson_append_document_begin(&andArray, "0", 1, &elem);
-    bsonAppendCircle(&elem, fieldPath, lon, lat, f->geoRel->maxDistance, false);
-    bson_append_document_end(&andArray, &elem);
-    bson_append_document_begin(&andArray, "1", 1, &elem);
-    bsonAppendCircle(&elem, fieldPath, lon, lat, f->geoRel->minDistance, true);
-    bson_append_document_end(&andArray, &elem);
-    bson_append_array_end(docP, &andArray);
-  }
-  else if (f->geoRel->maxDistance >= 0)
-    bsonAppendCircle(docP, fieldPath, lon, lat, f->geoRel->maxDistance, false);
-  else
-    bsonAppendCircle(docP, fieldPath, lon, lat, f->geoRel->minDistance, true);
+  bson_append_document_begin(docP, fieldPath, -1, &fieldDoc);
+  bson_append_document_begin(&fieldDoc, "$geoWithin", 10, &withinDoc);
+  mongocArrayBegin(&withinDoc, "$centerSphere", 13, &sphereArray);
+  mongocArrayBegin(&sphereArray, "0", 1, &centerArray);
+  bson_append_double(&centerArray, "0", 1, lon);
+  bson_append_double(&centerArray, "1", 1, lat);
+  bson_append_array_end(&sphereArray, &centerArray);
+  bson_append_double(&sphereArray, "1", 1, f->geoRel->maxDistance / 6378100.0);
+  bson_append_array_end(&withinDoc, &sphereArray);
+  bson_append_document_end(&fieldDoc, &withinDoc);
+  bson_append_document_end(docP, &fieldDoc);
 }
-#endif
+
+
+
+// -----------------------------------------------------------------------------
+//
+// bsonAppendWithinStage - after a $geoNear with a maxDistance: what is WITHIN the circle, not only reaches into it
+//
+// $geoNear's distance is to a geometry's nearest point. A Point has no other, so only the other geometries are asked the
+// $geoWithin. Half of the earth's circumference reaches everything: no stage.
+//
+static void bsonAppendWithinStage(bson_t* stagesP, int* stageIxP, const char* fieldPath, DbQueryFilter* f)
+{
+  if ((f->geoRel->maxDistance < 0) || (f->geoRel->maxDistance >= 3.14159 * 6378100.0))
+    return;
+
+  char* typePath = corAllocPrintf(corRest.kallocP, "%s.type", fieldPath);
+
+  if (typePath == NULL)
+    return;                                         // over the allocator's 256 KiB: a field no Entity has
+
+  char   key[16];
+  int    keyLen = snprintf(key, sizeof(key), "%d", (*stageIxP)++);
+  bson_t stageDoc;
+  bson_t matchDoc;
+  bson_t orArray;
+  bson_t elem;
+
+  bson_append_document_begin(stagesP, key, keyLen, &stageDoc);
+  bson_append_document_begin(&stageDoc, "$match", 6, &matchDoc);
+  mongocArrayBegin(&matchDoc, "$or", 3, &orArray);
+  bson_append_document_begin(&orArray, "0", 1, &elem);
+  bson_append_utf8(&elem, typePath, -1, "Point", 5);
+  bson_append_document_end(&orArray, &elem);
+  bson_append_document_begin(&orArray, "1", 1, &elem);
+  bsonAppendCircle(&elem, fieldPath, f);
+  bson_append_document_end(&orArray, &elem);
+  bson_append_array_end(&matchDoc, &orArray);
+  bson_append_document_end(&stageDoc, &matchDoc);
+  bson_append_document_end(stagesP, &stageDoc);
+}
 
 
 
@@ -1878,6 +1886,10 @@ static void bsonAppendNearCircles(bson_t* docP, const char* fieldPath, DbQueryFi
 // overlaps, contains, equals: no MongoDB operator. within: $geoWithin takes only a Polygon or a MultiPolygon as
 // the reference; within any other geometry (§ 7.2.4: every GeoJSON type but GeometryCollection - a line within
 // a line, a point within a MultiPoint) is decided here. MongoDB is asked for a superset ($geoIntersects).
+//
+// near: $geoNear and $centerSphere measure from a Point. The distance from any other geometry (§ 7.2.4: the buffer
+// around the reference) is taken here, and so is geoproperty=*'s minDistance: "disjoint from the buffer" is not the
+// opposite of $geoWithin. MongoDB is asked for the entities that have the GeoProperty.
 //
 static bool geoRelInBroker(DbQueryFilter* f)
 {
@@ -1894,6 +1906,10 @@ static bool geoRelInBroker(DbQueryFilter* f)
   case LdGeoWithin:
     return (f->geometry == NULL) || ((strcmp(f->geometry, "Polygon") != 0) && (strcmp(f->geometry, "MultiPolygon") != 0));
 
+  case LdGeoNear:
+    return (f->geometry != NULL) && ((strcmp(f->geometry, "Point") != 0) ||
+                                     ((ldGeopropertyAny(f->geoproperty) == true) && (f->geoRel->minDistance >= 0)));
+
   default:
     return false;
   }
@@ -1906,7 +1922,7 @@ static bool geoRelInBroker(DbQueryFilter* f)
 // bsonAppendGeoClause - the geo-query on ONE field path (a GeoProperty's default instance), in filterP
 //
 // near is not here: one GeoProperty's near is the $geoNear pipeline's (mongocEntityQuery), geoproperty=*'s is
-// bsonAppendNearCircles.
+// a circle on each (bsonAppendCircle), $geoNear being for one field, and the pipeline's first stage.
 //
 static void bsonAppendGeoClause(bson_t* filterP, const char* fieldPath, DbQueryFilter* f, bson_t* geometryP)
 {
@@ -1970,7 +1986,16 @@ static void bsonAppendGeoClause(bson_t* filterP, const char* fieldPath, DbQueryF
     break;
   }
 
-  case LdGeoNear:
+  case LdGeoNear:                                    // from a geometry other than a Point: geoMatch decides (geoRelInBroker)
+  {
+    bson_t fieldDoc;
+
+    bson_append_document_begin(filterP, fieldPath, -1, &fieldDoc);
+    bson_append_bool(&fieldDoc, "$exists", 7, true);
+    bson_append_document_end(filterP, &fieldDoc);
+    break;
+  }
+
   case LdGeoNone:
     break;
   }
@@ -2017,8 +2042,8 @@ static void bsonAppendGeoFilter(bson_t* filterP, DbQueryFilter* f, Tenant* tenan
       bson_t elem;
 
       bson_append_document_begin(&orArray, key, keyLen, &elem);
-      if (f->geoRel->rel == LdGeoNear)
-        bsonAppendNearCircles(&elem, pathV[ix], f);
+      if ((f->geoRel->rel == LdGeoNear) && (geoRelInBroker(f) == false))
+        bsonAppendCircle(&elem, pathV[ix], f);
       else
         bsonAppendGeoClause(&elem, pathV[ix], f, &geometry);
       bson_append_document_end(&orArray, &elem);
@@ -2338,8 +2363,8 @@ int mongocEntityQuery(Tenant* tenantP, DbQueryFilter* filterP, CorNode** arrayPP
       bsonAppendQFilter(&filter, filterP->qExpr);
 
     // For georel=near, the $geoNear aggregation stage handles the geo filter (but geoproperty=*'s near, circles in
-    // an $or). For other geo relations, add the filter to the find() query.
-    if (filterP->geoRel != NULL && (filterP->geoRel->rel != LdGeoNear || geoAny == true))
+    // an $or, and the near of a geometry other than a Point). For other geo relations, add the filter to the find() query.
+    if (filterP->geoRel != NULL && (filterP->geoRel->rel != LdGeoNear || geoAny == true || geoRelInBroker(filterP) == true))
       bsonAppendGeoFilter(&filter, filterP, tenantP);
   }
 
@@ -2357,20 +2382,22 @@ int mongocEntityQuery(Tenant* tenantP, DbQueryFilter* filterP, CorNode** arrayPP
   bool countOnly = (filterP != NULL && filterP->limit == 0 && filterP->count && !unpaged);
 
   //
-  // georel=near over every GeoProperty (geoproperty=*): no $geoNear (it takes one field), an $or - so no order by
-  // distance from MongoDB. As the other stores (dbEntityQuery.c), the entities come nearest first: every match is
-  // read, each one's distance taken here (its nearest GeoProperty's - geoMatch), sorted, and paged here. Not under a
-  // distance order (§ 7.6.2: distGeoproperty), which orders by its own reference.
-  //
-  bool nearAny   = (filterP != NULL) && (filterP->geoRel != NULL) && (filterP->geoRel->rel == LdGeoNear) &&
-                   (ldGeopropertyAny(filterP->geoproperty) == true) && (filterP->distGeoproperty == NULL) && (countOnly == false);
-
-  //
   // A georel MongoDB answers with a superset (geoRelInBroker - overlaps, contains, equals, within a non-areal
-  // geometry): every candidate is read, geoMatch keeps the matches, and the page and the count are taken here, of
-  // the matches. No position paging (seekable): the store's order holds, but the page is cut here.
+  // geometry, near a geometry other than a Point): every candidate is read, geoMatch keeps the matches, and the page
+  // and the count are taken here, of the matches. No position paging (seekable): the store's order holds, but the page
+  // is cut here.
   //
   bool geoInBroker = geoRelInBroker(filterP);
+
+  //
+  // georel=near without $geoNear - over every GeoProperty (geoproperty=*: it takes one field, so an $or), or from a
+  // geometry other than a Point - so no order by distance from MongoDB. As the other stores (dbEntityQuery.c), the
+  // entities come nearest first: every match is read, each one's distance taken here (geoproperty=*: its nearest
+  // GeoProperty's - geoMatch), sorted, and paged here. Not under a distance order (§ 7.6.2: distGeoproperty), which
+  // orders by its own reference.
+  //
+  bool nearHere  = (filterP != NULL) && (filterP->geoRel != NULL) && (filterP->geoRel->rel == LdGeoNear) &&
+                   ((geoAny == true) || (geoInBroker == true)) && (filterP->distGeoproperty == NULL) && (countOnly == false);
   bool countHere   = geoInBroker && (filterP->count == true);
 
   if (geoInBroker)
@@ -2379,10 +2406,10 @@ int mongocEntityQuery(Tenant* tenantP, DbQueryFilter* filterP, CorNode** arrayPP
     filterP->seekable   = false;
   }
 
-  if (filterP != NULL && filterP->limit > 0 && !unpaged && !nearAny && !geoInBroker)
+  if (filterP != NULL && filterP->limit > 0 && !unpaged && !nearHere && !geoInBroker)
     BSON_APPEND_INT64(&opts, "limit", filterP->limit);
 
-  if (filterP != NULL && filterP->offset > 0 && !unpaged && !nearAny && !geoInBroker)
+  if (filterP != NULL && filterP->offset > 0 && !unpaged && !nearHere && !geoInBroker)
     BSON_APPEND_INT64(&opts, "skip", filterP->offset);
 
   //
@@ -2410,7 +2437,7 @@ int mongocEntityQuery(Tenant* tenantP, DbQueryFilter* filterP, CorNode** arrayPP
   //
   bool idsOnly = (filterP != NULL) && filterP->idsOnly;
 
-  if (idsOnly && !geoInBroker)                      // geoMatch needs the GeoProperty, not only the _id
+  if (idsOnly && !geoInBroker && !nearHere)         // geoMatch needs the GeoProperty, not only the _id
   {
     bson_t projection;
     bson_init(&projection);
@@ -2429,7 +2456,7 @@ int mongocEntityQuery(Tenant* tenantP, DbQueryFilter* filterP, CorNode** arrayPP
   // pipeline instead. All other geo predicates ($geoIntersects /
   // $geoWithin / etc.) work fine inside count_documents.
   //
-  bool useGeoNearForCount = (filterP != NULL && filterP->geoRel != NULL && filterP->geoRel->rel == LdGeoNear && geoAny == false);
+  bool useGeoNearForCount = (filterP != NULL && filterP->geoRel != NULL && filterP->geoRel->rel == LdGeoNear && geoAny == false && geoInBroker == false);
 
   if (filterP != NULL && filterP->count && !countHere)
   {
@@ -2496,6 +2523,8 @@ int mongocEntityQuery(Tenant* tenantP, DbQueryFilter* filterP, CorNode** arrayPP
         }
         bson_destroy(&matchFilter);
       }
+
+      bsonAppendWithinStage(&stages, &stageIx, fieldPath, filterP);
 
       // $count stage — emits a single document { n: <total> }.
       {
@@ -2567,7 +2596,7 @@ int mongocEntityQuery(Tenant* tenantP, DbQueryFilter* filterP, CorNode** arrayPP
   // is unpaged (getEntities.c: the broker orders and paginates), so every match comes in.
   //
   bool distPoint    = (filterP != NULL) && ((filterP->distGeometry == NULL) || (strcmp(filterP->distGeometry, "Point") == 0));
-  bool useGeoNear   = (filterP != NULL && filterP->geoRel != NULL && filterP->geoRel->rel == LdGeoNear && geoAny == false);
+  bool useGeoNear   = (filterP != NULL && filterP->geoRel != NULL && filterP->geoRel->rel == LdGeoNear && geoAny == false && geoInBroker == false);
   bool useDistSort  = (filterP != NULL && filterP->geoRel == NULL && filterP->distGeoproperty != NULL && distPoint);
   bool distInPlugin = (filterP != NULL && filterP->distGeoproperty != NULL && useDistSort == false);
 
@@ -2659,6 +2688,10 @@ int mongocEntityQuery(Tenant* tenantP, DbQueryFilter* filterP, CorNode** arrayPP
       }
       bson_destroy(&matchFilter);
     }
+
+    // --- $match stage: within maxDistance, all of it ---
+    if (useGeoNear)
+      bsonAppendWithinStage(&stages, &stageIx, fieldPath, filterP);
 
     // --- dist-sort tail: reverse to farthest-first for dist-desc, then append
     //     the entities that lack the GeoProperty ($unionWith), ranked last.
@@ -2808,24 +2841,31 @@ int mongocEntityQuery(Tenant* tenantP, DbQueryFilter* filterP, CorNode** arrayPP
   //
   int64_t maxBytes = (filterP != NULL) ? filterP->maxBytes : 0;
   int64_t bytes    = 0;
+#else
+  int64_t maxBytes = 0;
 #endif
+  uint32_t* docLenV     = NULL;                     // nearHere under a byte budget: each match's BSON length
+  int       docLenVSize = 0;
+  int       docLens     = 0;
 
   int      geoMatchN  = 0;                          // geoInBroker: the matches so far
   int      geoKeptN   = 0;                          // geoInBroker: the matches on the page
   bool     pageFull   = false;                      // geoInBroker: the page has all it takes - only counting from here
-  int      geoOffset  = (geoInBroker && !unpaged) ? filterP->offset : 0;
-  int      geoLimit   = (geoInBroker && !unpaged) ? filterP->limit  : 0;   // 0: no limit (unpaged)
+  bool     pageHere   = geoInBroker && !unpaged && !nearHere;               // nearHere: the page is cut after the ordering
+  int      geoOffset  = pageHere ? filterP->offset : 0;
+  int      geoLimit   = pageHere ? filterP->limit  : 0;                     // 0: no limit
   bool     geoNone    = geoInBroker && !unpaged && (filterP->limit == 0);  // limit=0 and count: the count alone
 
   while (mongoc_cursor_next(cursorP, &doc))
   {
-    CorNode* treeP = NULL;                          // the document as a tree, when geoMatch needed it
+    CorNode* treeP    = NULL;                       // the document as a tree, when geoMatch needed it
+    double   distance = -1;                         // nearHere: from the reference
 
-    if (geoInBroker)
+    if (geoInBroker || nearHere)
     {
       treeP = mongocEntityBsonToTree(&corRest.kalloc, doc);
 
-      if (geoMatch(treeP, filterP, NULL) == false)
+      if ((geoMatch(treeP, filterP, nearHere ? &distance : NULL) == false) && geoInBroker)
         continue;
 
       geoMatchN++;
@@ -2844,7 +2884,16 @@ int mongocEntityQuery(Tenant* tenantP, DbQueryFilter* filterP, CorNode** arrayPP
     }
 
 #if COR_FEATURE_RESPONSE_BUDGET
-    if (maxBytes > 0)
+    if ((maxBytes > 0) && nearHere)                 // the page is cut after the ordering: the length, for nearOrder
+    {
+      if (docLens == docLenVSize)
+      {
+        docLenVSize = (docLenVSize == 0) ? 256 : docLenVSize * 2;
+        docLenV     = (uint32_t*) bson_realloc(docLenV, docLenVSize * sizeof(uint32_t));
+      }
+      docLenV[docLens++] = doc->len;
+    }
+    else if (maxBytes > 0)
     {
       if (bytes + doc->len > maxBytes)
       {
@@ -2872,6 +2921,8 @@ int mongocEntityQuery(Tenant* tenantP, DbQueryFilter* filterP, CorNode** arrayPP
       {
         CorNode* entityP = corTreeObject(corRest.kallocP, NULL);
         corTreeChildAdd(entityP, corTreeString(corRest.kallocP, "id", bson_iter_utf8(&idIter, NULL)));
+        if (nearHere && (distance >= 0))
+          corTreeChildAdd(entityP, corTreeFloat(corRest.kallocP, "geoDistance", distance));   // for nearOrder, and removed after it
         corTreeChildAdd(arrayP, entityP);
       }
       continue;
@@ -2879,13 +2930,8 @@ int mongocEntityQuery(Tenant* tenantP, DbQueryFilter* filterP, CorNode** arrayPP
 
     CorNode* entityP = (treeP != NULL) ? treeP : mongocEntityBsonToTree(&corRest.kalloc, doc);
 
-    if (nearAny)
-    {
-      double distance;
-
-      if (geoMatch(entityP, filterP, &distance) == true)
-        corTreeChildAdd(entityP, corTreeFloat(corRest.kallocP, "geoDistance", distance));
-    }
+    if (nearHere && (distance >= 0))
+      corTreeChildAdd(entityP, corTreeFloat(corRest.kallocP, "geoDistance", distance));
 
     if (distInPlugin)
     {
@@ -2893,7 +2939,6 @@ int mongocEntityQuery(Tenant* tenantP, DbQueryFilter* filterP, CorNode** arrayPP
       // Its distance from the reference of the order - a georel=near's $geoNear distance (from the
       // georel's reference) replaced. None: the entity has no such GeoProperty, and ranks last.
       //
-      double   distance;
       CorNode* distP    = corTreeLookup(entityP, "geoDistance");
       bool     has      = geoDistanceOrder(entityP, filterP, &distance);
 
@@ -2938,8 +2983,21 @@ int mongocEntityQuery(Tenant* tenantP, DbQueryFilter* filterP, CorNode** arrayPP
   }
   else
   {
-    if (nearAny && !idsOnly)
-      nearAnyOrder(arrayP, unpaged ? 0 : filterP->offset, unpaged ? 0 : filterP->limit);
+    if (nearHere && geoNone)                        // limit=0 and count
+      arrayP = corTreeArray(corRest.kallocP, NULL);
+    else if (nearHere)
+    {
+      if (nearOrder(arrayP, unpaged ? 0 : filterP->offset, unpaged ? 0 : filterP->limit, maxBytes, docLenV) == true)
+        filterP->budgetHit = true;
+
+      for (CorNode* eP = arrayP->value.head; idsOnly && (eP != NULL); eP = eP->next)
+      {
+        CorNode* distP = corTreeLookup(eP, "geoDistance");
+
+        if (distP != NULL)
+          corTreeChildRemove(eP, distP);
+      }
+    }
 
     if (countHere)
       filterP->totalCount = geoMatchN;
@@ -2947,6 +3005,7 @@ int mongocEntityQuery(Tenant* tenantP, DbQueryFilter* filterP, CorNode** arrayPP
     *arrayPP = arrayP;
   }
 
+  bson_free(docLenV);
   bson_destroy(&opts);
   bson_destroy(&filter);
   mongoc_cursor_destroy(cursorP);

@@ -552,12 +552,55 @@ static double haversineDistance(double lon1, double lat1, double lon2, double la
 
 // -----------------------------------------------------------------------------
 //
+// lonScale / lonScaled - a geometry with its longitudes times cos(latitude): there a degree is as long
+// both ways, so what GEOS finds nearest in the plane is nearest on the ground (in lon/lat, at 60 degrees north, a degree
+// east is half of one north, and the nearest point of a slanted line is another). GEOSGeom_transformXY_r: GEOS 3.11
+//
+#if (GEOS_VERSION_MAJOR > 3) || ((GEOS_VERSION_MAJOR == 3) && (GEOS_VERSION_MINOR >= 11))
+#define GEO_SCALED 1
+
+static int lonScale(double* xP, double* yP, void* scaleP)
+{
+  (void) yP;
+  *xP *= *(double*) scaleP;
+  return 1;
+}
+
+static GEOSGeometry* lonScaled(GEOSContextHandle_t geosCtx, const GEOSGeometry* geom, double scale)
+{
+  return GEOSGeom_transformXY_r(geosCtx, geom, lonScale, &scale);
+}
+#endif
+
+
+
+// -----------------------------------------------------------------------------
+//
+// nearestPair - the points of a and b nearest each other: lon, lat of a's and of b's in v
+//
+static bool nearestPair(GEOSContextHandle_t geosCtx, const GEOSGeometry* a, const GEOSGeometry* b, double* v)
+{
+  GEOSCoordSequence* seqP = GEOSNearestPoints_r(geosCtx, a, b);
+
+  if (seqP == NULL)
+    return false;
+
+  bool ok = (GEOSCoordSeq_getXY_r(geosCtx, seqP, 0, &v[0], &v[1]) == 1) && (GEOSCoordSeq_getXY_r(geosCtx, seqP, 1, &v[2], &v[3]) == 1);
+
+  GEOSCoordSeq_destroy_r(geosCtx, seqP);
+  return ok;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // geoDistanceMeters - metres between two geometries (the shortest distance between them), or -1
 //
-// Two Points: haversine. Otherwise the pair of points nearest each other (GEOSNearestPoints, zero apart
-// when the geometries meet) and the haversine distance between those two. GEOS finds the pair in the
-// lon/lat plane, so for geometries far apart at high latitude it may not be the geodesically nearest
-// pair; the distance between the pair it gives is exact.
+// Two Points: haversine. Otherwise the pair of points nearest each other (zero apart when the geometries meet) and the
+// haversine distance between those two. GEOS finds the pair in a plane: first lon/lat as it is, then with the
+// longitudes scaled for the latitude that pair is at (lonScaled); the nearer of the two pairs counts. For geometries
+// very far apart it may not be the geodesically nearest pair; the distance between the pair is exact.
 //
 // Used for every distance here: georel=near, a distance order (§ 7.6.2, any reference geometry), and the
 // CSR dispatch filter and exact matcher.
@@ -574,18 +617,261 @@ static double geoDistanceMeters(GEOSContextHandle_t geosCtx, const GEOSGeometry*
       GEOSGeomGetY_r(geosCtx, targetGeom, &yTarget) == 1)
     return haversineDistance(xRef, yRef, xTarget, yTarget);
 
-  GEOSCoordSequence* seqP = GEOSNearestPoints_r(geosCtx, refGeom, targetGeom);
+  double v[4];
 
-  if (seqP == NULL)
+  if (nearestPair(geosCtx, refGeom, targetGeom, v) == false)
     return -1;
 
-  double distance = -1;
+  double distance = haversineDistance(v[0], v[1], v[2], v[3]);
 
-  if ((GEOSCoordSeq_getXY_r(geosCtx, seqP, 0, &xRef, &yRef) == 1) && (GEOSCoordSeq_getXY_r(geosCtx, seqP, 1, &xTarget, &yTarget) == 1))
-    distance = haversineDistance(xRef, yRef, xTarget, yTarget);
+#if defined(GEO_SCALED)
+  double scale = cos((v[1] + v[3]) / 2 * DEG_TO_RAD);
 
-  GEOSCoordSeq_destroy_r(geosCtx, seqP);
+  if ((distance > 0) && (scale > 0.001) && (scale < 0.999))
+  {
+    GEOSGeometry* refS    = lonScaled(geosCtx, refGeom, scale);
+    GEOSGeometry* targetS = lonScaled(geosCtx, targetGeom, scale);
+
+    if ((refS != NULL) && (targetS != NULL) && (nearestPair(geosCtx, refS, targetS, v) == true))
+    {
+      double scaled = haversineDistance(v[0] / scale, v[1], v[2] / scale, v[3]);
+
+      if (scaled < distance)
+        distance = scaled;
+    }
+
+    if (refS != NULL)    GEOSGeom_destroy_r(geosCtx, refS);
+    if (targetS != NULL) GEOSGeom_destroy_r(geosCtx, targetS);
+  }
+#endif
+
   return distance;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// pointDistance - metres from the reference to a point, or -1
+//
+static double pointDistance(GEOSContextHandle_t geosCtx, const GEOSGeometry* refGeom, double lon, double lat)
+{
+  GEOSGeometry* pointP = GEOSGeom_createPointFromXY_r(geosCtx, lon, lat);
+
+  if (pointP == NULL)
+    return -1;
+
+  double distance = geoDistanceMeters(geosCtx, refGeom, pointP);
+
+  GEOSGeom_destroy_r(geosCtx, pointP);
+  return distance;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// segmentInBuffer - is every point of a segment within maxDistance of the reference? Its ends are (at dA and dB)
+//
+// Along the segment the distance changes by no more than the way gone, so no point of it is farther than
+// (dA + dB + length) / 2. When that does not settle it, the middle is measured, and each half asked the same - down to
+// a thousandth of maxDistance (1 cm at least).
+//
+static bool segmentInBuffer(GEOSContextHandle_t geosCtx, const GEOSGeometry* refGeom, double maxDistance, const double* a, double dA, const double* b, double dB)
+{
+  double latMin = ((a[1] > 0) != (b[1] > 0)) ? 0 : fmin(fabs(a[1]), fabs(b[1]));   // where a degree of longitude is longest
+  double dx     = (b[0] - a[0]) * cos(latMin * DEG_TO_RAD);
+  double dy     = b[1] - a[1];
+  double length = sqrt(dx * dx + dy * dy) * DEG_TO_RAD * EARTH_RADIUS_M;
+
+  if (((dA + dB + length) / 2 <= maxDistance) || (length <= fmax(0.01, maxDistance / 1000)))
+    return true;
+
+  double m[2] = { (a[0] + b[0]) / 2, (a[1] + b[1]) / 2 };
+  double dM   = pointDistance(geosCtx, refGeom, m[0], m[1]);
+
+  if ((dM < 0) || (dM > maxDistance))
+    return false;
+
+  return segmentInBuffer(geosCtx, refGeom, maxDistance, a, dA, m, dM) && segmentInBuffer(geosCtx, refGeom, maxDistance, m, dM, b, dB);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// lineInBuffer - is every point of a Point, a LineString or a ring within maxDistance of the reference?
+//
+static bool lineInBuffer(GEOSContextHandle_t geosCtx, const GEOSGeometry* refGeom, double maxDistance, const GEOSGeometry* lineP)
+{
+  const GEOSCoordSequence* seqP   = GEOSGeom_getCoordSeq_r(geosCtx, lineP);
+  unsigned int             points = 0;
+
+  if ((seqP == NULL) || (GEOSCoordSeq_getSize_r(geosCtx, seqP, &points) != 1) || (points == 0))
+    return false;
+
+  //
+  // The vertices first: they settle nearly every geometry that is not within
+  //
+  double* dV = (double*) malloc(points * sizeof(double));
+  bool    in = (dV != NULL);
+  double  a[2];
+  double  b[2];
+
+  for (unsigned int ix = 0; (in == true) && (ix < points); ix++)
+  {
+    in = (GEOSCoordSeq_getXY_r(geosCtx, seqP, ix, &a[0], &a[1]) == 1);
+
+    if (in == true)
+    {
+      dV[ix] = pointDistance(geosCtx, refGeom, a[0], a[1]);
+      in     = (dV[ix] >= 0) && (dV[ix] <= maxDistance);
+    }
+  }
+
+  for (unsigned int ix = 1; (in == true) && (ix < points); ix++)
+  {
+    GEOSCoordSeq_getXY_r(geosCtx, seqP, ix - 1, &a[0], &a[1]);
+    GEOSCoordSeq_getXY_r(geosCtx, seqP, ix, &b[0], &b[1]);
+    in = segmentInBuffer(geosCtx, refGeom, maxDistance, a, dV[ix - 1], b, dV[ix]);
+  }
+
+  free(dV);
+  return in;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// interiorInBuffer - is a polygon's interior in the buffer, its rings being so?
+//
+// Not so when the buffer has a hole inside the polygon: a park as seen from the road all around it. Seen by GEOS's own
+// buffer, in the scaled plane - made 0.3 % wider, as GEOS's circles are polygons (128 sides) inside the circle. (Without
+// lonScaled, GEOS < 3.11, holes are not looked for.)
+//
+static bool interiorInBuffer(GEOSContextHandle_t geosCtx, const GEOSGeometry* refGeom, double maxDistance, const GEOSGeometry* polygonP)
+{
+  bool in = true;
+
+#if defined(GEO_SCALED)
+  double yMin, yMax;
+
+  if ((GEOSGeomTypeId_r(geosCtx, refGeom) == GEOS_POINT) ||                 // a disc has no holes
+      (GEOSGeom_getYMin_r(geosCtx, polygonP, &yMin) != 1) || (GEOSGeom_getYMax_r(geosCtx, polygonP, &yMax) != 1))
+    return true;
+
+  double scale = cos((yMin + yMax) / 2 * DEG_TO_RAD);
+
+  if (scale < 0.001)
+    return true;
+
+  GEOSGeometry* refS     = lonScaled(geosCtx, refGeom, scale);
+  GEOSGeometry* polygonS = lonScaled(geosCtx, polygonP, scale);
+  GEOSGeometry* bufferP  = (refS != NULL) ? GEOSBuffer_r(geosCtx, refS, maxDistance * 1.003 / (DEG_TO_RAD * EARTH_RADIUS_M), 32) : NULL;
+
+  if ((polygonS != NULL) && (bufferP != NULL))
+  {
+    int parts = GEOSGetNumGeometries_r(geosCtx, bufferP);
+
+    for (int partIx = 0; (in == true) && (partIx < parts); partIx++)
+    {
+      const GEOSGeometry* partP = GEOSGetGeometryN_r(geosCtx, bufferP, partIx);
+      int                 holes = GEOSGetNumInteriorRings_r(geosCtx, partP);
+
+      for (int holeIx = 0; (in == true) && (holeIx < holes); holeIx++)
+        in = (GEOSIntersects_r(geosCtx, polygonS, GEOSGetInteriorRingN_r(geosCtx, partP, holeIx)) != 1);
+    }
+  }
+
+  if (refS != NULL)     GEOSGeom_destroy_r(geosCtx, refS);
+  if (polygonS != NULL) GEOSGeom_destroy_r(geosCtx, polygonS);
+  if (bufferP != NULL)  GEOSGeom_destroy_r(geosCtx, bufferP);
+#else
+  (void) geosCtx; (void) refGeom; (void) maxDistance; (void) polygonP;
+#endif
+
+  return in;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// geoInBuffer - is the target, all of it, within maxDistance of the reference?
+//
+static bool geoInBuffer(GEOSContextHandle_t geosCtx, const GEOSGeometry* refGeom, double maxDistance, const GEOSGeometry* targetGeom)
+{
+  switch (GEOSGeomTypeId_r(geosCtx, targetGeom))
+  {
+  case GEOS_POINT:
+  case GEOS_LINESTRING:
+  case GEOS_LINEARRING:
+    return lineInBuffer(geosCtx, refGeom, maxDistance, targetGeom);
+
+  case GEOS_POLYGON:
+  {
+    if (lineInBuffer(geosCtx, refGeom, maxDistance, GEOSGetExteriorRing_r(geosCtx, targetGeom)) == false)
+      return false;
+
+    int rings = GEOSGetNumInteriorRings_r(geosCtx, targetGeom);
+
+    for (int ix = 0; ix < rings; ix++)
+    {
+      if (lineInBuffer(geosCtx, refGeom, maxDistance, GEOSGetInteriorRingN_r(geosCtx, targetGeom, ix)) == false)
+        return false;
+    }
+
+    return interiorInBuffer(geosCtx, refGeom, maxDistance, targetGeom);
+  }
+
+  default:                                             // Multi*: every part
+  {
+    int parts = GEOSGetNumGeometries_r(geosCtx, targetGeom);
+
+    for (int ix = 0; ix < parts; ix++)
+    {
+      if (geoInBuffer(geosCtx, refGeom, maxDistance, GEOSGetGeometryN_r(geosCtx, targetGeom, ix)) == false)
+        return false;
+    }
+
+    return parts > 0;
+  }
+  }
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// geoNearEval - georel=near (§ 7.2.4), evaluated exactly; *distanceP: the shortest distance, in metres
+//
+// The buffer (OGC 06-103r4 § 6.1.2.4) is every point at a distance less than or equal to the one given.
+//
+//   maxDistance   the target is WITHIN the reference's buffer: all of it, not only its nearest point
+//   minDistance   the target is DISJOINT from it: its nearest point is farther away
+//
+static bool geoNearEval(GEOSContextHandle_t geosCtx, const LdGeoRel* geoRel, const GEOSGeometry* refGeom, const GEOSGeometry* targetGeom, double* distanceP)
+{
+  double distance = geoDistanceMeters(geosCtx, refGeom, targetGeom);
+
+  if (distance < 0)
+    return false;
+
+  if ((geoRel->minDistance >= 0) && (distance <= geoRel->minDistance))
+    return false;
+
+  if (geoRel->maxDistance >= 0)
+  {
+    if (distance > geoRel->maxDistance)
+      return false;
+
+    if ((GEOSGeomTypeId_r(geosCtx, targetGeom) != GEOS_POINT) && (geoInBuffer(geosCtx, refGeom, geoRel->maxDistance, targetGeom) == false))
+      return false;
+  }
+
+  *distanceP = distance;
+  return true;
 }
 
 
@@ -674,22 +960,16 @@ static bool geoValueMatch(GeosCtx* ctxP, CorNode* geojsonP, DbQueryFilter* filte
       return false;
     }
 
-    double distance = geoDistanceMeters(geosCtx, refGeom, entityGeom);
+    double distance = -1;
+    bool   match    = geoNearEval(geosCtx, filterP->geoRel, refGeom, entityGeom, &distance);
 
     GEOSGeom_destroy_r(geosCtx, entityGeom);
     refDone(ctxP, refGeom);
 
-    if (distance < 0)
-      return false;
-    if (filterP->geoRel->maxDistance >= 0 && distance > filterP->geoRel->maxDistance)
-      return false;
-    if (filterP->geoRel->minDistance >= 0 && distance < filterP->geoRel->minDistance)
-      return false;
-
-    if (distanceP != NULL)
+    if ((match == true) && (distanceP != NULL))
       *distanceP = distance;
 
-    return true;
+    return match;
   }
 
   //
@@ -851,6 +1131,10 @@ static bool csrGeoMatchOverlapWith(GeosCtx* ctxP, CorNode* csrGeoP, LdGeoRel* ge
     }
     else
     {
+      //
+      // The registration's area includes its entities: one of them within the buffer needs it to reach the buffer,
+      // not to be within it
+      //
       double distanceMeters = geoDistanceMeters(geosCtx, refGeom, csrGeom);
       if (distanceMeters >= 0)
         match = (distanceMeters <= geoRel->maxDistance);
@@ -943,13 +1227,15 @@ static bool csrGeoMatchExactWith(GeosCtx* ctxP, CorNode* csrGeoP, LdGeoRel* geoR
 
   if (geoRel->rel == LdGeoNear)
   {
-    if (geoRel->maxDistance < 0)
-      match = true;
-    else
-    {
-      double d = geoDistanceMeters(geosCtx, refGeom, csrGeom);
-      match = (d >= 0) && (d <= geoRel->maxDistance);
-    }
+    //
+    // § 12.3.3.4: the registration matches "if the location possibly contains locations that would match" - some point
+    // of it within maxDistance, and some point of it beyond minDistance (not all of it in that buffer)
+    //
+    double distance = geoDistanceMeters(geosCtx, refGeom, csrGeom);
+
+    match = (distance >= 0) &&
+            ((geoRel->maxDistance < 0) || (distance <= geoRel->maxDistance)) &&
+            ((geoRel->minDistance < 0) || (geoInBuffer(geosCtx, refGeom, geoRel->minDistance, csrGeom) == false));
   }
   else
     match = geoRelEval(geosCtx, geoRel->rel, refGeom, refPrep, csrGeom);
