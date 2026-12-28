@@ -29,7 +29,7 @@ startup as shared libraries:
 The core broker speaks NGSI-LD; the plugins decide *where data lives*, *what extra
 endpoints exist* and *how the broker talks to the world*.
 
-- **Product version:** 0.11 (0.11.1, 2026-12-19) — see the [release notes](https://github.com/SEAMWARE/coraine/releases)
+- **Product version:** 0.12 (0.12.0, 2026-12-28) — see the [release notes](https://github.com/SEAMWARE/coraine/releases)
   and the [changelog](CHANGELOG.md)
 - **Spec:** ETSI GS CIM 009 v1.9.1 (NGSI-LD) — fully implemented
 - **Language / build:** C, CMake (wrapped by a convenience `makefile`)
@@ -80,7 +80,7 @@ broker answers NGSI-LD on port 1026 (or install the Debian package - [Install wi
 
 ```sh
 docker run --rm -p 1026:1026 -v coraine-db:/var/lib/coraine/db \
-    quay.io/seamware/coraine:0.11.1 --database corDB
+    quay.io/seamware/coraine:0.12.0 --database corDB
 ```
 
 Then, from another terminal — create an entity and read it back:

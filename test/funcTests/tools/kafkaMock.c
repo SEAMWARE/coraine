@@ -9,6 +9,7 @@
 // kafkaMock - a Kafka server for the functional tests, and a reader of what is published on it
 //
 // Usage: kafkaMock <servers file> <messages file> <topic>...
+//        kafkaMock --version          librdkafka's
 //
 // librdkafka's mock cluster (rdkafka_mock.h): one broker on a port of its choosing, written to <servers file> as
 // host:port when it is ready. Every message on the topics goes to <messages file>, a line each for its topic, its key,
@@ -80,6 +81,12 @@ static void messagePrint(FILE* fP, rd_kafka_message_t* messageP)
 
 int main(int argC, char* argV[])
 {
+  if ((argC == 2) && (strcmp(argV[1], "--version") == 0))
+  {
+    printf("%s\n", rd_kafka_version_str());
+    return 0;
+  }
+
   char  errBuf[512];
   FILE* serversP  = (argC > 3) ? fopen(argV[1], "w") : NULL;
   FILE* messagesP = (argC > 3) ? fopen(argV[2], "w") : NULL;

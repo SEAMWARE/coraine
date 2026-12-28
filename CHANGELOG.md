@@ -12,6 +12,289 @@ one per pull request; `tools/changelog.sh` prints the coming release's section w
 
 ---
 
+## 0.12.0 — 2026-12-28
+
+Notifications to Kafka topics, NGSI-LD and NGSIv2, and the migration of an Orion database's Kafka subscriptions.
+For MongoDB: requests that wait for it run as coroutines (`--dbCoroutines`), entities read by id come from the
+broker's RAM (`--entityCache`), and brokers on one database push their changes to each other
+(`--high-availability peers`). The container image serves NGSIv2 with `--apiPlugins admin,ngsiv2`. corDB no longer
+stands still, up to 1.5 s, while it writes the snapshot of a large store. Batch operations are forwarded to a Context Source that
+offers only the single-entity ones.
+
+**Upgrading:** the image runs the broker as the user `coraine` (UID 1026), not root - a volume an earlier image wrote
+needs one `chown -R 1026:1026` ([docker/README.md](docker/README.md)). `--cooldownMillis` defaults to 0: after a
+failed notification the next change is notified again, not only after 30 seconds. An expired Entity or Attribute
+that the broker removes is reported as a deletion. An API plugin built for an earlier broker is refused: build it
+again. `--high-availability <ip:port>` is refused.
+
+### New
+
+- `CORAINE_<OPTION>_FILE`: an option's value read from a file, the newlines at its end taken off - a Docker or
+  Kubernetes secret, a systemd credential (`CORAINE_DBPWD_FILE=/run/secrets/dbPwd`), so that a password is in no
+  environment variable and on no command line. Every option, the plugins' too. Both `CORAINE_<OPTION>` and its
+  `_FILE` set, a file that cannot be read or larger than 64 KiB: the start stops, the variable named.
+- `.github/fiware/image-clone.sh` and `.github/fiware/config.json` (FIWARE's contribution requirements): the FIWARE
+  infrastructure copies each release's image, both architectures, to `fiware/coraine` on Docker Hub and
+  `quay.io/fiware/coraine`.
+- A context source registration's read-only members of TS 104-175 clause 5.2.6.5.3 - `status`, `timesSent`,
+  `timesFailed`, `lastSuccess`, `lastFailure` - are in its GET (one, or a query), each once it has a value; a PATCH
+  keeps them
+- A context source registration's counters (TS 104-175 clause 5.2.6.5.3: `timesSent`, `timesFailed`,
+  `lastSuccess`, `lastFailure`, and `status` from them) survive a restart, as a subscription's do: written with the
+  registration every `--subStatsFlushInterval` seconds, on `POST /admin/subStats/flush` and at a graceful stop
+  (MongoDB: `$inc`, so brokers sharing the database add theirs up; corDB too), and loaded with it at the start
+- The container image (quay.io/seamware/coraine) carries the NGSIv2 API plugin, `ngsiv2.so`: `--apiPlugins admin,ngsiv2`
+  serves the NGSIv2 API (`/v2/...`) beside NGSI-LD on the same port. It is built in the image against the broker it
+  ships with, and the image is not published unless `/v2/entities` answers. The image's default `--apiPlugins` is still
+  `admin`.
+- `--high-availability peers`: the broker instances of a deployment push their subscription, registration and
+  `@context` changes to each other over cor://, and the one that writes answers its client once the others have
+  the change - a write is there on every instance for the next request. Any MongoDB, a replica set or not;
+  each instance needs a `--corPort` and its own `--csourceAlias`. An instance that does not acknowledge
+  within `--haAckTimeout` (100 ms by default) gets what it missed when it answers again, and an instance
+  started again makes the others resynchronise. `mongo,peers` runs both channels. `--haHost` gives the
+  address the others reach an instance at, where `--httpEndpoint` names a load balancer or a Kubernetes Service.
+  [High Availability](doc/high-availability.md#the-peers-channel).
+- The history of an entity's `expiresAt` in its temporal representation: the member `expiresAtHistory`, an
+  instance per value `expiresAt` had (its value the DateTime, `observedAt` the time of the write) and a
+  `urn:ngsi-ld:null` instance with `deletedAt` for its removal - on every TRoE store (timescale, corDB, mongoc),
+  with or without `options=sysAttrs`, not in `format=aggregatedValues`. A timepoint entity has the `expiresAt`
+  it had at `timeAt`.
+  ([expiresAtHistory](doc/expiresat-history.md))
+- `--dbCoroutines` (mongoc): a request that waits for MongoDB runs as a coroutine of the built-in HTTP server's loop
+  instead of on a worker thread - the plugin's own MongoDB stream waits through the loop. With `--httpServer builtin`,
+  TRoE `none` or `corDB`, MongoDB over plain TCP; otherwise the broker says which is missing and keeps the workers.
+  ([Command-line options](doc/options.md#--dbcoroutines), [Coroutines](doc/coroutines.md))
+- **[`--entityCache <MiB>`](doc/options.md#--entitycache)**: entities read by id kept in the broker's RAM, in front of MongoDB - for
+  one broker on the database, off by default. A write drops its entities: no answer is older than a write already answered. Hits,
+  misses and size in `/metrics`. [x2.3 - 2.6 on reads by id](doc/performance.md#the-entity-cache---entitycache) with
+  `--dbCoroutines` when the entities fit.
+- **[Notifications to Kafka topics](doc/kafka-bridge.md)** (`--bridges kafka`): a Subscription's endpoint is
+  `kafka://host:port/topic`; key, user, password, SASL mechanism and security protocol are in `notifierInfo`. The message is the
+  Notification, with Kafka headers, sent when every in-sync replica has it.
+- **NGSIv2's `kafka` and `kafkaCustom`** on `/v2/subscriptions`, as Orion has them, and the
+  [migration](doc/migration.md) of an Orion database's Kafka subscriptions.
+
+### Faster
+
+- corDB: with the response byte budget on (`--maxResponseSize`, on by default) an entity query no longer walks each
+  entity of its page a second time to count it: the entity's copy is counted while it is made (corDB#76,
+  corAlloc#12). The budget cost corDB's queries 8-16 %; now within the run-to-run spread. The budget counts the bytes
+  the copy takes in the request's memory, no longer the length of the JSON rendering.
+- The notification sender on the HTTP loop: on a broker that may run on one CPU only, with the built-in server
+  on one loop and no cor:// listener, the default `--notifyThreads` (`-1`) no longer starts a sender thread - the
+  sender runs as a coroutine of the HTTP loop, a notification of a write that loop served sent with no hand-over
+  from one thread to another: on one core the writes that notify are 18-30 % faster, their p99 19-45 % lower
+  ([performance](doc/performance.md#the-notification-sender-on-the-http-loop-one-core)). The order per subscription, `--notifyInFlight` and `--notifyQueue` are kept;
+  `--notifyThreads 1` asks for the thread. Full, it holds the connection of a write whose notifications find no
+  room until they are handed over - the other clients are served meanwhile, and the writes waiting for room get it
+  in the order they came.
+- `mongoc` with `--dbCoroutines`, against the default (libmicrohttpd, 32 workers): attribute GET +74 % on 4 cores
+  (77 000 -> 134 500 requests/s, p99 1.5 -> 0.42 ms) and +68 % on one; PATCH +27 % and +40 %.
+  ([Performance](doc/performance.md#mongoc-coroutines))
+- The built-in HTTP server: a request that runs as a coroutine keeps its connection in the loop's epoll - two
+  `epoll_ctl` calls a request fewer, and none at all on a kept-alive connection with nothing to report meanwhile.
+- **[GET of one attribute](doc/performance.md#one-attribute-read-alone-dbdriverentityattrretrieve)** takes that attribute from the
+  store, not the whole entity: on an entity of 50 attributes +70 % requests/s with `corDB`, +33 - 47 % with `mongoc`.
+- **`mongoc`: the types of the stored entity**, read before a write when an auth plugin decides on it, without a projection: it cost
+  MongoDB more CPU than the whole document.
+
+### Changed behaviour
+
+- The image runs the broker as the user `coraine`, UID and GID 1026, not root (FIWARE's Docker guidelines;
+  Kubernetes' `runAsNonRoot`). It owns `/var/lib/coraine` (the corDB store), `/var/log/coraine` and the DDS
+  bridge's types directory. A volume written by an earlier image, as root, is the broker's after one
+  `chown -R 1026:1026` - docker/README.md has the command; a bind-mounted directory has to be writable by UID
+  1026. The Kubernetes examples set `runAsUser`, `runAsGroup` and `fsGroup` 1026.
+- A subscription that does not give `notification.endpoint.cooldown` has no cooldown: after a failed
+  notification, the next change is notified again, as TS 104-175 clause 5.2.6.6.1 has it (the member is optional
+  and has no default). `--cooldownMillis` defaulted to 30000, so a receiver that failed once - restarting, say -
+  lost every notification of the next 30 seconds, even when it was back. The default is 0 now; `--cooldownMillis`
+  still gives such subscriptions a cooldown, and a subscription's own `cooldown` is honoured as before.
+  ([Command-line options](doc/options.md#--cooldownmillis))
+- A PATCH of a subscription ends its running cooldown (`notification.endpoint.cooldown`, or `--cooldownMillis`):
+  whatever the PATCH changes, the next notification is tried
+- A PATCH of a registration ends its running `management.cooldown`, as for a subscription's
+- `--high-availability <ip:port>` is refused as "not an HA channel"; it was refused as the address of a
+  haaux server not implemented yet.
+- An expired Entity that the broker removes is reported as a deletion: subscribers get the `entityDeleted` notification and its history records the deletion. An expired Attribute instance is reported as a Delete Attribute of that instance (`attributeDeleted`, with its datasetId). Both carry the time of the read that found them expired. The removal used to be silent.
+
+### Fixed
+
+- A notification relayed from a Context Source for a distributed subscription is compacted with the
+  subscription's `jsonldContext` (TS 104-175 § 10.5.2.4), as its local notifications are. It came with the
+  user's terms expanded and a `Link` to the core context.
+- A subscription made with a `Link` to an `@context` document that holds an array (a vocabulary plus the
+  core context) gets that URL as its `jsonldContext`. It got the core context, and its notifications lost
+  the client's terms. The subordinate subscription on a Context Source gets the same URL (it got the
+  array's first element).
+- A subscription is forwarded to the Context Source of a registration with `"operations": ["federationOps"]`,
+  `["associationOps"]` or no `operations` (TS 104-175 § 9.2: both groups include the subscription operations,
+  and federationOps is the default), and its update and delete follow. Only a registration naming
+  `createSubscription` itself got one.
+- A page of a temporal EntityMap (`/temporal/entities?entityMap=<id>`) is filled to `limit`, as a page of
+  `/entities` is (TS 104-175 § 7.4.2.4): an entity with no history left in the map's window, or that the
+  map's `scopeQ` no longer matches, is removed from the map and the next entities take its place.
+  `NGSILD-Results-Count` is what the map still holds. An entity of a map made by `/entityMaps` with no
+  history in the page's own window stays in the map, and the page takes the next entities.
+- A deletion notification of a subscription with `notification.sysAttrs` gives the system timestamps as every
+  other response does: `createdAt`, `modifiedAt` and `deletedAt` of an Entity's deletion, and of the Attributes
+  it deleted, had 3 fractional digits instead of 6 (9 with high precision), so they did not equal the ones a
+  GET had given.
+- The notification of an Attribute's deletion (`DELETE /entities/{id}/attrs/{attr}`) with
+  `notification.sysAttrs` gives the deleted Attribute's `createdAt` and `modifiedAt` beside its `deletedAt`
+  (TS 104-175 clause 10.5.7) - it gave `deletedAt` alone.
+- A periodic subscription started its cooldown only after three failures in a row, trying the 2nd and the 3rd
+  inside it; it now starts at the first failure, as TS 104-175 clause 5.2.6.6.1 has it and as a change-driven
+  subscription does
+- A forward declined because the registration was in its cooldown was counted as a failed one and set
+  `lastFailure`: every declined request restarted the cooldown, so a busy registration never left it
+- An API plugin built against other headers than the broker's was loaded: an `ngsiv2.so` built before
+  `CorNgsild` grew set its hooks at other offsets, and every NGSIv2 PATCH of attributes on a tenant crashed
+  the broker. API plugins now carry an interface stamp, as the DB and TRoE plugins do
+  (`tools/dbAbiStamp.sh --api`): the broker refuses a plugin built against other headers, the plugin a
+  broker older than the check, each with a message saying which and how to fix it, exit 1
+- The counters of TS 104-175 clause 5.2.6.5.3 in a registration's create or PATCH body are ignored, as the spec has
+  it ("shall ignore them"); they were stored with the registration
+- A cor:// call whose answer had arrived in time was reported as timed out when its caller came to wait for it
+  late - several calls started and then awaited one by one, one of the starts slow (a connect to an address that
+  does not answer). The wait now reads what has arrived before it gives up (corRest).
+- The Scope's temporal evolution (TS 104-175 § 5.3.2.5), every TRoE store:
+  - `--troe mongoc` and `--troe timescale` lost it: the Scope set at create was not recorded, a change was recorded
+    as an instance without a value, and a Scope deleted by a merge-patch (`"scope": "urn:ngsi-ld:null"`) left no
+    deleted instance. Each Scope is now an instance with its value, and a deleted one an instance with
+    `urn:ngsi-ld:null` and `deletedAt`.
+  - Each Scope instance has an `observedAt`, a copy of its `modifiedAt`, as § 5.3.2.5 has it: `format=temporalValues`
+    gave the Scope's pairs a `null` time, and a temporal query with `timerel` (on `observedAt`, the default) left
+    the Scope out. `--troe corDB` gives it to the instances its history already holds as well. A deleted instance
+    has none, as any deleted instance.
+  - `format=aggregatedValues` showed the Scope's instances in the aggregated answer, without a `timerel`; the
+    aggregated representation (§ 5.3.2.7) has no Scope.
+  - The time-point routes on `--troe mongoc` (`/ngsi-ld/ex/v1/temporal/timepoint/...`) give an entity its Scope as it
+    was at `timeAt`, and `scopeQ` matches it, as on corDB: the MongoDB history kept none.
+- NGSIv2 updates (the `ngsiv2` API plugin) no longer grow the entity with every update. The metadata an update does
+  not name is kept, and each kept item got one more `createdAt`/`modifiedAt` pair per update: repeated JSON keys with
+  `options=sysAttrs`, in the TRoE history too, and documents growing without bound (on MongoDB, after 230 updates of
+  an entity with 5 × 3 metadata, 79 KB where 1.5 KB stays now, and 4 800 updates a second where 17 000 stay now).
+  The times are kept as stored, to the nanosecond, and repeated pairs already stored are dropped at the attribute's
+  next NGSIv2 update. corNgsild#206, corNgsiV2#61.
+- A build without cor:// (`-DCOR_FEATURE_COR_PROTOCOL=OFF`) compiles again. The default that puts the notification
+  sender on the HTTP loop when there is one CPU asked whether cor:// listens, and that variable does not exist in
+  such a build.
+- With `--troe corDB`, an entity's deletion time in its history is the same instant as the `deletedAt` of its deletion notification (single, batch and NGSIv2 delete). The history used to record a second, slightly later clock read.
+- Two reads that find the same expired Attribute instance at the same moment remove it, and report it, once. The removal is written only while the entity is still as that read saw it (unchanged modifiedAt). The other read writes nothing and reports nothing.
+- TRoE on timescale and mongoc: a Replace (`PUT /entities/{id}`, and a batch upsert in replace mode) records the Scope it set, changed or removed. A changed Scope is an instance and a removed one is a deletion, as a merge records them and as corDB already did.
+- TRoE on timescale and mongoc: the entity's `expiresAt` makes no instance in the temporal history. Before, create, PATCH and PUT stored a value-less instance named `expiresAt`, which also showed up in `aggregatedValues`.
+- `?pick=expiresAt` (and an `omit` that leaves only `expiresAt`) returns the `expiresAt` on retrieve and temporal retrieve. It used to answer 404 "Nothing left to return", because `expiresAt` was counted as a system attribute. It is set by the user and always rendered.
+- mongoc: a PATCH or merge whose write MongoDB refused (a GeoProperty name held as another type, a geometry
+  S2 will not take, any other update error) no longer leaks the 1 KiB reply document of the failed update.
+- A temporal query with `timeproperty=createdAt`, `modifiedAt` or `deletedAt` answers the entities whose own
+  creation, replacement or deletion is in the window, with no attribute instance there too (TS 104-175 § 7.2.6:
+  an Entity's own Temporal Properties are tested): an entity whose only change in a `between` window was its
+  deletion, or an entity created with no attribute, was missing from the answer. Every TRoE store (timescale,
+  corDB, mongoc).
+- Tests: a time taken with `date +%3N` / `%6N` is cut from `%N` instead: uutils `date` drops the leading zeros
+  of `%3N` / `%6N` (`.098` came out `.987`), a window built from one was out of order about one time in ten.
+- Distributed Purge Entities (`DELETE /ngsi-ld/v1/entities?...`) asks each Context Source for no more than its registration covers. Each part of a registration gets its own forward, with its own types and only the request's ids it covers, or its own idPattern. A request that names no covered id sends no forward to that registration. Before, every matching registration got the request's whole URL: `id=A,B` reached a source registered for `A` only, and a failed forward reported errors for both. A forward's errors and successes now name only the ids that registration was asked to purge. A request idPattern beside a registration part's own idPattern is not forwarded, since one query string carries one idPattern: that part answers an OperationNotSupported error with the registration.
+- The coroutines' event loop (corBase corCoLoopExpire) resumed, in the same round, waits armed during that round:
+  a coroutine that armed a short timer again and again, or two that woke each other, could keep the loop from
+  its epoll_wait for good. Each round now resumes only what was due, or woken, when it started.
+- Purge Entities and Batch Delete, forwarded to a Context Source: a source's "not found" (a 404 answer, or a 404
+  for one entity in its 207) is no longer reported as an error. An entity deleted locally is listed only under
+  `success`, and an entity found nowhere gets a single 404 - the local one - instead of one per source. Any other
+  error of a source is still reported, with its registration.
+- Batch Update and Batch Merge, forwarded to Context Sources: an entity is "not found" only where nobody has it. An
+  entity updated locally or by a source is no longer listed under `errors` with the other side's 404 (a source's
+  "not found", or the broker's own for an entity held only by a source), and an entity found nowhere gets one 404
+  instead of one from the broker and one from each source.
+- Batch Entity Delete, forwarded: a registration that offers Delete Entity but not Batch Entity Delete gets a Delete
+  Entity per Entity, as TS 104-175 § 10.3.6.4 says - before, it got nothing (inclusive) or a 409 (exclusive,
+  redirect). Only a registration with neither operation still gets the 409, its detail naming both.
+- Batch Entity Update, forwarded: a registration that offers Update Attributes but not Batch Entity Update gets an
+  Update Attributes per Entity - with `noOverwrite`, an Append Attributes per Entity, when it offers that - as
+  TS 104-175 § 10.3.4.4 says. Before, it got nothing (inclusive) or a 409 (exclusive, redirect). The fragments of
+  one Entity go in one request; Attributes the source reports as not updated are an error beside the Entity's
+  success. Only a registration with neither operation still gets the 409, its detail naming both.
+- Batch Entity Merge, forwarded: a registration that offers Merge Entity but not Batch Entity Merge gets a Merge
+  Entity per Entity, as TS 104-175 § 10.3.5.4 says. Before, it got nothing (inclusive) or a 409 (exclusive,
+  redirect). The fragments of one Entity go in one request, an Attribute named twice keeping the earlier one's
+  members the later one lacks; Attributes the source reports as not merged are an error beside the Entity's
+  success. Only a registration with neither operation still gets the 409, its detail naming both.
+- Batch Entity Creation, forwarded: a registration that offers Create Entity but not Batch Entity Creation gets a
+  Create Entity per Entity, as TS 104-175 § 10.3.2.4 says. Before, it got nothing (inclusive) or a 409 (exclusive,
+  redirect). The source's errors (an AlreadyExists, say) come back as they are, with the registration. Only a
+  registration with neither operation still gets the 409, its detail naming both.
+- Batch Entity Upsert, forwarded: a registration without Batch Entity Upsert gets, per Entity, what TS 104-175
+  § 10.3.3.4 says - a Create Entity, and when the Entity already exists there a Replace Entity (replace mode) or an
+  Update Attributes (`?options=update`), when it offers that, an OperationNotSupported error otherwise; without
+  Create Entity, the Replace Entity or the Update Attributes directly. Before, it got nothing (inclusive) or a 409
+  (exclusive, redirect). One request per Entity: its last fragment for a replace, its fragments joined (the later
+  Attribute winning) for an update. Only a registration with none of these operations still gets the 409, its
+  detail naming them.
+- `count=true&limit=0` (the count alone, TS 104-176 § 6.4.6) no longer carries a `rel="next"` or `rel="prev"`
+  Link. The links kept `limit=0` and named the request itself, so a client following "next" asked it forever.
+  This hit subscriptions, context source subscriptions, context source registrations, temporal entities and
+  EntityMap pages. A page of an EntityMap and `GET /csourceRegistrations` also returned elements for
+  `limit=0` (20 entities, or every matching registration); they now return an empty array, with the count.
+- Geo-queries: `within` takes any reference geometry but a GeometryCollection (TS 104-175 § 7.2.4), so a line
+  can be within a line and a point within a MultiPoint. Before, every reference but a Polygon or MultiPolygon
+  was a 400. On mongoc, `overlaps` with a non-areal reference was a 500.
+- mongoc: `within` (any reference but a Polygon or MultiPolygon), `overlaps`, `contains` and `equals` are exact,
+  as on corDB. Before, `contains` also returned the entities that only intersect the reference, `overlaps` returned
+  the ones that contain it, and `equals` missed the same geometry written differently. MongoDB has no operator for
+  them: it is asked for the entities that intersect the reference, and GEOS decides. Paging and
+  `NGSILD-Results-Count` are of the matches.
+- The distance of `near` is a positive number (§ 7.2.4): `maxDistance==0`, `==10m` or `==nan` is a 400.
+- A periodic Subscription's MQTT notifications ignored `notifierInfo`: they were published with QoS 0 and MQTT 5, whatever
+  `MQTT-QoS` and `MQTT-Version` said.
+- corDB: a broker that took writes at full speed into a store of millions of entities stood still for up to 1.5 s while a snapshot was written, and a write could wait 5 s or more for room in the log. A snapshot is now written and synced 4 MiB at a time, with the disk left to the log in between, and the room kept ahead in the log follows the write rate: 0.16 s at most in the same test, at a higher and steadier rate ([Writers during a snapshot](doc/performance.md#writers-during-a-snapshot)).
+- Migration from Orion: the attributes of an `ngsi` custom notification template were exported with Orion's internal `mdNames`, and notified with it.
+- NGSIv2: a migrated subscription's attribute names are shown short in `GET /v2/subscriptions`, not expanded; Kafka notifications have the header `Fiware-Servicepath`, spelled as Orion spells it.
+
+### Documentation
+
+- The README shows the OpenSSF Best Practices badge: coraine is "passing" (https://www.bestpractices.dev/projects/18383).
+- The FIWARE GE checklist has an Adoption section: the FIWARE components that use coraine (the
+  MCP-Server tutorial, the TM Forum API), the issues others filed, Orion-LD users moving to it, and
+  GitHub's numbers. Rows brought up to date: the Catalogue entry, the Entity CLA (what the
+  requirement asks for), the CI-green rule (a required check), the test counts.
+- The contributor license agreements, filled in for coraine: `CLA-individual.md` and, new,
+  `CLA-entity.md` for a company contributing on its own behalf - FIWARE's harmonized CLAs, the other
+  party Seamless Middleware Technologies, S.L. (Seamware). `CONTRIBUTING.md` links both, and says how
+  to contribute work you do not own.
+- `doc/fiware-ge-checklist.md`: the FIWARE Docker Hub row names `.github/fiware/image-clone.sh` and the non-root image; the Stack Overflow tag is `fiware` (also in `.github/fiware/config.json`, and a README badge).
+- `doc/fiware-ge-checklist.md`: every MUST on coraine's side is met; what remains follows acceptance, and the two development-lifecycle requirements are stated as met.
+- `doc/fiware-ge-checklist.md`: the #2007 quote is from the author of Antares, an NGSI-LD broker in Rust.
+- `doc/fiware-ge-checklist.md`: Adoption names the migration from Orion (NGSIv2) beside Orion-LD.
+- `doc/fiware-ge-checklist.md`: the FIWARE Foundation, FF for short.
+- `doc/fiware-ge-checklist.md`: Full GE, not Mature GE.
+- Every NGSI-LD clause the code, the tests and the docs cite is now in TS 104-175 / TS 104-176 numbering (TS 104-243
+  for the MQTT binding), not the old GS CIM 009 one; error details and `--help` texts that name a clause too
+- `--subStatsFlushInterval`: a graceful stop writes the counters (the help and doc said it did not); the
+  interval only bounds what a crash loses
+- The roadmap's high availability: HA is a shared database (`mongo`, `peers`); the haaux cache-sync server is
+  gone, and two corDB brokers per shard (log shipping, or shared files under a lock) are the design kept for
+  loads beyond MongoDB.
+- [100 million requests a second, and HA](doc/extreme-scale.md): a design - shards on linked corDB, two brokers
+  each with corDB replicated between them, the routing, and the arithmetic from the measured per-core rates.
+- `doc/performance.md`, "Updates that keep metadata", and `test/perf/v2KeptMetadata.sh`, which measures them: two builds,
+  NGSIv2 and NGSI-LD PATCH, three windows per start; the before and after in `doc/history/performance.md`.
+- Roadmap and ideas: HA with corDB is two brokers per shard, each with corDB linked in, one writing and shipping corDB's log to the other; the pair described in detail (one writer, caches following the log, acknowledgement when applied, notifications, failover, catching up). A standalone corDB server is not planned.
+- Performance: the NGSIv2 reads, `--noInline` on both HTTP servers, corDB on disk, the response byte budget (8-16 %
+  of a corDB query then - see Faster), the HTTP server's connection memory and authorization measured again (2026-12-24/25);
+  the built-in server's notifications with and without the notification sender on one core; what the sender's
+  threads cost an idle broker. The figures they replace are in the performance history.
+- The ETSI numbers in the FIWARE GE checklist and the installation guide are those of the 2026-12-27 nightly: 1,780
+  test cases, all pass, the deviations list empty; the 243 temporal test purposes all pass with the history in MongoDB.
+- **[Performance](doc/performance.md#the-load-generator-is-on-the-same-machine):** what running the load generator on the
+  broker's machine costs, and how much of it is the CPU die it runs on; the same requests from another machine over a cable; and
+  [the history](doc/history/performance.md) of `corDB`'s lower rates of 2026-12-26: the load generator was on other CPUs.
+- `test/perf/perfRun.sh` measures the broker with the load generator on another machine (`PERF_LOAD_SSH`,
+  `PERF_LOAD_HOST`), and with the broker on CPUs of choice (`PERF_BROKER_FIRST_CPU`):
+  [Performance](doc/performance.md#from-source).
+
+---
+
 ## 0.11.1 — 2026-12-19
 
 A security release: upgrade from 0.11.0 and earlier. GHSA-jrw5-v9fr-pfx6 (critical) - an SQL injection through a

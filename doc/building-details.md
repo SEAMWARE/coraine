@@ -139,7 +139,7 @@ Ask a binary what it carries, without starting it:
 
 ```console
 $ coraine --version
-coraine 0.11.1
+coraine 0.12.0
 features: SUBSCRIPTIONS=1 REGISTRATIONS=0 GEOQ=1 ...
 ```
 
@@ -150,7 +150,7 @@ and the run-time settings that change what a client gets:
 ```json
 {
   "product": "coraine",
-  "version": "0.11.1",
+  "version": "0.12.0",
   "build":    { "gitSha": "...", "builtAt": "...", "type": "Debug", "compiler": "GNU 15.2.0" },
   "features": { "REGISTRATIONS": false, ... },
   "plugins":  { "directory": "/opt/seamware/plugins", "built": [...], "found": {...}, "loaded": {...} },
