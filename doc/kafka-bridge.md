@@ -55,7 +55,8 @@ is refused (400) when it is created or updated.
 A message counts as sent when every in-sync replica has it (`acks=all`, idempotent producer). When it is not:
 
 - **no server of the list can be used** - none answers, or they refuse the credentials or the certificate: the
-  notification fails at once;
+  notification fails after about a second, when each has been tried more than once (after 10 seconds with an older
+  librdkafka, as Ubuntu 24.04's 2.3.0);
 - **a connection that has delivered before** is lost: the message is tried again for 10 seconds, so a short outage
   loses nothing.
 
