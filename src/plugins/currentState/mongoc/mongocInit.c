@@ -26,9 +26,7 @@
 #include "currentState/mongoc/mongocStorageFormat.h"              // mongocStorageFormat
 #include "currentState/mongoc/mongocTenantSetup.h"                // mongocTenantSetup
 #include "currentState/mongoc/mongocVersion.h"                    // mongocServerVersionGet
-#if COR_FEATURE_DB_COROUTINES
-#include "currentState/mongoc/mongocCoStream.h"                   // mongocCoStreamInstall
-#endif
+#include "currentState/mongoc/mongocCoStream.h"                   // mongocClientPop, mongocCoStreamInstall
 #if COR_FEATURE_DB_INDEXES && COR_FEATURE_Q_PREFILTER
 #include "currentState/mongoc/mongocIndexes.h"                    // mongocIndexesInit
 #endif
