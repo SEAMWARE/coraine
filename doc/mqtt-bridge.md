@@ -48,8 +48,9 @@ connection, to the server its configuration names; each Channel is one topic. In
 - **Payloads.** A message that parses as JSON is the value as it is (`42.5`, `{"x": 1}`); anything
   else becomes a JSON string (`running` → `"running"`). A write publishes the value's JSON.
 - **No echo.** The bridge's own publication does not come back as a sample: MQTT 5's *no local*
-  subscription option, and on MQTT 3.1.1 (which has none) the last payload published on the
-  topic, dropped once when it returns. The same value published afterwards by a device is a sample.
+  subscription option, and on MQTT 3.1.1 (which has none) the payloads published on the topic and
+  not back yet (the latest 1000 of them), each dropped once when it returns. The same value published
+  afterwards by a device is a sample.
 
 Without a `server`, the Bridge delivers notifications only, and a configured Channel is refused.
 

@@ -118,6 +118,9 @@ the last KNOWN value) and gets `sampleMetaIn` meta once, when the state changes:
 "modbusStatus": { "type": "Property", "value": "timeout" }     # or "ok", "illegalAddress", ...
 ```
 
+A float register that holds NaN or an infinity (many devices say "no sensor" with it) has no value in
+JSON: the attribute keeps its last value, and its `modbusStatus` is `"notANumber"`.
+
 ## 3. What it tests in the seam
 
 This is the part worth the work. Expected findings, each a decision to make
