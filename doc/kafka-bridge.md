@@ -69,7 +69,7 @@ With `--insecureNotif`, the server's certificate is not verified.
 ## NGSIv2: `kafka` and `kafkaCustom`
 
 The NGSIv2 API plugin takes Orion's `notification.kafka` and `notification.kafkaCustom`, with Orion's message:
-the NGSIv2 notification, the headers `Fiware-Service`, `Fiware-ServicePath` and `Ngsiv2-AttrsFormat`, and no
+the NGSIv2 notification, the headers `Fiware-Service`, `Fiware-Servicepath` (Orion's spelling: the case matters in Kafka) and `Ngsiv2-AttrsFormat`, and no
 key unless the subscription gives one ([corNgsiV2](https://github.com/SEAMWARE-cor/corNgsiV2)). The Kafka
 subscriptions of an Orion database are migrated ([Migration](migration.md)).
 

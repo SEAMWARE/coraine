@@ -475,7 +475,7 @@ the MQTT ones need the MQTT bridge too (`--bridges mqtt`), on the importer and o
 | `timeout` | `notification.endpoint.timeout`; custom: `x-ngsiv2-httpCustom.timeout` |
 | `custom`: `headers`, `qs`, `method`, `payload`, `json`, `ngsi` | `notification.endpoint.x-ngsiv2-httpCustom`, as they are (`ngsi`'s `md`: `metadata`), JEXL in the macros included; a `reference` with macros is its `url`, the endpoint's `uri` its scheme and host |
 | `contextReferences` (custom) | in the template (`x-ngsiv2-httpCustom`, `x-ngsiv2-mqttCustom`, `x-ngsiv2-kafkaCustom`): an `id` with no macro the NGSI-LD id of the entity it names, by `--idRule` (one), a `type` with no macro renamed (`--rename`); one with macros as it is |
-| `count` | `notification.timesSent` |
+| `count` | `notification.timesSent` - as in the database: Orion writes its counters there every `-subCacheIval` seconds (60), not when it stops |
 | `lastNotification`, `lastSuccess`, `lastFailure` | the same, as DateTimes |
 
 Dropped: `lastFailureReason`, `lastSuccessCode` (NGSI-LD's Subscription has neither), `failsCounter` (the broker

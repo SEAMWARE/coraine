@@ -222,8 +222,11 @@ assert e == [
    'notifierInfo': [{'key': 'Kafka-Key', 'value': 'line-7'}, {'key': 'Kafka-User', 'value': 'orion'}, {'key': 'Kafka-Password', 'value': 'p@ss:/w'},
                     {'key': 'Kafka-SASL-Mechanism', 'value': 'SCRAM-SHA-256'}, {'key': 'Kafka-Security-Protocol', 'value': 'SASL_SSL'}]},
   {'uri': 'kafka://k1:9092/_',
-   'x-ngsiv2-kafkaCustom': {'headers': {'X-T': '${temperature}'}, 'payload': 'T=${temperature}', 'topic': '${id}-t', 'key': '${id}'}}], e
-print('   service t5: two Kafka subscriptions, their credentials in notifierInfo, the custom one its template - exported')
+   'x-ngsiv2-kafkaCustom': {'headers': {'X-T': '${temperature}'}, 'payload': 'T=${temperature}', 'topic': '${id}-t', 'key': '${id}'}},
+  {'uri': 'kafka://k1:9092/ngsi',
+   'x-ngsiv2-kafkaCustom': {'ngsi': {'id': 'x-${id}', 'temperature': {'type': 'Number', 'value': '${temperature+1}', 'metadata': {'evalPriority': {'type': 'Number', 'value': 1}}},
+                                     'name': {'type': 'Text', 'value': '${name}'}}, 'topic': 'ngsi'}}], e
+print('   service t5: three Kafka subscriptions, their credentials in notifierInfo, the custom ones their templates - exported')
 EOF5
 
 T2=("${EXPORT[@]}" --tenants t2 --context "$CONTEXT" --vocab)

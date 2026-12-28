@@ -768,6 +768,7 @@ class SubExport:
                 a = dict(a) if isinstance(a, dict) else {'value': a}
                 if 'md' in a:
                     a['metadata'] = a.pop('md')
+                a.pop('mdNames', None)     # the names of md's members, Orion's own bookkeeping
                 ngsi[dotted(eqName)] = a
             custom['ngsi'] = ngsi
         if doc.get('contextReferences'):

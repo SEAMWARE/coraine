@@ -160,7 +160,12 @@ d.csubs.insertMany([
     entities: [ { id: '.*', type: 'Room', isPattern: true } ] },
   { _id: ObjectId('65a1b2c3d4e5f6a7b8c9d0c2'), servicePath: '/#', reference: 'kafka://k1:9092', kafkaTopic: '${id}-t', format: 'normalized',
     status: 'active', custom: true, key: '${id}', headers: { 'X-T': '${temperature}' }, payload: 'T=${temperature}',
-    entities: [ { id: '.*', type: 'Room', isPattern: true } ] }
+    entities: [ { id: '.*', type: 'Room', isPattern: true } ] },
+  // an ngsi template as Orion 4.5.0 stores it: each attribute with mdNames, md only when it has metadata
+  { _id: ObjectId('65a1b2c3d4e5f6a7b8c9d0c3'), servicePath: '/#', reference: 'kafka://k1:9092', kafkaTopic: 'ngsi', format: 'normalized',
+    status: 'active', custom: true, entities: [ { id: '.*', type: 'Room', isPattern: true } ],
+    ngsi: { id: 'x-${id}', attrs: { temperature: { type: 'Number', value: '${temperature+1}', md: { evalPriority: { type: 'Number', value: 1 } }, mdNames: [ 'evalPriority' ] },
+                                    name: { type: 'Text', value: '${name}', mdNames: [] } } } }
 ]);
 
 d = db.getSiblingDB('migtestv2-t2');
