@@ -34,7 +34,6 @@
 #include <stdio.h>                                        // snprintf
 #include <string.h>                                       // strcmp, strlen, memset
 #include <stdlib.h>                                       // strtol, strtoll, strtod
-#include <math.h>                                         // sqrt
 #include <time.h>                                         // gmtime_r, time_t
 #include <libpq-fe.h>                                     // PG*
 
@@ -1576,20 +1575,22 @@ static CorNode* aggrTuple(CorAlloc* allocP, double v, uint64_t startNs, uint64_t
 
 // -----------------------------------------------------------------------------
 //
-// aggrAttribute - the aggregated Attribute from its bucket rows [r0, r1) of sRes.
+// aggrAttribute - one dataset of an aggregated Attribute, from its bucket rows [r0, r1) of sRes, into wrapperP
 //
 // Same methods, same formulas and the same empty-bucket rules as
-// ldToAggregatedValues::emitValueArray for a numeric Property. Returned inside a
-// dataset-keyed wrapper ({"@none": {...}}), the storage shape ldEntityToApi
-// unwraps back into a plain Attribute; ldToAggregatedValues skips it, as it is
-// no instance array.
+// ldToAggregatedValues::emitValueArray for a numeric Property. The wrapper is
+// keyed by datasetId ({"@none": {...}, "urn:ds:1": {...}}): the storage shape, that
+// ldEntityToApi unwraps back into a plain Attribute, or into an array of them -
+// "separated by datasetId" (§ 5.3.2.7).
 //
-// sRes columns: 0 entity_id, 1 attr_name, 2 bucket start (epoch us), 3 total, 4 distinct, 5 sum, 6 sumsq, 7 min, 8 max
+// sRes columns: 0 entity_id, 1 attr_name, 2 bucket start (epoch us), 3 total, 4 distinct, 5 sum, 6 sumsq, 7 min, 8 max, 9 ok,
+//               10 dataset_id, 11 stddev
 //
-static CorNode* aggrAttribute(PGresult* sRes, int r0, int r1, TroeQueryFilter* fP, CorAlloc* allocP)
+static void aggrAttribute(CorNode* wrapperP, PGresult* sRes, int r0, int r1, TroeQueryFilter* fP, CorAlloc* allocP)
 {
-  CorNode* wrapperP = corTreeObject(allocP, corAllocStrdup(&corRest.kalloc, PQgetvalue(sRes, r0, 1)));
-  CorNode* attrP   = corTreeObject(allocP, "@none");
+  const char* datasetId = PQgetvalue(sRes, r0, 10);
+  bool        isDefault = (datasetId[0] == 0);
+  CorNode*    attrP     = corTreeObject(allocP, (isDefault == true) ? "@none" : corAllocStrdup(&corRest.kalloc, datasetId));
 
   corTreeChildAdd(attrP, corTreeString(allocP, "type", "Property"));
 
@@ -1625,10 +1626,7 @@ static CorNode* aggrAttribute(PGresult* sRes, int r0, int r1, TroeQueryFilter* f
         if (n < 2)
           continue;
 
-        double mean = sum / n;
-        double var  = (sumsq / n) - (mean * mean);
-
-        v = (var > 0.0) ? sqrt(var) : 0.0;
+        v = strtod(PQgetvalue(sRes, r, 11), NULL);
       }
       else
         continue;
@@ -1640,7 +1638,6 @@ static CorNode* aggrAttribute(PGresult* sRes, int r0, int r1, TroeQueryFilter* f
   }
 
   corTreeChildAdd(wrapperP, attrP);
-  return wrapperP;
 }
 
 
@@ -1651,8 +1648,8 @@ static CorNode* aggrAttribute(PGresult* sRes, int r0, int r1, TroeQueryFilter* f
 //
 // Three statements for the whole page, where the raw-instance path runs three
 // PER ENTITY and ships every instance to the broker: the Entities' system
-// timestamps, and one GROUP BY (entity, attribute, bucket) that leaves only the
-// accumulators - count, distinct count, sum, sum of squares, min, max - to cross
+// timestamps, and one GROUP BY (entity, attribute, dataset, bucket) that leaves only the
+// accumulators - count, distinct count, sum, sum of squares, min, max, stddev - to cross
 // the wire. The methods are computed from those exactly as ldToAggregatedValues
 // computes them.
 //
@@ -1710,7 +1707,7 @@ static int aggregatedDocsLocked(PGresult*        pageRes,
   //
   // num: the value as the renderHook's numeric accumulator sees it - a Boolean
   // counts as 1 / 0 (§ 5.3.2.7). ok: the instance is one of those two kinds.
-  // The distinct count is capped at 64, the renderHook's distinct-set size.
+  // STDDEV_POP: from the sums, the difference of two large numbers loses the digits of a small deviation.
   //
   // SUM adds in whatever order the scan (or the parallel workers) deliver, the
   // renderHook in time order - floating point, so a sum can differ in its last
@@ -1721,14 +1718,14 @@ static int aggregatedDocsLocked(PGresult*        pageRes,
   char* sSql  = (char*) corAlloc(&corRest.kalloc, sSize);
 
   snprintf(sSql, sSize,
-    "SELECT entity_id, attr_name, (EXTRACT(EPOCH FROM bucket) * 1000000)::bigint, COUNT(*), %s, SUM(num), SUM(num * num), MIN(num), MAX(num), BOOL_AND(ok) "
-    "FROM (SELECT entity_id, attr_name, %s AS bucket, "
+    "SELECT entity_id, attr_name, (EXTRACT(EPOCH FROM bucket) * 1000000)::bigint, COUNT(*), %s, SUM(num), SUM(num * num), MIN(num), MAX(num), BOOL_AND(ok), dataset_id, STDDEV_POP(num) "
+    "FROM (SELECT entity_id, attr_name, dataset_id, %s AS bucket, "
     "             COALESCE(v_number, CASE WHEN v_bool THEN 1.0::float8 WHEN NOT v_bool THEN 0.0::float8 END) AS num, "
     "             (attr_kind = %d AND op <> 'deleted' AND v_compound IS NULL AND (v_number IS NOT NULL OR v_bool IS NOT NULL)) AS ok "
     "      FROM troe_attrs WHERE TRUE%s%s) s "
-    "GROUP BY entity_id, attr_name, bucket "
-    "ORDER BY entity_id, attr_name, bucket",
-    distinct ? "LEAST(COUNT(DISTINCT num), 64)" : "0", bucketExpr, LdAttrProperty, idPred, whereTail);
+    "GROUP BY entity_id, attr_name, dataset_id, bucket "
+    "ORDER BY entity_id, attr_name, dataset_id, bucket",
+    distinct ? "COUNT(DISTINCT num)" : "0", bucketExpr, LdAttrProperty, idPred, whereTail);
 
   PGresult* sRes = PQexecParams(timescaleConn, sSql, nParams, NULL, (nParams > 0) ? paramV : NULL, NULL, NULL, 0);
   if (PQresultStatus(sRes) != PGRES_TUPLES_OK)
@@ -1830,7 +1827,7 @@ static int aggregatedDocsLocked(PGresult*        pageRes,
   }
   PQclear(tRes);
 
-  // One Attribute per (entity, attr_name) run of bucket rows
+  // One Attribute per (entity, attr_name) run of bucket rows, in it one object per run of its dataset_id
   bool* hasAttrsV = (bool*) corAlloc(&corRest.kalloc, pageN * sizeof(bool));
   memset(hasAttrsV, 0, pageN * sizeof(bool));
 
@@ -1847,7 +1844,16 @@ static int aggregatedDocsLocked(PGresult*        pageRes,
     int i = aggrPageIndex(pageRes, pageN, e, &hint);
     if (i >= 0)
     {
-      corTreeChildAdd(docV[i], aggrAttribute(sRes, r0, r1, fP, allocP));
+      CorNode* wrapperP = corTreeObject(allocP, corAllocStrdup(&corRest.kalloc, a));
+
+      for (int d0 = r0, d1; d0 < r1; d0 = d1)
+      {
+        for (d1 = d0 + 1; (d1 < r1) && (strcmp(PQgetvalue(sRes, d1, 10), PQgetvalue(sRes, d0, 10)) == 0); d1++)
+          ;
+        aggrAttribute(wrapperP, sRes, d0, d1, fP, allocP);
+      }
+
+      corTreeChildAdd(docV[i], wrapperP);
       hasAttrsV[i] = true;
     }
 
@@ -1865,6 +1871,7 @@ static int aggregatedDocsLocked(PGresult*        pageRes,
   if (rangeOut->size == 0)
     rangeOut->size = instanceCap;
 
+  rangeOut->aggregated = true;
   return TROE_OK;
 }
 

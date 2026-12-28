@@ -16,9 +16,10 @@
 # they are added in, are too.
 #
 #   urn:V1  speed 10 20 30 40 in two hours, moving true/false/true
-#   urn:V2  speed in two datasets (aggregated together, as the renderHook does)
+#   urn:V2  speed in two datasets: two aggregations, "separated by datasetId" (§ 5.3.2.7)
 #   urn:V3  instances only before the window - no aggregation, Entity left out
 #   urn:V4  a String status - the store declines, the renderHook aggregates
+#   urn:M1  70 values 1000000000 ... 1000000069, all counted as distinct; their stddev, 20.205, is not lost in the sums
 #
 # And ?datasetId: the store aggregates only the instances of those datasets, and the attribute it answers
 # must reach the response (the render hook's datasetId filter dropped it - the entity came back empty).
@@ -36,8 +37,8 @@ coraineStart --troe timescale
 
 --RUN--
 
-echo "01. Seed urn:V1, urn:V2, urn:V3 (type Vehicle), urn:V4 (type Robot)"
-echo "===================================================================="
+echo "01. Seed urn:V1, urn:V2, urn:V3 (type Vehicle), urn:V4 (type Robot), urn:M1 (type Meter)"
+echo "========================================================================================="
 payload='{
   "id":   "urn:V1",
   "type": "Vehicle",
@@ -85,6 +86,11 @@ payload='{
   ]
 }'
 corCurl --url /ngsi-ld/v1/temporal/entities --payload "$payload"
+values=""
+for i in $(seq 0 69); do
+  values="$values${values:+,}{\"type\":\"Property\",\"value\":$((1000000000 + i)),\"observedAt\":\"2026-04-28T10:$(printf %02d $((i / 2))):$(printf %02d $((i % 2 * 30)))Z\"}"
+done
+corCurl --url /ngsi-ld/v1/temporal/entities --payload "{\"id\":\"urn:M1\",\"type\":\"Meter\",\"level\":[$values]}"
 echo
 echo
 
@@ -147,9 +153,23 @@ echo
 echo
 
 
+echo "10. 70 distinct values around 10^9: distinctCount 70, stddev 20.205 - the store"
+echo "=============================================================================="
+corCurl --url "/ngsi-ld/v1/temporal/entities?type=Meter&$W&aggrMethods=distinctCount,stddev"
+echo
+echo
+
+
+echo "11. The same, aggregated by the renderHook"
+echo "=========================================="
+corCurl --url "/ngsi-ld/v1/temporal/entities?type=Meter&$W&aggrMethods=distinctCount,stddev&firstN=1000000"
+echo
+echo
+
+
 --EXPECT--
-01. Seed urn:V1, urn:V2, urn:V3 (type Vehicle), urn:V4 (type Robot)
-====================================================================
+01. Seed urn:V1, urn:V2, urn:V3 (type Vehicle), urn:V4 (type Robot), urn:M1 (type Meter)
+=========================================================================================
 HTTP/1.1 201 Created
 Date: REGEX(.*)
 Location: /ngsi-ld/v1/temporal/entities/urn:V1
@@ -172,6 +192,12 @@ HTTP/1.1 201 Created
 Date: REGEX(.*)
 Location: /ngsi-ld/v1/temporal/entities/urn:V4
 Content-Length: REGEX(\d+)
+
+
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/temporal/entities/urn:M1
+Content-Length: 0
 
 
 
@@ -384,100 +410,150 @@ Content-Length: REGEX(\d+)
   },
   {
     "id": "urn:V2",
-    "speed": {
-      "avg": [
-        [
-          6,
-          "2026-04-28T10:00:00Z",
-          "2026-04-28T11:00:00Z"
+    "speed": [
+      {
+        "avg": [
+          [
+            5,
+            "2026-04-28T10:00:00Z",
+            "2026-04-28T11:00:00Z"
+          ]
         ],
-        [
-          5,
-          "2026-04-28T11:00:00Z",
-          "2026-04-28T11:50:00Z"
-        ]
-      ],
-      "distinctCount": [
-        [
-          2,
-          "2026-04-28T10:00:00Z",
-          "2026-04-28T11:00:00Z"
+        "distinctCount": [
+          [
+            1,
+            "2026-04-28T10:00:00Z",
+            "2026-04-28T11:00:00Z"
+          ]
         ],
-        [
-          1,
-          "2026-04-28T11:00:00Z",
-          "2026-04-28T11:50:00Z"
-        ]
-      ],
-      "max": [
-        [
-          7,
-          "2026-04-28T10:00:00Z",
-          "2026-04-28T11:00:00Z"
+        "max": [
+          [
+            5,
+            "2026-04-28T10:00:00Z",
+            "2026-04-28T11:00:00Z"
+          ]
         ],
-        [
-          5,
-          "2026-04-28T11:00:00Z",
-          "2026-04-28T11:50:00Z"
-        ]
-      ],
-      "min": [
-        [
-          5,
-          "2026-04-28T10:00:00Z",
-          "2026-04-28T11:00:00Z"
+        "min": [
+          [
+            5,
+            "2026-04-28T10:00:00Z",
+            "2026-04-28T11:00:00Z"
+          ]
         ],
-        [
-          5,
-          "2026-04-28T11:00:00Z",
-          "2026-04-28T11:50:00Z"
-        ]
-      ],
-      "stddev": [
-        [
-          1,
-          "2026-04-28T10:00:00Z",
-          "2026-04-28T11:00:00Z"
-        ]
-      ],
-      "sum": [
-        [
-          12,
-          "2026-04-28T10:00:00Z",
-          "2026-04-28T11:00:00Z"
+        "stddev": [],
+        "sum": [
+          [
+            5,
+            "2026-04-28T10:00:00Z",
+            "2026-04-28T11:00:00Z"
+          ]
         ],
-        [
-          5,
-          "2026-04-28T11:00:00Z",
-          "2026-04-28T11:50:00Z"
-        ]
-      ],
-      "sumsq": [
-        [
-          74,
-          "2026-04-28T10:00:00Z",
-          "2026-04-28T11:00:00Z"
+        "sumsq": [
+          [
+            25,
+            "2026-04-28T10:00:00Z",
+            "2026-04-28T11:00:00Z"
+          ]
         ],
-        [
-          25,
-          "2026-04-28T11:00:00Z",
-          "2026-04-28T11:50:00Z"
-        ]
-      ],
-      "totalCount": [
-        [
-          2,
-          "2026-04-28T10:00:00Z",
-          "2026-04-28T11:00:00Z"
+        "totalCount": [
+          [
+            1,
+            "2026-04-28T10:00:00Z",
+            "2026-04-28T11:00:00Z"
+          ]
         ],
-        [
-          1,
-          "2026-04-28T11:00:00Z",
-          "2026-04-28T11:50:00Z"
-        ]
-      ],
-      "type": "Property"
-    },
+        "type": "Property"
+      },
+      {
+        "avg": [
+          [
+            7,
+            "2026-04-28T10:00:00Z",
+            "2026-04-28T11:00:00Z"
+          ],
+          [
+            5,
+            "2026-04-28T11:00:00Z",
+            "2026-04-28T11:50:00Z"
+          ]
+        ],
+        "datasetId": "urn:ds:gps",
+        "distinctCount": [
+          [
+            1,
+            "2026-04-28T10:00:00Z",
+            "2026-04-28T11:00:00Z"
+          ],
+          [
+            1,
+            "2026-04-28T11:00:00Z",
+            "2026-04-28T11:50:00Z"
+          ]
+        ],
+        "max": [
+          [
+            7,
+            "2026-04-28T10:00:00Z",
+            "2026-04-28T11:00:00Z"
+          ],
+          [
+            5,
+            "2026-04-28T11:00:00Z",
+            "2026-04-28T11:50:00Z"
+          ]
+        ],
+        "min": [
+          [
+            7,
+            "2026-04-28T10:00:00Z",
+            "2026-04-28T11:00:00Z"
+          ],
+          [
+            5,
+            "2026-04-28T11:00:00Z",
+            "2026-04-28T11:50:00Z"
+          ]
+        ],
+        "stddev": [],
+        "sum": [
+          [
+            7,
+            "2026-04-28T10:00:00Z",
+            "2026-04-28T11:00:00Z"
+          ],
+          [
+            5,
+            "2026-04-28T11:00:00Z",
+            "2026-04-28T11:50:00Z"
+          ]
+        ],
+        "sumsq": [
+          [
+            49,
+            "2026-04-28T10:00:00Z",
+            "2026-04-28T11:00:00Z"
+          ],
+          [
+            25,
+            "2026-04-28T11:00:00Z",
+            "2026-04-28T11:50:00Z"
+          ]
+        ],
+        "totalCount": [
+          [
+            1,
+            "2026-04-28T10:00:00Z",
+            "2026-04-28T11:00:00Z"
+          ],
+          [
+            1,
+            "2026-04-28T11:00:00Z",
+            "2026-04-28T11:50:00Z"
+          ]
+        ],
+        "type": "Property"
+      }
+    ],
     "type": "Vehicle"
   }
 ]
@@ -692,100 +768,150 @@ Content-Length: REGEX(\d+)
   },
   {
     "id": "urn:V2",
-    "speed": {
-      "avg": [
-        [
-          6,
-          "2026-04-28T10:00:00Z",
-          "2026-04-28T11:00:00Z"
+    "speed": [
+      {
+        "avg": [
+          [
+            5,
+            "2026-04-28T10:00:00Z",
+            "2026-04-28T11:00:00Z"
+          ]
         ],
-        [
-          5,
-          "2026-04-28T11:00:00Z",
-          "2026-04-28T11:50:00Z"
-        ]
-      ],
-      "distinctCount": [
-        [
-          2,
-          "2026-04-28T10:00:00Z",
-          "2026-04-28T11:00:00Z"
+        "distinctCount": [
+          [
+            1,
+            "2026-04-28T10:00:00Z",
+            "2026-04-28T11:00:00Z"
+          ]
         ],
-        [
-          1,
-          "2026-04-28T11:00:00Z",
-          "2026-04-28T11:50:00Z"
-        ]
-      ],
-      "max": [
-        [
-          7,
-          "2026-04-28T10:00:00Z",
-          "2026-04-28T11:00:00Z"
+        "max": [
+          [
+            5,
+            "2026-04-28T10:00:00Z",
+            "2026-04-28T11:00:00Z"
+          ]
         ],
-        [
-          5,
-          "2026-04-28T11:00:00Z",
-          "2026-04-28T11:50:00Z"
-        ]
-      ],
-      "min": [
-        [
-          5,
-          "2026-04-28T10:00:00Z",
-          "2026-04-28T11:00:00Z"
+        "min": [
+          [
+            5,
+            "2026-04-28T10:00:00Z",
+            "2026-04-28T11:00:00Z"
+          ]
         ],
-        [
-          5,
-          "2026-04-28T11:00:00Z",
-          "2026-04-28T11:50:00Z"
-        ]
-      ],
-      "stddev": [
-        [
-          1,
-          "2026-04-28T10:00:00Z",
-          "2026-04-28T11:00:00Z"
-        ]
-      ],
-      "sum": [
-        [
-          12,
-          "2026-04-28T10:00:00Z",
-          "2026-04-28T11:00:00Z"
+        "stddev": [],
+        "sum": [
+          [
+            5,
+            "2026-04-28T10:00:00Z",
+            "2026-04-28T11:00:00Z"
+          ]
         ],
-        [
-          5,
-          "2026-04-28T11:00:00Z",
-          "2026-04-28T11:50:00Z"
-        ]
-      ],
-      "sumsq": [
-        [
-          74,
-          "2026-04-28T10:00:00Z",
-          "2026-04-28T11:00:00Z"
+        "sumsq": [
+          [
+            25,
+            "2026-04-28T10:00:00Z",
+            "2026-04-28T11:00:00Z"
+          ]
         ],
-        [
-          25,
-          "2026-04-28T11:00:00Z",
-          "2026-04-28T11:50:00Z"
-        ]
-      ],
-      "totalCount": [
-        [
-          2,
-          "2026-04-28T10:00:00Z",
-          "2026-04-28T11:00:00Z"
+        "totalCount": [
+          [
+            1,
+            "2026-04-28T10:00:00Z",
+            "2026-04-28T11:00:00Z"
+          ]
         ],
-        [
-          1,
-          "2026-04-28T11:00:00Z",
-          "2026-04-28T11:50:00Z"
-        ]
-      ],
-      "type": "Property"
-    },
+        "type": "Property"
+      },
+      {
+        "avg": [
+          [
+            7,
+            "2026-04-28T10:00:00Z",
+            "2026-04-28T11:00:00Z"
+          ],
+          [
+            5,
+            "2026-04-28T11:00:00Z",
+            "2026-04-28T11:50:00Z"
+          ]
+        ],
+        "datasetId": "urn:ds:gps",
+        "distinctCount": [
+          [
+            1,
+            "2026-04-28T10:00:00Z",
+            "2026-04-28T11:00:00Z"
+          ],
+          [
+            1,
+            "2026-04-28T11:00:00Z",
+            "2026-04-28T11:50:00Z"
+          ]
+        ],
+        "max": [
+          [
+            7,
+            "2026-04-28T10:00:00Z",
+            "2026-04-28T11:00:00Z"
+          ],
+          [
+            5,
+            "2026-04-28T11:00:00Z",
+            "2026-04-28T11:50:00Z"
+          ]
+        ],
+        "min": [
+          [
+            7,
+            "2026-04-28T10:00:00Z",
+            "2026-04-28T11:00:00Z"
+          ],
+          [
+            5,
+            "2026-04-28T11:00:00Z",
+            "2026-04-28T11:50:00Z"
+          ]
+        ],
+        "stddev": [],
+        "sum": [
+          [
+            7,
+            "2026-04-28T10:00:00Z",
+            "2026-04-28T11:00:00Z"
+          ],
+          [
+            5,
+            "2026-04-28T11:00:00Z",
+            "2026-04-28T11:50:00Z"
+          ]
+        ],
+        "sumsq": [
+          [
+            49,
+            "2026-04-28T10:00:00Z",
+            "2026-04-28T11:00:00Z"
+          ],
+          [
+            25,
+            "2026-04-28T11:00:00Z",
+            "2026-04-28T11:50:00Z"
+          ]
+        ],
+        "totalCount": [
+          [
+            1,
+            "2026-04-28T10:00:00Z",
+            "2026-04-28T11:00:00Z"
+          ],
+          [
+            1,
+            "2026-04-28T11:00:00Z",
+            "2026-04-28T11:50:00Z"
+          ]
+        ],
+        "type": "Property"
+      }
+    ],
     "type": "Vehicle"
   }
 ]
@@ -992,6 +1118,7 @@ Content-Length: REGEX(\d+)
   {
     "id": "urn:V2",
     "speed": {
+      "datasetId": "urn:ds:gps",
       "sum": [
         [
           7,
@@ -1036,6 +1163,7 @@ Content-Length: REGEX(\d+)
   {
     "id": "urn:V2",
     "speed": {
+      "datasetId": "urn:ds:gps",
       "sum": [
         [
           7,
@@ -1063,6 +1191,74 @@ Content-Length: REGEX(\d+)
       "type": "Property"
     },
     "type": "Vehicle"
+  }
+]
+
+
+
+10. 70 distinct values around 10^9: distinctCount 70, stddev 20.205 - the store
+==============================================================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 372
+
+[
+  {
+    "id": "urn:M1",
+    "level": {
+      "distinctCount": [
+        [
+          70,
+          "2026-04-28T10:00:00Z",
+          "2026-04-28T11:50:00Z"
+        ]
+      ],
+      "stddev": [
+        [
+          20.205197351,
+          "2026-04-28T10:00:00Z",
+          "2026-04-28T11:50:00Z"
+        ]
+      ],
+      "type": "Property"
+    },
+    "type": "Meter"
+  }
+]
+
+
+
+11. The same, aggregated by the renderHook
+==========================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 372
+
+[
+  {
+    "id": "urn:M1",
+    "level": {
+      "distinctCount": [
+        [
+          70,
+          "2026-04-28T10:00:00Z",
+          "2026-04-28T11:50:00Z"
+        ]
+      ],
+      "stddev": [
+        [
+          20.205197351,
+          "2026-04-28T10:00:00Z",
+          "2026-04-28T11:50:00Z"
+        ]
+      ],
+      "type": "Property"
+    },
+    "type": "Meter"
   }
 ]
 

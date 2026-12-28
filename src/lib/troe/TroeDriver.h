@@ -279,6 +279,7 @@ typedef struct TroeRangeInfo
 
   bool         moreEntities;     // matching entities remain beyond this page (§ 6.4.7.2)
   long         entityCount;      // total matching entities (§ 6.4.6); -1 when ?count absent
+  bool         aggregated;       // the answer is aggregated (TroeQueryFilter.aggrPushdown), not instances to aggregate
 } TroeRangeInfo;
 
 
