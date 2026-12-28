@@ -1501,13 +1501,46 @@ bool geoDistanceOrder(CorNode* entityP, DbQueryFilter* filterP, double* distance
   near.coordinates = filterP->distFrom;
   near.geoproperty = filterP->distGeoproperty;
 
-  CorNode* geojsonP = entityGeoPropGet(entityP, near.geoproperty);
-  GeosCtx* ctxP     = (geojsonP != NULL) ? geosCtxTake() : NULL;
+  if ((entityP == NULL) || (entityP->type != CorObject))
+    return false;
+
+  GeosCtx* ctxP = geosCtxTake();
 
   if (ctxP == NULL)
     return false;
 
-  bool found = geoValueMatch(ctxP, geojsonP, &near, distanceP);
+  bool found = false;
+
+  if (ldGeopropertyAny(near.geoproperty) == false)
+  {
+    CorNode* geojsonP = entityGeoPropGet(entityP, near.geoproperty);
+
+    found = (geojsonP != NULL) && geoValueMatch(ctxP, geojsonP, &near, distanceP);
+  }
+  else
+  {
+    //
+    // "*" - an API plugin's (NGSIv2's orderBy=geo:distance): the nearest GeoProperty's
+    //
+    for (CorNode* attrP = entityP->value.head; attrP != NULL; attrP = attrP->next)
+    {
+      CorNode* instP    = (attrP->type == CorObject) ? attrP->value.head : NULL;   // the first instance is the default one
+      double   distance = -1;
+
+      if ((instP == NULL) || (instP->type != CorObject) || (ldAttrTypeDetect(instP) != LdAttrGeoProperty))
+        continue;
+
+      CorNode* geojsonP = corTreeLookup(instP, "value");
+
+      if ((geojsonP == NULL) || (geoValueMatch(ctxP, geojsonP, &near, &distance) == false))
+        continue;
+
+      if ((found == false) || (distance < *distanceP))
+        *distanceP = distance;
+
+      found = true;
+    }
+  }
 
   geosCtxGive(ctxP);
   return found;
