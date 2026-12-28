@@ -46,6 +46,7 @@ void geoMatchClose(void) {}
 bool geoEntityValidateAttrs(CorNode* entityP, const char** nameV, int nameN)                    { (void) entityP; (void) nameV; (void) nameN; return true; }
 bool geoMatch(CorNode* entityP, DbQueryFilter* filterP, double* distanceP)                       { (void) entityP; (void) filterP; (void) distanceP; return false; }
 bool geoDistanceOrder(CorNode* entityP, DbQueryFilter* filterP, double* distanceP)               { (void) entityP; (void) filterP; *distanceP = -1; return false; }
+char* geoGrown(const char* geometry, const char* coordinates, double meters, const char** typeP) { (void) geometry; (void) coordinates; (void) meters; (void) typeP; return NULL; }
 bool csrGeoMatchOverlap(CorNode* csrGeoP, LdGeoRel* geoRel, const char* geometry, const char* coordinates) { (void) csrGeoP; (void) geoRel; (void) geometry; (void) coordinates; return false; }
 bool csrGeoMatchExact(CorNode* csrGeoP, LdGeoRel* geoRel, const char* geometry, const char* coordinates)   { (void) csrGeoP; (void) geoRel; (void) geometry; (void) coordinates; return false; }
 
@@ -1282,6 +1283,197 @@ bool geoMatch(CorNode* entityP, DbQueryFilter* filterP, double* distanceP)
 
   geosCtxGive(ctxP);
   return r;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// ringRender - a ring as JSON in buf at pos, its sides cut so that a great circle between two neighbours stays within
+// 10 metres of the straight lon/lat side; returns the new position, -1 when it does not fit
+//
+static int ringRender(GEOSContextHandle_t geosCtx, const GEOSGeometry* ringP, double sideMax, char* buf, int bufSize, int pos)
+{
+  const GEOSCoordSequence* seqP   = GEOSGeom_getCoordSeq_r(geosCtx, ringP);
+  unsigned int             points = 0;
+  double                   x0     = 0;
+  double                   y0     = 0;
+
+  if ((seqP == NULL) || (GEOSCoordSeq_getSize_r(geosCtx, seqP, &points) == 0) || (points < 4))
+    return -1;
+
+  for (unsigned int ix = 0; ix < points; ix++)
+  {
+    double x;
+    double y;
+
+    if ((GEOSCoordSeq_getX_r(geosCtx, seqP, ix, &x) == 0) || (GEOSCoordSeq_getY_r(geosCtx, seqP, ix, &y) == 0))
+      return -1;
+
+    double parts = (ix == 0) ? 1 : ceil(fmax(fabs(x - x0), fabs(y - y0)) / sideMax);
+
+    if (parts < 1)
+      parts = 1;
+
+    for (int part = 1; part <= (int) parts; part++)
+    {
+      double t = part / parts;
+
+      if (pos + 64 > bufSize)
+        return -1;
+
+      pos += snprintf(&buf[pos], bufSize - pos, "%s[%.9f,%.9f]", ((ix == 0) && (part == 1)) ? "[" : ",",
+                      (part == (int) parts) ? x : x0 + (x - x0) * t, (part == (int) parts) ? y : y0 + (y - y0) * t);
+    }
+
+    x0 = x;
+    y0 = y;
+  }
+
+  buf[pos++] = ']';
+  buf[pos]   = 0;
+  return pos;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// geoGrownWith - see geoGrown in the header
+//
+static char* geoGrownWith(GeosCtx* ctxP, const char* geometry, const char* coordinates, double meters, const char** typeP)
+{
+#ifdef GEO_SCALED
+  GEOSContextHandle_t         geosCtx = ctxP->handle;
+  const GEOSPreparedGeometry* prepP;
+  GEOSGeometry*               refGeom = refGet(ctxP, geometry, coordinates, &prepP);
+  double                      xMin, xMax, yMin, yMax;
+
+  if (refGeom == NULL)
+    return NULL;
+
+  if ((GEOSGeom_getXMin_r(geosCtx, refGeom, &xMin) == 0) || (GEOSGeom_getXMax_r(geosCtx, refGeom, &xMax) == 0) ||
+      (GEOSGeom_getYMin_r(geosCtx, refGeom, &yMin) == 0) || (GEOSGeom_getYMax_r(geosCtx, refGeom, &yMax) == 0))
+  {
+    refDone(ctxP, refGeom);
+    return NULL;
+  }
+
+  //
+  // The margin in degrees of latitude: a tenth more, for GEOS draws the buffer's round corners as chords. The scale is that
+  // of the latitude farthest from the equator, where a degree of longitude is shortest: the margin is no less anywhere.
+  //
+  double degrees = fabs(meters) * 1.1 / 111000.0;
+  double latMax  = fmax(fabs(yMin), fabs(yMax)) + degrees;
+
+  if ((latMax > 85) || (xMax - xMin > 90))          // the poles, and what MongoDB may take for the other side of the globe
+  {
+    refDone(ctxP, refGeom);
+    return NULL;
+  }
+
+  double        scale  = cos(latMax * M_PI / 180);
+  GEOSGeometry* flatP  = lonScaled(geosCtx, refGeom, scale);
+  GEOSGeometry* grownP = (flatP != NULL) ? GEOSBuffer_r(geosCtx, flatP, (meters < 0) ? -degrees : degrees, 2) : NULL;
+  GEOSGeometry* geoP   = (grownP != NULL) ? lonScaled(geosCtx, grownP, 1 / scale) : NULL;
+  char*         json   = NULL;
+
+  refDone(ctxP, refGeom);
+  if (flatP != NULL)
+    GEOSGeom_destroy_r(geosCtx, flatP);
+  if (grownP != NULL)
+    GEOSGeom_destroy_r(geosCtx, grownP);
+
+  if (geoP == NULL)
+    return NULL;
+
+  int  typeId = GEOSGeomTypeId_r(geosCtx, geoP);
+  bool multi  = (typeId == GEOS_MULTIPOLYGON);
+
+  if (((typeId == GEOS_POLYGON) || (multi == true)) && (GEOSisEmpty_r(geosCtx, geoP) == 0) &&
+      (GEOSGeom_getXMin_r(geosCtx, geoP, &xMin) != 0) && (GEOSGeom_getXMax_r(geosCtx, geoP, &xMax) != 0) && (xMin >= -180) && (xMax <= 180))
+  {
+    //
+    // How far a great circle runs from the straight lon/lat side, dLon and dLat (radians) long, at latitude phi:
+    // R * dLon^2 * sin(2 * phi) / 16 north or south, and R * dLon * dLat * sin(phi) / 4 east or west.
+    // At most 10 metres, together, with 0.14 degrees each way
+    //
+    double sideMax = 0.14;
+    int    bufSize = 4 * 1024 * 1024;
+    int    pos     = 0;
+
+    json = (char*) malloc(bufSize);
+
+    for (int ix = 0; (json != NULL) && (ix < GEOSGetNumGeometries_r(geosCtx, geoP)); ix++)
+    {
+      const GEOSGeometry* polygonP = GEOSGetGeometryN_r(geosCtx, geoP, ix);
+      int                 holes    = GEOSGetNumInteriorRings_r(geosCtx, polygonP);
+
+      for (int rx = -1; (pos >= 0) && (rx < holes); rx++)
+      {
+        const GEOSGeometry* ringP = (rx < 0) ? GEOSGetExteriorRing_r(geosCtx, polygonP) : GEOSGetInteriorRingN_r(geosCtx, polygonP, rx);
+
+        if (pos + 8 > bufSize)
+        {
+          pos = -1;
+          break;
+        }
+
+        if (rx >= 0)
+          json[pos++] = ',';
+        else
+        {
+          if (multi == true)
+            json[pos++] = (ix == 0) ? '[' : ',';
+          json[pos++] = '[';
+        }
+
+        pos = ringRender(geosCtx, ringP, sideMax, json, bufSize - 8, pos);
+      }
+
+      if (pos < 0)
+      {
+        free(json);
+        json = NULL;
+      }
+      else
+        json[pos++] = ']';
+    }
+
+    if (json != NULL)
+    {
+      if (multi == true)
+        json[pos++] = ']';
+      json[pos] = 0;
+      *typeP    = (multi == true) ? "MultiPolygon" : "Polygon";
+    }
+  }
+
+  GEOSGeom_destroy_r(geosCtx, geoP);
+  return json;
+#else
+  (void) ctxP; (void) geometry; (void) coordinates; (void) meters; (void) typeP;
+  return NULL;                                      // GEOS older than 3.11
+#endif
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// geoGrown - see header
+//
+char* geoGrown(const char* geometry, const char* coordinates, double meters, const char** typeP)
+{
+  GeosCtx* ctxP = geosCtxTake();
+
+  if (ctxP == NULL)
+    return NULL;
+
+  char* json = geoGrownWith(ctxP, geometry, coordinates, meters, typeP);
+
+  geosCtxGive(ctxP);
+  return json;
 }
 
 

@@ -1743,6 +1743,26 @@ operation while it runs (a server gone, an election in a replica set).
     $ coraine --dbTimeout 1          # no MongoDB running
     E: ... mongoc: ping failed: No suitable servers found: `serverSelectionTimeoutMS` expired: [Failed to connect to target host: localhost:27017]. Topology type: Single
 
+### `--dbGeoExact`
+
+`-dbGeoExact` · `CORAINE_DBGEOEXACT` · Bool · default: `false` · plugin: mongoc · feature: `GEOQ`
+
+The geo-queries as § 7.2.4 and OGC 06-103r4 define them, the answers `corDB` and `ramDB` give. MongoDB calculates on
+the globe, OGC in the plane, and without the option MongoDB's answer is the broker's:
+
+| | MongoDB | `--dbGeoExact` |
+|---|---|---|
+| a Point on the side or a corner of the reference polygon | may be `within` | never `within`; it `intersects` |
+| two polygons that share a side | may be `disjoint` | they `intersect` |
+| a side running east or west | a great circle: at 52 degrees north 2.5 m from the straight line for 10 km, 250 m for 100 km | the straight lon/lat line |
+| `near;maxDistance==N` from a Point | the entity's nearest point is at most N metres away | all of its geometry is |
+
+MongoDB then preselects, with the reference polygon 100 m larger, and the broker decides on each candidate: a page and a
+count are taken of the matches, so all candidates are read. For an entity of its own sides over some 60 km long, MongoDB
+may still leave it out. What it costs: [Performance](performance.md#exact-geo-queries-on-mongodb).
+
+    $ coraine --database mongoc --dbGeoExact
+
 ### `--dbCoroutines`
 
 `-dbCoroutines` · `CORAINE_DBCOROUTINES` · Bool · default: `false` · plugin: mongoc · feature: `DB_COROUTINES`
@@ -2968,6 +2988,13 @@ How long the connection to MongoDB is tried before the import gives up (`mongoc:
 servers found` ... `main: dbStart failed`, exit code 1), as the broker's `--dbTimeout`.
 
     coraine-import --database mongoc --dbHost mongo --dbTimeout 5 --file stream.ndjson
+
+### `--dbGeoExact`
+
+`-dbGeoExact` · `CORAINE_DBGEOEXACT` · Bool · default: `false` · plugin: mongoc · feature: `GEOQ`
+
+The broker's `--dbGeoExact`, accepted because the mongoc plugin's options are this program's too - and it changes
+nothing an import does: it is about queries.
 
 ### `--dbCoroutines`
 

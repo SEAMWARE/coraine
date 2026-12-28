@@ -23,6 +23,7 @@ char*           mongocDbUser = NULL;
 char*           mongocDbPwd  = NULL;
 char*           mongocDbURI     = NULL;
 unsigned short  mongocDbTimeout = 30;
+bool            mongocDbGeoExact = false;      // --dbGeoExact (mongocEntityQuery.c)
 #if COR_FEATURE_DB_COROUTINES
 bool            mongocDbCoroutines = false;    // --dbCoroutines (mongocCoStream.c)
 #endif
@@ -65,6 +66,9 @@ CorArg mongocArgV[] =
   { "--dbPwd",  "-dbPwd",  CorArgString, _vp &mongocDbPwd,  CorArgOpt, NULL,        NULL,  NULL,      "database password - percent-encoded; used only with --dbUser"     },
   { "--dbURI",     "-dbURI",     CorArgString, _vp &mongocDbURI, CorArgOpt, NULL,  NULL,  NULL,      "full database URI - replaces --dbHost, --dbPort, --dbUser, --dbPwd; the database names still come from --dbName and --globalDb"              },
   { "--dbTimeout", "-dbTimeout", CorArgUShort, _vp &mongocDbTimeout, CorArgOpt, _vp 30,    _vp 1, _vp 3600,  "database connection timeout (s)" },
+#if COR_FEATURE_GEOQ
+  { "--dbGeoExact", "-dbGeoExact", CorArgBool, _vp &mongocDbGeoExact, CorArgOpt, _vp false, _vp false, _vp true, "geo-queries to the letter (OGC 06-103r4), as the other stores answer them: MongoDB preselects, the broker decides - slower (doc/geo-queries.md)" },
+#endif
 #if COR_FEATURE_DB_COROUTINES
   { "--dbCoroutines", "-dbCoroutines", CorArgBool, _vp &mongocDbCoroutines, CorArgOpt, _vp false, _vp false, _vp true, "a request that waits for MongoDB runs as a coroutine of its HTTP loop, not on a worker thread - with --httpServer builtin; not with TLS to MongoDB nor a Unix socket (doc/coroutines.md)" },
 #endif

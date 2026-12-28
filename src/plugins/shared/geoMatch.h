@@ -35,6 +35,17 @@ extern bool geoDistanceOrder(CorNode* entityP, DbQueryFilter* filterP, double* d
 
 // -----------------------------------------------------------------------------
 //
+// geoGrown - a reference geometry with at least <meters> added all around it (negative: taken off), for a store that
+// calculates on the globe and is to preselect what geoMatch, in the plane (OGC 06-103r4), then decides
+//
+// Returns the coordinates (JSON, the caller frees it) and in *typeP Polygon or MultiPolygon. Its long sides have points on
+// the straight lon/lat line, so that great circles between them follow it. NULL when there is no such geometry - nothing
+// left of it, a pole or the antimeridian in it, over 90 degrees wide, GEOS before 3.11: the caller preselects without it.
+//
+extern char* geoGrown(const char* geometry, const char* coordinates, double meters, const char** typeP);
+
+// -----------------------------------------------------------------------------
+//
 // geoEntityValidateAttrs - true if every GeoProperty value of the attributes named in nameV (nameN of them;
 // nameN -1: every attribute) of the (DB-model) entity is a valid GEOS geometry; false for a degenerate /
 // self-intersecting polygon. Lets an in-memory store reject geometry a 2dsphere index would refuse. A write

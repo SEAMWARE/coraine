@@ -25,6 +25,7 @@
 #include "corNgsild/ldGeopropertyAny.h"              // ldGeopropertyAny
 #include "corNgsild/ldCheckDateTime.h"              // ldIsoToNanoseconds
 #include "corNgsild/ldTemporalValue.h"              // ldTemporalValueParse, LdTemporalTime
+#include "currentState/mongoc/mongocGlobals.h"               // mongocDbGeoExact
 #include "currentState/mongoc/mongocArrayBegin.h"    // mongocArrayBegin
 #include "currentState/mongoc/mongocGeoIndex.h"    // mongocGeoIndexExists
 #include "corNgsild/LdQ.h"                           // LdQNode, LdQTermNode, ...
@@ -1844,11 +1845,12 @@ static void bsonAppendCircle(bson_t* docP, const char* fieldPath, DbQueryFilter*
 // bsonAppendWithinStage - after a $geoNear with a maxDistance: what is WITHIN the circle, not only reaches into it
 //
 // $geoNear's distance is to a geometry's nearest point. A Point has no other, so only the other geometries are asked the
-// $geoWithin. Half of the earth's circumference reaches everything: no stage.
+// $geoWithin. Half of the earth's circumference reaches everything: no stage. Only with --dbGeoExact: the condition costs
+// (doc/geo-queries.md), on Points too.
 //
 static void bsonAppendWithinStage(bson_t* stagesP, int* stageIxP, const char* fieldPath, DbQueryFilter* f)
 {
-  if ((f->geoRel->maxDistance < 0) || (f->geoRel->maxDistance >= 3.14159 * 6378100.0))
+  if ((mongocDbGeoExact == false) || (f->geoRel->maxDistance < 0) || (f->geoRel->maxDistance >= 3.14159 * 6378100.0))
     return;
 
   char* typePath = corAllocPrintf(corRest.kallocP, "%s.type", fieldPath);
@@ -1891,6 +1893,9 @@ static void bsonAppendWithinStage(bson_t* stagesP, int* stageIxP, const char* fi
 // around the reference) is taken here, and so is geoproperty=*'s minDistance: "disjoint from the buffer" is not the
 // opposite of $geoWithin. MongoDB is asked for the entities that have the GeoProperty.
 //
+// --dbGeoExact: within, intersects and disjoint too. MongoDB calculates on the globe - a side is a great circle, and what is
+// on the boundary is on either side of it - OGC in the plane.
+//
 static bool geoRelInBroker(DbQueryFilter* f)
 {
   if ((f == NULL) || (f->geoRel == NULL))
@@ -1903,8 +1908,12 @@ static bool geoRelInBroker(DbQueryFilter* f)
   case LdGeoEquals:
     return true;
 
+  case LdGeoIntersects:
+  case LdGeoDisjoint:
+    return mongocDbGeoExact;
+
   case LdGeoWithin:
-    return (f->geometry == NULL) || ((strcmp(f->geometry, "Polygon") != 0) && (strcmp(f->geometry, "MultiPolygon") != 0));
+    return (mongocDbGeoExact == true) || (f->geometry == NULL) || ((strcmp(f->geometry, "Polygon") != 0) && (strcmp(f->geometry, "MultiPolygon") != 0));
 
   case LdGeoNear:
     return (f->geometry != NULL) && ((strcmp(f->geometry, "Point") != 0) ||
@@ -1924,8 +1933,20 @@ static bool geoRelInBroker(DbQueryFilter* f)
 // near is not here: one GeoProperty's near is the $geoNear pipeline's (mongocEntityQuery), geoproperty=*'s is
 // a circle on each (bsonAppendCircle), $geoNear being for one field, and the pipeline's first stage.
 //
+// geometryP NULL: the broker decides, and there is no geometry to preselect with - every entity that has the GeoProperty
+//
 static void bsonAppendGeoClause(bson_t* filterP, const char* fieldPath, DbQueryFilter* f, bson_t* geometryP)
 {
+  if (geometryP == NULL)
+  {
+    bson_t fieldDoc;
+
+    bson_append_document_begin(filterP, fieldPath, -1, &fieldDoc);
+    bson_append_bool(&fieldDoc, "$exists", 7, true);
+    bson_append_document_end(filterP, &fieldDoc);
+    return;
+  }
+
   switch (f->geoRel->rel)
   {
   case LdGeoWithin:
@@ -2015,17 +2036,39 @@ static void bsonAppendGeoFilter(bson_t* filterP, DbQueryFilter* f, Tenant* tenan
   if (f->geoRel == NULL || f->geometry == NULL || f->coordinates == NULL)
     return;
 
+  //
+  // The broker decides (geoRelInBroker): MongoDB is asked for no less than the matches, with the reference 100 metres larger -
+  // for disjoint, which asks for what does NOT intersect it, 100 metres smaller. That covers what is on the boundary, and the
+  // bend of an entity's own sides, up to some 60 km long. near has no preselection by geometry.
+  //
+  const char* geomType   = f->geometry;
+  const char* coordStr   = f->coordinates;
+  char*       grown      = NULL;
+  bson_t      geometry;
+  bson_t*     geometryP  = &geometry;
+
+  if ((geoRelInBroker(f) == true) && (f->geoRel->rel != LdGeoNear))
+  {
+    grown = geoGrown(f->geometry, f->coordinates, (f->geoRel->rel == LdGeoDisjoint) ? -100 : 100, &geomType);
+
+    if (grown != NULL)
+      coordStr = grown;
+    else
+      geometryP = NULL;
+  }
+
   // Build reference geometry BSON
-  bson_t geometry;
   bson_init(&geometry);
-  bson_append_utf8(&geometry, "type", 4, f->geometry, -1);
+  bson_append_utf8(&geometry, "type", 4, geomType, -1);
 
   // Parse coordinates JSON string into BSON array
-  const char* coordStr = f->coordinates;
   while (*coordStr == ' ') coordStr++;
 
   if (*coordStr == '[')
     bsonAppendCoordArray(&geometry, "coordinates", 11, coordStr);
+
+  if (grown != NULL)
+    free(grown);
 
 #if COR_FEATURE_GEOPROPERTY_ANY
   if (ldGeopropertyAny(f->geoproperty) == true)
@@ -2045,7 +2088,7 @@ static void bsonAppendGeoFilter(bson_t* filterP, DbQueryFilter* f, Tenant* tenan
       if ((f->geoRel->rel == LdGeoNear) && (geoRelInBroker(f) == false))
         bsonAppendCircle(&elem, pathV[ix], f);
       else
-        bsonAppendGeoClause(&elem, pathV[ix], f, &geometry);
+        bsonAppendGeoClause(&elem, pathV[ix], f, geometryP);
       bson_append_document_end(&orArray, &elem);
     }
     bson_append_array_end(filterP, &orArray);
@@ -2062,7 +2105,7 @@ static void bsonAppendGeoFilter(bson_t* filterP, DbQueryFilter* f, Tenant* tenan
   if (fieldPath == NULL)                            // over the allocator's 256 KiB: a field no Entity has (no Attribute is "@none")
     fieldPath = (char*) "@none.value";
 
-  bsonAppendGeoClause(filterP, fieldPath, f, &geometry);
+  bsonAppendGeoClause(filterP, fieldPath, f, geometryP);
 
   bson_destroy(&geometry);
 }
@@ -2382,7 +2425,7 @@ int mongocEntityQuery(Tenant* tenantP, DbQueryFilter* filterP, CorNode** arrayPP
   bool countOnly = (filterP != NULL && filterP->limit == 0 && filterP->count && !unpaged);
 
   //
-  // A georel MongoDB answers with a superset (geoRelInBroker - overlaps, contains, equals, within a non-areal
+  // A georel MongoDB answers with a superset (geoRelInBroker - with --dbGeoExact all but near, else overlaps, contains, equals, within a non-areal
   // geometry, near a geometry other than a Point): every candidate is read, geoMatch keeps the matches, and the page
   // and the count are taken here, of the matches. No position paging (seekable): the store's order holds, but the page
   // is cut here.

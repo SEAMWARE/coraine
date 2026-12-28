@@ -75,6 +75,18 @@ MongoDB is asked for the entities that the rest of the query selects and that ha
 each one's distance. The cost follows the number of those entities, not the number of matches: a `type`, a `q` or a
 `scopeQ` beside the geo-query keeps it down.
 
+Which part of a line or a polygon has to be within `maxDistance`, from a Point, is one of the differences below.
+
+## MongoDB's answer, or OGC's
+
+§ 7.2.4 takes the relations from OGC 06-103r4, which has them in the plane: a side is a straight line in longitude and
+latitude. `corDB`, `ramDB`, subscriptions and the temporal stores calculate that way. MongoDB calculates on the globe, and
+on **mongoc** its answer to `within` a polygon, `intersects`, `disjoint` and `near` from a Point is the broker's. The two
+differ on the boundary, along long sides, and in `near;maxDistance` for lines and polygons partly farther away.
+
+With [`--dbGeoExact`](options.md#--dbgeoexact) (default off) the broker decides, and `mongoc` answers as the others do.
+[What it costs](performance.md#exact-geo-queries-on-mongodb).
+
 ## The build switch
 
 `COR_FEATURE_GEOPROPERTY_ANY` (default ON, [building](building-details.md#geoproperty_any)). Off: `geoproperty=*`

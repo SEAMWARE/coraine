@@ -36,6 +36,7 @@ geo query georel subscription
 --INIT--
 corDbDrop
 ftClientStart
+export CORAINE_DBGEOEXACT=true          # mongoc: all of the geometry within the distance, from a Point too
 coraineStart
 
 --RUN--

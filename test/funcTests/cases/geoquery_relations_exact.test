@@ -26,6 +26,7 @@ geoquery georel within contains overlaps equals near subscription temporal
 --INIT--
 corDbDrop
 corTroeInit
+export CORAINE_DBGEOEXACT=true          # mongoc: step 13, all of the geometry within the distance
 coraineStart --troe timescale --troeSync
 
 --RUN--

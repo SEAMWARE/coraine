@@ -1,9 +1,16 @@
+### New
+
+- `--dbGeoExact` (mongoc, default off): geo-queries as § 7.2.4 and OGC 06-103r4 define them, the answers `corDB` gives.
+  Without it MongoDB's answer is the broker's: on the globe, not in the plane, so an entity on a polygon's boundary may be on
+  either side of it, and a `near;maxDistance` from a Point matches a line or a polygon that only reaches into the distance.
+  What it costs: doc/performance.md.
+
 ### Changed behaviour
 
 - `georel=near` with a `maxDistance` matches the entities whose geometry is **within** the buffer around the reference
   geometry, all of it, as § 7.2.4 has it (and OGC 06-103r4, which it refers to). A LineString or a Polygon that only
-  reaches into the buffer matched before. Nothing changes for Points. In queries on every store, temporal queries and
-  subscriptions.
+  reaches into the buffer matched before. Nothing changes for Points. In queries, temporal queries and subscriptions; on
+  `mongoc`, a query from a Point only with `--dbGeoExact`.
 
 ### Fixed
 
@@ -16,3 +23,5 @@
 - `near` with `geoproperty=*` on `mongoc`: a line or a polygon partly in the buffer no longer matches `minDistance`; an
   EntityMap has its entities nearest first; and a page that `--maxResponseSize` ends is the nearest entities, not the
   first ones created.
+- `overlaps`, `contains`, `equals`, and `within` a geometry that is not a polygon, on `mongoc`: an entity that touches the
+  reference only where MongoDB's great circles miss it was left out.
