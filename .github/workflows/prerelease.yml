@@ -167,6 +167,7 @@ jobs:
     # here publishes (publish: false); the performance job's contents: write is unused.
     #
     permissions:
+      actions: read
       contents: write
       pages: write
       id-token: write
