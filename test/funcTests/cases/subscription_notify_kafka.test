@@ -11,6 +11,7 @@
 # entity's id (one entity in the Notification), or notifierInfo's Kafka-Key.
 #
 # The Kafka server is tools/kafkaMock.c: librdkafka's own mock cluster, and a reader that writes every message to a file.
+# tools/kafkaShim.c, preloaded into the broker, forces the two cases of steps 08 and 09.
 #
 --NAME--
 Notifications over Kafka: the Notification as the message, its headers and its key
@@ -29,7 +30,8 @@ gcc -o /tmp/kafkaMock $REPO_ROOT/test/funcTests/tools/kafkaMock.c -lrdkafka -lpt
 /tmp/kafkaMock /tmp/kafkaMock.servers /tmp/kafkaMock.messages things keyed > /dev/null 2>&1 &
 echo $! > /tmp/kafkaMock.pid
 for i in $(seq 1 100); do [ -s /tmp/kafkaMock.servers ] && break; sleep 0.05; done
-coraineStart --bridges kafka
+gcc -shared -fPIC -o /tmp/kafkaShim.so $REPO_ROOT/test/funcTests/tools/kafkaShim.c -ldl
+LD_PRELOAD="${LD_PRELOAD:+$LD_PRELOAD:}/tmp/kafkaShim.so" coraineStart --bridges kafka
 
 --RUN--
 
@@ -123,16 +125,39 @@ echo
 echo
 
 
-echo "07. No server: the notification fails, and the Subscription says so"
-echo "==================================================================="
+echo "07. No server: the notification fails within 3 s, not after 10 s of retries"
+echo "========================================================================"
 post "" subscriptions '{"id":"urn:S4","type":"Subscription","entities":[{"type":"Y"}],"notification":{"endpoint":{"uri":"kafka://localhost:1/things"}}}'
 post "" entities '{"id":"urn:Y1","type":"Y"}'
-for i in $(seq 1 150)
+for i in $(seq 1 30)
 do
   curl -s $L/subscriptions/urn:S4 | jq -e '.notification.timesFailed == 1' > /dev/null && break
   sleep 0.1
 done
 curl -s $L/subscriptions/urn:S4 | jq -c '.notification | [.status, .timesSent, .timesFailed]'
+echo
+echo
+
+
+echo "08. Two dead servers before the good one in the list: delivered"
+echo "==============================================================="
+post "" subscriptions '{"id":"urn:S5","type":"Subscription","entities":[{"type":"Z"}],"notification":{"format":"keyValues","endpoint":{"uri":"kafka://localhost:1,127.0.0.1:2,'$K'/things","accept":"application/json"}}}'
+post "" entities '{"id":"urn:Z1","type":"Z","a":{"type":"Property","value":8}}'
+messagesShow 1 > /tmp/kafkaMock.shown
+grep '^topic\|^key' /tmp/kafkaMock.shown
+grep -o '"a":[0-9]*' /tmp/kafkaMock.shown
+echo
+echo
+
+
+echo "09. Four hosts with two addresses each, one of them dead: delivered, whichever is tried first"
+echo "============================================================================================="
+for i in 1 2 3 4
+do
+  post "" subscriptions '{"id":"urn:S9'$i'","type":"Subscription","entities":[{"type":"W"}],"notification":{"endpoint":{"uri":"kafka://two'$i'.test:'${K##*:}'/things"}}}'
+done
+post "" entities '{"id":"urn:W1","type":"W"}'
+messagesShow 4 | grep -c '^key: urn:W1'
 echo
 echo
 
@@ -201,16 +226,35 @@ value: {"id":"urn:ngsi-ld:Notification:N","type":"Notification","subscriptionId"
 400
 
 
-07. No server: the notification fails, and the Subscription says so
-===================================================================
+07. No server: the notification fails within 3 s, not after 10 s of retries
+========================================================================
 201
 201
 ["failed",1,1]
 
 
+08. Two dead servers before the good one in the list: delivered
+===============================================================
+201
+201
+topic: things
+key: urn:Z1
+"a":8
+
+
+09. Four hosts with two addresses each, one of them dead: delivered, whichever is tried first
+=============================================================================================
+201
+201
+201
+201
+201
+4
+
+
 --TEARDOWN--
 coraineStop
 kill $(cat /tmp/kafkaMock.pid)
-\rm -f /tmp/kafkaMock /tmp/kafkaMock.pid /tmp/kafkaMock.servers /tmp/kafkaMock.messages /tmp/kafkaMock.shown
+\rm -f /tmp/kafkaShim.so /tmp/kafkaMock /tmp/kafkaMock.pid /tmp/kafkaMock.servers /tmp/kafkaMock.messages /tmp/kafkaMock.shown
 corDbDrop
 corDbDrop -tenant t1

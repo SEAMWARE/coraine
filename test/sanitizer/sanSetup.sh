@@ -72,7 +72,7 @@ ASAN_OPTIONS=detect_leaks=1:abort_on_error=0:log_path=\$R/asan:allocator_may_ret
 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=0 \\
 SAN_UBSAN_LOG_PATH=\$R/ubsan \\
 LSAN_OPTIONS=suppressions=$HERE/lsan.supp:print_suppressions=0 \\
-LD_PRELOAD=$LIBASAN:$DIR/sanPreload.so \\
+LD_PRELOAD=$LIBASAN:$DIR/sanPreload.so\${LD_PRELOAD:+:\$LD_PRELOAD} \\
 exec -a $name "$BIN_DIR/$name" "\$@"
 EOF
   chmod +x "$DIR/$name"

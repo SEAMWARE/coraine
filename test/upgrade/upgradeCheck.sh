@@ -266,6 +266,14 @@ KNOWN["0.6.1:temporal.V1.sys"]="${KNOWN["0.6.0:temporal.V1.sys"]}"
 declare -A KNOWN_RAW
 KNOWN_RAW["0.4.0"]="mongoc storage format 2 (0.6.0): an attribute with an instance of a datasetId is marked '@datasetIds': true in its document"
 KNOWN_RAW["0.5.0"]="${KNOWN_RAW["0.4.0"]}"
+
+#
+# KNOWN_SCOPE - a temporal read (temporal.*) whose Scope instances got an observedAt ON PURPOSE: "<from version>" -> why.
+# Compared with that member taken out of the Scope (scopeKnown), so every other difference still counts.
+#
+declare -A KNOWN_SCOPE
+KNOWN_SCOPE["0.11.0"]="each Scope instance has an observedAt, a copy of its modifiedAt (TS 104-175 § 5.3.2.5), since 0.12.0"
+KNOWN_SCOPE["0.11.1"]="${KNOWN_SCOPE["0.11.0"]}"
 FROM_VERSION=${FROM##*:}
 
 #
@@ -275,6 +283,14 @@ FROM_VERSION=${FROM##*:}
 rawKnown()
 {
   sed -E "/^[[:space:]]*'@datasetIds': true,?$/d; s/,$//" "$1"
+}
+
+#
+# scopeKnown <file> - a temporal.* snapshot without the observedAt of its Scope instances
+#
+scopeKnown()
+{
+  jq -S 'walk(if type == "object" and (.scope | type) == "array" then .scope |= map(if type == "object" then del(.observedAt) else . end) else . end)' "$1"
 }
 
 #
@@ -295,6 +311,12 @@ compare()
         bad "$label: $f differs (beside the known: ${KNOWN_RAW[$FROM_VERSION]})"
         diff -u <(rawKnown "$a/$f") <(rawKnown "$b/$f") | head -40 | sed 's/^/          /'
         continue
+      fi
+      if [ "$kind" == fail ] && [[ $f == temporal.* ]] && [ -n "${KNOWN_SCOPE[$FROM_VERSION]}" ]; then
+        if diff -q <(scopeKnown "$a/$f") <(scopeKnown "$b/$f") > /dev/null 2>&1 && [ -n "$(scopeKnown "$a/$f" 2> /dev/null)" ]; then
+          echo "   known $label: $f - ${KNOWN_SCOPE[$FROM_VERSION]}"
+          continue
+        fi
       fi
       if [ "$kind" == fail ] && [ -n "${KNOWN[$FROM_VERSION:$f]}" ]; then
         echo "   known $label: $f - ${KNOWN[$FROM_VERSION:$f]}"
