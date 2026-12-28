@@ -2793,8 +2793,8 @@ runs of each build, requests a second at c50 unless named:
 
 ### Writers during a snapshot
 
-A snapshot encodes the store in slices of 1 000 entities, each under the store's READ lock (about a
-millisecond), and writers take the write lock between two slices. glibc's rwlock prefers readers: with
+A snapshot encodes the store in slices of 0.1 ms, each under the store's READ lock (1 000 entities, about a
+millisecond, in the 2026-10-20 measurements below), and writers take the write lock between two slices. glibc's rwlock prefers readers: with
 a fixed pause of 50 µs between two slices, the writers had the lock ~5 % of the time a snapshot lasted.
 A store that grows is snapshotted most of the time - one is due each time the log since the last one is
 as big as that snapshot - and a batch create in a growing store was bound by those pauses: two or three
@@ -2822,6 +2822,21 @@ type index and ~23 µs with it (measured with a probe around the lock), 2026-10-
 - **Three times the slice's time, not once**: once gave the writers half the lock and 22 000 batches a
   second; three times, three quarters and 30 000. A snapshot under a steady stream of writers takes
   up to four times as long as with none.
+
+**The disk, and the log beside the snapshot** (2026-12-28). The snapshot is written and synced 4 MiB at a time, 200 MB/s at most,
+and the disk is left to the log for as long as each piece took; the log is allocated ahead by what the write rate asks for.
+Single creates, c50, 18 s, into a store of 300 000 entities that grows to three million, `--dbDir` on an SSD, libmicrohttpd, broker on
+4 cores, four brokers of each build in turns:
+
+| | longest wait, ms | creates a second |
+|---|---:|---:|
+| a snapshot written at once, synced at its end (before) | 20 / 135 / 860 / 1 164 | 90 000 - 143 000 |
+| 4 MiB at a time | 20 / 143 / 151 / 162 | 147 000 - 157 000 |
+
+In the small stores of `perfRun.sh` (one 3 s run per scenario, before, after, after, before): batch create of 20 18 800 -> 25 300
+batches a second (+35 %), a create's p99 2.8 -> 1.0 ms and its rate -2.7 %. The other scenarios are within -3 % to +7 %, but for PATCH with
+10 subscriptions, +20 % with runs that differ as much. What froze the writers, and what was tried:
+[corDB's history](https://github.com/SEAMWARE-cor/corDB/blob/main/doc/history/persistence.md).
 
 **Every scenario, ABBA** (before, after, after, before: corDB 7592926 and dd826a1), the type index in both, `PERF_BIG_ENTITIES=1000`,
 the mean of the two runs of each build, requests a second at c50 unless named:
