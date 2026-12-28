@@ -11,7 +11,8 @@
 # entity's id (one entity in the Notification), or notifierInfo's Kafka-Key.
 #
 # The Kafka server is tools/kafkaMock.c: librdkafka's own mock cluster, and a reader that writes every message to a file.
-# tools/kafkaShim.c, preloaded into the broker, forces the two cases of steps 08 and 09.
+# tools/kafkaShim.c, preloaded into the broker, forces the cases of steps 08 and 09, and is the host without an address of 07.
+# tools/ftTcpProxy.py is a server that hangs up (its target is not there: 07) and one that is slow to answer (paused: 10).
 #
 --NAME--
 Notifications over Kafka: the Notification as the message, its headers and its key
@@ -31,6 +32,11 @@ gcc -o /tmp/kafkaMock $REPO_ROOT/test/funcTests/tools/kafkaMock.c -lrdkafka -lpt
 echo $! > /tmp/kafkaMock.pid
 for i in $(seq 1 100); do [ -s /tmp/kafkaMock.servers ] && break; sleep 0.05; done
 gcc -shared -fPIC -o /tmp/kafkaShim.so $REPO_ROOT/test/funcTests/tools/kafkaShim.c -ldl
+python3 $REPO_ROOT/test/funcTests/tools/ftTcpProxy.py --port $((CB_PORT + 4008)) --target localhost:1 > /tmp/kafkaMock.hangup 2>&1 &
+echo $! >> /tmp/kafkaMock.pid
+python3 $REPO_ROOT/test/funcTests/tools/ftTcpProxy.py --port $((CB_PORT + 4009)) --target $(cat /tmp/kafkaMock.servers) > /tmp/kafkaMock.slow 2>&1 &
+echo $! > /tmp/kafkaMock.slowPid
+for i in $(seq 1 100); do [ -s /tmp/kafkaMock.hangup ] && [ -s /tmp/kafkaMock.slow ] && break; sleep 0.05; done
 LD_PRELOAD="${LD_PRELOAD:+$LD_PRELOAD:}/tmp/kafkaShim.so" coraineStart --bridges kafka
 
 --RUN--
@@ -125,23 +131,28 @@ echo
 echo
 
 
+echo "07. No server that can be used: the notification fails within 3 s, whatever the version of librdkafka"
+echo "====================================================================================================="
 #
-# librdkafka says again and again that all servers are down (checked with 2.13.0), and the bridge gives up. An older one says
-# it once (2.3.0, Ubuntu 24.04's), and the message is tried until its timeout, 10 s (doc/kafka-bridge.md)
+# dead - a Subscription to <servers>, one notification, and what came of it 3 s later at most
 #
-limit=3
-[ "$(printf '%s\n2.13.0\n' "$(/tmp/kafkaMock --version)" | sort -V | head -1)" = 2.13.0 ] || limit=13
-
-echo "07. No server: the notification fails within 3 s - 13 s with a librdkafka older than 2.13.0"
-echo "==========================================================================================="
-post "" subscriptions '{"id":"urn:S4","type":"Subscription","entities":[{"type":"Y"}],"notification":{"endpoint":{"uri":"kafka://localhost:1/things"}}}'
-post "" entities '{"id":"urn:Y1","type":"Y"}'
-for i in $(seq 1 $((limit * 10)))
-do
-  curl -s $L/subscriptions/urn:S4 | jq -e '.notification.timesFailed == 1' > /dev/null && break
-  sleep 0.1
-done
-curl -s $L/subscriptions/urn:S4 | jq -c '.notification | [.status, .timesSent, .timesFailed]'
+function dead()
+{
+  echo "$2:"
+  post "" subscriptions '{"id":"urn:S7'$1'","type":"Subscription","entities":[{"type":"Y'$1'"}],"notification":{"endpoint":{"uri":"kafka://'$3'/things"}}}'
+  post "" entities '{"id":"urn:Y'$1'","type":"Y'$1'"}'
+  for i in $(seq 1 30)
+  do
+    curl -s $L/subscriptions/urn:S7$1 | jq -e '.notification.timesFailed == 1' > /dev/null && break
+    sleep 0.1
+  done
+  curl -s $L/subscriptions/urn:S7$1 | jq -c '.notification | [.status, .timesSent, .timesFailed]'
+}
+dead a "nobody listens"                          localhost:1
+dead b "nobody listens, and it is listed twice"  localhost:1,localhost:1
+dead c "the host has no address"                 none.test:9092
+dead d "the server hangs up"                     127.0.0.1:$((CB_PORT + 4008))
+dead e "all of these"                            localhost:1,none.test:9092,127.0.0.1:$((CB_PORT + 4008))
 echo
 echo
 
@@ -164,7 +175,23 @@ do
   post "" subscriptions '{"id":"urn:S9'$i'","type":"Subscription","entities":[{"type":"W"}],"notification":{"endpoint":{"uri":"kafka://two'$i'.test:'${K##*:}'/things"}}}'
 done
 post "" entities '{"id":"urn:W1","type":"W"}'
-messagesShow 4 | grep -c '^key: urn:W1'
+messagesShow 4 > /tmp/kafkaMock.shown
+grep -c '^key: urn:W1' /tmp/kafkaMock.shown
+echo
+echo
+
+
+echo "10. The only server takes 2.5 s to answer, after a dead one: not given up, delivered"
+echo "===================================================================================="
+kill -HUP $(cat /tmp/kafkaMock.slowPid)
+post "" subscriptions '{"id":"urn:S10","type":"Subscription","entities":[{"type":"V"}],"notification":{"endpoint":{"uri":"kafka://localhost:1,127.0.0.1:'$((CB_PORT + 4009))'/things"}}}'
+post "" entities '{"id":"urn:V1","type":"V"}'
+sleep 2.5
+kill -WINCH $(cat /tmp/kafkaMock.slowPid)
+messagesShow 1 > /tmp/kafkaMock.shown
+grep '^key' /tmp/kafkaMock.shown
+sleep 0.2
+curl -s $L/subscriptions/urn:S10 | jq -c '.notification | [.status, .timesSent, .timesFailed]'
 echo
 echo
 
@@ -233,8 +260,25 @@ value: {"id":"urn:ngsi-ld:Notification:N","type":"Notification","subscriptionId"
 400
 
 
-07. No server: the notification fails within 3 s - 13 s with a librdkafka older than 2.13.0
-===========================================================================================
+07. No server that can be used: the notification fails within 3 s, whatever the version of librdkafka
+=====================================================================================================
+nobody listens:
+201
+201
+["failed",1,1]
+nobody listens, and it is listed twice:
+201
+201
+["failed",1,1]
+the host has no address:
+201
+201
+["failed",1,1]
+the server hangs up:
+201
+201
+["failed",1,1]
+all of these:
 201
 201
 ["failed",1,1]
@@ -259,9 +303,17 @@ key: urn:Z1
 4
 
 
+10. The only server takes 2.5 s to answer, after a dead one: not given up, delivered
+====================================================================================
+201
+201
+key: urn:V1
+["ok",1,null]
+
+
 --TEARDOWN--
 coraineStop
-kill $(cat /tmp/kafkaMock.pid)
-\rm -f /tmp/kafkaShim.so /tmp/kafkaMock /tmp/kafkaMock.pid /tmp/kafkaMock.servers /tmp/kafkaMock.messages /tmp/kafkaMock.shown
+kill $(cat /tmp/kafkaMock.pid) $(cat /tmp/kafkaMock.slowPid)
+\rm -f /tmp/kafkaShim.so /tmp/kafkaMock /tmp/kafkaMock.pid /tmp/kafkaMock.servers /tmp/kafkaMock.messages /tmp/kafkaMock.shown /tmp/kafkaMock.hangup /tmp/kafkaMock.slow /tmp/kafkaMock.slowPid
 corDbDrop
 corDbDrop -tenant t1

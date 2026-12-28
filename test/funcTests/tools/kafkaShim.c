@@ -7,11 +7,12 @@
 * Copyright 2026 Seamware
 * SPDX-License-Identifier: Apache-2.0
 *
-* LD_PRELOADed into the broker of subscription_notify_kafka.test: two things that happen now and then, always.
+* LD_PRELOADed into the broker of subscription_notify_kafka.test: things that happen now and then, always.
 *
 *   thrd_create   a pause before each thread librdkafka starts. It starts one per server of the list, so the first ones have
 *                 failed, "all brokers down", before it knows of the last.
 *   getaddrinfo   two<anything>.test is a host with two addresses: 127.0.0.9, where nobody listens, and 127.0.0.1.
+*                 none<anything>.test is a host without an address.
 */
 #define _GNU_SOURCE
 #include <dlfcn.h>                                    // dlsym, dladdr
@@ -47,6 +48,9 @@ int getaddrinfo(const char* node, const char* service, const struct addrinfo* hi
 {
   int (*real)(const char*, const char*, const struct addrinfo*, struct addrinfo**) =
     (int (*)(const char*, const char*, const struct addrinfo*, struct addrinfo**)) dlsym(RTLD_NEXT, "getaddrinfo");
+
+  if ((node != NULL) && (strncmp(node, "none", 4) == 0) && (strstr(node, ".test") != NULL))
+    return EAI_NONAME;
 
   if ((node == NULL) || (strncmp(node, "two", 3) != 0) || (strstr(node, ".test") == NULL))
     return real(node, service, hints, resP);
