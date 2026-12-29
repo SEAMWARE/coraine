@@ -53,11 +53,19 @@ PID=$(cat /tmp/coraine_CB.pid)
 #
 # Every broker thread: tid, name, wait channel, voluntary context switches
 #
+# One process reads them all: with a few per thread, one look took longer than the request waits, on a busy machine
+#
 threads() {
-  local t
-  for t in /proc/$PID/task/*; do
-    echo "$(basename $t) $(cat $t/comm 2>/dev/null) $(cat $t/wchan 2>/dev/null) $(awk '/^voluntary_ctxt_switches/ { print $2 }' $t/status 2>/dev/null)"
-  done | sort
+  python3 - $PID <<'PYEOF' | sort
+import os, sys
+D = '/proc/%s/task/' % sys.argv[1]
+for t in os.listdir(D):
+    try:
+        comm, wchan, status = [ open(D + t + '/' + f).read() for f in ('comm', 'wchan', 'status') ]
+    except OSError:                                # ended meanwhile
+        continue
+    print(t, comm.strip().replace(' ', '_'), wchan or '-', status.split('\nvoluntary_ctxt_switches:')[1].split()[0])
+PYEOF
 }
 
 
