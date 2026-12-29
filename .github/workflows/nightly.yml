@@ -653,10 +653,15 @@ jobs:
           # without it refuses an mqtt:// endpoint (400, "no notification transport for this
           # scheme is loaded") - which failed every TP of 058, the MQTT notifications.
           #
+          # --dbGeoExact (mongoc only - corDB is exact already and does not know the option, so the broker
+          # would refuse it): the conformance run measures the geo relations in the plane, to the letter of
+          # OGC 06-103r4, the way the suite expects. Without it MongoDB answers on the globe and near, within
+          # and the rest differ on a boundary or a long side (doc/geo-queries.md); it is off by default
+          # because it is slower (doc/performance.md).
           if [ "${{ matrix.db }}" == "corDB" ]; then
             DB_ARGS="--database corDB --dbDir /tmp/etsi-corDB --troe corDB"
           else
-            DB_ARGS="--database mongoc --dbHost mongo --dbName etsi --troe timescale --troeHost timescale --troeName etsi_troe"
+            DB_ARGS="--database mongoc --dbHost mongo --dbName etsi --troe timescale --troeHost timescale --troeName etsi_troe --dbGeoExact"
           fi
           coraine --port 1026 $DB_ARGS \
                   --troeSync --bridges mqtt \
@@ -687,7 +692,7 @@ jobs:
           for i in $(seq 1 30); do curl -s -o /dev/null http://localhost:1026/ngsi-ld/v1/types || break; sleep 1; done
           coraine --port 1026 --database mongoc --dbHost mongo --dbName etsi_t \
                   --troe mongoc --troeHost mongo --troeName etsi_troe_mongoc \
-                  --troeSync --bridges mqtt \
+                  --troeSync --bridges mqtt --dbGeoExact \
                   --distributed --apiPlugins admin > /tmp/etsi-broker-troe-mongoc.log 2>&1 &
           for i in $(seq 1 30); do
             curl -sf http://localhost:1026/ngsi-ld/v1/types >/dev/null && break
