@@ -483,6 +483,13 @@ bool replaceEntity(void)
       return true;
     }
 
+    if (r == DB_INVALID_GEOMETRY)
+    {
+      ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid GeoProperty",
+              "GeoProperty rejected by storage geometry validator (likely self-intersecting or degenerate polygon)");
+      return true;
+    }
+
     if (r == DB_OK)
     {
       anySucceeded = true;

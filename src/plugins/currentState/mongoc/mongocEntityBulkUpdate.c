@@ -149,6 +149,10 @@ static int applyWriteErrors(const bson_t* reply, int* resultsV, int batchN, cons
         resultsV[entityIx] = DB_GEO_TYPE_CONFLICT;
         continue;
       }
+
+      COR_E("mongoc: entityBulkUpdate rejected by 2dsphere: %s", errmsg);
+      resultsV[entityIx] = DB_INVALID_GEOMETRY;
+      continue;
     }
 
     COR_E("mongoc: entityBulkUpdate: replace of entity %d failed: %s", entityIx, (errmsg != NULL) ? errmsg : "(no errmsg)");

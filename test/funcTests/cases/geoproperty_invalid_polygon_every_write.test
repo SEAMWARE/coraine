@@ -1,0 +1,159 @@
+#
+# FILE            geoproperty_invalid_polygon_every_write.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# A polygon that crosses itself is well-formed GeoJSON, and no geometry the store can index: the client's error,
+# 400, in every write - Replace Entity and the batch writes answered 500. geoproperty_degenerate_polygon.test has
+# Create Entity.
+#
+--NAME--
+A self-intersecting polygon is a 400 in Replace Entity and in every batch write
+
+--TAGS--
+error geo batch put
+
+--INIT--
+corDbDrop
+coraineStart
+
+--RUN--
+
+#
+# 01. Entities E1 and E2 created, their GeoProperty g a Point
+# 02. PUT E1 with the polygon - 400
+# 03. Batch Create of E3 with it, and E4 with a Point - 207: 400 for the one, the other written
+# 04. Batch Upsert (replace) of E1 with it, and E5, created with a Point - 207: 400 for the one, the other written
+# 05. Batch Upsert (update) of E1 with it, and E2 with a Point - 207: 400 for the one, the other written
+# 06. Batch Update of E1 with it, and E2 with a Point - 207: 400 for the one, the other written
+# 07. Batch Merge of E1 with it, and E2 with a Point - 207: 400 for the one, the other written
+# 08. E1 as it was; E2, E4 and E5 with their new Point
+#
+
+echo "01. Entities E1 and E2 created, their GeoProperty g a Point"
+echo "==========================================================="
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:E1","type":"T","g":{"type":"GeoProperty","value":{"type":"Point","coordinates":[1,2]}}}' | head -1
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:E2","type":"T","g":{"type":"GeoProperty","value":{"type":"Point","coordinates":[1,2]}}}' | head -1
+echo
+echo
+
+
+echo "02. PUT E1 with the polygon - 400"
+echo "================================="
+corCurl --url /ngsi-ld/v1/entities/urn:E1 -X PUT --payload '{"id":"urn:E1","type":"T","g":{"type":"GeoProperty","value":{"type":"Polygon","coordinates":[[[0,0],[2,2],[2,0],[0,2],[0,0]]]}}}' | sed -n '1p;/"title"/p;/"entityId"/p'
+echo
+echo
+
+
+echo "03. Batch Create of E3 with it, and E4 with a Point - 207: 400 for the one, the other written"
+echo "============================================================================================="
+corCurl --url '/ngsi-ld/v1/entityOperations/create' --payload '[{"id":"urn:E3","type":"T","g":{"type":"GeoProperty","value":{"type":"Polygon","coordinates":[[[0,0],[2,2],[2,0],[0,2],[0,0]]]}}},{"id":"urn:E4","type":"T","g":{"type":"GeoProperty","value":{"type":"Point","coordinates":[3,4]}}}]' | sed -n '1p;/"title"/p;/"status"/p;/"urn:E/p'
+echo
+echo
+
+
+echo "04. Batch Upsert (replace) of E1 with it, and E5, created with a Point - 207: 400 for the one, the other written"
+echo "================================================================================================================"
+corCurl --url '/ngsi-ld/v1/entityOperations/upsert' --payload '[{"id":"urn:E1","type":"T","g":{"type":"GeoProperty","value":{"type":"Polygon","coordinates":[[[0,0],[2,2],[2,0],[0,2],[0,0]]]}}},{"id":"urn:E5","type":"T","g":{"type":"GeoProperty","value":{"type":"Point","coordinates":[3,4]}}}]' | sed -n '1p;/"title"/p;/"status"/p;/"urn:E/p'
+echo
+echo
+
+
+echo "05. Batch Upsert (update) of E1 with it, and E2 with a Point - 207: 400 for the one, the other written"
+echo "======================================================================================================"
+corCurl --url '/ngsi-ld/v1/entityOperations/upsert?options=update' --payload '[{"id":"urn:E1","type":"T","g":{"type":"GeoProperty","value":{"type":"Polygon","coordinates":[[[0,0],[2,2],[2,0],[0,2],[0,0]]]}}},{"id":"urn:E2","type":"T","g":{"type":"GeoProperty","value":{"type":"Point","coordinates":[3,4]}}}]' | sed -n '1p;/"title"/p;/"status"/p;/"urn:E/p'
+echo
+echo
+
+
+echo "06. Batch Update of E1 with it, and E2 with a Point - 207: 400 for the one, the other written"
+echo "============================================================================================="
+corCurl --url '/ngsi-ld/v1/entityOperations/update' --payload '[{"id":"urn:E1","type":"T","g":{"type":"GeoProperty","value":{"type":"Polygon","coordinates":[[[0,0],[2,2],[2,0],[0,2],[0,0]]]}}},{"id":"urn:E2","type":"T","g":{"type":"GeoProperty","value":{"type":"Point","coordinates":[3,4]}}}]' | sed -n '1p;/"title"/p;/"status"/p;/"urn:E/p'
+echo
+echo
+
+
+echo "07. Batch Merge of E1 with it, and E2 with a Point - 207: 400 for the one, the other written"
+echo "============================================================================================"
+corCurl --url '/ngsi-ld/v1/entityOperations/merge' --payload '[{"id":"urn:E1","type":"T","g":{"type":"GeoProperty","value":{"type":"Polygon","coordinates":[[[0,0],[2,2],[2,0],[0,2],[0,0]]]}}},{"id":"urn:E2","type":"T","g":{"type":"GeoProperty","value":{"type":"Point","coordinates":[3,4]}}}]' | sed -n '1p;/"title"/p;/"status"/p;/"urn:E/p'
+echo
+echo
+
+
+echo "08. E1 as it was; E2, E4 and E5 with their new Point"
+echo "===================================================="
+for e in E1 E2 E4 E5; do corCurl --url "/ngsi-ld/v1/entities/urn:$e?format=simplified" | tr -d ' \n' | grep -o '"coordinates":\[[0-9,]*\]'; done
+echo
+echo
+
+--EXPECT--
+01. Entities E1 and E2 created, their GeoProperty g a Point
+===========================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+02. PUT E1 with the polygon - 400
+=================================
+HTTP/1.1 400 Bad Request
+  "title": "Invalid GeoProperty",
+
+
+03. Batch Create of E3 with it, and E4 with a Point - 207: 400 for the one, the other written
+=============================================================================================
+HTTP/1.1 207 Multi-Status
+      "entityId": "urn:E3",
+        "status": 400,
+        "title": "Invalid GeoProperty",
+    "urn:E4"
+
+
+04. Batch Upsert (replace) of E1 with it, and E5, created with a Point - 207: 400 for the one, the other written
+================================================================================================================
+HTTP/1.1 207 Multi-Status
+      "entityId": "urn:E1",
+        "status": 400,
+        "title": "Invalid GeoProperty",
+    "urn:E5"
+
+
+05. Batch Upsert (update) of E1 with it, and E2 with a Point - 207: 400 for the one, the other written
+======================================================================================================
+HTTP/1.1 207 Multi-Status
+      "entityId": "urn:E1",
+        "status": 400,
+        "title": "Invalid GeoProperty",
+    "urn:E2"
+
+
+06. Batch Update of E1 with it, and E2 with a Point - 207: 400 for the one, the other written
+=============================================================================================
+HTTP/1.1 207 Multi-Status
+      "entityId": "urn:E1",
+        "status": 400,
+        "title": "Invalid GeoProperty",
+    "urn:E2"
+
+
+07. Batch Merge of E1 with it, and E2 with a Point - 207: 400 for the one, the other written
+============================================================================================
+HTTP/1.1 207 Multi-Status
+      "entityId": "urn:E1",
+        "status": 400,
+        "title": "Invalid GeoProperty",
+    "urn:E2"
+
+
+08. E1 as it was; E2, E4 and E5 with their new Point
+====================================================
+"coordinates":[1,2]
+"coordinates":[3,4]
+"coordinates":[3,4]
+"coordinates":[3,4]
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop

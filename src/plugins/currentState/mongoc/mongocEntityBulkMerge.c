@@ -215,7 +215,8 @@ static int writeErrorsApply(const bson_t* reply, int* resultsV, int batchN, cons
       continue;
 
     int         entityIx = batchIx[idx];
-    const char* mixedP   = ((errmsg != NULL) && (strstr(errmsg, "extract geo keys") != NULL)) ? mongocGeoIndexMixedName(tenantP, mergedTargetsV[entityIx]) : NULL;
+    bool        geoKeys  = (errmsg != NULL) && (strstr(errmsg, "extract geo keys") != NULL);
+    const char* mixedP   = (geoKeys == true) ? mongocGeoIndexMixedName(tenantP, mergedTargetsV[entityIx]) : NULL;
 
     ++marked;
 
@@ -225,6 +226,8 @@ static int writeErrorsApply(const bson_t* reply, int* resultsV, int batchN, cons
       corNgsild.geoConflictAttr = mixedP;
       resultsV[entityIx]        = DB_GEO_TYPE_CONFLICT;
     }
+    else if (geoKeys == true)                        // S2 refused the geometry itself
+      resultsV[entityIx] = DB_INVALID_GEOMETRY;
     else
       resultsV[entityIx] = DB_ERR;
   }

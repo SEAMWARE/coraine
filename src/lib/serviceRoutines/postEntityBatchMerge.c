@@ -1041,6 +1041,11 @@ bool postEntityBatchMerge(void)
                         "an Attribute name is already in use with a conflicting Attribute type in this tenant "
                         "(a GeoProperty and another type cannot share one Attribute name here)", NULL);
           break;
+        case DB_INVALID_GEOMETRY:
+          addBatchError(errorsP, eid, 400,
+                        LD_ERROR_BAD_REQUEST_DATA, "Invalid GeoProperty",
+                        "GeoProperty rejected by storage geometry validator (likely self-intersecting or degenerate polygon)", NULL);
+          break;
         default:
           addBatchError(errorsP, eid, 500,
                         LD_ERROR_INTERNAL_ERROR, "Internal Error",
