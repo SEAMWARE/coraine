@@ -84,7 +84,6 @@ done
 echo "  status: $status"
 corCurl --url '/ngsi-ld/v1/entities?type=T' -H "NGSILD-Tenant: $longest" -H "NGSILD-Snapshot: urn:ngsi-ld:Snapshot:S1" | sed -n '1p;/"id"/p'
 corCurl --url /ngsi-ld/v1/snapshots/urn:ngsi-ld:Snapshot:S1 -X DELETE -H "NGSILD-Tenant: $longest" | sed -n '1p'
-corDbDrop -tenant "$longest"
 echo
 echo
 
@@ -147,5 +146,10 @@ NGSILD-Tenant: t_1
 --TEARDOWN--
 coraineStop
 corDbDrop
+
+# the longest tenant of step 04, --RUN--'s own variable: with the broker gone, its database is nobody's
+prefix=cor
+if [ "$COR_DB_TYPE" == "mongoc" ]; then corRoleLookup CB; prefix="$COR_ROLE_DB_PREFIX"; fi
+corDbDrop -tenant "$(printf 'a%.0s' $(seq 1 $((63 - ${#prefix} - 18))))"
 corSnapDrop
 corDbDrop -tenant t_1
