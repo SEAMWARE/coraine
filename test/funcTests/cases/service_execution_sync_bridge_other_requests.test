@@ -1,0 +1,85 @@
+#
+# FILE            service_execution_sync_bridge_other_requests.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# REQUIRE_DB: corDB
+# REQUIRE_HTTPSERVER: builtin
+# REQUIRE_FEATURE: SERVICE_EXECUTION
+#
+# A synchronous service executed by a bridge (doc/service-execution.md): the broker waits for its outcome, up to
+# the executionTimeout. The wait is the invocation's alone (doc/coroutines.md): with ONE I/O thread (--httpLoops 1)
+# and ONE worker (--connectionPoolSize 1), three invocations of a service that never ends wait at the same time,
+# and GETs on other connections are answered meanwhile.
+#
+--NAME--
+Service Execution - a bridge's synchronous service: other requests are served while the broker waits for its outcome
+
+--TAGS--
+service execution
+bridge
+
+--INIT--
+corDbDrop
+coraineStart --httpLoops 1 --connectionPoolSize 1 --bridges loopback
+
+--RUN--
+
+echo "01. Robot urn:R1, and its service hold, synchronous: the bridge's execution never ends; executionTimeout PT3S"
+echo "============================================================================================================="
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:R1","type":"Robot"}' | head -1
+corCurl --url /ngsi-ld/v1/serviceRegistrations --payload '{"type":"ServiceRegistration","endpoint":"loopback://hold","entities":[{"type":"Robot"}],"executionTimeout":"PT3S","serviceInformation":{"serviceName":"hold","mode":"synchronous"}}' | head -1
+echo
+echo
+
+
+echo "02. Three invocations at once; meanwhile 20 GETs of urn:R1, one after the other - all answered before the invocations"
+echo "====================================================================================================================="
+rm -f /tmp/se.wait.*
+for i in 1 2 3; do
+  (curl -s -o /dev/null -w '%{http_code}\n' localhost:$CB_PORT/ngsi-ld/v1/entities/urn:R1/services/hold -H 'Content-Type: application/json' -d '{}' > /tmp/se.wait.$i) &
+done
+sleep 0.5
+for i in $(seq 20); do
+  curl -s -o /dev/null -w '%{http_code}\n' localhost:$CB_PORT/ngsi-ld/v1/entities/urn:R1
+done | sort | uniq -c | sed 's/^ *//'
+echo "invocations answered: $(cat /tmp/se.wait.* | wc -l)"
+echo
+echo
+
+
+echo "03. The three invocations end together, at their executionTimeout: 504"
+echo "======================================================================"
+wait
+cat /tmp/se.wait.*
+echo
+echo
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop
+rm -f /tmp/se.wait.*
+
+--EXPECT--
+01. Robot urn:R1, and its service hold, synchronous: the bridge's execution never ends; executionTimeout PT3S
+=============================================================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+02. Three invocations at once; meanwhile 20 GETs of urn:R1, one after the other - all answered before the invocations
+=====================================================================================================================
+20 200
+invocations answered: 0
+
+
+03. The three invocations end together, at their executionTimeout: 504
+======================================================================
+504
+504
+504
+
+
