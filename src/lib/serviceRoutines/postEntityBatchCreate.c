@@ -32,7 +32,7 @@
 //
 
 #include <stddef.h>                                  // NULL
-#include <string.h>                                  // strcmp, strncpy, strlen, strcpy
+#include <string.h>                                  // strncpy, strlen, strcpy
 #include <stdlib.h>                                  // free
 #include <stdio.h>                                   // snprintf
 
@@ -87,6 +87,7 @@
 #if COR_FEATURE_AUTH
 #include "auth/auth.h"                               // authEntityBatchAllowed
 #endif
+#include "serviceRoutines/idIndex.h"                  // IdIndex, idIndexInit, idIndexAdd, idIndexLookup
 #include "serviceRoutines/postEntityBatchCreate.h"   // Own interface
 
 
@@ -237,11 +238,18 @@ static void applyRemoteBatchResult(int status, CorNode* respTreeP,
 
   if (remoteSuccess != NULL && remoteSuccess->type == CorArray)
   {
+    IdIndex sentIndex;
+
+    idIndexInit(&sentIndex, N);
+    for (int i = 0; i < N; i++)
+      idIndexAdd(&sentIndex, idV[i], i);
+
     for (CorNode* sP = remoteSuccess->value.head; sP != NULL; sP = sP->next)
     {
-      if (sP->type != CorString) continue;
-      for (int i = 0; i < N; i++)
-        if (strcmp(idV[i], sP->value.s) == 0) { anyOkV[i] = true; break; }
+      int i = (sP->type == CorString)? idIndexLookup(&sentIndex, sP->value.s) : -1;
+
+      if (i != -1)
+        anyOkV[i] = true;
     }
   }
 
@@ -629,7 +637,8 @@ bool postEntityBatchCreate(void)
   bool*        hadAttrsV = (bool*)        corAlloc(&corRest.kalloc, sizeof(bool) * total);
   int          eligN     = 0;
 
-  CorNode* seen = corTreeObject(corRest.kallocP, NULL);
+  IdIndex idIndex;                                    // the ids so far: one that comes again is refused
+  idIndexInit(&idIndex, total);
 
   CorNode* inP = bodyP->value.head;
   while (inP != NULL)
@@ -726,7 +735,7 @@ bool postEntityBatchCreate(void)
     }
 #endif
 
-    if (corTreeLookup(seen, eid) != NULL)
+    if (idIndexAdd(&idIndex, eid, eligN) != eligN)
     {
       addBatchError(errorsP, eid, 409,
                     LD_ERROR_ALREADY_EXISTS, "Already Exists",
@@ -734,7 +743,6 @@ bool postEntityBatchCreate(void)
       inP = nextP;
       continue;
     }
-    corTreeChildAdd(seen, corTreeString(corRest.kallocP, eid, ""));
 
     eligIdV[eligN]   = eid;
     hadAttrsV[eligN] = hasNonKeywordAttr(inP);

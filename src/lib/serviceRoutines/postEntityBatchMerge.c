@@ -33,7 +33,7 @@
 //
 
 #include <stddef.h>                                  // NULL
-#include <string.h>                                  // strcmp, strlen, strncpy, strcasecmp, strcpy
+#include <string.h>                                  // strlen, strncpy, strcasecmp, strcpy
 #include <strings.h>                                 // strcasecmp
 #include <stdlib.h>                                  // free
 #include <stdio.h>                                   // snprintf
@@ -91,6 +91,7 @@
 #if COR_FEATURE_AUTH
 #include "auth/auth.h"                               // authEntityBatchAllowed
 #endif
+#include "serviceRoutines/idIndex.h"                  // IdIndex, idIndexInit, idIndexAdd, idIndexLookup
 #include "serviceRoutines/postEntityBatchMerge.h"    // Own interface
 
 
@@ -179,11 +180,18 @@ static void applyRemoteBatchResult(int status, CorNode* respTreeP,
 
   if (remoteSuccess != NULL && remoteSuccess->type == CorArray)
   {
+    IdIndex sentIndex;
+
+    idIndexInit(&sentIndex, N);
+    for (int i = 0; i < N; i++)
+      idIndexAdd(&sentIndex, idV[i], i);
+
     for (CorNode* sP = remoteSuccess->value.head; sP != NULL; sP = sP->next)
     {
-      if (sP->type != CorString) continue;
-      for (int i = 0; i < N; i++)
-        if (strcmp(idV[i], sP->value.s) == 0) { anyOkV[i] = true; break; }
+      int i = (sP->type == CorString)? idIndexLookup(&sentIndex, sP->value.s) : -1;
+
+      if (i != -1)
+        anyOkV[i] = true;
     }
   }
 
@@ -618,6 +626,9 @@ bool postEntityBatchMerge(void)
   const char** uniqueIdV  = (const char**) corAlloc(&corRest.kalloc, sizeof(char*) * fragN);
   bool*        anySuccessV = (bool*)        corAlloc(&corRest.kalloc, sizeof(bool) * fragN);
   int          uniqueIdN  = 0;
+  IdIndex      idIndex;                               // from an id to its index in uniqueIdV
+
+  idIndexInit(&idIndex, fragN);
 
   for (int i = 0; i < fragN; i++)
   {
@@ -625,10 +636,7 @@ bool postEntityBatchMerge(void)
     const char* id    = idV[i];
 
     // Record unique id if new
-    bool alreadySeen = false;
-    for (int k = 0; k < uniqueIdN; k++)
-      if (strcmp(uniqueIdV[k], id) == 0) { alreadySeen = true; break; }
-    if (!alreadySeen)
+    if (idIndexAdd(&idIndex, id, uniqueIdN) == uniqueIdN)
     {
       uniqueIdV[uniqueIdN]   = id;
       anySuccessV[uniqueIdN] = false;
@@ -710,12 +718,12 @@ bool postEntityBatchMerge(void)
         int pathLen = sizeof("/ngsi-ld/v1/entities/") - 1;
         int baseLen = strlen(csr->endpoint);
 
+        IdIndex sentIndex;
+
+        idIndexInit(&sentIndex, a->count);
         for (int i = 0; i < a->count; i++)
         {
-          bool seen = false;                          // its Entity has its request already (distWriteBatchEntityBody)
-          for (int j = 0; (j < i) && (seen == false); j++)
-            seen = (strcmp(a->idV[j], a->idV[i]) == 0);
-          if (seen == true)
+          if (idIndexAdd(&sentIndex, a->idV[i], i) != i)  // its Entity has its request already (distWriteBatchEntityBody)
             continue;
 
           int   idLen = strlen(a->idV[i]);
@@ -799,14 +807,10 @@ bool postEntityBatchMerge(void)
         for (int k = 0; k < a->count; k++)
         {
           if (!groupOk[k]) continue;
-          for (int ui = 0; ui < uniqueIdN; ui++)
-          {
-            if (strcmp(uniqueIdV[ui], a->idV[k]) == 0)
-            {
-              anySuccessV[ui] = true;
-              break;
-            }
-          }
+
+          int ui = idIndexLookup(&idIndex, a->idV[k]);
+          if (ui != -1)
+            anySuccessV[ui] = true;
         }
       }
     }
@@ -1004,8 +1008,7 @@ bool postEntityBatchMerge(void)
         case DB_OK:
         {
           // Mark success on the unique-id slot
-          for (int ui = 0; ui < uniqueIdN; ui++)
-            if (strcmp(uniqueIdV[ui], eid) == 0) { anySuccessV[ui] = true; break; }
+          anySuccessV[idIndexLookup(&idIndex, eid)] = true;
 
           if (subCacheP != NULL && snapshotsV[k] != NULL)
             ldNotifyDefer(subCacheP, snapshotsV[k],

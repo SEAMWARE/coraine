@@ -4,6 +4,27 @@ What was tried for speed and dropped, regressions and how they were found, and t
 of the changes behind today's numbers. The numbers as they are now are in
 [Performance and footprint](../performance.md). Newest first.
 
+## 2026-12-29 - A batch finds its Entities by a hash of the id
+
+Grouping a batch by Entity id, refusing an id sent twice, and noting each Entity's outcome compared the id with the batch's
+ids one by one: the square of the batch's size, some 45 % of the broker's CPU in upserts of 1000. An index from id to place
+in the batch does it now (`serviceRoutines/idIndex.c`).
+
+Median time of a request in ms, one connection, small Entities (one Property), corDB with `--dbDir`. **Debug builds**, with
+other work on the machine: the ratios say something, the milliseconds are no benchmark. Medians of 60, 40 and 3 requests;
+"before" was run once.
+
+| Entities per batch | | create | upsert | update | merge | delete |
+|---:|---|---:|---:|---:|---:|---:|
+| 100 | before | 0.6 | 0.8 | 1.0 | 0.7 | 0.2 |
+| | after | 0.5 | 0.7 | 0.8 | 0.6 | 0.2 |
+| 1000 | before | 6.8 | 8.8 | 10.2 | 8.4 | 1.2 |
+| | after | 2.7 | 6.4 | 7.7 | 6.0 | 1.3 |
+| 20 000 | before | 1486 | 1523 | 1613 | 1544 | 29 |
+| | after | 61 | 632 | 672 | 630 | 36 |
+
+What is left at 20 000 of upsert, update and merge is corDB's read of the batch, which still looks for repeated ids that way.
+
 ## 2026-12-27 - 0.11.1 against main, before 0.12.0
 
 The image of 0.11.1 against an image of `main` (`f6f271e1`, the evening of 2026-12-27) - corDB's snapshots a piece at a time

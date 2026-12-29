@@ -28,7 +28,7 @@
 //
 
 #include <stddef.h>                                  // NULL
-#include <string.h>                                  // strcmp, strlen, strcpy, strncpy
+#include <string.h>                                  // strlen, strcpy, strncpy
 #include <strings.h>                                 // strcasecmp
 #include <stdlib.h>                                  // free
 #include <stdio.h>                                   // snprintf
@@ -67,6 +67,7 @@
 #if COR_FEATURE_AUTH
 #include "auth/auth.h"                               // authEntityBatchAllowed
 #endif
+#include "serviceRoutines/idIndex.h"                  // IdIndex, idIndexInit, idIndexAdd, idIndexLookup
 #include "serviceRoutines/postEntityBatchDelete.h"   // Own interface
 
 
@@ -216,11 +217,18 @@ static void applyRemoteBatchResult(int status, CorNode* respTreeP,
 
   if (remoteSuccess != NULL && remoteSuccess->type == CorArray)
   {
+    IdIndex sentIndex;
+
+    idIndexInit(&sentIndex, N);
+    for (int i = 0; i < N; i++)
+      idIndexAdd(&sentIndex, idV[i], i);
+
     for (CorNode* sP = remoteSuccess->value.head; sP != NULL; sP = sP->next)
     {
-      if (sP->type != CorString) continue;
-      for (int i = 0; i < N; i++)
-        if (strcmp(idV[i], sP->value.s) == 0) { anyOkV[i] = true; break; }
+      int i = (sP->type == CorString)? idIndexLookup(&sentIndex, sP->value.s) : -1;
+
+      if (i != -1)
+        anyOkV[i] = true;
     }
   }
 
@@ -367,6 +375,11 @@ bool postEntityBatchDelete(void)
   bool* anySuccessV = (bool*) corAlloc(&corRest.kalloc, sizeof(bool) * n);
   for (int i = 0; i < n; i++) anySuccessV[i] = false;
 
+  IdIndex idIndex;                                    // from an Entity's id to its index in idV
+  idIndexInit(&idIndex, n);
+  for (int i = 0; i < n; i++)
+    idIndexAdd(&idIndex, idV[i], i);
+
   //
   // Pass 2 — CSR match per id. typeArr/scopeV NULL because batch delete
   // body carries no type info.
@@ -510,14 +523,10 @@ bool postEntityBatchDelete(void)
         for (int k = 0; k < a->count; k++)
         {
           if (!groupOk[k]) continue;
-          for (int j = 0; j < n; j++)
-          {
-            if (strcmp(idV[j], a->idV[k]) == 0)
-            {
-              anySuccessV[j] = true;
-              break;
-            }
-          }
+
+          int j = idIndexLookup(&idIndex, a->idV[k]);
+          if (j != -1)
+            anySuccessV[j] = true;
         }
       }
     }

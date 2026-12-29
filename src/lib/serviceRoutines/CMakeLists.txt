@@ -2,6 +2,7 @@
 SET(SOURCES
   attrsNotWritten.c
   distWriteRespond.c
+  idIndex.c
   attrPathEntityMember.c
   entityTypeSelected.c
   distSubPersist.c

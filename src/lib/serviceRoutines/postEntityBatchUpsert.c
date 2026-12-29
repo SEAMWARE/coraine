@@ -38,7 +38,7 @@
 //
 
 #include <stddef.h>                                  // NULL
-#include <string.h>                                  // strcmp, strlen, strncpy, strcasecmp, strcpy
+#include <string.h>                                  // strlen, strncpy, strcasecmp, strcpy
 #include <strings.h>                                 // strcasecmp
 #include <stdlib.h>                                  // free
 #include <stdio.h>                                   // snprintf
@@ -103,6 +103,7 @@
 #if COR_FEATURE_AUTH
 #include "auth/auth.h"                               // authEntityBatchAllowed
 #endif
+#include "serviceRoutines/idIndex.h"                  // IdIndex, idIndexInit, idIndexAdd, idIndexLookup
 #include "serviceRoutines/postEntityBatchUpsert.h"   // Own interface
 
 
@@ -191,11 +192,18 @@ static void applyRemoteBatchResult(int status, CorNode* respTreeP,
 
   if (remoteSuccess != NULL && remoteSuccess->type == CorArray)
   {
+    IdIndex sentIndex;
+
+    idIndexInit(&sentIndex, N);
+    for (int i = 0; i < N; i++)
+      idIndexAdd(&sentIndex, idV[i], i);
+
     for (CorNode* sP = remoteSuccess->value.head; sP != NULL; sP = sP->next)
     {
-      if (sP->type != CorString) continue;
-      for (int i = 0; i < N; i++)
-        if (strcmp(idV[i], sP->value.s) == 0) { anyOkV[i] = true; break; }
+      int i = (sP->type == CorString)? idIndexLookup(&sentIndex, sP->value.s) : -1;
+
+      if (i != -1)
+        anyOkV[i] = true;
     }
   }
 
@@ -255,11 +263,12 @@ typedef struct CsrAccum
 
 
 
-static Group* groupFindOrCreate(Group** groupsP, int* gNp, int* gCapP, const char* id)
+static Group* groupFindOrCreate(IdIndex* idIndexP, Group** groupsP, int* gNp, int* gCapP, const char* id)
 {
-  for (int i = 0; i < *gNp; i++)
-    if (strcmp((*groupsP)[i].id, id) == 0)
-      return &(*groupsP)[i];
+  int gi = idIndexAdd(idIndexP, id, *gNp);
+
+  if (gi != *gNp)
+    return &(*groupsP)[gi];
 
   if (*gNp >= *gCapP)
   {
@@ -431,20 +440,13 @@ static void purgeRedirAttrsFromFragment(Tenant*     tenantP,
 // dbErrorFirst - is this the first write of Entity 'eid' the store refused? An Entity written once per
 // state (eachState) fails its later states as it failed its first - one error for it, not one per state
 //
-static bool dbErrorFirst(const char** allIdV, bool* dbErrorV, int gN, const char* eid)
+static bool dbErrorFirst(const IdIndex* idIndexP, bool* dbErrorV, const char* eid)
 {
-  for (int gi = 0; gi < gN; gi++)
-  {
-    if (strcmp(allIdV[gi], eid) == 0)
-    {
-      bool first = (dbErrorV[gi] == false);
+  int  gi    = idIndexLookup(idIndexP, eid);
+  bool first = (dbErrorV[gi] == false);
 
-      dbErrorV[gi] = true;
-      return first;
-    }
-  }
-
-  return true;
+  dbErrorV[gi] = true;
+  return first;
 }
 
 
@@ -519,6 +521,13 @@ bool postEntityBatchUpsert(void)
   Group* groups = NULL;
   int    gN     = 0;
   int    gCap   = 0;
+  int    inN    = 0;
+
+  for (CorNode* inP = bodyP->value.head; inP != NULL; inP = inP->next)
+    ++inN;
+
+  IdIndex idIndex;                                    // from an Entity's id to its group - as in allIdV
+  idIndexInit(&idIndex, inN);
 
   for (CorNode* inP = bodyP->value.head; inP != NULL; inP = inP->next)
   {
@@ -604,7 +613,7 @@ bool postEntityBatchUpsert(void)
     }
 #endif
 
-    Group* g = groupFindOrCreate(&groups, &gN, &gCap, idP->value.s);
+    Group* g = groupFindOrCreate(&idIndex, &groups, &gN, &gCap, idP->value.s);
     groupFragAppend(g, inP);
   }
 
@@ -1272,12 +1281,12 @@ bool postEntityBatchUpsert(void)
         int pathLen = sizeof("/ngsi-ld/v1/entities/") - 1;
         int sufLen  = sizeof("/attrs/") - 1;          // trailing slash: TS 104-176 § 7.4.2
 
+        IdIndex sentIndex;
+
+        idIndexInit(&sentIndex, a->count);
         for (int i = 0; i < a->count; i++)
         {
-          bool seen = false;                          // its Entity has its request already (distWriteBatchEntityJoin)
-          for (int j = 0; (j < i) && (seen == false); j++)
-            seen = (strcmp(a->idV[j], a->idV[i]) == 0);
-          if (seen == true)
+          if (idIndexAdd(&sentIndex, a->idV[i], i) != i)  // its Entity has its request already (distWriteBatchEntityJoin)
             continue;
 
           CorNode* entityP  = distWriteBatchEntityJoin(csr, a->fragV, a->idV, a->count, i,
@@ -1468,14 +1477,10 @@ bool postEntityBatchUpsert(void)
         for (int k = 0; k < a->count; k++)
         {
           if (!groupOk[k]) continue;
-          for (int gi = 0; gi < gN; gi++)
-          {
-            if (strcmp(allIdV[gi], a->idV[k]) == 0)
-            {
-              anySuccessV[gi] = true;
-              break;
-            }
-          }
+
+          int gi = idIndexLookup(&idIndex, a->idV[k]);
+          if (gi != -1)
+            anySuccessV[gi] = true;
         }
       }
     }
@@ -1504,14 +1509,13 @@ bool postEntityBatchUpsert(void)
     {
       const char* eid = createIdV[k];
 
-      if ((resultsV[k] != DB_OK) && (dbErrorFirst(allIdV, dbErrorV, gN, eid) == false))
+      if ((resultsV[k] != DB_OK) && (dbErrorFirst(&idIndex, dbErrorV, eid) == false))
         continue;
 
       switch (resultsV[k])
       {
         case DB_OK:
-          for (int gi = 0; gi < gN; gi++)
-            if (strcmp(allIdV[gi], eid) == 0) { anySuccessV[gi] = true; break; }
+          anySuccessV[idIndexLookup(&idIndex, eid)] = true;
           break;
         case DB_ALREADY_EXISTS:
           // Rare race: entity appeared between retrieve and bulk-create.
@@ -1563,14 +1567,13 @@ bool postEntityBatchUpsert(void)
     {
       const char* eid = updateIdV[k];
 
-      if ((resultsV[k] != DB_OK) && (dbErrorFirst(allIdV, dbErrorV, gN, eid) == false))
+      if ((resultsV[k] != DB_OK) && (dbErrorFirst(&idIndex, dbErrorV, eid) == false))
         continue;
 
       switch (resultsV[k])
       {
         case DB_OK:
-          for (int gi = 0; gi < gN; gi++)
-            if (strcmp(allIdV[gi], eid) == 0) { anySuccessV[gi] = true; break; }
+          anySuccessV[idIndexLookup(&idIndex, eid)] = true;
           break;
         case DB_NOT_FOUND:
           // Rare race: entity disappeared between retrieve and bulk-update.
