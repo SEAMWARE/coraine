@@ -14,6 +14,7 @@
 # 'attribute' or 'metadata'; it returns None for a name it cannot give (QError, naming it). The plugin expands the
 # names after the translation, with the request's @context; a migration has no request: the function expands them.
 #
+import math
 import re
 
 
@@ -141,13 +142,28 @@ def pathTranslate(s, mq, param, name):
 NUMBER = re.compile(r'^[-+0-9.eE]+$')
 
 def isNumber(s):
-    if s == '' or len(s) >= 64 or NUMBER.match(s) is None:
+    if s == '' or len(s) >= 352 or NUMBER.match(s) is None:
         return False
     try:
-        float(s)
-        return s.lower() not in ('inf', 'nan')
+        return math.isfinite(float(s))
     except ValueError:
         return False
+
+
+#
+# numberAsJson - ".5" is 0.5, "+1.5" is 1.5: NGSI-LD's q has JSON's numbers only
+#
+JSON_NUMBER = re.compile(r'^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][-+]?[0-9]+)?$')
+
+def numberAsJson(s):
+    if JSON_NUMBER.match(s) is not None:
+        return s
+    v = float(s)
+    for digits in (15, 16, 17):
+        text = '%.*g' % (digits, v)
+        if float(text) == v:
+            break
+    return text
 
 
 DATE = re.compile(r'^[0-9]{4}-[0-9]{2}-[0-9]{2}')
@@ -162,7 +178,7 @@ def dateStarts(s):
 # atomTranslate - one NGSIv2 value as an NGSI-LD one
 #
 #   'text'         "text"
-#   a number       the number
+#   a number       the number, as JSON writes it
 #   true, false    the boolean
 #   a date         unquoted when compared with a time (a builtin, observedAt), else a string
 #   anything else  "anything else"
@@ -174,7 +190,9 @@ def atomTranslate(s, time, param):
         if len(s) < 2 or s[-1] != "'":
             raise QError("%s: unterminated quote in value, at '%s'" % (param, s))
         s = s[1:-1]
-    elif isNumber(s) or s in ('true', 'false') or (time and dateStarts(s)):
+    elif isNumber(s):
+        return numberAsJson(s)
+    elif s in ('true', 'false') or (time and dateStarts(s)):
         return s
     if '"' in s:
         raise QError("%s: a value with a double quote cannot be expressed in NGSI-LD's q, at '%s'" % (param, s))
