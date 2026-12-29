@@ -55,6 +55,7 @@ echo
 
 echo "04. Dump ftClient — data[] = [{V1, deletedAt}, {V2, deletedAt}]"
 echo "================================================================"
+ftClientWait 1
 ftClientDump
 echo
 echo

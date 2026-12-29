@@ -46,6 +46,7 @@ echo "======================================================================="
 # Two CsourceNotifications carry the receiverInfo headers: the initial
 # (empty-data) notification sent when S1 was created, and the newlyMatching
 # notification triggered by CSR-A. Both must carry the custom headers.
+ftClientWait 2
 ftClientDump | grep -E '"X-(Token|Tenant)"'
 echo
 echo

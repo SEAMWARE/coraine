@@ -71,6 +71,7 @@ echo
 
 echo "03. Dump ftClient — verify notification arrived"
 echo "================================================"
+ftClientWait 1
 ftClientDump
 echo
 echo

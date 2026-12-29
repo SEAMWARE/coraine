@@ -79,6 +79,7 @@ sub S3 /onlyAttrs       '"x-ngsiv2-onlyChangedAttrs": true, "attributes": [ "a",
 sub S4 /onlyValueChange '"x-ngsiv2-onlyChangedAttrs": true,' '"x-ngsiv2-notifyOn": "valueChange",'
 corCurl --url /ngsi-ld/v1/subscriptions/urn:ngsi-ld:Subscription:S2 | sed -n '1p;/onlyChangedAttrs/{s/^ */  /;p}'
 corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:E1","type":"T","a":{"type":"Property","value":1},"b":{"type":"Property","value":1},"c":{"type":"Property","value":1}}' | head -1
+ftClientWait 4
 attrsPerPath
 echo
 echo
@@ -87,6 +88,7 @@ echo
 echo "03. PATCH a=2 - a, on all filtered paths"
 echo "========================================"
 corCurl --url /ngsi-ld/v1/entities/urn:E1/attrs -X PATCH --payload '{"a":{"type":"Property","value":2}}' | head -1
+ftClientWait 4
 attrsPerPath
 echo
 echo
@@ -95,6 +97,7 @@ echo
 echo "04. PATCH a=2 again, b=5 - a,b; /onlyValueChange: b"
 echo "==================================================="
 corCurl --url /ngsi-ld/v1/entities/urn:E1/attrs -X PATCH --payload '{"a":{"type":"Property","value":2},"b":{"type":"Property","value":5}}' | head -1
+ftClientWait 4
 attrsPerPath
 echo
 echo
@@ -103,6 +106,7 @@ echo
 echo "05. PATCH c=9 - c; /onlyAttrs: no attribute left"
 echo "================================================"
 corCurl --url /ngsi-ld/v1/entities/urn:E1/attrs -X PATCH --payload '{"c":{"type":"Property","value":9}}' | head -1
+ftClientWait 4
 attrsPerPath
 echo
 echo
@@ -112,6 +116,7 @@ echo "06. x-ngsiv2-onlyChangedAttrs false on S2 - PATCH a=3: /only gets a,b,c ag
 echo "============================================================================="
 corCurl --url /ngsi-ld/v1/subscriptions/urn:ngsi-ld:Subscription:S2 -X PATCH --payload '{"notification":{"x-ngsiv2-onlyChangedAttrs":false,"endpoint":{"uri":"http://localhost:7701/only"}}}' | head -1
 corCurl --url /ngsi-ld/v1/entities/urn:E1/attrs -X PATCH --payload '{"a":{"type":"Property","value":3}}' | head -1
+ftClientWait 4
 attrsPerPath
 echo
 echo

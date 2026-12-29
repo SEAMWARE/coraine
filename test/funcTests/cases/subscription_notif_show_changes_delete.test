@@ -78,6 +78,7 @@ echo
 
 echo "04. ftClientDump — S1 fires with previousObject=urn:V0"
 echo "======================================================"
+ftClientWait 1
 ftClientDump
 echo
 echo
@@ -135,6 +136,7 @@ echo
 
 echo "09. ftClientDump — entityDeleted notif: previousValue=20 + previousObject=urn:V0"
 echo "================================================================================"
+ftClientWait 1
 ftClientDump
 echo
 echo

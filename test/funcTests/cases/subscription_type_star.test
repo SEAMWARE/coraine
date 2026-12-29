@@ -80,6 +80,7 @@ echo
 
 echo "05. Dump ftClient — 2 notifications (type A and type B)"
 echo "======================================================="
+ftClientWait 2
 ftClientDump
 echo
 echo

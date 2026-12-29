@@ -62,6 +62,7 @@ echo "====================================================================="
 corCurl --url /ngsi-ld/v1/entities/urn:R:1/attrs -X PATCH --payload '{ "navigate": { "type": "Property", "value": { "x": 1 } } }' | head -1
 bridgeGoalEndedAwait loopback A1 1
 ftClientSettle
+ftClientWait 4
 ftClientDump | grep -oE '"url": "[^"]*"' | sort -u
 echo
 echo
@@ -72,6 +73,7 @@ echo "==========================================================================
 corCurl --url /ngsi-ld/v1/entities/urn:R:2/attrs -X PATCH --payload '{ "navigate": { "type": "Property", "value": { "x": 2 } } }' | head -1
 bridgeGoalEndedAwait loopback A2 2
 ftClientSettle
+ftClientWait 4
 ftClientDump | grep -oE '"url": "[^"]*"' | sort -u
 echo
 echo
@@ -83,6 +85,7 @@ payload='{ "navigate": { "type": "Property", "value": { "x": 3 }, "endpoint": { 
 corCurl --url /ngsi-ld/v1/entities/urn:R:1/attrs -X PATCH --payload "$payload" | head -1
 bridgeGoalEndedAwait loopback A1 3
 ftClientSettle
+ftClientWait 4
 ftClientDump | grep -oE '"url": "[^"]*"' | sort -u
 echo
 echo
@@ -93,6 +96,7 @@ echo "==========================================================================
 corCurl --url /ngsi-ld/v1/entities/urn:R:3/attrs -X PATCH --payload '{ "navigate": { "type": "Property", "value": { "x": 4 } } }' | head -1
 bridgeGoalEndedAwait loopback A3 4
 ftClientSettle
+ftClientWait 4
 ftClientDump | grep -oE '"url": "[^"]*"' | sort -u
 grep -c "endpoint 'A3' - notification.endpoint.uri must be an http(s) URL - ignored" /tmp/coraine.CB.log
 echo

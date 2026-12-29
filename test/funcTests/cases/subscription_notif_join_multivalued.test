@@ -63,6 +63,7 @@ echo
 
 echo "04. ftClient dump — V1.owners.entity is an ARRAY holding P1 and P2"
 echo "=================================================================="
+ftClientWait 1 --port 7713
 ftClientDump --port 7713 | grep -E '"entity":|"object":|"id": "urn:P1"|"id": "urn:P2"|"value": "Alice"|"value": "Bob"'
 echo
 echo

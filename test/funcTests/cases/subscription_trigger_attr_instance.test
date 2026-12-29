@@ -71,6 +71,7 @@ corCurl --url /ngsi-ld/v1/entities --payload '{ "id": "urn:V1", "type": "Vehicle
 # away unseen. It is an assertion worth keeping: an entityCreated reaches the
 # default-trigger subscription and none of the three explicit-trigger ones.
 #
+ftClientWait 1
 dump
 echo
 echo
@@ -79,6 +80,7 @@ echo
 echo "03. PUT /attrs/speed {value:200} → replaces default instance → attributeUpdated"
 echo "==============================================================================="
 corCurl -X PUT --url /ngsi-ld/v1/entities/urn:V1/attrs/speed --payload '{ "type": "Property", "value": 200 }' >/dev/null
+ftClientWait 3
 dump
 echo
 echo
@@ -87,6 +89,7 @@ echo
 echo "04. DELETE /attrs/speed?datasetId=urn:ngsi-ld:dataset:radar → radar instance gone, default remains"
 echo "=================================================================================================="
 corCurl -X DELETE --url '/ngsi-ld/v1/entities/urn:V1/attrs/speed?datasetId=urn:ngsi-ld:dataset:radar' >/dev/null
+ftClientWait 2
 dump
 echo
 echo
@@ -95,6 +98,7 @@ echo
 echo "05. DELETE /attrs/speed → whole Attribute removed → attributeDeleted"
 echo "==================================================================="
 corCurl -X DELETE --url /ngsi-ld/v1/entities/urn:V1/attrs/speed >/dev/null
+ftClientWait 2
 dump
 
 

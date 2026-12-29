@@ -67,6 +67,7 @@ echo
 
 echo "04. Notification: null marker carries datasetId urn:ds:1, others survive"
 echo "========================================================================"
+ftClientWait 1
 ftClientDump
 echo
 echo
@@ -90,6 +91,7 @@ echo "===================================================================="
 # Two instances were removed, so two markers. The default instance carries
 # no datasetId; urn:ds:2 carries its own. A single anonymous marker here
 # would lose the identity of both.
+ftClientWait 1
 ftClientDump
 echo
 echo
@@ -119,6 +121,7 @@ echo "11. Notification: marker still carries datasetId urn:ds:9"
 echo "========================================================="
 # Nothing survives in the wrapper, but the removed instance was
 # dataset-bearing, so the datasetId is still required.
+ftClientWait 1
 ftClientDump
 echo
 echo

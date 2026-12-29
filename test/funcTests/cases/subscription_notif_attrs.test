@@ -69,6 +69,7 @@ echo
 
 echo "03. Dump ftClient — speed present, color absent"
 echo "================================================="
+ftClientWait 1
 ftClientDump
 echo
 echo
@@ -119,6 +120,7 @@ echo
 
 echo "07. Dump ftClient — all attributes present"
 echo "============================================"
+ftClientWait 1
 ftClientDump
 echo
 echo

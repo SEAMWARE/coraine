@@ -56,6 +56,7 @@ echo
 
 echo "03. ftClient dump - X-Auth substituted, X-Static verbatim"
 echo "========================================================="
+ftClientWait 1 --port 7711
 ftClientDump --port 7711 | grep -E '"X-(Auth|Static)"'
 echo
 echo
@@ -73,6 +74,7 @@ echo "05. ftClient dump - X-Auth missing on the 2nd, X-Static still there"
 echo "==================================================================="
 # One read, several checks. A dump consumes what it returns, so asking
 # ftClient five times would answer once and then four empty arrays.
+ftClientWait 1 --port 7711
 notifs=$(ftClientDump --port 7711)
 echo "$notifs" | grep -cE '"X-Auth"'
 echo "$notifs" | grep -cE '"X-Static"'

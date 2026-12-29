@@ -72,6 +72,7 @@ corCurl --url /ngsi-ld/v1/entities --payload '{ "id": "urn:V1", "type": "Vehicle
 # something worth saying - attributeCreated fires on a create, the three other
 # explicit triggers do not - so read them instead of discarding them.
 #
+ftClientWait 2
 dump
 echo
 echo
@@ -86,6 +87,7 @@ echo
 
 echo "04. Which subs fired? Expect S_DEF, S_AD, S_AU, S_AC, S_EU (all five)"
 echo "===================================================================="
+ftClientWait 5
 dump
 
 

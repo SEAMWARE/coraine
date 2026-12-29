@@ -65,6 +65,7 @@ echo
 
 echo "03. Dump ftClient — 1 notification"
 echo "===================================="
+ftClientWait 1
 ftClientDump
 echo
 echo

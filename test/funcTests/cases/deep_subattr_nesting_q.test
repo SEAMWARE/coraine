@@ -87,6 +87,7 @@ echo
 
 echo "06. The notification carried the sysAttrs entity (timestamps at depth)"
 echo "======================================================================"
+ftClientWait 1
 ftClientDump
 echo
 echo

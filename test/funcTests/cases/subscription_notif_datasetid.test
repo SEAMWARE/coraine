@@ -66,6 +66,7 @@ echo
 
 echo "03. Dump ftClient — only @none + urn:ds:1 instances (urn:ds:2 filtered)"
 echo "======================================================================="
+ftClientWait 1
 ftClientDump
 echo
 echo

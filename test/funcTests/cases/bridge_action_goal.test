@@ -89,6 +89,7 @@ echo "03. Every event of goal 1 reached its watcher, and then its instance went"
 echo "========================================================================"
 bridgeGoalEndedAwait loopback A1 1
 ftClientSettle
+ftClientWait 5
 ftClientDump
 echo
 echo

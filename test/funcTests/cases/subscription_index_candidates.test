@@ -87,6 +87,7 @@ done
 echo "08. Who notified about which entity"
 echo "==================================="
 ftClientSettle 1000
+ftClientWait 22
 ns
 echo
 

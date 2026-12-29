@@ -64,6 +64,7 @@ echo
 
 echo "03. Dump + reset ftClient (consume create notification)"
 echo "========================================================"
+ftClientWait 1
 ftClientDump
 echo
 echo
@@ -79,6 +80,7 @@ echo
 
 echo "05. Dump ftClient — 1 update notification"
 echo "==========================================="
+ftClientWait 1
 ftClientDump
 echo
 echo
@@ -100,6 +102,7 @@ echo
 
 echo "08. Dump ftClient — 1 delete notification"
 echo "==========================================="
+ftClientWait 1
 ftClientDump
 echo
 echo

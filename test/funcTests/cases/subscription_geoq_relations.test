@@ -72,6 +72,7 @@ echo
 
 echo "03. Dump ftClient — one notification per georel (6 total), grouped by sub"
 echo "========================================================================="
+ftClientWait 6
 ftClientDump | grep -E "subscriptionId|\"id\": \"urn:ngsi-ld:[A-Z]" | sort
 echo
 

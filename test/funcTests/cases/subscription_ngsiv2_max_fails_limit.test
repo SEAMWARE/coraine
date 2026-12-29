@@ -128,6 +128,7 @@ corCurl --url /ngsi-ld/v1/subscriptions/urn:ngsi-ld:Subscription:S1 -X PATCH --p
 endpoint 7701
 update 4
 ftClientSettle
+ftClientWait 1
 ftClientDump | python3 -c 'import json, sys; print("  notifications received: %d" % len(json.load(sys.stdin)))'
 show
 echo
@@ -138,8 +139,10 @@ echo "08. Dead endpoint: a failure; ftClient: a success; dead: a failure - activ
 echo "================================================================================================================="
 endpoint 7799
 update 5
+corAwaitBody 10 /ngsi-ld/v1/subscriptions/urn:ngsi-ld:Subscription:S1 '"timesSent": 2'
 endpoint 7701
 update 6
+corAwaitBody 10 /ngsi-ld/v1/subscriptions/urn:ngsi-ld:Subscription:S1 '"timesSent": 3'
 endpoint 7799
 update 7
 corAwaitBody 10 /ngsi-ld/v1/subscriptions/urn:ngsi-ld:Subscription:S1 '"timesFailed": 2'

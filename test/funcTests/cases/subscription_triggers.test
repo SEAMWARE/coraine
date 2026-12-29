@@ -154,6 +154,7 @@ echo
 
 echo "06. Dump - 2 notifications (S1 default + S4 attributeCreated)"
 echo "=============================================================="
+ftClientWait 2
 ftClientDump | python3 -c "
 import sys, json
 d = json.load(sys.stdin)
@@ -186,6 +187,7 @@ echo
 
 echo "09. Dump - 1 notification (S1 attributeModified)"
 echo "=================================================="
+ftClientWait 1
 ftClientDump | python3 -c "
 import sys, json
 d = json.load(sys.stdin)
@@ -217,6 +219,7 @@ echo
 
 echo "12. Dump - 2 notifications (S1 + S4 attributeCreated)"
 echo "======================================================="
+ftClientWait 2
 ftClientDump | python3 -c "
 import sys, json
 d = json.load(sys.stdin)
@@ -246,6 +249,7 @@ echo
 
 echo "15. Dump - 1 notification (S3 attributeDeleted)"
 echo "================================================="
+ftClientWait 1
 ftClientDump | python3 -c "
 import sys, json
 d = json.load(sys.stdin)
@@ -271,6 +275,7 @@ echo
 
 echo "18. Dump - 2 notifications (S2 entityDeleted + S3 attributeDeleted symmetry)"
 echo "============================================================================="
+ftClientWait 2
 ftClientDump | python3 -c "
 import sys, json
 d = json.load(sys.stdin)

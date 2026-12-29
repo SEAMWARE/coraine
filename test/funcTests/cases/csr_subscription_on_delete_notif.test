@@ -58,6 +58,7 @@ echo
 
 echo "04. Dump ftClient — initial newlyMatching at /s1 with CSR-A"
 echo "==========================================================="
+ftClientWait 1
 ftClientDump
 echo
 echo
@@ -72,6 +73,7 @@ echo
 
 echo "06. Dump ftClient — initial + noLongerMatching at /s1 with CSR-A"
 echo "================================================================"
+ftClientWait 1
 ftClientDump
 echo
 echo

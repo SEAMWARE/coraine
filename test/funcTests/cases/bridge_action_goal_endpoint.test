@@ -59,6 +59,7 @@ echo "02. The endpoint heard every event of goal 1, in order, and the instance g
 echo "==================================================================================="
 bridgeGoalEndedAwait loopback A1 1
 ftClientSettle
+ftClientWait 4
 ftClientDump
 echo
 echo
@@ -96,6 +97,7 @@ echo "===================================================================="
 attrMemberAwait urn:R:2 navigate status urn:goal:3
 attrMemberAwait urn:R:2 navigate status urn:goal:4
 ftClientSettle
+ftClientWait 2
 ftClientDump
 echo
 echo
@@ -112,6 +114,7 @@ echo
 echo "08. Only /a heard it - canceled, the result, the instance going away; /b heard nothing"
 echo "======================================================================================"
 ftClientSettle
+ftClientWait 2
 ftClientDump
 echo
 echo

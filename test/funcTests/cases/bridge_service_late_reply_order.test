@@ -67,6 +67,7 @@ echo
 echo "03. Every subscription heard the value before the reply"
 echo "========================================================="
 ftClientSettle 1500
+ftClientWait 200
 ftClientDump > /tmp/lateReplyOrder.dump
 python3 - /tmp/lateReplyOrder.dump <<'EOF'
 import json, sys

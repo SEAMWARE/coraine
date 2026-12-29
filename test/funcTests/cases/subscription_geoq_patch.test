@@ -96,6 +96,7 @@ echo
 
 echo "04. Dump ftClient — 1 notification: E1"
 echo "======================================="
+ftClientWait 1
 ftClientDump
 echo
 echo
@@ -157,6 +158,7 @@ echo
 
 echo "09. Dump ftClient — 1 notification: E3"
 echo "======================================="
+ftClientWait 1
 ftClientDump
 echo
 echo

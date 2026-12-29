@@ -65,7 +65,7 @@ echo
 
 echo "03. One notification fired (create), then reset"
 echo "==============================================="
-sleep 1
+ftClientWait 1
 echo "notifications: $(ftClientDump | grep -c '\"verb\"')"
 echo
 echo
@@ -98,6 +98,7 @@ echo
 #
 echo "06. One notification per patch"
 echo "=============================="
+ftClientWait 100
 ftClientSettle
 ftClientCount
 

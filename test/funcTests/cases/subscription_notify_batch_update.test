@@ -59,6 +59,7 @@ echo
 
 echo "04. Dump ftClient — data[] = [V1 state, V2 state]"
 echo "================================================="
+ftClientWait 1
 ftClientDump
 echo
 echo
@@ -84,6 +85,7 @@ echo
 
 echo "07. Dump ftClient — 3 data[] entries (speed=100, 200, 300)"
 echo "=========================================================="
+ftClientWait 1
 ftClientDump
 echo
 echo

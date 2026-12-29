@@ -84,6 +84,7 @@ sub S3 /valueChange '"x-ngsiv2-notifyOn": "valueChange",'
 sub S4 /watchedB    '"x-ngsiv2-notifyOn": "change", "watchedAttributes": [ "b" ],'
 corCurl --url /ngsi-ld/v1/subscriptions/urn:ngsi-ld:Subscription:S3 | sed -n '1p;/notifyOn/p'
 corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:E1","type":"T","a":{"type":"Property","value":1}}' | head -1
+ftClientWait 3
 paths
 echo
 echo
@@ -92,6 +93,7 @@ echo
 echo "03. PATCH a=1 again - /update only"
 echo "=================================="
 corCurl --url /ngsi-ld/v1/entities/urn:E1/attrs -X PATCH --payload '{"a":{"type":"Property","value":1}}' | head -1
+ftClientWait 1
 paths
 echo
 echo
@@ -100,6 +102,7 @@ echo
 echo "04. PATCH a=1 with a sub-attribute s - /update, /change"
 echo "======================================================="
 corCurl --url /ngsi-ld/v1/entities/urn:E1/attrs/a -X PATCH --payload '{"value":1,"s":{"type":"Property","value":"x"}}' | head -1
+ftClientWait 2
 paths
 echo
 echo
@@ -108,6 +111,7 @@ echo
 echo "05. PATCH a=1, unitCode added - /update, /change"
 echo "================================================"
 corCurl --url /ngsi-ld/v1/entities/urn:E1/attrs/a -X PATCH --payload '{"value":1,"unitCode":"CEL"}' | head -1
+ftClientWait 2
 paths
 echo
 echo
@@ -116,6 +120,7 @@ echo
 echo "06. PATCH a=2 - /update, /change, /valueChange"
 echo "=============================================="
 corCurl --url /ngsi-ld/v1/entities/urn:E1/attrs/a -X PATCH --payload '{"value":2}' | head -1
+ftClientWait 3
 paths
 echo
 echo
@@ -124,6 +129,7 @@ echo
 echo "07. POST /attrs b=1 (created) - all four"
 echo "========================================"
 corCurl --url /ngsi-ld/v1/entities/urn:E1/attrs --payload '{"b":{"type":"Property","value":1}}' | head -1
+ftClientWait 4
 paths
 echo
 echo
@@ -132,6 +138,7 @@ echo
 echo "08. PATCH a=3, b=1 - /update, /change, /valueChange (b did not change: not /watchedB)"
 echo "====================================================================================="
 corCurl --url /ngsi-ld/v1/entities/urn:E1/attrs -X PATCH --payload '{"a":{"type":"Property","value":3},"b":{"type":"Property","value":1}}' | head -1
+ftClientWait 3
 paths
 echo
 echo
@@ -140,6 +147,7 @@ echo
 echo "09. PUT E1 as it is - /update only"
 echo "=================================="
 corCurl --url /ngsi-ld/v1/entities/urn:E1 -X PUT --payload '{"id":"urn:E1","type":"T","a":{"type":"Property","value":3},"b":{"type":"Property","value":1}}' | head -1
+ftClientWait 1
 paths
 echo
 echo
@@ -148,6 +156,7 @@ echo
 echo "10. PATCH a's sub-attribute s back, \"y\" - /update, /change"
 echo "=========================================================="
 corCurl --url /ngsi-ld/v1/entities/urn:E1/attrs/a -X PATCH --payload '{"s":{"type":"Property","value":"y"}}' | head -1
+ftClientWait 2
 paths
 echo
 echo
@@ -156,6 +165,7 @@ echo
 echo "11. DELETE /attrs/b - all four"
 echo "=============================="
 corCurl --url /ngsi-ld/v1/entities/urn:E1/attrs/b -X DELETE | head -1
+ftClientWait 4
 paths
 echo
 echo
@@ -166,6 +176,7 @@ echo "==========================================================================
 corCurl --url /ngsi-ld/v1/subscriptions/urn:ngsi-ld:Subscription:S3 -X PATCH --payload '{"x-ngsiv2-notifyOn":"urn:ngsi-ld:null"}' | head -1
 corCurl --url /ngsi-ld/v1/subscriptions/urn:ngsi-ld:Subscription:S3 | sed -n '1p;/notifyOn/p'
 corCurl --url /ngsi-ld/v1/entities/urn:E1/attrs/a -X PATCH --payload '{"value":3}' | head -1
+ftClientWait 2
 paths
 echo
 echo

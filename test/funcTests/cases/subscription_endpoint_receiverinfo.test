@@ -53,6 +53,7 @@ echo
 
 echo "03. Inspect ftClient dump - X-Token and X-Tenant headers were forwarded"
 echo "======================================================================="
+ftClientWait 1 --port 7711
 ftClientDump --port 7711 | grep -E '"X-(Token|Tenant)"'
 echo
 echo

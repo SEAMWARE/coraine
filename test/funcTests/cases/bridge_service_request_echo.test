@@ -64,6 +64,7 @@ ftClientSettle
 # a "verb" line after it.
 #
 echo "notifications, in order - each POST, and the request/reply sub-attributes it carried:"
+ftClientWait 2
 ftClientDump | grep -oE '"verb": "POST"|"request": \{|"reply": \{'
 echo
 echo

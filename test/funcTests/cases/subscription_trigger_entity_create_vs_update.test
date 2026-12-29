@@ -56,6 +56,7 @@ echo
 echo "02. Create V1 {speed} → S_EC fires; S_EU does NOT (create != update)"
 echo "===================================================================="
 corCurl --url /ngsi-ld/v1/entities --payload '{ "id": "urn:V1", "type": "Vehicle", "speed": { "type": "Property", "value": 100 } }' >/dev/null
+ftClientWait 1
 dump
 echo
 echo
@@ -64,6 +65,7 @@ echo
 echo "03. PATCH add attr color → S_EU fires (attributeCreated); S_EC does NOT"
 echo "======================================================================"
 corCurl -X PATCH --url /ngsi-ld/v1/entities/urn:V1/attrs --payload '{ "color": { "type": "Property", "value": "red" } }' >/dev/null
+ftClientWait 1
 dump
 echo
 echo
@@ -72,6 +74,7 @@ echo
 echo "04. PATCH modify speed → S_EU fires (attributeUpdated); S_EC does NOT"
 echo "===================================================================="
 corCurl -X PATCH --url /ngsi-ld/v1/entities/urn:V1/attrs --payload '{ "speed": { "type": "Property", "value": 200 } }' >/dev/null
+ftClientWait 1
 dump
 echo
 echo
@@ -80,6 +83,7 @@ echo
 echo "05. PATCH delete color (urn:ngsi-ld:null) → S_EU fires (attributeDeleted); S_EC does NOT"
 echo "======================================================================================="
 corCurl -X PATCH --url /ngsi-ld/v1/entities/urn:V1/attrs --payload '{ "color": "urn:ngsi-ld:null" }' >/dev/null
+ftClientWait 1
 dump
 echo
 echo

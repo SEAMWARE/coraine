@@ -121,6 +121,7 @@ echo
 
 echo "08. Dump ftClient — matching entity ids and their subscriptions"
 echo "==============================================================="
+ftClientWait 5
 ftClientDump | grep -E "subscriptionId|\"id\": \"urn:ngsi-ld:[A-Z]" | grep -v Notification | sort
 echo
 

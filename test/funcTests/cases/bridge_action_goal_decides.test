@@ -142,6 +142,7 @@ echo
 echo "09. The endpoint heard the goal's instance appear, with its result - not its removal (as orion-ld)"
 echo "=================================================================================================="
 ftClientSettle
+ftClientWait 1
 ftClientDump
 echo
 echo

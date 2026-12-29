@@ -111,6 +111,7 @@ echo
 
 echo "06. ftClientDump: one notification of urn:S1 with Vehicle and speed, Link the compound URL"
 echo "=========================================================================================="
+ftClientWait 1
 ftClientDump
 echo
 echo

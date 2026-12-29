@@ -85,6 +85,7 @@ echo
 
 echo "05. ftClientDump — one notification at /s1 with subscriptionId=urn:S1"
 echo "====================================================================="
+ftClientWait 1
 ftClientDump
 echo
 echo

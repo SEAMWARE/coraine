@@ -49,6 +49,7 @@ echo
 
 echo "03. Dump ftClient — data[] has V1, V2 (creates)"
 echo "==============================================="
+ftClientWait 1
 ftClientDump
 echo
 echo
@@ -72,6 +73,7 @@ echo
 
 echo "06. Dump ftClient — data[] has V1 (update: replace state)"
 echo "========================================================="
+ftClientWait 1
 ftClientDump
 echo
 echo

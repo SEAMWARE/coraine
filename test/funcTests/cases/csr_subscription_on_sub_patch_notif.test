@@ -61,6 +61,7 @@ echo
 
 echo "04. Dump - initial newlyMatching with CSR-V"
 echo "==========================================="
+ftClientWait 1
 ftClientDump
 echo
 echo
@@ -75,6 +76,7 @@ echo
 
 echo "06. Dump - post-patch newlyMatching with CSR-T"
 echo "=============================================="
+ftClientWait 1
 ftClientDump
 echo
 echo
@@ -89,6 +91,7 @@ echo
 
 echo "08. Dump - post-patch newlyMatching with CSR-V + CSR-T"
 echo "======================================================"
+ftClientWait 1
 ftClientDump
 echo
 echo
@@ -103,6 +106,7 @@ echo
 
 echo "10. Dump - no new notification"
 echo "=============================="
+ftClientWait 1
 ftClientDump
 echo
 echo

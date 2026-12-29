@@ -80,6 +80,7 @@ echo
 
 echo "04. Dump ftClient — one notification"
 echo "===================================="
+ftClientWait 1
 ftClientDump
 echo
 echo
@@ -97,6 +98,7 @@ echo
 
 echo "06. Dump ftClient — two notifications (cumulative)"
 echo "=================================================="
+ftClientWait 1
 ftClientDump
 echo
 echo

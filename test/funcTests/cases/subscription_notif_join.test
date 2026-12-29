@@ -60,6 +60,7 @@ echo
 
 echo "04. ftClient dump — data[] has both V1 and P1"
 echo "============================================="
+ftClientWait 1 --port 7711
 ftClientDump --port 7711 | grep -E '"id": "urn:[VP][0-9]"' | sort
 echo
 echo
@@ -90,6 +91,7 @@ echo
 
 echo "06. ftClient dump — both V1 and linked P1 carry createdAt + modifiedAt"
 echo "======================================================================"
+ftClientWait 1 --port 7711
 ftClientDump --port 7711 | grep -cE '"createdAt"'
 echo
 echo

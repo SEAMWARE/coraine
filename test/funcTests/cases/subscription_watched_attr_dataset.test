@@ -64,6 +64,7 @@ payload='{
 }'
 corCurl --url /ngsi-ld/v1/entities --payload "$payload"
 ftClientSettle
+ftClientWait 1
 ftClientDump
 echo
 echo
@@ -94,6 +95,7 @@ echo "============================="
 payload='{ "speed": { "type": "Property", "value": 21, "datasetId": "urn:ds:1" } }'
 corCurl --url /ngsi-ld/v1/entities/urn:V1/attrs -X PATCH --payload "$payload"
 ftClientSettle
+ftClientWait 1
 ftClientDump
 echo
 echo
@@ -112,6 +114,7 @@ echo "07. Delete the urn:ds:1 instance - it fires"
 echo "==========================================="
 corCurl --url '/ngsi-ld/v1/entities/urn:V1/attrs/speed?datasetId=urn:ds:1' -X DELETE
 ftClientSettle
+ftClientWait 1
 ftClientDump
 echo
 echo
