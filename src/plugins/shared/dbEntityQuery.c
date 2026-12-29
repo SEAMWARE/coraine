@@ -94,10 +94,9 @@ static bool qSubTimesUsed(LdQNode* nodeP)
 //
 void dbEntityQueryMatcherInit(DbEntityQueryMatcher* mP, DbQueryFilter* filterP, DbEntityQueryQView qView)
 {
-  mP->filterP     = filterP;
-  mP->idReOk      = false;
-  mP->qView       = NULL;
-  mP->distFilterP = NULL;
+  mP->filterP = filterP;
+  mP->idReOk  = false;
+  mP->qView   = NULL;
 
   if (filterP == NULL)
     return;
@@ -107,22 +106,6 @@ void dbEntityQueryMatcherInit(DbEntityQueryMatcher* mP, DbQueryFilter* filterP, 
 
   if ((qView != NULL) && (qSubTimesUsed(filterP->qExpr) == true))
     mP->qView = qView;
-
-  //
-  // § 7.6.2 sort-by-distance - a near filter of its own, the distance from the reference geometry (distFrom, of
-  // the type distGeometry names - Point when NULL) to the named GeoProperty. Beside a georel too: the georel
-  // filters, this orders.
-  //
-  if (filterP->distGeoproperty != NULL)
-  {
-    mP->distRel                = (LdGeoRel) { LdGeoNear, -1, -1 };
-    mP->distFilter             = *filterP;
-    mP->distFilter.geoRel      = &mP->distRel;
-    mP->distFilter.geometry    = (filterP->distGeometry != NULL) ? filterP->distGeometry : (char*) "Point";
-    mP->distFilter.coordinates = filterP->distFrom;
-    mP->distFilter.geoproperty = filterP->distGeoproperty;
-    mP->distFilterP            = &mP->distFilter;
-  }
 }
 
 
@@ -224,14 +207,14 @@ bool dbEntityQueryMatch(DbEntityQueryMatcher* mP, CorNode* eP, double* distP)
       return false;
   }
 
-  if (mP->distFilterP != NULL)
+  if (filterP->distGeoproperty != NULL)
   {
     //
     // The distance from the order's reference geometry - replacing a georel=near's, which is from the georel's
     // reference. An entity without the GeoProperty keeps -1: it is kept, and ranks last.
     //
     dist = -1;
-    geoMatch(eP, mP->distFilterP, &dist);
+    geoDistanceOrder(eP, filterP, &dist);
   }
 
   *distP = dist;

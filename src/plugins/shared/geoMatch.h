@@ -28,8 +28,8 @@ extern bool geoMatch(CorNode* entityP, DbQueryFilter* filterP, double* distanceP
 // geoDistanceOrder - an entity's distance for a distance order (§ 7.6.2, DbQueryFilter.distGeoproperty)
 //
 // *distanceP: metres from the reference geometry (distGeometry - Point when NULL - and distFrom) to the
-// entity's distGeoproperty, the shortest distance between the two; -1, and false returned, when the
-// entity has no such GeoProperty. Filters nothing: the georel of filterP, if any, is not looked at.
+// entity's distGeoproperty - its default instance, where geoMatch takes any; "*": the nearest GeoProperty's -, the
+// shortest distance between the two; -1, and false returned, when the entity has no such GeoProperty. Filters nothing: the georel of filterP, if any, is not looked at.
 //
 extern bool geoDistanceOrder(CorNode* entityP, DbQueryFilter* filterP, double* distanceP);
 

@@ -27,7 +27,7 @@
 #include "corNgsild/ldTemporalValue.h"              // ldTemporalValueParse, LdTemporalTime
 #include "currentState/mongoc/mongocGlobals.h"               // mongocDbGeoExact
 #include "currentState/mongoc/mongocArrayBegin.h"    // mongocArrayBegin
-#include "currentState/mongoc/mongocGeoIndex.h"    // mongocGeoIndexExists
+#include "currentState/mongoc/mongocGeoIndex.h"    // mongocGeoIndexPaths
 #include "corNgsild/LdQ.h"                           // LdQNode, LdQTermNode, ...
 #include "corNgsild/LdScopeExpr.h"                    // LdScopeExpr
 #include "corNgsild/LdEntitySelector.h"               // LdEntitySelector
@@ -1883,6 +1883,23 @@ static void bsonAppendWithinStage(bson_t* stagesP, int* stageIxP, const char* fi
 
 // -----------------------------------------------------------------------------
 //
+// GeoPaths - the fields a geo-query is on: every instance of its GeoProperty the database has had (§ 10.4.3.4: any of them is
+// enough), or of every GeoProperty (geoproperty=*)
+//
+// multi: more than one field, or "*": an $or of the operator on each, near as circles. Else the operator on the one field, near
+// as MongoDB's $geoNear. "*" always as multi: what a near matches must not depend on how many GeoProperties others have.
+//
+typedef struct GeoPaths
+{
+  const char** pathV;
+  int          paths;
+  bool         multi;
+} GeoPaths;
+
+
+
+// -----------------------------------------------------------------------------
+//
 // geoRelInBroker - is the georel one MongoDB cannot answer exactly, so geoMatch decides here?
 //
 // overlaps, contains, equals: no MongoDB operator. within: $geoWithin takes only a Polygon or a MultiPolygon as
@@ -1890,13 +1907,13 @@ static void bsonAppendWithinStage(bson_t* stagesP, int* stageIxP, const char* fi
 // a line, a point within a MultiPoint) is decided here. MongoDB is asked for a superset ($geoIntersects).
 //
 // near: $geoNear and $centerSphere measure from a Point. The distance from any other geometry (§ 7.2.4: the buffer
-// around the reference) is taken here, and so is geoproperty=*'s minDistance: "disjoint from the buffer" is not the
+// around the reference) is taken here, and so is minDistance on more than one field: "disjoint from the buffer" is not the
 // opposite of $geoWithin. MongoDB is asked for the entities that have the GeoProperty.
 //
 // --dbGeoExact: within, intersects and disjoint too. MongoDB calculates on the globe - a side is a great circle, and what is
 // on the boundary is on either side of it - OGC in the plane.
 //
-static bool geoRelInBroker(DbQueryFilter* f)
+static bool geoRelInBroker(DbQueryFilter* f, const GeoPaths* geoPathsP)
 {
   if ((f == NULL) || (f->geoRel == NULL))
     return false;
@@ -1917,7 +1934,7 @@ static bool geoRelInBroker(DbQueryFilter* f)
 
   case LdGeoNear:
     return (f->geometry != NULL) && ((strcmp(f->geometry, "Point") != 0) ||
-                                     ((ldGeopropertyAny(f->geoproperty) == true) && (f->geoRel->minDistance >= 0)));
+                                     ((geoPathsP->multi == true) && (f->geoRel->minDistance >= 0)));
 
   default:
     return false;
@@ -1930,12 +1947,12 @@ static bool geoRelInBroker(DbQueryFilter* f)
 //
 // bsonAppendGeoClause - the geo-query on ONE field path (a GeoProperty's default instance), in filterP
 //
-// near is not here: one GeoProperty's near is the $geoNear pipeline's (mongocEntityQuery), geoproperty=*'s is
+// near is not here: on one field it is the $geoNear pipeline's (mongocEntityQuery), on several it is
 // a circle on each (bsonAppendCircle), $geoNear being for one field, and the pipeline's first stage.
 //
 // geometryP NULL: the broker decides, and there is no geometry to preselect with - every entity that has the GeoProperty
 //
-static void bsonAppendGeoClause(bson_t* filterP, const char* fieldPath, DbQueryFilter* f, bson_t* geometryP)
+static void bsonAppendGeoClause(bson_t* filterP, const char* fieldPath, DbQueryFilter* f, const GeoPaths* geoPathsP, bson_t* geometryP)
 {
   if (geometryP == NULL)
   {
@@ -1950,7 +1967,7 @@ static void bsonAppendGeoClause(bson_t* filterP, const char* fieldPath, DbQueryF
   switch (f->geoRel->rel)
   {
   case LdGeoWithin:
-    if (geoRelInBroker(f) == false)                 // an areal reference: $geoWithin is the relation
+    if (geoRelInBroker(f, geoPathsP) == false)      // an areal reference: $geoWithin is the relation
     {
       bson_t fieldDoc;
       bson_t withinDoc;
@@ -2028,10 +2045,9 @@ static void bsonAppendGeoClause(bson_t* filterP, const char* fieldPath, DbQueryF
 //
 // bsonAppendGeoFilter - build BSON geo-query filter from DbQueryFilter geo fields
 //
-// geoproperty=* (COR_FEATURE_GEOPROPERTY_ANY): an $or of the clause on every GeoProperty the database has had
-// (mongocGeoIndexDefaultPaths), near included, as circles. Otherwise the clause on the one named.
+// More than one field (GeoPaths): an $or of the clause on each, near included, as circles.
 //
-static void bsonAppendGeoFilter(bson_t* filterP, DbQueryFilter* f, Tenant* tenantP)
+static void bsonAppendGeoFilter(bson_t* filterP, DbQueryFilter* f, const GeoPaths* geoPathsP)
 {
   if (f->geoRel == NULL || f->geometry == NULL || f->coordinates == NULL)
     return;
@@ -2047,7 +2063,7 @@ static void bsonAppendGeoFilter(bson_t* filterP, DbQueryFilter* f, Tenant* tenan
   bson_t      geometry;
   bson_t*     geometryP  = &geometry;
 
-  if ((geoRelInBroker(f) == true) && (f->geoRel->rel != LdGeoNear))
+  if ((geoRelInBroker(f, geoPathsP) == true) && (f->geoRel->rel != LdGeoNear))
   {
     grown = geoGrown(f->geometry, f->coordinates, (f->geoRel->rel == LdGeoDisjoint) ? -100 : 100, &geomType);
 
@@ -2070,42 +2086,28 @@ static void bsonAppendGeoFilter(bson_t* filterP, DbQueryFilter* f, Tenant* tenan
   if (grown != NULL)
     free(grown);
 
-#if COR_FEATURE_GEOPROPERTY_ANY
-  if (ldGeopropertyAny(f->geoproperty) == true)
+  if (geoPathsP->multi == false)
+    bsonAppendGeoClause(filterP, geoPathsP->pathV[0], f, geoPathsP, geometryP);
+  else
   {
-    const char* pathV[512];
-    int         paths = mongocGeoIndexDefaultPaths(tenantP, pathV, 512);
-    bson_t      orArray;
+    bson_t orArray;
 
     mongocArrayBegin(filterP, "$or", 3, &orArray);
-    for (int ix = 0; ix < paths; ix++)
+    for (int ix = 0; ix < geoPathsP->paths; ix++)
     {
       char   key[16];
       int    keyLen = snprintf(key, sizeof(key), "%d", ix);
       bson_t elem;
 
       bson_append_document_begin(&orArray, key, keyLen, &elem);
-      if ((f->geoRel->rel == LdGeoNear) && (geoRelInBroker(f) == false))
-        bsonAppendCircle(&elem, pathV[ix], f);
+      if ((f->geoRel->rel == LdGeoNear) && (geoRelInBroker(f, geoPathsP) == false))
+        bsonAppendCircle(&elem, geoPathsP->pathV[ix], f);
       else
-        bsonAppendGeoClause(&elem, pathV[ix], f, geometryP);
+        bsonAppendGeoClause(&elem, geoPathsP->pathV[ix], f, geoPathsP, geometryP);
       bson_append_document_end(&orArray, &elem);
     }
     bson_append_array_end(filterP, &orArray);
-
-    bson_destroy(&geometry);
-    return;
   }
-#else
-  (void) tenantP;
-#endif
-
-  char* fieldPath = corAllocPrintf(corRest.kallocP, "%s.@none.value", mongocEscapeDotsInKey(f->geoproperty));   // the whole name, however long
-
-  if (fieldPath == NULL)                            // over the allocator's 256 KiB: a field no Entity has (no Attribute is "@none")
-    fieldPath = (char*) "@none.value";
-
-  bsonAppendGeoClause(filterP, fieldPath, f, geometryP);
 
   bson_destroy(&geometry);
 }
@@ -2295,20 +2297,17 @@ int mongocEntityQuery(Tenant* tenantP, DbQueryFilter* filterP, CorNode** arrayPP
   // For a distributed query this is the LOCAL contribution being empty - the forwards still go
   // out and the merge is unaffected.
   //
+  GeoPaths geoPaths = { NULL, 0, false };
+
   if ((filterP != NULL) && (filterP->geoRel != NULL) && (filterP->geoproperty != NULL))
   {
-#if COR_FEATURE_GEOPROPERTY_ANY
-    const char* pathV[1];
+    bool any = ldGeopropertyAny(filterP->geoproperty);
 
-    if ((ldGeopropertyAny(filterP->geoproperty) == true) && (mongocGeoIndexDefaultPaths(tenantP, pathV, 1) == 0))
-    {
-      *arrayPP = corTreeArray(corRest.kallocP, NULL);   // no GeoProperty in this database: nothing can match
-      return DB_OK;
-    }
-    else if ((ldGeopropertyAny(filterP->geoproperty) == false) && (mongocGeoIndexExists(tenantP, filterP->geoproperty) == false))
-#else
-    if (mongocGeoIndexExists(tenantP, filterP->geoproperty) == false)
-#endif
+    geoPaths.pathV = (const char**) corAlloc(corRest.kallocP, 512 * sizeof(char*));
+    geoPaths.paths = (geoPaths.pathV == NULL) ? 0 : mongocGeoIndexPaths(tenantP, any ? NULL : filterP->geoproperty, geoPaths.pathV, 512);
+    geoPaths.multi = any || (geoPaths.paths > 1);
+
+    if (geoPaths.paths == 0)
     {
       //
       // A failed index BUILD lands here too (geoIndexCreate caches only on success), and there
@@ -2332,11 +2331,7 @@ int mongocEntityQuery(Tenant* tenantP, DbQueryFilter* filterP, CorNode** arrayPP
   bson_t filter;
   bson_init(&filter);
 
-#if COR_FEATURE_GEOPROPERTY_ANY
-  bool geoAny = (filterP != NULL) && (filterP->geoRel != NULL) && (ldGeopropertyAny(filterP->geoproperty) == true);   // no $geoNear: an $or
-#else
-  bool geoAny = false;
-#endif
+  bool geoMulti = geoPaths.multi;                    // no $geoNear, an $or
 
   if (filterP != NULL)
   {
@@ -2405,10 +2400,10 @@ int mongocEntityQuery(Tenant* tenantP, DbQueryFilter* filterP, CorNode** arrayPP
     if (filterP->qExpr != NULL)
       bsonAppendQFilter(&filter, filterP->qExpr);
 
-    // For georel=near, the $geoNear aggregation stage handles the geo filter (but geoproperty=*'s near, circles in
+    // For georel=near, the $geoNear aggregation stage handles the geo filter (but near on several fields, circles in
     // an $or, and the near of a geometry other than a Point). For other geo relations, add the filter to the find() query.
-    if (filterP->geoRel != NULL && (filterP->geoRel->rel != LdGeoNear || geoAny == true || geoRelInBroker(filterP) == true))
-      bsonAppendGeoFilter(&filter, filterP, tenantP);
+    if (filterP->geoRel != NULL && (filterP->geoRel->rel != LdGeoNear || geoMulti == true || geoRelInBroker(filterP, &geoPaths) == true))
+      bsonAppendGeoFilter(&filter, filterP, &geoPaths);
   }
 
   //
@@ -2430,17 +2425,17 @@ int mongocEntityQuery(Tenant* tenantP, DbQueryFilter* filterP, CorNode** arrayPP
   // and the count are taken here, of the matches. No position paging (seekable): the store's order holds, but the page
   // is cut here.
   //
-  bool geoInBroker = geoRelInBroker(filterP);
+  bool geoInBroker = geoRelInBroker(filterP, &geoPaths);
 
   //
-  // georel=near without $geoNear - over every GeoProperty (geoproperty=*: it takes one field, so an $or), or from a
+  // georel=near without $geoNear - on several fields (a GeoProperty's instances, geoproperty=*: it takes one, so an $or), or from a
   // geometry other than a Point - so no order by distance from MongoDB. As the other stores (dbEntityQuery.c), the
-  // entities come nearest first: every match is read, each one's distance taken here (geoproperty=*: its nearest
-  // GeoProperty's - geoMatch), sorted, and paged here. Not under a distance order (§ 7.6.2: distGeoproperty), which
+  // entities come nearest first: every match is read, each one's distance taken here (its nearest
+  // instance's - geoMatch), sorted, and paged here. Not under a distance order (§ 7.6.2: distGeoproperty), which
   // orders by its own reference.
   //
   bool nearHere  = (filterP != NULL) && (filterP->geoRel != NULL) && (filterP->geoRel->rel == LdGeoNear) &&
-                   ((geoAny == true) || (geoInBroker == true)) && (filterP->distGeoproperty == NULL) && (countOnly == false);
+                   ((geoMulti == true) || (geoInBroker == true)) && (filterP->distGeoproperty == NULL) && (countOnly == false);
   bool countHere   = geoInBroker && (filterP->count == true);
 
   if (geoInBroker)
@@ -2499,16 +2494,13 @@ int mongocEntityQuery(Tenant* tenantP, DbQueryFilter* filterP, CorNode** arrayPP
   // pipeline instead. All other geo predicates ($geoIntersects /
   // $geoWithin / etc.) work fine inside count_documents.
   //
-  bool useGeoNearForCount = (filterP != NULL && filterP->geoRel != NULL && filterP->geoRel->rel == LdGeoNear && geoAny == false && geoInBroker == false);
+  bool useGeoNearForCount = (filterP != NULL && filterP->geoRel != NULL && filterP->geoRel->rel == LdGeoNear && geoMulti == false && geoInBroker == false);
 
   if (filterP != NULL && filterP->count && !countHere)
   {
     if (useGeoNearForCount)
     {
-      char* fieldPath = corAllocPrintf(corRest.kallocP, "%s.@none.value", mongocEscapeDotsInKey(filterP->geoproperty));   // the whole name, however long
-
-      if (fieldPath == NULL)                            // over the allocator's 256 KiB: a field no Entity has (no Attribute is "@none")
-        fieldPath = (char*) "@none.value";
+      const char* fieldPath = geoPaths.pathV[0];
 
       bson_t pipeline;
       bson_init(&pipeline);
@@ -2639,7 +2631,7 @@ int mongocEntityQuery(Tenant* tenantP, DbQueryFilter* filterP, CorNode** arrayPP
   // is unpaged (getEntities.c: the broker orders and paginates), so every match comes in.
   //
   bool distPoint    = (filterP != NULL) && ((filterP->distGeometry == NULL) || (strcmp(filterP->distGeometry, "Point") == 0));
-  bool useGeoNear   = (filterP != NULL && filterP->geoRel != NULL && filterP->geoRel->rel == LdGeoNear && geoAny == false && geoInBroker == false);
+  bool useGeoNear   = (filterP != NULL && filterP->geoRel != NULL && filterP->geoRel->rel == LdGeoNear && geoMulti == false && geoInBroker == false);
   bool useDistSort  = (filterP != NULL && filterP->geoRel == NULL && filterP->distGeoproperty != NULL && distPoint);
   bool distInPlugin = (filterP != NULL && filterP->distGeoproperty != NULL && useDistSort == false);
 
@@ -2656,14 +2648,17 @@ int mongocEntityQuery(Tenant* tenantP, DbQueryFilter* filterP, CorNode** arrayPP
     // then appends the entities that lack the GeoProperty ($unionWith, ranked
     // last) and paginates across both.
     //
-    const char* nearGeoprop  = useDistSort ? filterP->distGeoproperty : filterP->geoproperty;
     const char* nearGeomType = useDistSort ? "Point"                  : filterP->geometry;
     const char* nearCoords   = useDistSort ? filterP->distFrom        : filterP->coordinates;
 
-    char* fieldPath = corAllocPrintf(corRest.kallocP, "%s.@none.value", mongocEscapeDotsInKey(nearGeoprop));   // the whole name, however long
+    //
+    // The order is by the default instance's distance
+    //
+    const char* fieldPath    = useDistSort ? corAllocPrintf(corRest.kallocP, "%s.@none.value", mongocEscapeDotsInKey(filterP->distGeoproperty))   // the whole name, however long
+                                           : geoPaths.pathV[0];
 
     if (fieldPath == NULL)                            // over the allocator's 256 KiB: a field no Entity has (no Attribute is "@none")
-      fieldPath = (char*) "@none.value";
+      fieldPath = "@none.value";
 
     bson_t pipeline;
     bson_init(&pipeline);

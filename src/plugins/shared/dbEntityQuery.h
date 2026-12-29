@@ -44,9 +44,6 @@ typedef struct DbEntityQueryMatcher
   regex_t             idRe;           // idPattern, compiled
   bool                idReOk;         // false with an idPattern: nothing matches (regcomp refused it)
   DbEntityQueryQView  qView;          // NULL unless the q names a time the store may leave out
-  DbQueryFilter*      distFilterP;    // a distance order (§ 7.6.2): &distFilter, else NULL
-  DbQueryFilter       distFilter;     // the query's, its georel near distRel - the reference geometry's
-  LdGeoRel            distRel;
 } DbEntityQueryMatcher;
 
 

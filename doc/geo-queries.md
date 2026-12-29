@@ -24,8 +24,13 @@ curl -G 'localhost:1026/ngsi-ld/v1/entities' --data-urlencode 'type=Room,Bus' \
 | `disjoint` | one of its GeoProperties is disjoint - an entity with a GeoProperty in Paris and another in Madrid is disjoint from a box around Madrid |
 
 An entity with no GeoProperty matches none of them, `disjoint` included (§ 7.2.4: "Entities which do not convey
-the target GeoProperty of the query shall be considered as non-matching"). Each GeoProperty's default instance
-is the one queried (an instance with a `datasetId` is not), as for a named `geoproperty`.
+the target GeoProperty of the query shall be considered as non-matching").
+
+## Several instances
+
+Of a GeoProperty with several instances (`datasetId`), named or by `*`, any instance is enough for the entity to match
+(§ 10.4.3.4), `disjoint` and `minDistance` included. A `near` puts the entity where its nearest matching instance is. The
+distance *order* (`orderBy=location;dist-asc`) is by the default instance.
 
 ## Where
 
@@ -44,8 +49,10 @@ geo-query (`coords`) names no `geoproperty`: an NGSIv2 entity has one geo attrib
 
 - **corDB, ramDB, subscriptions**: every GeoProperty of the entity, with GEOS, exactly as for one named. A `near`
   comes back nearest first - by the nearest of an entity's matching GeoProperties.
-- **mongoc**: an `$or` of the geo-query on every GeoProperty the database has had (the names its 2dsphere
-  indexes are built for, `mongocGeoIndex.c`). A database with none answers `[]` without asking MongoDB. `near`
+- **mongoc**: an `$or` of the geo-query on every instance of every GeoProperty the database has had (the fields its
+  2dsphere indexes are built for, `mongocGeoIndex.c`); the same for a named GeoProperty that has had more than one
+  instance in the database. With one, the ordinary case, it is one field, and `near` from a Point MongoDB's `$geoNear`.
+  A database with none answers `[]` without asking MongoDB. In the `$or`, `near`
   is not `$near` (MongoDB takes `$near` neither inside an `$or` nor more than once): `maxDistance` is
   `$geoWithin` a `$centerSphere` of that radius; with a `minDistance` the broker decides, on the entities that have a
   GeoProperty. The entities come nearest first: every match is read, and its distance taken by the broker.
@@ -82,7 +89,8 @@ Which part of a line or a polygon has to be within `maxDistance`, from a Point, 
 § 7.2.4 takes the relations from OGC 06-103r4, which has them in the plane: a side is a straight line in longitude and
 latitude. `corDB`, `ramDB`, subscriptions and the temporal stores calculate that way. MongoDB calculates on the globe, and
 on **mongoc** its answer to `within` a polygon, `intersects`, `disjoint` and `near` from a Point is the broker's. The two
-differ on the boundary, along long sides, and in `near;maxDistance` for lines and polygons partly farther away.
+differ on the boundary, along long sides, and in `near;maxDistance` for lines and polygons partly farther away: `$geoNear`
+matches them, the `$or` of circles above (`*`, several instances) does not.
 
 With [`--dbGeoExact`](options.md#--dbgeoexact) (default off) the broker decides, and `mongoc` answers as the others do.
 [What it costs](performance.md#exact-geo-queries-on-mongodb).
