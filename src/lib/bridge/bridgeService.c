@@ -54,6 +54,7 @@ typedef struct Running
   char*            tenantName;                        // NULL: the default tenant
   bool             waiting;                           // a synchronous service: a request thread waits
   bool             done;
+  bool             ended;                             // off the list while inExecute: bridgeServiceExecute frees it
   char             status[16];
   char*            outputJson;
   char*            errorJson;
@@ -148,6 +149,23 @@ static void runningRemove(Running* rP)
     *pP = rP->next;
 }
 
+//
+// runningEnd - the execution is over: nothing about it is accepted any more; under the mutex
+//
+// @return what the caller has to free, once the mutex is let go - NULL while the bridge's serviceExecute runs:
+//         bridgeServiceExecute still uses it, and frees it
+//
+static Running* runningEnd(Running* rP)
+{
+  runningRemove(rP);
+
+  if (rP->inExecute == false)
+    return rP;
+
+  rP->ended = true;
+  return NULL;
+}
+
 static void deferredFree(Deferred* dP)
 {
   while (dP != NULL)
@@ -170,6 +188,9 @@ static char* dupOrNull(const char* s)
 
 static void runningFree(Running* rP)
 {
+  if (rP == NULL)
+    return;
+
   deferredFree(rP->deferredP);
   if (rP->doneFd != -1) close(rP->doneFd);
   free(rP->executionId);
@@ -270,7 +291,15 @@ int bridgeServiceExecute(const char* url, const char* executionId, const char* t
   Deferred* deferredP = rP->deferredP;
   rP->deferredP = NULL;
   rP->inExecute = false;
+  bool ended = rP->ended;
   pthread_mutex_unlock(&mutex);
+
+  if (ended == true)                                  // its end was reported on another thread, before serviceExecute returned
+  {
+    deferredFree(deferredP);
+    runningFree(rP);
+    return r;
+  }
 
   if (r != BRIDGE_OK)
   {
@@ -347,14 +376,37 @@ int bridgeServiceCancel(const char* url, const char* executionId)
     pthread_mutex_lock(&mutex);
     Running* rP = runningFind(executionId);
     if (rP != NULL)
-      runningRemove(rP);
+      rP = runningEnd(rP);
     pthread_mutex_unlock(&mutex);
 
-    if (rP != NULL)
-      runningFree(rP);
+    runningFree(rP);
   }
 
   return r;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// bridgeServiceTimedOut -
+//
+void bridgeServiceTimedOut(const char* url, const char* executionId)
+{
+  BridgeDriver* driverP = serviceBridge(url);
+
+  pthread_mutex_lock(&mutex);
+  Running* rP    = runningFind(executionId);
+  bool     known = (rP != NULL);
+
+  if (known == true)
+    rP = runningEnd(rP);
+  pthread_mutex_unlock(&mutex);
+
+  runningFree(rP);
+
+  if ((known == true) && (driverP != NULL) && (driverP->serviceCancel != NULL))
+    driverP->serviceCancel(url, executionId);         // not left running, where the bridge can stop it
 }
 
 
@@ -438,7 +490,7 @@ static int updateApply(const char* bridgeName, const char* executionId, const ch
   char* tenantName = (rP->tenantName != NULL) ? strdup(rP->tenantName) : NULL;
 
   if (terminal == true)
-    runningRemove(rP);
+    rP = runningEnd(rP);
 
   pthread_mutex_unlock(&mutex);
 
