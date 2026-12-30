@@ -191,12 +191,12 @@ Content-Length: 180
 HTTP/1.1 400 Bad Request
 Date: REGEX(.*)
 Content-Type: application/json
-Content-Length: 225
+Content-Length: 285
 
 {
-  "detail": "too wide query: at least one of type, attrs, q, georel, or local must be supplied (§ 10.4.3.4)",
+  "detail": "Query Entities requires at least one of 'type', 'attrs', 'q', a GeoQuery or 'local=true' - a list of entity ids is not enough (§ 10.4.3.4, too wide query)",
   "status": 400,
-  "title": "Query Too Broad",
+  "title": "Invalid request",
   "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
 }
 

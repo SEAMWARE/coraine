@@ -1719,8 +1719,8 @@ static bool temporalQuery(bool mapCreate)
   //
   // ?datasetId is the store's to apply: it selects the instances. The render hook's filterDatasetId (made for
   // a stored entity, whose attributes are objects keyed by datasetId) must not apply it again - an attribute
-  // the store aggregated (§ 5.3.2.7, aggrPushdown) is such an object, keyed "@none" whichever datasets it spans,
-  // and the filter dropped it: the entity came back without it. A temporal answer's instance arrays it skips.
+  // the store aggregated (§ 5.3.2.7, aggrPushdown) is such an object, and what is left of it
+  // depends on a filter that has been applied already. A temporal answer's instance arrays it skips.
   //
   corNgsild.datasetIdV = NULL;
 
@@ -1829,6 +1829,9 @@ static bool temporalQuery(bool mapCreate)
             "temporal query failed");
     return true;
   }
+
+  if (rangeInfo.aggregated == true)
+    corNgsild.aggrMethodsV = NULL;            // nothing left for the render hook to aggregate
 
 #if COR_FEATURE_RESPONSE_BUDGET
   if (filter.budgetHit && ((result == NULL) || (result->value.head == NULL)))

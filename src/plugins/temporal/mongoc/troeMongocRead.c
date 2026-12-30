@@ -22,7 +22,7 @@
 #include <string.h>                                       // strcmp, memset
 #include <stdio.h>                                        // snprintf
 #include <time.h>                                         // gmtime_r, time_t, struct tm
-#include <math.h>                                         // fabs, sqrt
+#include <math.h>                                         // fabs
 #include <mongoc/mongoc.h>                                // mongoc_*
 
 #include "corLog/corLog.h"                                // COR_E
@@ -2841,6 +2841,7 @@ typedef struct AggrRow
 {
   const char*  entityId;
   const char*  attrName;
+  const char*  datasetId;     // "": the default instance
   int64_t      startNs;
   double       n;
   double       distinct;
@@ -2848,6 +2849,7 @@ typedef struct AggrRow
   double       sumsq;
   double       min;
   double       max;
+  double       stddev;
   bool         ok;            // every instance of the bucket a Number or Boolean Property value
 } AggrRow;
 
@@ -2907,11 +2909,12 @@ static void datasetFilterAppend(bson_t* filterP, TroeQueryFilter* fP)
 
 // -----------------------------------------------------------------------------
 //
-// aggrRowsRead - the page's buckets: one $group per (entity, attribute, bucket), in that order
+// aggrRowsRead - the page's buckets: one $group per (entity, attribute, dataset, bucket), in that order
 //
 // The bucket as its start: timeAt + (t - timeAt) - (t - timeAt) mod period, all of it int64 nanoseconds (a
 // double holds 2^53, a timestamp in ns needs 61 bits); no period: timeAt, one bucket. num: the value as the
 // broker's numeric accumulator takes it - a Boolean as 1 / 0 (§ 5.3.2.7). ok: the instance is one of those.
+// $stdDevPop: from the sums, the difference of two large numbers loses the digits of a small deviation.
 // The distinct values only when distinctCount is asked for (else $$REMOVE: an empty set).
 //
 // *rowNP = -1: the read failed (the log says why).
@@ -2948,6 +2951,7 @@ static AggrRow* aggrRowsRead(TroeMongocConn* cP, const char** idV, int idN, Troe
       "_id", BCON_INT32(0),
       "e",   BCON_UTF8("$meta.e"),
       "a",   BCON_UTF8("$meta.a"),
+      "d",   "{", "$ifNull", "[", BCON_UTF8("$d"), BCON_UTF8(""), "]", "}",
       "b",   BCON_DOCUMENT(bucketP),
       "num", "{", "$cond", "[",
                "{", "$ne", "[", "{", "$type", BCON_UTF8("$vn"), "}", BCON_UTF8("missing"), "]", "}",
@@ -2968,16 +2972,17 @@ static AggrRow* aggrRowsRead(TroeMongocConn* cP, const char** idV, int idN, Troe
              "]", "}",
     "}", "}",
     "{", "$group", "{",
-      "_id",   "{", "e", BCON_UTF8("$e"), "a", BCON_UTF8("$a"), "b", BCON_UTF8("$b"), "}",
+      "_id",   "{", "e", BCON_UTF8("$e"), "a", BCON_UTF8("$a"), "d", BCON_UTF8("$d"), "b", BCON_UTF8("$b"), "}",
       "n",     "{", "$sum", BCON_INT32(1), "}",
       "sum",   "{", "$sum", BCON_UTF8("$num"), "}",
       "sumsq", "{", "$sum", "{", "$multiply", "[", BCON_UTF8("$num"), BCON_UTF8("$num"), "]", "}", "}",
       "min",   "{", "$min", BCON_UTF8("$num"), "}",
       "max",   "{", "$max", BCON_UTF8("$num"), "}",
+      "dev",   "{", "$stdDevPop", BCON_UTF8("$num"), "}",
       "ok",    "{", "$min", BCON_UTF8("$ok"), "}",
       "ds",    "{", "$addToSet", BCON_UTF8(distinct ? "$num" : "$$REMOVE"), "}",   // $$REMOVE: nothing added
     "}", "}",
-    "{", "$sort", "{", "_id.e", BCON_INT32(1), "_id.a", BCON_INT32(1), "_id.b", BCON_INT32(1), "}", "}",
+    "{", "$sort", "{", "_id.e", BCON_INT32(1), "_id.a", BCON_INT32(1), "_id.d", BCON_INT32(1), "_id.b", BCON_INT32(1), "}", "}",
   "]");
 
   bson_t opts;
@@ -3029,6 +3034,7 @@ static AggrRow* aggrRowsRead(TroeMongocConn* cP, const char** idV, int idN, Troe
 
           if      (strcmp(k, "e") == 0)  rP->entityId = corAllocStrdup(&corRest.kalloc, bson_iter_utf8(&sub, NULL));
           else if (strcmp(k, "a") == 0)  rP->attrName = corAllocStrdup(&corRest.kalloc, bson_iter_utf8(&sub, NULL));
+          else if (strcmp(k, "d") == 0)  rP->datasetId = corAllocStrdup(&corRest.kalloc, bson_iter_utf8(&sub, NULL));
           else if (strcmp(k, "b") == 0)  rP->startNs  = bson_iter_as_int64(&sub);
         }
       }
@@ -3037,6 +3043,7 @@ static AggrRow* aggrRowsRead(TroeMongocConn* cP, const char** idV, int idN, Troe
       else if (strcmp(key, "sumsq") == 0)  rP->sumsq = bson_iter_as_double(&it);
       else if (strcmp(key, "min") == 0)    rP->min   = bson_iter_as_double(&it);
       else if (strcmp(key, "max") == 0)    rP->max   = bson_iter_as_double(&it);
+      else if (strcmp(key, "dev") == 0)    rP->stddev = bson_iter_as_double(&it);
       else if (strcmp(key, "ok") == 0)     rP->ok    = BSON_ITER_HOLDS_BOOL(&it) && bson_iter_bool(&it);
       else if ((strcmp(key, "ds") == 0) && BSON_ITER_HOLDS_ARRAY(&it) && bson_iter_recurse(&it, &sub))
       {
@@ -3048,11 +3055,11 @@ static AggrRow* aggrRowsRead(TroeMongocConn* cP, const char** idV, int idN, Troe
             ++n;
         }
 
-        rP->distinct = (n < 64) ? n : 64;      // the broker's distinct set holds 64
+        rP->distinct = n;
       }
     }
 
-    if ((rP->entityId == NULL) || (rP->attrName == NULL))
+    if ((rP->entityId == NULL) || (rP->attrName == NULL) || (rP->datasetId == NULL))
       --rowN;
   }
 
@@ -3083,16 +3090,15 @@ static AggrRow* aggrRowsRead(TroeMongocConn* cP, const char** idV, int idN, Troe
 
 // -----------------------------------------------------------------------------
 //
-// aggrAttribute - the aggregated attribute from its buckets [r0, r1): the methods computed from the
-// accumulators as ldToAggregatedValues computes them, the same empty-bucket rules. In a datasetId-keyed
-// wrapper ({ "@none": { ... } }), the shape the broker unwraps into a plain attribute and its aggregation
-// leaves alone (as timescale's).
+// aggrAttribute - one dataset of an aggregated attribute, from its buckets [r0, r1), into wrapperP: the methods
+// computed from the accumulators as ldToAggregatedValues computes them, the same empty-bucket rules. The wrapper
+// is keyed by datasetId ({ "@none": { ... }, "urn:ds:1": { ... } }), the shape the broker unwraps into a plain
+// attribute, or into an array of them - "separated by datasetId" (§ 5.3.2.7), as timescale's.
 //
-static CorNode* aggrAttribute(AggrRow* rowV, int r0, int r1, TroeQueryFilter* fP)
+static void aggrAttribute(CorNode* wrapperP, AggrRow* rowV, int r0, int r1, TroeQueryFilter* fP)
 {
   CorAlloc* kaP        = corRest.kallocP;
-  CorNode*  wrapperP   = corTreeObject(kaP, rowV[r0].attrName);
-  CorNode*  attrP      = corTreeObject(kaP, "@none");
+  CorNode*  attrP      = corTreeObject(kaP, (rowV[r0].datasetId[0] == 0) ? "@none" : rowV[r0].datasetId);
   bool      zeroPeriod = (fP->aggrPeriodNs == 0);
   uint64_t  endNs      = fP->endTimeAtNs;
 
@@ -3126,10 +3132,7 @@ static CorNode* aggrAttribute(AggrRow* rowV, int r0, int r1, TroeQueryFilter* fP
         if (n < 2)
           continue;
 
-        double mean = rP->sum / n;
-        double var  = (rP->sumsq / n) - (mean * mean);
-
-        v = (var > 0.0) ? sqrt(var) : 0.0;
+        v = rP->stddev;
       }
       else
         continue;
@@ -3146,7 +3149,6 @@ static CorNode* aggrAttribute(AggrRow* rowV, int r0, int r1, TroeQueryFilter* fP
   }
 
   corTreeChildAdd(wrapperP, attrP);
-  return wrapperP;
 }
 
 
@@ -3445,8 +3447,16 @@ static int aggregatedDocs(TroeMongocConn* cP, Candidate* candV, int from, int to
       while ((r1 < rowN) && (strcmp(rowV[r1].entityId, id) == 0) && (strcmp(rowV[r1].attrName, rowV[r].attrName) == 0))
         ++r1;
 
-      corTreeChildAdd(entityP, aggrAttribute(rowV, r, r1, fP));
-      r = r1;
+      CorNode* wrapperP = corTreeObject(kaP, rowV[r].attrName);
+
+      for (int d1; r < r1; r = d1)
+      {
+        for (d1 = r + 1; (d1 < r1) && (strcmp(rowV[d1].datasetId, rowV[r].datasetId) == 0); d1++)
+          ;
+        aggrAttribute(wrapperP, rowV, r, d1, fP);
+      }
+
+      corTreeChildAdd(entityP, wrapperP);
     }
 
     corTreeChildAdd(arrP, entityP);
@@ -3457,6 +3467,7 @@ static int aggregatedDocs(TroeMongocConn* cP, Candidate* candV, int from, int to
   if (rangeOut->size == 0)
     rangeOut->size = cap;
 
+  rangeOut->aggregated = true;
   return TROE_OK;
 }
 
