@@ -1,0 +1,92 @@
+#
+# FILE            notify_open_files_limit.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# A connection per client and per notification on its way, each an open file: the broker raises its limit to the hard
+# limit of its process, and keeps half of it out of the notifications' reach. Before, a burst took every descriptor:
+# the notifications that found none were lost, and the broker accepted no client any more.
+#
+# REQUIRE: Linux (/proc)
+# REQUIRE_FEATURE: SUBSCRIPTIONS NOTIFY_ASYNC
+#
+--NAME--
+More notifications at once than the process may have files open: all of them arrive, and the broker still answers
+
+--TAGS--
+subscription notification robustness
+
+--INIT--
+corDbDrop
+ftClientStart --delay 20
+
+--RUN--
+
+#
+# 01. A broker started with a soft limit of 300: it has the hard limit
+# 02. A broker whose hard limit is 300: 400 subscriptions, one entity for all of them - 400 notifications
+# 03. The broker still answers, and its log says why fewer than --notifyInFlight are sent at once
+#
+
+fileLimit() { awk '/^Max open files/ { print $'$1' }' /proc/$(cat /tmp/coraine_CB.pid)/limits; }
+
+
+echo "01. A broker started with a soft limit of 300: it has the hard limit"
+echo "===================================================================="
+( ulimit -Sn 300; coraineStart )
+hard=$(fileLimit 5)
+[ "$hard" -gt 1048576 ] && hard=1048576
+if [ "$(fileLimit 4)" == "$hard" ]; then echo "raised to the hard limit"; else echo "$(fileLimit 4), of $hard"; fi
+coraineStop
+echo
+echo
+
+
+echo "02. A broker whose hard limit is 300: 400 subscriptions, one entity for all of them - 400 notifications"
+echo "======================================================================================================="
+( ulimit -Sn 300; ulimit -Hn 300; coraineStart --notifyThreads 4 --notifyInFlight 100 )
+seq 400 | xargs -P 16 -I@N@ curl -s -o /dev/null -w '%{http_code}\n' localhost:$CB_PORT/ngsi-ld/v1/subscriptions -H 'Content-Type: application/json' \
+  -d '{"id":"urn:S:@N@","type":"Subscription","entities":[{"type":"Room"}],"notification":{"endpoint":{"uri":"http://localhost:'$FT_CLIENT_PORT'/notify"}}}' | sort | uniq -c | sed 's/^ *//'
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:Room:1","type":"Room"}' | grep HTTP
+for i in $(seq 100); do
+  n=$(ftClientCount)
+  [ "$n" == 400 ] && break
+  sleep 0.1
+done
+echo "notifications: $n"
+echo
+echo
+
+
+echo "03. The broker still answers, and its log says why fewer than --notifyInFlight are sent at once"
+echo "==============================================================================================="
+curl -s -m 5 -o /dev/null -w '%{http_code}\n' localhost:$CB_PORT/ngsi-ld/v1/entities/urn:Room:1
+grep -o 'notifyInFlight: .*' /tmp/coraine.CB.log
+echo
+
+
+--TEARDOWN--
+coraineStop
+ftClientStop
+corDbDrop
+
+--EXPECT--
+01. A broker started with a soft limit of 300: it has the hard limit
+====================================================================
+raised to the hard limit
+
+
+02. A broker whose hard limit is 300: 400 subscriptions, one entity for all of them - 400 notifications
+=======================================================================================================
+400 201
+HTTP/1.1 201 Created
+notifications: 400
+
+
+03. The broker still answers, and its log says why fewer than --notifyInFlight are sent at once
+===============================================================================================
+200
+notifyInFlight: 37, not 100 - the process may have 300 files open (ulimit -Hn), and half of them are for 4 threads' notifications
+

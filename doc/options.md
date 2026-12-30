@@ -997,7 +997,13 @@ The notifications a sender thread has on their way at once - each on a connectio
 connections to the receivers a sender thread opens at most. The client keeps `--notifyThreads` times this many
 idle connections to a receiver for the next notifications (at least 4). Not used with `--notifyThreads 0`.
 
+A connection is an open file, and so is each client's. The broker raises its limit on open files at start, to the hard
+limit of its process (`ulimit -Hn`, at most 1048576), and the notifications of all the sender threads together get half
+of it: where `--notifyThreads` times `--notifyInFlight` is more, fewer go out at once per thread, and a line in the log
+says how many. The others wait in the queue.
+
     coraine --database corDB --notifyInFlight 256
+    docker run --ulimit nofile=65536:65536 ...     # the limit, where the container's is lower
 
 ### `--notifyQueue`
 

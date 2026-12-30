@@ -32,6 +32,7 @@
 #include "corBase/corCpuCount.h"                   // corCpuCount
 #include "corBase/corBaseInit.h"                   // corBaseInit, corBaseTraceLevelsSet
 #include "corBase/corDaemonize.h"                  // corDaemonize
+#include "corBase/corOpenFilesLimit.h"             // corOpenFilesLimit
 #include "corBase/corSizeText.h"                   // corSizeText
 #include "corArgs/corArgs.h"                      // corArgsInit, corArgsParse, corArgsPeek, CorArg, CorArgsStatus, corArgsStatus, CORARGS_END, corArgsUsage
 #include "corPlugin/corPlugin.h"                    // corPluginSetBaseDir, corPluginBaseDir, corPluginArgUpdate, corPluginRefused
@@ -2259,6 +2260,14 @@ int main(int argC, char* argV[])
   //
   int idlePerHost = 4;
 
+  //
+  // A descriptor per client connection, per notification on its way, per forwarded request: as many as the process may
+  // have, not the 1024 of a shell or of a container nobody gave a limit
+  //
+  int openFiles = corOpenFilesLimit(1048576);
+
+  COR_V("open files: %d at most", openFiles);
+
 #if COR_FEATURE_NOTIFY_ASYNC
   if (notifyQueue < notifyInFlight)
     COR_X(1, "--notifyQueue (%d) is less than --notifyInFlight (%d)", notifyQueue, notifyInFlight);
@@ -2282,6 +2291,21 @@ int main(int argC, char* argV[])
 
   if (notifyThreads == -1)                       // one per CPU the process may run on (its affinity, its cgroup)
     notifyThreads = (corCpuCount() < 64) ? corCpuCount() : 64;
+
+  //
+  // At most half of the descriptors for notifications on their way, a connection each: the rest is for clients, other
+  // brokers and the database. With none left, notifications failed and no client was accepted.
+  //
+  if ((notifyThreads > 0) && (openFiles > 0) && ((int64_t) notifyThreads * notifyInFlight > openFiles / 2))
+  {
+    int inFlight = openFiles / 2 / notifyThreads;
+
+    if (inFlight < 1)
+      inFlight = 1;
+    COR_W("--notifyInFlight: %d, not %d - the process may have %d files open (ulimit -Hn), and half of them are for %d threads' notifications",
+          inFlight, notifyInFlight, openFiles, notifyThreads);
+    notifyInFlight = inFlight;
+  }
 
   if ((notifyThreads > 0) && (notifyThreads * notifyInFlight > idlePerHost))   // the pool is the threads' together
     idlePerHost = notifyThreads * notifyInFlight;
