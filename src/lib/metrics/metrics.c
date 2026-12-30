@@ -911,24 +911,35 @@ bool metricsRender(void)
   indexBuf = indexMetrics(&indexLen);
 #endif
 
-  int   bufSize = corPromRenderSize();
-  char* buf     = (char*) corAlloc(&corRest.kalloc, bufSize + indexLen + 1);
-
-  if (buf == NULL)
-  {
-    corRest.out.httpStatusCode = 500;
-    return true;
-  }
-
   //
-  // bufSize + 1 here too - this is the buffer LENGTH, which is what snprintf
+  // The metrics move while this runs: a counter that has gained a digit since corPromRenderSize makes the render longer than
+  // the buffer. corPromRender gives the length it needs, not the one it wrote: then again, in a buffer of that size and
+  // some more.
+  //
+  // bufSize + 1 for corPromRender too - this is the buffer LENGTH, which is what snprintf
   // sizes against. Widening the allocation without widening this changes nothing.
   //
-  int rendered = corPromRender(buf, bufSize + 1);
-  if (rendered < 0)
+  int   bufSize  = corPromRenderSize();
+  int   rendered = 0;
+  char* buf      = NULL;
+
+  while (true)
   {
-    corRest.out.httpStatusCode = 500;
-    return true;
+    buf = (char*) corAlloc(&corRest.kalloc, (long long) bufSize + indexLen + 1);
+
+    if (buf != NULL)
+      rendered = corPromRender(buf, bufSize + 1);
+
+    if ((buf == NULL) || (rendered < 0))
+    {
+      corRest.out.httpStatusCode = 500;
+      return true;
+    }
+
+    if (rendered <= bufSize)
+      break;
+
+    bufSize = rendered + 256;
   }
 
   if (indexBuf != NULL)
