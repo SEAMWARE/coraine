@@ -1,0 +1,94 @@
+#
+# FILE            scopeq_long_pattern.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# A scopeQ is matched whole, however long: two entities whose scopes differ in the last character only, 700 characters in,
+# queried by one scope, by an OR, by an AND, and with wildcards.
+#
+--NAME--
+scopeQ - a pattern of 700 characters is matched to its end
+
+--TAGS--
+entity query scope
+
+--INIT--
+corDbDrop
+coraineStart
+
+--RUN--
+L=$(printf '/level%03d' $(seq 1 75))
+P=$(printf '/%%2B%.0s' $(seq 1 75))
+create() { corCurl --url /ngsi-ld/v1/entities --payload "{\"id\":\"urn:Z:$1\",\"type\":\"Zone\",\"scope\":[\"$L/$1\",\"/both\"]}" | head -1; }
+query()  { corCurl --url "/ngsi-ld/v1/entities?type=Zone&scopeQ=$1" | grep '"id"\|"detail"'; }
+
+echo "01. Entities urn:Z:a and urn:Z:b, scopes /level001/.../level075/a and .../b, and /both"
+echo "======================================================================================"
+create a
+create b
+echo
+echo
+
+
+echo "02. scopeQ=/level001/.../level075/a - urn:Z:a"
+echo "============================================="
+query "$L/a"
+echo
+echo
+
+
+echo "03. The one of urn:Z:b OR /none - urn:Z:b"
+echo "========================================="
+query "$L/b,/none"
+echo
+echo
+
+
+echo "04. (/both AND the one of urn:Z:a) OR /none - urn:Z:a"
+echo "====================================================="
+query "(/both;$L/a),/none"
+echo
+echo
+
+
+echo "05. /+/+/.../+/b, 75 wildcards - urn:Z:b"
+echo "========================================"
+query "$P/b"
+echo
+echo
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop
+
+
+--EXPECT--
+01. Entities urn:Z:a and urn:Z:b, scopes /level001/.../level075/a and .../b, and /both
+======================================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+02. scopeQ=/level001/.../level075/a - urn:Z:a
+=============================================
+    "id": "urn:Z:a",
+
+
+03. The one of urn:Z:b OR /none - urn:Z:b
+=========================================
+    "id": "urn:Z:b",
+
+
+04. (/both AND the one of urn:Z:a) OR /none - urn:Z:a
+=====================================================
+    "id": "urn:Z:a",
+
+
+05. /+/+/.../+/b, 75 wildcards - urn:Z:b
+========================================
+    "id": "urn:Z:b",
+
+

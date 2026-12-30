@@ -81,11 +81,27 @@ static void bsonInArray(bson_t* filterP, const char* field, char** valV)
 
 // -----------------------------------------------------------------------------
 //
+// scopeRegex - a scope pattern as a regex, however long the pattern
+//
+// A character is at most five in the regex ('+' - "[^/]+"), "/#" is seven, and there are the '^', the '$' and the zero
+//
+static const char* scopeRegex(const char* pattern)
+{
+  int   size  = 5 * strlen(pattern) + 8;
+  char* regex = corAlloc(corRest.kallocP, size);
+
+  ldScopeToRegex(pattern, regex, size);
+  return regex;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // bsonAppendScopeFilter - build BSON filter for scopeQ expression
 //
 static void bsonAppendScopeFilter(bson_t* filterP, LdScopeExpr* scopeExpr)
 {
-  char        regexBuf[512];
   const char* scopeKey = mongocEscapeDotsInKey(LD_VOCAB_SCOPE);
 
   //
@@ -93,11 +109,11 @@ static void bsonAppendScopeFilter(bson_t* filterP, LdScopeExpr* scopeExpr)
   //
   if (scopeExpr->groupCount == 1 && scopeExpr->groupV[0].count == 1)
   {
-    ldScopeToRegex(scopeExpr->groupV[0].scopeV[0], regexBuf, sizeof(regexBuf));
+    const char* regex = scopeRegex(scopeExpr->groupV[0].scopeV[0]);
 
     bson_t regexDoc;
     bson_append_document_begin(filterP, scopeKey, -1, &regexDoc);
-    bson_append_regex(&regexDoc, "$regex", 6, regexBuf, "");
+    bson_append_regex(&regexDoc, "$regex", 6, regex, "");
     bson_append_document_end(filterP, &regexDoc);
     return;
   }
@@ -115,14 +131,14 @@ static void bsonAppendScopeFilter(bson_t* filterP, LdScopeExpr* scopeExpr)
       char key[16];
       int  keyLen = snprintf(key, sizeof(key), "%d", gix);
 
-      ldScopeToRegex(scopeExpr->groupV[gix].scopeV[0], regexBuf, sizeof(regexBuf));
+      const char* regex = scopeRegex(scopeExpr->groupV[gix].scopeV[0]);
 
       bson_t orElem;
       bson_append_document_begin(&orArray, key, keyLen, &orElem);
 
       bson_t regexDoc;
       bson_append_document_begin(&orElem, scopeKey, -1, &regexDoc);
-      bson_append_regex(&regexDoc, "$regex", 6, regexBuf, "");
+      bson_append_regex(&regexDoc, "$regex", 6, regex, "");
       bson_append_document_end(&orElem, &regexDoc);
 
       bson_append_document_end(&orArray, &orElem);
@@ -149,11 +165,11 @@ static void bsonAppendScopeFilter(bson_t* filterP, LdScopeExpr* scopeExpr)
 
     if (grp->count == 1)
     {
-      ldScopeToRegex(grp->scopeV[0], regexBuf, sizeof(regexBuf));
+      const char* regex = scopeRegex(grp->scopeV[0]);
 
       bson_t regexDoc;
       bson_append_document_begin(&orElem, scopeKey, -1, &regexDoc);
-      bson_append_regex(&regexDoc, "$regex", 6, regexBuf, "");
+      bson_append_regex(&regexDoc, "$regex", 6, regex, "");
       bson_append_document_end(&orElem, &regexDoc);
     }
     else
@@ -175,14 +191,14 @@ static void bsonAppendScopeFilter(bson_t* filterP, LdScopeExpr* scopeExpr)
         char skey[16];
         int  skeyLen = snprintf(skey, sizeof(skey), "%d", six);
 
-        ldScopeToRegex(grp->scopeV[six], regexBuf, sizeof(regexBuf));
+        const char* regex = scopeRegex(grp->scopeV[six]);
 
         bson_t andElem;
         bson_t regexDoc;
 
         bson_append_document_begin(&andArray, skey, skeyLen, &andElem);
         bson_append_document_begin(&andElem, scopeKey, -1, &regexDoc);
-        bson_append_regex(&regexDoc, "$regex", 6, regexBuf, "");
+        bson_append_regex(&regexDoc, "$regex", 6, regex, "");
         bson_append_document_end(&andElem, &regexDoc);
         bson_append_document_end(&andArray, &andElem);
       }
