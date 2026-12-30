@@ -1961,6 +1961,11 @@ void seExecutionSweep(Tenant* tenantP, int64_t now)
     {
       finish(execP, "failed", NULL, problem(LD_ERROR_INTERNAL_ERROR, "Execution Timeout", 504, "the service's execution did not end within its executionTimeout"));
       seExecutionStore(tenantP, execP);
+
+      const char* endpoint = str(execP, "_endpoint");
+
+      if ((endpoint != NULL) && (bridgeServiceHas(endpoint) == true))
+        bridgeServiceTimedOut(endpoint, str(execP, "id"));
     }
   }
 

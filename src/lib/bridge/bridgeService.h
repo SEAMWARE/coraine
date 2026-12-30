@@ -84,6 +84,15 @@ extern int bridgeServiceCancel(const char* url, const char* executionId);
 
 // -----------------------------------------------------------------------------
 //
+// bridgeServiceTimedOut - an execution past its executionTimeout: the bridge is asked to cancel it, and what it still
+//                         reports about it is BRIDGE_NOT_FOUND
+//
+extern void bridgeServiceTimedOut(const char* url, const char* executionId);
+
+
+
+// -----------------------------------------------------------------------------
+//
 // bridgeServiceApplySet - who applies an asynchronous execution's reports (Service Execution, at startup)
 //
 extern void bridgeServiceApplySet(BridgeServiceApplyFn applyFn);

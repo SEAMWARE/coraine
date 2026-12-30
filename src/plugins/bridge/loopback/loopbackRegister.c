@@ -2292,6 +2292,8 @@ static const char* loopbackVersionInfo(void)
 //   stuck     executing - and cannot be pre-empted (serviceCancel: BRIDGE_UNSUPPORTED)
 //   inline    progress {"percent": 50}, then completed {"inline": true} - both reported from INSIDE
 //             serviceExecute, on the broker's thread, before it returns
+//   prompt    completed {"prompt": true} - from a thread of its own, but before serviceExecute returns
+//   late      executing - and completed {"late": true} once its cancel is asked for (serviceCancel: BRIDGE_UNSUPPORTED)
 //
 typedef struct LoopbackRun
 {
@@ -2300,7 +2302,9 @@ typedef struct LoopbackRun
   char* input;
 } LoopbackRun;
 
-static const char* loopbackBehaviours[] = { "echo", "progress", "fail", "hold", "stuck", "inline", NULL };
+static const char* loopbackBehaviours[] = { "echo", "progress", "fail", "hold", "stuck", "inline", "prompt", "late", NULL };
+
+static bool loopbackLateCancel = false;               // "late": its cancel has been asked for
 
 
 
@@ -2333,9 +2337,19 @@ static void* loopbackServiceRun(void* arg)
   LoopbackRun* runP = (LoopbackRun*) arg;
   const char*  b    = runP->behaviour;
 
-  usleep(20000);
+  if (strcmp(b, "prompt") != 0)
+    usleep(20000);
 
-  if (strcmp(b, "echo") == 0)
+  if (strcmp(b, "prompt") == 0)
+    loopbackServiceUpdate(runP->executionId, "completed", NULL, "{\"prompt\":true}", NULL);
+  else if (strcmp(b, "late") == 0)
+  {
+    loopbackServiceUpdate(runP->executionId, "executing", NULL, NULL, NULL);
+    for (int ix = 0; (ix < 2000) && (__atomic_load_n(&loopbackLateCancel, __ATOMIC_SEQ_CST) == false); ix++)
+      usleep(10000);
+    loopbackServiceUpdate(runP->executionId, "completed", NULL, "{\"late\":true}", NULL);
+  }
+  else if (strcmp(b, "echo") == 0)
     loopbackServiceUpdate(runP->executionId, "completed", NULL, runP->input, NULL);
   else if (strcmp(b, "progress") == 0)
   {
@@ -2389,7 +2403,11 @@ static int loopbackServiceExecute(const char* url, const char* executionId, cons
     return BRIDGE_ERR;
   }
 
-  pthread_detach(tid);
+  if (strcmp(behaviour, "prompt") == 0)
+    pthread_join(tid, NULL);
+  else
+    pthread_detach(tid);
+
   return BRIDGE_OK;
 }
 
@@ -2409,6 +2427,12 @@ static int loopbackServiceCancel(const char* url, const char* executionId)
 
   if (strcmp(behaviour, "stuck") == 0)
     return BRIDGE_UNSUPPORTED;
+
+  if (strcmp(behaviour, "late") == 0)
+  {
+    __atomic_store_n(&loopbackLateCancel, true, __ATOMIC_SEQ_CST);
+    return BRIDGE_UNSUPPORTED;
+  }
 
   return BRIDGE_NOT_FOUND;                            // echo, progress, fail: over already
 }

@@ -1,0 +1,122 @@
+#
+# FILE            service_execution_bridge_timed_out.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# The end of a bridge's asynchronous Service Execution, at the two moments a bridge can get wrong:
+#
+#   prompt  the bridge's own thread reports the outcome before serviceExecute has returned
+#   late    past its executionTimeout the execution fails, and the bridge is asked to cancel it. This one cannot, and
+#           reports its outcome all the same: the broker does not know the execution any more (BRIDGE_NOT_FOUND), and
+#           the execution stays failed
+#
+# REQUIRE_FEATURE: SERVICE_EXECUTION
+#
+--NAME--
+Service Execution - a bridge's outcome before serviceExecute returns, and one after the execution's timeout
+
+--TAGS--
+service execution bridge
+
+--INIT--
+corDbDrop
+coraineStart --bridges loopback
+
+--RUN--
+O=/tmp/se-timed-out
+reg() {
+  corCurl --url /ngsi-ld/v1/serviceRegistrations --payload "{\"type\":\"ServiceRegistration\",\"endpoint\":\"loopback://$1\",\"entities\":[{\"type\":\"Robot\"}],\"serviceInformation\":{\"serviceName\":\"$1\",\"mode\":\"asynchronous\"}${2:+,\"executionTimeout\":\"$2\"}}" | sed -n '1p;/"detail"/p'
+}
+invoke() {
+  corCurl --url "/ngsi-ld/v1/entities/urn:R1/services/$1" --payload '{}' > $O.out
+  sed -n '1p' $O.out
+  id=$(grep -i '^Service-Execution:' $O.out | awk '{print $2}' | tr -d '\r')
+}
+show() {
+  corCurl --url /ngsi-ld/v1/services/$id | sed -n '/^{/,$p' | python3 -c "
+import json, sys
+e = json.load(sys.stdin)
+print(e['serviceName'], e['executionStatus'], 'output', json.dumps(e.get('executionOutput')), 'error', json.dumps(e.get('executionError', {}).get('title')))"
+}
+
+echo "01. Robot urn:R1, its services prompt and late (executionTimeout PT1S) - asynchronous, loopback://..."
+echo "====================================================================================================="
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:R1","type":"Robot"}' | head -1
+reg prompt
+reg late PT1S
+echo
+echo
+
+
+echo "02. Invoke prompt, three times - 202 each, and each has ended completed"
+echo "======================================================================="
+for i in 1 2 3; do
+  invoke prompt
+  show
+done
+echo
+echo
+
+
+echo "03. Invoke late - 202; after the sweep - failed, \"Execution Timeout\""
+echo "===================================================================="
+invoke late
+for i in $(seq 1 120); do
+  show | grep -q failed && break
+  sleep 0.1
+done
+show
+echo
+echo
+
+
+echo "04. The bridge was asked to cancel it, and reported an outcome: refused, and the execution is as it was"
+echo "======================================================================================================="
+for i in $(seq 1 50); do
+  [ "$(grep -c "a report on Service Execution '$id', which it does not run" /tmp/coraine.CB.log)" != 0 ] && break
+  sleep 0.1
+done
+grep -c "a report on Service Execution '$id', which it does not run" /tmp/coraine.CB.log
+show
+rm -f $O.out
+echo
+echo
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop
+
+
+--EXPECT--
+01. Robot urn:R1, its services prompt and late (executionTimeout PT1S) - asynchronous, loopback://...
+=====================================================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+02. Invoke prompt, three times - 202 each, and each has ended completed
+=======================================================================
+HTTP/1.1 202 Accepted
+prompt completed output {"prompt": true} error null
+HTTP/1.1 202 Accepted
+prompt completed output {"prompt": true} error null
+HTTP/1.1 202 Accepted
+prompt completed output {"prompt": true} error null
+
+
+03. Invoke late - 202; after the sweep - failed, "Execution Timeout"
+====================================================================
+HTTP/1.1 202 Accepted
+late failed output null error "Execution Timeout"
+
+
+04. The bridge was asked to cancel it, and reported an outcome: refused, and the execution is as it was
+=======================================================================================================
+1
+late failed output null error "Execution Timeout"
+
+
