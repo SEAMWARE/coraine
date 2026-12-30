@@ -29,6 +29,21 @@
 
 // -----------------------------------------------------------------------------
 //
+// entityMapUrl - the resource URI of an EntityMap: /ngsi-ld/v1/entityMaps/<id>
+//
+static char* entityMapUrl(LdEntityMap* mapP)
+{
+  int   size   = strlen(mapP->mapId) + 32;
+  char* mapUrl = (char*) corAlloc(&corRest.kalloc, size);
+
+  snprintf(mapUrl, size, "/ngsi-ld/v1/entityMaps/%s", mapP->mapId);
+  return mapUrl;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // entityMapHeader - NGSILD-EntityMap: the resource URI of the EntityMap used (TS 104-176 clause 7)
 //
 // On every answer an EntityMap took part in: a map the client asked for, one the broker created by
@@ -36,11 +51,25 @@
 //
 void entityMapHeader(LdEntityMap* mapP)
 {
-  int   size   = strlen(mapP->mapId) + 32;
-  char* mapUrl = (char*) corAlloc(&corRest.kalloc, size);
+  corRestOutHeaderAdd("NGSILD-EntityMap", entityMapUrl(mapP));
+}
 
-  snprintf(mapUrl, size, "/ngsi-ld/v1/entityMaps/%s", mapP->mapId);
+
+
+// -----------------------------------------------------------------------------
+//
+// entityMapCreatedHeaders - the headers of a creating GET/HEAD /entityMaps (201 Created)
+//
+// A creating request on /entityMaps (or /temporal/entityMaps) makes the map and answers 201 Created, so
+// besides NGSILD-EntityMap it carries Location to the new map, as every other resource creation does
+// (KZ, 2026-12-30; a spec clarification for TS 104-175 / TS 104-176 is pending).
+//
+void entityMapCreatedHeaders(LdEntityMap* mapP)
+{
+  char* mapUrl = entityMapUrl(mapP);
+
   corRestOutHeaderAdd("NGSILD-EntityMap", mapUrl);
+  corRestOutHeaderAdd("Location", mapUrl);
 }
 
 

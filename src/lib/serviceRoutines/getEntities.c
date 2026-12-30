@@ -4257,7 +4257,7 @@ static bool queryEntities(PagePosition* posP)
           return true;
         }
 #endif
-        entityMapHeader(mapP);
+        entityMapCreatedHeaders(mapP);
         corRest.out.responseTree   = ldEntityMapToTree(mapP);
         corRest.out.httpStatusCode = 201;
         corNgsild.rawResponse      = true;

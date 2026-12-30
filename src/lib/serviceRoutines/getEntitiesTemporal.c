@@ -984,7 +984,7 @@ static bool temporalEntityMap(Tenant* tenantP, TroeQueryFilter* fP, LdEntityMap*
     return false;
   }
 
-  entityMapHeader(mapP);
+  entityMapCreatedHeaders(mapP);
   corRest.out.responseTree   = ldEntityMapToTree(mapP);
   corRest.out.httpStatusCode = 201;
   corNgsild.rawResponse      = true;
