@@ -48,7 +48,12 @@ requests/s:
 | batch update (20) | 30 624 | 30 033 | -1.9 % | 1 779 | 1 778 | -0.0 % |
 
 - **Creates on corDB are faster**: +26 - +32 % with 50 connections, +8 % with one.
-- **PATCH and batch update on corDB are about 2 % slower**, in both measurements. The cause is not known.
+- **PATCH on corDB is not slower**: the -2 % in both tables is the order of the runs. The first one, on a rested machine, is
+  the fastest, and it was always 0.12.0. 24 runs, alternating (2027-01-01, a new broker each, 100 entities): 196 647 against 195 226
+  requests/s, -0.7 % with a standard error of 0.7; user-space instructions a request 54 417 against 54 588, +0.3 %.
+- **Batch update (20) on corDB is 1.3 % slower**: 16 runs the same way, 31 222 against 30 805 requests/s, and 1.4 % more
+  instructions, 840 an entity. Most of it is two corrections in corDB: a batch refuses a geometry that is not valid, as the other
+  writes do (270 instructions an entity), and an id given twice is found with a hash table (160; made for large batches).
 - **PATCH with 10 subscribers on corDB is not settled**: the six runs of 0.12.0 gave 9 577 - 11 636 requests/s, those of 0.12.1
   8 596 - 11 542, and a run of 0.12.0 the same afternoon 8 076. On `mongoc` the -7.6 % of the first table is one run (6 863); the eight runs after it are within 7 854 - 8 123.
 - **`mongoc`, beyond the spread between its runs**: the query of 1 entity +8.4 %, delete +4.5 %, the query of 20 entities -2.3 %.
