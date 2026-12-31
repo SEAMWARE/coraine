@@ -771,10 +771,17 @@ static bool bsonAppendMultiInstanceTerm(bson_t* docP, const char* attrPath, LdQT
     // value and value-path included - to resolve in at least one instance. At
     // depth 0 it costs nothing: a stored Attribute always has its value.
     //
+    // When the value is an array, a value-path that no element carries resolves
+    // to an EMPTY array (Mongo maps the dot-path over the elements), whose $type
+    // is "array", not "missing" - so the bare $type check would call the path
+    // present and let an Entity that does not have it match != / !~=. An array
+    // must therefore be non-empty to count as present; a scalar keeps the $type
+    // check (a $size on it would error).
+    //
     char* presence = corAllocPrintf(kaP,
       "{\"$anyElementTrue\":{\"$map\":{\"input\":{\"$objectToArray\":\"$%s\"},\"as\":\"kv\","
-      "\"in\":{\"$ne\":[{\"$type\":\"%s\"},\"missing\"]}}}}",
-      attrPathJ, vexpr);
+      "\"in\":{\"$cond\":[{\"$isArray\":\"%s\"},{\"$gt\":[{\"$size\":\"%s\"},0]},{\"$ne\":[{\"$type\":\"%s\"},\"missing\"]}]}}}}",
+      attrPathJ, vexpr, vexpr, vexpr);
 
     //
     // notPattern needs one guard MORE, and it has to sit OUTSIDE the negation.

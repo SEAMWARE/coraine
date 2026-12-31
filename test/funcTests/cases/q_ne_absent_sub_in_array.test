@@ -1,0 +1,95 @@
+#
+# FILE            q_ne_absent_sub_in_array.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2026 Seamware
+#
+# § 7.2.3.2 / § 7.2.3.3: a q term over a value-path the Entity does not have is
+# false - so != / !~= do NOT match an Entity that lacks the path. When the
+# Attribute value is an ARRAY of objects and no element carries the value-path,
+# the path is absent and the Entity must not match != either (it used to, on the
+# mongoc backend, because the path resolved to an empty array rather than to
+# "missing").
+#
+--NAME--
+q value-path != with the sub-attribute absent from an array value
+
+--TAGS--
+q query
+
+--INIT--
+corDbDrop
+corDbDrop -db coraine
+coraineStart
+
+--RUN--
+
+#
+# address value-path area.country:
+#   E_de     object value, area.country = DE          -> HAS the path, DE != FR
+#   E_fr     object value, area.country = FR          -> HAS the path, == FR
+#   E_mixed  array value, one element has area.country = DE, one does not -> HAS the path
+#   E_noarea array value, NO element has area.country -> does NOT have the path
+#
+
+echo "01. Seed E_de, E_fr, E_mixed, E_noarea"
+echo "======================================="
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:E_de","type":"T","address":{"type":"Property","value":{"area":{"country":"DE"}}}}' | head -1
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:E_fr","type":"T","address":{"type":"Property","value":{"area":{"country":"FR"}}}}' | head -1
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:E_mixed","type":"T","address":{"type":"Property","value":[{"area":{"country":"DE"}},{"street":"x"}]}}' | head -1
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:E_noarea","type":"T","address":{"type":"Property","value":[{"street":"x"},{"zip":"1"}]}}' | head -1
+echo
+echo
+
+
+echo "02. q=address[area.country]!=\"FR\" - the path must be present: E_de + E_mixed, NOT E_noarea"
+echo "============================================================================================"
+corCurl --url '/ngsi-ld/v1/entities?type=T&q=address%5Barea.country%5D!=%22FR%22' | grep '"id"'
+echo
+echo
+
+
+echo "03. q=address[area.country]==\"DE\" - the positive form is unchanged: E_de + E_mixed"
+echo "===================================================================================="
+corCurl --url '/ngsi-ld/v1/entities?type=T&q=address%5Barea.country%5D==%22DE%22' | grep '"id"'
+echo
+echo
+
+
+echo "04. q=address[area.country] (the value-path EXISTS): E_de + E_fr + E_mixed, NOT E_noarea"
+echo "========================================================================================"
+corCurl --url '/ngsi-ld/v1/entities?type=T&q=address%5Barea.country%5D' | grep '"id"'
+echo
+echo
+
+--EXPECT--
+01. Seed E_de, E_fr, E_mixed, E_noarea
+=======================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+02. q=address[area.country]!="FR" - the path must be present: E_de + E_mixed, NOT E_noarea
+============================================================================================
+    "id": "urn:E_de",
+    "id": "urn:E_mixed",
+
+
+03. q=address[area.country]=="DE" - the positive form is unchanged: E_de + E_mixed
+====================================================================================
+    "id": "urn:E_de",
+    "id": "urn:E_mixed",
+
+
+04. q=address[area.country] (the value-path EXISTS): E_de + E_fr + E_mixed, NOT E_noarea
+========================================================================================
+    "id": "urn:E_de",
+    "id": "urn:E_fr",
+    "id": "urn:E_mixed",
+
+
+--TEARDOWN--
+coraineStop
