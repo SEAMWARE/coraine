@@ -161,7 +161,8 @@ static bool lifeRead(TroeMongocConn* cP, const char* entityId, int64_t atNs, Lif
 
   if (ok)
   {
-    qsort(evV, evN, sizeof(Event), eventCompare);
+    if (evN > 1)
+      qsort(evV, evN, sizeof(Event), eventCompare);
 
     for (int ix = 0; (ix < evN) && (evV[ix].at <= atNs); ix++)
     {
@@ -400,7 +401,8 @@ static bool entityAt(TroeMongocConn* cP, const char* entityId, int64_t atNs, int
     }
   }
 
-  qsort(bestV, bestN, sizeof(Best), bestCompare);
+  if (bestN > 1)
+    qsort(bestV, bestN, sizeof(Best), bestCompare);
 
   //
   // The entity: id, type, createdAt (its life's start), modifiedAt (its last write in this life, at or

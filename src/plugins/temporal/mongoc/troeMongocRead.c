@@ -1750,7 +1750,8 @@ static bool entityRead(TroeMongocConn* cP, const char* entityId, TroeQueryFilter
   if (ok == false)
     return false;
 
-  qsort(instVP->v, instVP->n, sizeof(TroeMongocInst), instAttrCompare);
+  if (instVP->n > 1)                                 // no instance: no array, and qsort(NULL, 0) is undefined
+    qsort(instVP->v, instVP->n, sizeof(TroeMongocInst), instAttrCompare);
   heP->instV = instVP->v;
   heP->instN = instVP->n;
 
@@ -3311,7 +3312,7 @@ static bool chunkRead(TroeMongocConn* cP, Candidate* candV, int from, int to, Tr
 
   bson_destroy(&filter);
 
-  if (ok)
+  if (ok && (vP->n > 1))
     qsort(vP->v, vP->n, sizeof(TroeMongocInst), instEntityCompare);
 
   return ok;
