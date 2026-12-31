@@ -51,6 +51,7 @@ requests/s:
 - **PATCH and batch update on corDB are about 2 % slower**, in both measurements. The cause is not known.
 - **PATCH with 10 subscribers on corDB is not settled**: the six runs of 0.12.0 gave 9 577 - 11 636 requests/s, those of 0.12.1
   8 596 - 11 542, and a run of 0.12.0 the same afternoon 8 076. On `mongoc` the -7.6 % of the first table is one run (6 863); the eight runs after it are within 7 854 - 8 123.
+- **`mongoc`, beyond the spread between its runs**: the query of 1 entity +8.4 %, delete +4.5 %, the query of 20 entities -2.3 %.
 - **`mongoc`, the query at offset 500, -5.1 %**: the two runs of 0.12.0 are 12 % apart (3 876 and 4 390). Not measured again.
 
 ## 2026-12-27 - 0.11.1 against main, before 0.12.0
