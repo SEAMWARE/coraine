@@ -4,6 +4,55 @@ What was tried for speed and dropped, regressions and how they were found, and t
 of the changes behind today's numbers. The numbers as they are now are in
 [Performance and footprint](../performance.md). Newest first.
 
+## 2026-12-31 - 0.12.0 against 0.12.1
+
+The image of 0.12.0 against 0.12.1 (`067074b7` and the libraries of its pre-release campaign), both from the release's Dockerfile.
+`perfRun.sh`, libmicrohttpd, the broker on four cores (CPUs 0-3), `wrk` on 8-15, CPU idle states deep, nothing else running,
+0.12.0 - 0.12.1 - 0.12.1 - 0.12.0. Each figure is the mean of the two runs, requests/s; p99 in ms, 0.12.0 / 0.12.1. corDB with
+`--dbDir` on the SSD (19:14-20:24), MongoDB 9.0 on the same machine (20:24-21:30).
+
+| Four cores | corDB: 0.12.0 | 0.12.1 | | p99 | mongoc: 0.12.0 | 0.12.1 | | p99 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| query, 1 entity | 290 936 | 290 502 | -0.1 % | 0.21 / 0.20 | 27 162 | 29 438 | +8.4 % | 3.21 / 3.08 |
+| query, 20 entities | 80 416 | 79 677 | -0.9 % | 0.97 / 0.85 | 25 406 | 24 826 | -2.3 % | 3.21 / 3.28 |
+| query, 100 entities | 19 656 | 19 614 | -0.2 % | 3.52 / 3.71 | 7 032 | 6 900 | -1.9 % | 13.08 / 13.45 |
+| query, 20 entities, 200 connections | 79 036 | 78 604 | -0.5 % | 2.97 / 3.30 | 24 882 | 24 778 | -0.4 % | 9.50 / 9.50 |
+| retrieve | 324 986 | 322 164 | -0.9 % | 0.19 / 0.18 | 63 630 | 64 416 | +1.2 % | 1.78 / 1.81 |
+| PATCH, 50 connections | 200 384 | 195 508 | -2.4 % | 0.38 / 0.39 | 16 171 | 16 294 | +0.8 % | 8.99 / 9.22 |
+| PATCH, 1 connection | 39 604 | 39 186 | -1.1 % | 0.03 / 0.03 | 1 095 | 1 071 | -2.2 % | 1.78 / 1.82 |
+| create | 155 755 | 197 014 | +26.5 % | 1.00 / 1.14 | 17 744 | 17 682 | -0.3 % | 17.27 / 13.90 |
+| create, 1 connection | 31 222 | 33 745 | +8.1 % | 0.06 / 0.05 | 1 258 | 1 260 | +0.2 % | 1.62 / 1.59 |
+| merge | 207 598 | 208 365 | +0.4 % | 0.44 / 0.40 | 17 288 | 17 189 | -0.6 % | 9.59 / 10.67 |
+| delete | 249 248 | 257 452 | +3.3 % | 0.27 / 0.26 | 17 808 | 18 615 | +4.5 % | 4.17 / 4.01 |
+| batch update (20) | 31 152 | 30 286 | -2.8 % | 3.58 / 3.69 | 1 819 | 1 840 | +1.2 % | 60.47 / 55.25 |
+| batch create (20) | 25 788 | 25 764 | -0.1 % | 4.95 / 5.00 | 6 682 | 6 593 | -1.3 % | 27.48 / 27.80 |
+| batch delete (20) | 81 324 | 85 615 | +5.3 % | 1.05 / 1.02 | 2 550 | 2 578 | +1.1 % | 68.50 / 65.32 |
+| PATCH, 1 subscriber | 106 430 | 106 057 | -0.4 % | 2.00 / 1.98 | 13 960 | 14 034 | +0.5 % | 14.60 / 9.64 |
+| PATCH, ~210 subscriptions | 97 464 | 94 542 | -3.0 % | 1.89 / 2.03 | 13 698 | 13 664 | -0.3 % | 9.39 / 9.84 |
+| PATCH, 10 subscribers (10 notifications a PATCH) | 11 432 | 10 622 | -7.1 % | 8.16 / 9.90 | 8 018 | 7 408 | -7.6 % | 14.48 / 15.48 |
+| query on a rare type, offset 500 | 62 402 | 62 302 | -0.2 % | 1.17 / 0.95 | 4 133 | 3 922 | -5.1 % | 17.79 / 18.18 |
+| 300 000 entities: query, offset 1000 | 45 182 | 45 124 | -0.1 % | 1.61 / 1.52 | 1 670 | 1 659 | -0.7 % | 41.09 / 40.65 |
+| 300 000 entities: retrieve | 287 686 | 286 158 | -0.5 % | 0.21 / 0.22 | 62 770 | 62 056 | -1.1 % | 1.80 / 1.81 |
+| 300 000 entities: PATCH | 122 343 | 121 832 | -0.4 % | 0.83 / 0.71 | 16 702 | 16 820 | +0.7 % | 10.22 / 10.59 |
+| 300 000 entities: create | 140 798 | 185 710 | +31.9 % | 1.17 / 1.35 | 17 590 | 17 532 | -0.3 % | 9.12 / 10.11 |
+
+The PATCHes and the batch update measured again on their own (21:31-21:56), four runs of each version a database, alternating,
+requests/s:
+
+| Four runs each | corDB: 0.12.0 | 0.12.1 | | mongoc: 0.12.0 | 0.12.1 | |
+|---|---:|---:|---:|---:|---:|---:|
+| PATCH, 50 connections | 202 661 | 198 487 | -2.1 % | 16 370 | 16 128 | -1.5 % |
+| PATCH, 1 subscriber | 96 614 | 95 619 | -1.0 % | 13 337 | 13 320 | -0.1 % |
+| PATCH, ~210 subscriptions | 90 929 | 89 122 | -2.0 % | 13 308 | 13 206 | -0.8 % |
+| PATCH, 10 subscribers | 10 652 | 10 006 | -6.1 % | 7 988 | 8 039 | +0.6 % |
+| batch update (20) | 30 624 | 30 033 | -1.9 % | 1 779 | 1 778 | -0.0 % |
+
+- **Creates on corDB are faster**: +26 - +32 % with 50 connections, +8 % with one.
+- **PATCH and batch update on corDB are about 2 % slower**, in both measurements. The cause is not known.
+- **PATCH with 10 subscribers on corDB is not settled**: the six runs of 0.12.0 gave 9 577 - 11 636 requests/s, those of 0.12.1
+  8 596 - 11 542, and a run of 0.12.0 the same afternoon 8 076. On `mongoc` the -7.6 % of the first table is one run (6 863); the eight runs after it are within 7 854 - 8 123.
+- **`mongoc`, the query at offset 500, -5.1 %**: the two runs of 0.12.0 are 12 % apart (3 876 and 4 390). Not measured again.
+
 ## 2026-12-27 - 0.11.1 against main, before 0.12.0
 
 The image of 0.11.1 against an image of `main` (`f6f271e1`, the evening of 2026-12-27) - corDB's snapshots a piece at a time
