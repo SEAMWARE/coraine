@@ -131,6 +131,7 @@ Content-Type: application/json
 NGSILD-EntityMap: /ngsi-ld/v1/entityMaps/REGEX(urn:ngsi-ld:EntityMap:[0-9a-f]+)
 REGEX(Link:\ </ngsi\-ld/v1/temporal/entities\?entityMap=urn:ngsi-ld:EntityMap:[0-9a-f]+\&type=Vehicle\&timerel=after\&timeAt=2026\-04\-28T08:00:00Z\&options=temporalValues\&limit=2\&offset=2>;rel="next";type="application/json",\ </ngsi\-ld/v1/temporal/entities\?entityMap=urn:ngsi-ld:EntityMap:[0-9a-f]+\&type=Vehicle\&timerel=after\&timeAt=2026\-04\-28T08:00:00Z\&options=temporalValues\&limit=2\&offset=4>;rel="last";type="application/json")
 Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Location: /ngsi-ld/v1/entityMaps/REGEX(urn:ngsi-ld:EntityMap:[0-9a-f]+)
 Content-Length: 387
 
 [
@@ -272,6 +273,7 @@ Date: REGEX(.*)
 Content-Type: application/json
 NGSILD-EntityMap: /ngsi-ld/v1/entityMaps/REGEX(urn:ngsi-ld:EntityMap:[0-9a-f]+)
 Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Location: /ngsi-ld/v1/entityMaps/REGEX(urn:ngsi-ld:EntityMap:[0-9a-f]+)
 Content-Length: 579
 
 [
@@ -379,6 +381,7 @@ Content-Type: application/json
 NGSILD-EntityMap: /ngsi-ld/v1/entityMaps/REGEX(urn:ngsi-ld:EntityMap:[0-9a-f]+)
 REGEX(Link:\ </ngsi\-ld/v1/temporal/entities\?entityMap=urn:ngsi-ld:EntityMap:[0-9a-f]+\&options=temporalValues\&timerel=after\&timeAt=2026\-04\-28T08:00:00Z\&type=https://uri\.etsi\.org/ngsi\-ld/default\-context/Vehicle\&limit=1\&offset=1>;rel="next";type="application/json",\ </ngsi\-ld/v1/temporal/entities\?entityMap=urn:ngsi-ld:EntityMap:[0-9a-f]+\&options=temporalValues\&timerel=after\&timeAt=2026\-04\-28T08:00:00Z\&type=https://uri\.etsi\.org/ngsi\-ld/default\-context/Vehicle\&limit=1\&offset=4>;rel="last";type="application/json")
 Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Location: /ngsi-ld/v1/entityMaps/REGEX(urn:ngsi-ld:EntityMap:[0-9a-f]+)
 Content-Length: 195
 
 [

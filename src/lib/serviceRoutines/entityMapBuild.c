@@ -29,18 +29,32 @@
 
 // -----------------------------------------------------------------------------
 //
-// entityMapHeader - NGSILD-EntityMap: the resource URI of the EntityMap used (TS 104-176 clause 7)
+// entityMapUrl - the resource URI of an EntityMap: /ngsi-ld/v1/entityMaps/<id>
 //
-// On every answer an EntityMap took part in: a map the client asked for, one the broker created by
-// itself, and every page served from an existing one.
-//
-void entityMapHeader(LdEntityMap* mapP)
+static char* entityMapUrl(LdEntityMap* mapP)
 {
   int   size   = strlen(mapP->mapId) + 32;
   char* mapUrl = (char*) corAlloc(&corRest.kalloc, size);
 
   snprintf(mapUrl, size, "/ngsi-ld/v1/entityMaps/%s", mapP->mapId);
-  corRestOutHeaderAdd("NGSILD-EntityMap", mapUrl);
+  return mapUrl;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// entityMapHeader - NGSILD-EntityMap: the resource URI of the EntityMap used (TS 104-176 clause 7)
+//
+// On every answer an EntityMap took part in: a map the client asked for, one the broker created by
+// itself, and every page served from an existing one.
+//
+// When the answer is 201 (a map was (re)created), the render hook (corNgsild ldHeadRenderHook) mirrors
+// this header into Location - one rule there, for every route that makes a map.
+//
+void entityMapHeader(LdEntityMap* mapP)
+{
+  corRestOutHeaderAdd("NGSILD-EntityMap", entityMapUrl(mapP));
 }
 
 
