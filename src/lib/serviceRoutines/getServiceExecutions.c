@@ -72,7 +72,12 @@ bool getServiceExecutions(void)
   const char* status      = seRequestParam("executionStatus");
 
   if (serviceName != NULL)
-    serviceName = corLdExpand(corNgsild.contextP, serviceName, &corRest.kalloc, NULL, NULL);
+  {
+    const char* expanded = corLdExpand(corNgsild.contextP, serviceName, &corRest.kalloc, NULL, NULL);
+
+    if (expanded != NULL)                             // else not a name: no service has it - not "of any service"
+      serviceName = expanded;
+  }
 
   CorNode* outP  = corTreeArray(corRest.kallocP, NULL);
   CorNode* execP = execsP->value.head;

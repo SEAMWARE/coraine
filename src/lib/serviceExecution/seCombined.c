@@ -573,6 +573,7 @@ static CorNode* buildGrouped(Built* bP, CorNode* bodyP)
     const char* geoproperty = (str(geoQP, "geoproperty") != NULL) ? str(geoQP, "geoproperty") : "location";
 
     filter.geoproperty = (char*) corLdExpand(corNgsild.contextP, geoproperty, &corRest.kalloc, NULL, NULL);
+    if (filter.geoproperty == NULL) filter.geoproperty = (char*) geoproperty;
   }
 
   //

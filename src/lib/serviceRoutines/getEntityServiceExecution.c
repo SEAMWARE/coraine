@@ -40,6 +40,7 @@ bool getEntityServiceExecution(void)
   CorNode*    entityIdP    = corTreeLookup(execP, "entityId");
   CorNode*    serviceNameP = corTreeLookup(execP, "serviceName");
   const char* serviceName  = corLdExpand(corNgsild.contextP, corRest.in.wildcard[1], &corRest.kalloc, NULL, NULL);
+  if (serviceName == NULL) serviceName = corRest.in.wildcard[1];   // not a name: no service has it
 
   if ((entityIdP == NULL) || (strcmp(entityIdP->value.s, corRest.in.wildcard[0]) != 0) ||
       (serviceNameP == NULL) || (strcmp(serviceNameP->value.s, serviceName) != 0))
