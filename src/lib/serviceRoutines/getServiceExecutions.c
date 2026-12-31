@@ -73,10 +73,10 @@ bool getServiceExecutions(void)
 
   if (serviceName != NULL)
   {
-    const char* expanded = corLdExpand(corNgsild.contextP, serviceName, &corRest.kalloc, NULL, NULL);
+    serviceName = corLdExpand(corNgsild.contextP, serviceName, &corRest.kalloc, NULL, NULL);
 
-    if (expanded != NULL)                             // else not a name: no service has it - not "of any service"
-      serviceName = expanded;
+    if (serviceName == NULL)                          // not a name - the 400 is given already
+      return true;
   }
 
   CorNode* outP  = corTreeArray(corRest.kallocP, NULL);

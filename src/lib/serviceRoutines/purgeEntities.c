@@ -215,6 +215,25 @@ static bool inStringV(char** strV, const char* s)
 
 // -----------------------------------------------------------------------------
 //
+// namesValid - the names of 'drop' or 'keep' (NULL: not given) are names; false: the 400 is given
+//
+// Before anything is purged: with a 'keep' that is no name, nothing would be kept.
+//
+static bool namesValid(char** nameV)
+{
+  for (int i = 0; (nameV != NULL) && (nameV[i] != NULL); i++)
+  {
+    if (corLdExpand(corNgsild.contextP, nameV[i], &corRest.kalloc, NULL, NULL) == NULL)
+      return false;
+  }
+
+  return true;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // partialPurge - delete a subset of an entity's attrs by posting a
 // null-marker fragment to db.entityAttrsSet.
 //
@@ -448,6 +467,9 @@ bool purgeEntities(void)
             "the 'keep' and 'drop' query parameters are mutually exclusive and cannot be combined in a single Purge Entities request");
     return true;
   }
+
+  if ((namesValid(corNgsild.dropV) == false) || (namesValid(corNgsild.keepV) == false))
+    return true;
 
   //
   // DistOps dispatch. Skipped when ?local=true or no regCache. Each matching CSR gets the request's URL,

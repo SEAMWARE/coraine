@@ -29,7 +29,6 @@
 #include <stdio.h>                                   // snprintf
 #include <stdlib.h>                                  // free
 #include <string.h>                                  // strcmp, memset, strlen, strcpy
-#include <pthread.h>                                 // pthread_rwlock_rdlock
 
 #include "corBase/corStrAppendf.h"                       // corStrAppendf
 
@@ -1481,9 +1480,9 @@ static bool distOpsPossible(void* snapItem, Tenant* tenantP)
 
   LdRegCache* cacheP = (LdRegCache*) tenantP->regCacheP;
 
-  pthread_rwlock_rdlock(&cacheP->lock);
+  ldRegCacheRdLock(cacheP);
   bool registrations = (cacheP->itemList != NULL);
-  pthread_rwlock_unlock(&cacheP->lock);
+  ldRegCacheUnlock(cacheP);
 
   return registrations;
 }

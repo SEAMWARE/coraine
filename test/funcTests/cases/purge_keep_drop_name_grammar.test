@@ -1,0 +1,164 @@
+#
+# FILE            purge_keep_drop_name_grammar.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2027 Seamware
+#
+# Purge Entities with a 'drop' or a 'keep' that is not a name (TS 104 175 5.2.2.3): 400, and nothing is purged -
+# a 'keep' that is no name is not "keep nothing".
+#
+--NAME--
+Purge Entities - a 'drop' or 'keep' that is not a name
+
+--TAGS--
+purge
+
+--INIT--
+corDbDrop
+coraineStart
+
+--RUN--
+
+#
+# 01. Lamp urn:L1 with the attributes a and b
+# 02. Purge with drop=1 - 400
+# 03. Purge with keep=1 - 400
+# 04. Purge with keep=a,1 - 400
+# 05. GET urn:L1 - a and b are there
+# 06. Purge with keep=a - 204; GET urn:L1 - a only
+#
+
+echo "01. Lamp urn:L1 with the attributes a and b"
+echo "==========================================="
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:L1","type":"Lamp","a":{"type":"Property","value":1},"b":{"type":"Property","value":2}}' | head -1
+echo
+echo
+
+
+echo "02. Purge with drop=1 - 400"
+echo "==========================="
+corCurl --url '/ngsi-ld/v1/entities?type=Lamp&drop=1' -X DELETE
+echo
+echo
+
+
+echo "03. Purge with keep=1 - 400"
+echo "==========================="
+corCurl --url '/ngsi-ld/v1/entities?type=Lamp&keep=1' -X DELETE
+echo
+echo
+
+
+echo "04. Purge with keep=a,1 - 400"
+echo "============================="
+corCurl --url '/ngsi-ld/v1/entities?type=Lamp&keep=a,1' -X DELETE
+echo
+echo
+
+
+echo "05. GET urn:L1 - a and b are there"
+echo "=================================="
+corCurl --url '/ngsi-ld/v1/entities/urn:L1?options=keyValues'
+echo
+echo
+
+
+echo "06. Purge with keep=a - 204; GET urn:L1 - a only"
+echo "================================================"
+corCurl --url '/ngsi-ld/v1/entities?type=Lamp&keep=a' -X DELETE | head -1
+corCurl --url '/ngsi-ld/v1/entities/urn:L1?options=keyValues'
+echo
+echo
+
+--EXPECT--
+01. Lamp urn:L1 with the attributes a and b
+===========================================
+HTTP/1.1 201 Created
+
+
+02. Purge with drop=1 - 400
+===========================
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 183
+
+{
+  "detail": "name '1' must start with a letter (§ 5.2.2.3)",
+  "status": 400,
+  "title": "Invalid Attribute Name",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+
+03. Purge with keep=1 - 400
+===========================
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 183
+
+{
+  "detail": "name '1' must start with a letter (§ 5.2.2.3)",
+  "status": 400,
+  "title": "Invalid Attribute Name",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+
+04. Purge with keep=a,1 - 400
+=============================
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 183
+
+{
+  "detail": "name '1' must start with a letter (§ 5.2.2.3)",
+  "status": 400,
+  "title": "Invalid Attribute Name",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+
+05. GET urn:L1 - a and b are there
+==================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 59
+
+{
+  "a": 1,
+  "b": 2,
+  "id": "urn:L1",
+  "type": "Lamp"
+}
+
+
+
+06. Purge with keep=a - 204; GET urn:L1 - a only
+================================================
+HTTP/1.1 204 No Content
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 49
+
+{
+  "a": 1,
+  "id": "urn:L1",
+  "type": "Lamp"
+}
+
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop
