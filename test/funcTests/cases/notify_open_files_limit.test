@@ -9,6 +9,11 @@
 # limit of its process, and keeps half of it out of the notifications' reach. Before, a burst took every descriptor:
 # the notifications that found none were lost, and the broker accepted no client any more.
 #
+# Under valgrind, the limits the broker sees are valgrind's own, not those in /proc: 12 descriptors less than the hard
+# limit of the process (valgrind keeps them), so step 02 gives it 12 more. And the hard limit is the soft one valgrind
+# was started with: step 01 has nothing to raise there, and only checks that the broker has those 300, from its log.
+# That the limit is raised is tested without valgrind.
+#
 # REQUIRE: Linux (/proc)
 # REQUIRE_FEATURE: SUBSCRIPTIONS NOTIFY_ASYNC
 #
@@ -30,15 +35,23 @@ ftClientStart --delay 20
 # 03. The broker still answers, and its log says why fewer than --notifyInFlight are sent at once
 #
 
+own=0
+[ "$COR_VALGRIND" == "1" ] && own=12
 fileLimit() { awk '/^Max open files/ { print $'$1' }' /proc/$(cat /tmp/coraine_CB.pid)/limits; }
 
 
 echo "01. A broker started with a soft limit of 300: it has the hard limit"
 echo "===================================================================="
-( ulimit -Sn 300; coraineStart )
-hard=$(fileLimit 5)
-[ "$hard" -gt 1048576 ] && hard=1048576
-if [ "$(fileLimit 4)" == "$hard" ]; then echo "raised to the hard limit"; else echo "$(fileLimit 4), of $hard"; fi
+( ulimit -Sn 300; coraineStart -v )
+if [ "$COR_VALGRIND" == "1" ]; then
+  hard=300
+  soft=$(sed -n 's/.*open files: \([0-9]*\) at most.*/\1/p' /tmp/coraine.CB.log)
+else
+  hard=$(fileLimit 5)
+  [ "$hard" -gt 1048576 ] && hard=1048576
+  soft=$(fileLimit 4)
+fi
+if [ "$soft" == "$hard" ]; then echo "raised to the hard limit"; else echo "$soft, of $hard"; fi
 coraineStop
 echo
 echo
@@ -46,7 +59,7 @@ echo
 
 echo "02. A broker whose hard limit is 300: 400 subscriptions, one entity for all of them - 400 notifications"
 echo "======================================================================================================="
-( ulimit -Sn 300; ulimit -Hn 300; coraineStart --notifyThreads 4 --notifyInFlight 100 )
+( ulimit -Sn 300; ulimit -Hn $((300 + own)); coraineStart --notifyThreads 4 --notifyInFlight 100 )
 seq 400 | xargs -P 16 -I@N@ curl -s -o /dev/null -w '%{http_code}\n' localhost:$CB_PORT/ngsi-ld/v1/subscriptions -H 'Content-Type: application/json' \
   -d '{"id":"urn:S:@N@","type":"Subscription","entities":[{"type":"Room"}],"notification":{"endpoint":{"uri":"http://localhost:'$FT_CLIENT_PORT'/notify"}}}' | sort | uniq -c | sed 's/^ *//'
 corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:Room:1","type":"Room"}' | grep HTTP
