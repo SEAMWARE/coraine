@@ -25,14 +25,6 @@ extern void entityMapHeader(LdEntityMap* mapP);
 
 // -----------------------------------------------------------------------------
 //
-// entityMapCreatedHeaders - NGSILD-EntityMap + Location, for a creating GET/HEAD /entityMaps (201 Created)
-//
-extern void entityMapCreatedHeaders(LdEntityMap* mapP);
-
-
-
-// -----------------------------------------------------------------------------
-//
 // entityMapFill - the matching set into a new map: its query's filters, and each entity's id with the
 // sources that hold it (srcMap: id -> [ "@none" | registration id ]), and the sources' own maps
 // (linkedMapsTracker: registration id -> remote map id)

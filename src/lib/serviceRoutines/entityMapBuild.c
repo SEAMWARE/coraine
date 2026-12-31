@@ -49,27 +49,12 @@ static char* entityMapUrl(LdEntityMap* mapP)
 // On every answer an EntityMap took part in: a map the client asked for, one the broker created by
 // itself, and every page served from an existing one.
 //
+// When the answer is 201 (a map was (re)created), the render hook (corNgsild ldHeadRenderHook) mirrors
+// this header into Location - one rule there, for every route that makes a map.
+//
 void entityMapHeader(LdEntityMap* mapP)
 {
   corRestOutHeaderAdd("NGSILD-EntityMap", entityMapUrl(mapP));
-}
-
-
-
-// -----------------------------------------------------------------------------
-//
-// entityMapCreatedHeaders - the headers of a creating GET/HEAD /entityMaps (201 Created)
-//
-// A creating request on /entityMaps (or /temporal/entityMaps) makes the map and answers 201 Created, so
-// besides NGSILD-EntityMap it carries Location to the new map, as every other resource creation does
-// (KZ, 2026-12-30; a spec clarification for TS 104-175 / TS 104-176 is pending).
-//
-void entityMapCreatedHeaders(LdEntityMap* mapP)
-{
-  char* mapUrl = entityMapUrl(mapP);
-
-  corRestOutHeaderAdd("NGSILD-EntityMap", mapUrl);
-  corRestOutHeaderAdd("Location", mapUrl);
 }
 
 
