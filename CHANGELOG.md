@@ -12,6 +12,76 @@ one per pull request; `tools/changelog.sh` prints the coming release's section w
 
 ---
 
+## 0.12.1 — 2026-12-31
+
+A release of fixes. The broker no longer runs out of open files, and stops accepting clients, when many notifications
+are on their way at once: it raises its limit and keeps half of it out of their reach. Service Execution through a bridge ends
+cleanly past its timeout, and no longer holds up other requests. Geo-queries follow OGC 06-103r4 - on MongoDB to the letter
+with the new `--dbGeoExact` - and look at every instance of a GeoProperty.
+
+**Upgrading:** `georel=near` with a `maxDistance` matches a line or a polygon only when all of it is within the
+distance; one that only reaches into it matched before (on `mongoc`, from a Point: with `--dbGeoExact` only). `aggregatedValues`
+of an attribute with several `datasetId`s is an array, one aggregation for each. A `201 Created` that makes an EntityMap
+has a `Location` header.
+
+### New
+
+- `--dbGeoExact` (mongoc, default off): geo-queries as § 7.2.4 and OGC 06-103r4 define them, the answers `corDB` gives.
+  Without it MongoDB's answer is the broker's: on the globe, not in the plane, so an entity on a polygon's boundary may be on
+  either side of it, and a `near;maxDistance` from a Point matches a line or a polygon that only reaches into the distance.
+  What it costs: doc/performance.md.
+
+### Changed behaviour
+
+- `georel=near` with a `maxDistance` matches the entities whose geometry is **within** the buffer around the reference
+  geometry, all of it, as § 7.2.4 has it (and OGC 06-103r4, which it refers to). A LineString or a Polygon that only
+  reaches into the buffer matched before. Nothing changes for Points. In queries, temporal queries and subscriptions; on
+  `mongoc`, a query from a Point only with `--dbGeoExact`.
+- A response that answers `201 Created` by (re)creating an EntityMap now also returns a `Location` header
+  with the URI of the new map, beside the `NGSILD-EntityMap` header it already sends - naming the created
+  resource as every other creation does. One rule in the render path covers every route that makes a map:
+  a creating `GET`, `POST` or `HEAD` on `/entityMaps` or `/temporal/entityMaps`; Query Entities, Retrieve
+  Entity, Retrieve Attribute and its value with `entityMap=true`; the temporal query forms; and a map
+  (re)created because the one the client named had expired.
+
+### Fixed
+
+- **Kafka notifications: servers that cannot be used are given up after a second with every version of librdkafka** - it took
+  10 seconds with 2.3.0 (Ubuntu 24.04's) and with 2.16.0, and with a server listed twice. With 2.16.0, a host name
+  that does not resolve also cost more than a CPU core as long as the notification was tried. The log says why when a
+  server closes the connection at once.
+- `georel=near` from a reference geometry other than a Point (a LineString, a Polygon, a MultiPoint, ...) was answered with
+  a 500 on `mongoc`, and with `geoproperty=*` its first coordinate was taken for a Point.
+- `near` with only a `minDistance` in a temporal query on `timescale` asked for a maximum distance of -1.
+- The discovery of registrations with `near` did not look at `minDistance`.
+- The distance between two geometries of which one is not a Point was taken between the points nearest each other in degrees:
+  too long by up to a quarter at 60 degrees north, for a line that runs neither north-south nor east-west.
+- `near` with `geoproperty=*` on `mongoc`: a line or a polygon partly in the buffer no longer matches `minDistance`; an
+  EntityMap has its entities nearest first; and a page that `--maxResponseSize` ends is the nearest entities, not the
+  first ones created.
+- `overlaps`, `contains`, `equals`, and `within` a geometry that is not a polygon, on `mongoc`: an entity that touches the
+  reference only where MongoDB's great circles miss it was left out.
+- A geo-query matches an entity when any instance of the GeoProperty does (TS 104 175 § 10.4.3.4), in queries on every store
+  and in subscriptions. Only the default instance was looked at, so an entity whose instance with a `datasetId` was the one
+  near was left out. On `mongoc`, a `near` on a GeoProperty with more than one instance somewhere in the database is no longer
+  MongoDB's `$geoNear`: every match is read, and ordered by the broker.
+- A synchronous service executed by a bridge no longer holds up other requests while the broker waits for its
+  outcome. With a store that never waits (`corDB`, `ramDB`), the requests of every connection on the same I/O
+  thread waited with it, up to the service's `executionTimeout`.
+  ([Service execution](doc/service-execution.md), [coroutines](doc/coroutines.md))
+- `aggregatedValues` of an attribute with several `datasetId`s: one aggregation per `datasetId`, an array of them (TS 104-175 § 5.3.2.7) - they were aggregated together. With TimescaleDB and MongoDB as history store, a temporal query's `distinctCount` stopped at 64, and `stddev` lost its digits for large values close to each other
+- `GET /metrics` while a counter gained a digit and outgrew the render buffer: the last metrics were cut or garbled - it is rendered again into a buffer grown to fit
+- MongoDB: a `scopeQ` pattern of more than ~500 characters was truncated (a fixed 512-byte buffer) and matched only to there; the scope regex is now sized to the pattern and matched whole, however long
+- Service Execution through a bridge: past its `executionTimeout` the bridge is asked to cancel the execution, a report that still comes is refused as for any ended execution, and the broker keeps nothing of it; an outcome reported before the bridge's `serviceExecute` has returned ends the execution cleanly (it was freed by a thread that still used it)
+- The broker raises its limit on open files to the hard limit (`ulimit -Hn`), and has at most half of it in notifications on their way: with the 1024 that a container without a `--ulimit` has, about 900 notifications at once failed the rest, and the broker accepted no client any more
+- Idle connections to receivers are closed in time also when no notification follows
+- A `q` value-path inequality (`q=a[b.c]!=X`, and `!~=`) no longer matches an Entity whose Attribute
+  `a` has an array value in which no element carries the `b.c` value-path. The path is absent, so the
+  Entity is not a match (§ 7.2.3.2 / § 7.2.3.3) - as the in-broker matcher and the corDB backend already
+  answered; only the mongoc backend counted the empty array the path resolved to as "present".
+
+---
+
 ## 0.12.0 — 2026-12-28
 
 Notifications to Kafka topics, NGSI-LD and NGSIv2, and the migration of an Orion database's Kafka subscriptions.
