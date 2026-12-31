@@ -84,7 +84,6 @@ done
 echo "  status: $status"
 corCurl --url '/ngsi-ld/v1/entities?type=T' -H "NGSILD-Tenant: $longest" -H "NGSILD-Snapshot: urn:ngsi-ld:Snapshot:S1" | sed -n '1p;/"id"/p'
 corCurl --url /ngsi-ld/v1/snapshots/urn:ngsi-ld:Snapshot:S1 -X DELETE -H "NGSILD-Tenant: $longest" | sed -n '1p'
-corDbDrop -tenant "$longest"
 echo
 echo
 
