@@ -944,7 +944,7 @@ and deletions always notify. Off by default: NGSI-LD notifies every update that 
 ### `--notifyThreads`
 
 `-notifyThreads` · `CORAINE_NOTIFYTHREADS` · Int · default: `-1`
-· values: -1 (one per CPU the process may run on, at most 64; on one CPU with the built-in server on one loop: on that loop), 0-64 · plugin: core · build: `COR_FEATURE_NOTIFY_ASYNC` (on)
+· values: -1 (one per two CPUs the process may run on, at most 64; on one CPU with the built-in server on one loop: on that loop), 0-64 · plugin: core · build: `COR_FEATURE_NOTIFY_ASYNC` (on)
 
 The notification sender: threads of their own that send the HTTP notifications (`http://`, `https://`
 endpoints). The thread that served a write matches the subscriptions and renders each notification - as
@@ -984,13 +984,16 @@ in [performance](performance.md#the-notification-sender-on-the-http-loop-one-cor
 the thread waits for each receiver's answer (with libmicrohttpd that thread is one of its I/O threads,
 and every connection it serves waits with it - [`--connectionPoolSize`](#--connectionpoolsize)).
 
-    coraine --database corDB                       # one sender thread per CPU
+One thread per two CPUs is the fastest, or within 14 % of it, in all but one of the situations measured on two,
+four and eight cores: [performance](performance.md#how-many-sender-threads).
+
+    coraine --database corDB                       # one sender thread per two CPUs
     coraine --database corDB --notifyThreads 2     # two, each with its own notifications on their way
     coraine --database corDB --notifyThreads 0     # no sender
 
 ### `--notifyInFlight`
 
-`-notifyInFlight` · `CORAINE_NOTIFYINFLIGHT` · Int · default: `64`
+`-notifyInFlight` · `CORAINE_NOTIFYINFLIGHT` · Int · default: `128`
 · values: 1-10000 · plugin: core · build: `COR_FEATURE_NOTIFY_ASYNC` (on)
 
 The notifications a sender thread has on their way at once - each on a connection of its own, so also the
@@ -1007,7 +1010,7 @@ says how many. The others wait in the queue.
 
 ### `--notifyQueue`
 
-`-notifyQueue` · `CORAINE_NOTIFYQUEUE` · Int · default: `10000`
+`-notifyQueue` · `CORAINE_NOTIFYQUEUE` · Int · default: `20000`
 · values: 1-10000000, at least `--notifyInFlight` · plugin: core · build: `COR_FEATURE_NOTIFY_ASYNC` (on)
 
 The notifications a sender thread holds - waiting for a connection, and on their way. A write whose

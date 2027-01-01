@@ -273,7 +273,8 @@ the stacks of its thread pool and of the worker threads put its `VmSize` in the
 gigabytes, almost none of it touched.
 
 **The notification sender's threads** ([`--notifyThreads`](options.md#--notifythreads), since 0.11.0) are one per
-CPU the broker may run on: an idle broker on a machine of 32 CPUs starts 32 of them, ~50 KiB resident each. The
+two CPUs the broker may run on: an idle broker on a machine of 32 CPUs starts 16 of them, ~50 KiB resident each. With
+one per CPU, as 0.11.0 and 0.12 start them, the
 release images, idle after start-up, libmicrohttpd + `corDB`, the container's memory (cgroup `memory.current`
 less the inactive file cache), on that machine (2026-12-24):
 
@@ -714,7 +715,7 @@ four columns compare with the tables these replaced (2026-12-12, coraine `f12030
 
 **Every scenario without notifications is 2 - 17 % faster than on 12-12** on every build (merge on corDB +21 - 31 %),
 the work merged in between - 0.11.0's code. **The notifications changed path**: since 2026-12-14 a notification is
-sent by the notification sender (`--notifyThreads`: a thread per CPU the broker may run on - one here) on both HTTP
+sent by the notification sender (`--notifyThreads`: one thread here) on both HTTP
 servers - before, libmicrohttpd sent it
 on its I/O thread, holding up every connection on it, and the built-in server from its own coroutine loop. On one
 core the two servers now notify at the same rate: libmicrohttpd +56 - 91 % on corDB, the built-in server -14 - 17 %;
@@ -1128,6 +1129,52 @@ of about 600 MiB), interleaved A, B, A, B.
 
 Until corDB#76 corDB counted an entity by walking it (`corJsonFastRenderSize`) before the copy, and the budget cost its
 queries 8-16 % ([history](history/performance.md#2026-12-25---the-response-byte-budget-counted-on-the-copy)).
+
+### How many sender threads
+
+The notification sender has one thread per two CPUs ([`--notifyThreads`](options.md#--notifythreads)), each with up to 128
+notifications on their way ([`--notifyInFlight`](options.md#--notifyinflight)). Measured 2027-01-01, notifications/s, the mean of two
+runs; in **bold** the default's number of threads:
+
+| CPUs | situation | 1 thread | 2 | 3 | 4 | 6 | 8 |
+|---:|---|---:|---:|---:|---:|---:|---:|
+| 4 | libmicrohttpd, corDB: 1 subscription an entity, 1 receiver | 114 720 | **119 219** | 102 700 | 96 293 |  |  |
+| 4 | the same, 100 receivers | 112 976 | **118 756** | 101 404 | 94 458 |  |  |
+| 4 | 10 subscriptions an entity, 1 receiver | 122 462 | **215 173** | 222 651 | 227 511 |  |  |
+| 4 | the same, 100 receivers | 95 890 | **156 696** | 159 422 | 160 198 |  |  |
+| 4 | batch update (20) | 117 227 | **185 224** | 185 896 | 183 898 |  |  |
+| 4 | mongoc, 1 subscription an entity | 14 193 | **14 138** | 13 956 | 14 060 |  |  |
+| 4 | 1 connection | 37 110 | **36 554** | 36 692 | 36 554 |  |  |
+| 4 | receivers that answer after 10 ms, 64 on their way a thread | 6 310 | **12 678** | 19 016 | 25 357 |  |  |
+| 4 | the same, 256 on their way in all | 25 292 | **25 342** | 25 252 | 25 356 |  |  |
+| 4 | after 100 ms, 64 a thread | 638 | **1 276** | 1 915 | 2 554 |  |  |
+| 4 | the same, 256 in all | 2 555 | **2 554** | 2 545 | 2 555 |  |  |
+| 4 | built-in server, 1 subscription an entity (*) | 112 876 | **113 344** | 99 476 | 92 403 |  |  |
+| 4 | built-in server, 10 an entity (*) | 121 538 | **203 048** | 229 106 | 220 221 |  |  |
+| 4 | `https://` receiver, 1 an entity (*) | 77 449 | **87 220** | 80 149 | 73 858 |  |  |
+| 4 | `https://` receiver, 10 an entity (*) | 81 014 | **124 938** | 125 926 | 123 638 |  |  |
+| 2 | 1 subscription an entity | **68 815** | 60 932 |  |  |  |  |
+| 2 | 10 an entity | **130 742** | 135 328 |  |  |  |  |
+| 2 | built-in server, 1 an entity (*) | **58 918** | 57 686 |  |  |  |  |
+| 8 | 1 subscription an entity | 87 990 | 132 348 | 119 681 | **113 838** | 112 310 | 110 556 |
+| 8 | 10 an entity, 1 receiver | 83 106 | 151 373 | 206 726 | **223 989** | 226 264 | 205 376 |
+| 8 | the same, 100 receivers | 70 079 | 122 834 | 147 858 | **168 451** | 169 894 | 165 504 |
+| 8 | built-in server, 1 an entity (*) | 91 314 | 148 694 | 144 650 | **145 500** | 138 773 | 136 157 |
+| 8 | built-in server, 10 an entity (*) | 88 666 | 167 604 | 223 889 | **232 757** | 327 802 | 211 873 |
+
+| | |
+|---|---|
+| Build | 0.12.2's code and corRest's hash that spreads the subscriptions evenly over the threads; the release Dockerfile (PGO), libmicrohttpd. (*): a build without PGO, with both HTTP servers - to be compared along the row only |
+| Machine | AMD Ryzen 9 8940HX, idle states deep, no browser; the broker on the first CPUs, the receiver on the next four, `wrk` on the rest up to CPU 15 |
+| Load | `patchAttr.lua` (the batch: `batchUpdate.lua`), 50 connections, 100 on eight CPUs, 5 s after a warm-up (8 s with the slow receivers); 100 entities, 1000 with the slow receivers; one broker a run, the numbers of threads forwards, then backwards |
+
+- **One per two CPUs is the fastest, or within 14 % of it, but for one row**: eight CPUs, the built-in server and ten subscriptions an
+  entity, where six threads send 41 % more than four. Against one per CPU it is up to 26 % faster, and at most 8 % slower (four CPUs, the
+  built-in server, ten an entity).
+- **Too many threads cost wake-ups**: the notifications are spread over all of them, and each is woken for one or two.
+- **Too few are a limit** when a write notifies many: one thread sends 80 000 - 120 000 a second.
+- **Slow receivers** depend on how many notifications are on their way in all, not on the threads: the rate is that number divided by
+  the receivers' answer time. Hence 128 a thread: with half the threads, as many in all as one per CPU with 64.
 
 ### The notification sender on the HTTP loop, one core
 
