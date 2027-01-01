@@ -694,12 +694,17 @@ static bool bsonAppendMultiInstanceTerm(bson_t* docP, const char* attrPath, LdQT
     //
     // § 7.2.3.4 condition 2 - the target value equals any of the list values - on every instance: one
     // equality per item, each the same as a single-value == (an array value holding the item matches).
-    // Items keep their own type (LdQValue). A list too long for the buffer keeps the old path rather
-    // than a truncated filter.
+    // Items keep their own type (LdQValue). Each item's text on its own, and all of them copied together
+    // once: the list is as long as the client made it.
     //
-    char* items = corAllocStrdup(kaP, "");
+    int    count    = term->value.list.count;
+    char** itemV    = (char**) corAlloc(kaP, count * sizeof(char*));
+    size_t itemsLen = 0;
 
-    for (int i = 0; (i < term->value.list.count) && (items != NULL); i++)
+    if (itemV == NULL)
+      return false;
+
+    for (int i = 0; i < count; i++)
     {
       char         lit[64];
       const char*  litP     = lit;
@@ -721,16 +726,37 @@ static bool bsonAppendMultiInstanceTerm(bson_t* docP, const char* attrPath, LdQT
       }
 
       if (itemType == LdQNumber)   // a number is no TemporalProperty's time, an int64 too (§ 7.2.3.3)
-        items = corAllocPrintf(kaP,
-          "%s%s{\"$and\":[{\"$ne\":[\"$$kv.v.type\",\"TemporalProperty\"]},{\"$or\":[{\"$eq\":[\"%s\",%s]},{\"$and\":[{\"$isArray\":\"%s\"},{\"$in\":[%s,\"%s\"]}]}]}]}",
-          items, (i == 0) ? "" : ",", vexpr, litP, vexpr, litP, vexpr);
+        itemV[i] = corAllocPrintf(kaP,
+          "%s{\"$and\":[{\"$ne\":[\"$$kv.v.type\",\"TemporalProperty\"]},{\"$or\":[{\"$eq\":[\"%s\",%s]},{\"$and\":[{\"$isArray\":\"%s\"},{\"$in\":[%s,\"%s\"]}]}]}]}",
+          (i == 0) ? "" : ",", vexpr, litP, vexpr, litP, vexpr);
       else
-        items = corAllocPrintf(kaP,
-          "%s%s{\"$eq\":[\"%s\",%s]},{\"$and\":[{\"$isArray\":\"%s\"},{\"$in\":[%s,\"%s\"]}]}",
-          items, (i == 0) ? "" : ",", vexpr, litP, vexpr, litP, vexpr);
+        itemV[i] = corAllocPrintf(kaP,
+          "%s{\"$eq\":[\"%s\",%s]},{\"$and\":[{\"$isArray\":\"%s\"},{\"$in\":[%s,\"%s\"]}]}",
+          (i == 0) ? "" : ",", vexpr, litP, vexpr, litP, vexpr);
+
+      if (itemV[i] == NULL)
+        return false;
+      itemsLen += strlen(itemV[i]);
     }
 
-    pred = (items != NULL) ? corAllocPrintf(kaP, "{\"$or\":[%s]}", items) : NULL;
+    pred = (char*) corAlloc(kaP, sizeof("{\"$or\":[") - 1 + itemsLen + sizeof("]}"));
+
+    if (pred != NULL)
+    {
+      char* toP = pred;
+
+      memcpy(toP, "{\"$or\":[", sizeof("{\"$or\":[") - 1);
+      toP += sizeof("{\"$or\":[") - 1;
+
+      for (int i = 0; i < count; i++)
+      {
+        size_t len = strlen(itemV[i]);
+
+        memcpy(toP, itemV[i], len);
+        toP += len;
+      }
+      memcpy(toP, "]}", sizeof("]}"));
+    }
   }
   else
     return false;
@@ -1541,7 +1567,7 @@ static void bsonAppendQTerm(bson_t* docP, LdQTerm* term)
 
     if (allTimes == true)
     {
-      LdQTerm itemV[term->value.list.count];
+      LdQTerm* itemV = (LdQTerm*) corAlloc(corRest.kallocP, term->value.list.count * sizeof(LdQTerm));   // as long as the client's list: not on the stack
 
       for (int ix = 0; ix < term->value.list.count; ix++)
       {
@@ -1606,8 +1632,8 @@ static void bsonAppendQTerm(bson_t* docP, LdQTerm* term)
 
     if (withTime == true)
     {
-      LdQTerm itemV[2 * count];
-      int     itemN = 0;
+      LdQTerm* itemV = (LdQTerm*) corAlloc(corRest.kallocP, 2 * count * sizeof(LdQTerm));
+      int      itemN = 0;
 
       for (int ix = 0; ix < count; ix++)
       {
@@ -1657,7 +1683,7 @@ static void bsonAppendQTerm(bson_t* docP, LdQTerm* term)
   }
 
   LdQTerm      halfV[2]  = { *term, asTime };
-  LdQValueType itemTypeV[quotedList ? term->value.list.count : 1];
+  LdQValueType* itemTypeV = (LdQValueType*) corAlloc(corRest.kallocP, (quotedList ? term->value.list.count : 1) * sizeof(LdQValueType));
 
   halfV[0].quotedTime = false;
 

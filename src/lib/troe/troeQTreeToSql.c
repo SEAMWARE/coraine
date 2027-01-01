@@ -913,25 +913,45 @@ static const char* termToSql(LdQTerm* tP, int mode, TroeServedFunc servedF, void
       default:          return NULL;
     }
 
-    char* items = (char*) "";
+    //
+    // The items' literals first, then all of them copied together once: the list is as long as the client made it
+    //
+    int          count   = tP->value.list.count;
+    const char*  cast    = (listType == LdQDateTime) ? "::timestamptz" : "";
+    size_t       castLen = strlen(cast);
+    const char** litV    = (const char**) corAlloc(allocP, count * sizeof(char*));
+    size_t       size    = 1;
 
-    for (int i = 0; (i < tP->value.list.count) && (items != NULL); i++)
+    if (litV == NULL)
+      return NULL;
+
+    for (int i = 0; i < count; i++)
     {
-      const char* v = tP->value.list.values[i];
-
-      if (quot)                                          // a string, a DateTime: an SQL literal
-      {
-        const char* lit = sqlLit(v, allocP);
-
-        items = (lit == NULL) ? NULL :
-                corAllocPrintf(allocP, "%s%s%s%s", items, (i > 0) ? "," : "", lit, (listType == LdQDateTime) ? "::timestamptz" : "");
-      }
-      else                                               // a number, a Boolean: checked by the parser - as it is
-        items = corAllocPrintf(allocP, "%s%s%s", items, (i > 0) ? "," : "", v);
+      litV[i] = quot ? sqlLit(tP->value.list.values[i], allocP) : tP->value.list.values[i];   // a number, a Boolean: checked by the parser - as it is
+      if (litV[i] == NULL)
+        return NULL;
+      size += strlen(litV[i]) + castLen + 1;
     }
+
+    char* items = (char*) corAlloc(allocP, size);
 
     if (items == NULL)
       return NULL;
+
+    char* toP = items;
+
+    for (int i = 0; i < count; i++)
+    {
+      size_t len = strlen(litV[i]);
+
+      if (i > 0)
+        *toP++ = ',';
+      memcpy(toP, litV[i], len);
+      toP += len;
+      memcpy(toP, cast, castLen);
+      toP += castLen;
+    }
+    *toP = 0;
 
     cond = corAllocPrintf(allocP, "%s%s IN (%s)", (tP->op == LdQUnequal) ? "NOT " : "", col, items);
   }
