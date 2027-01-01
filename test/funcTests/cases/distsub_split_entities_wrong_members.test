@@ -1,0 +1,123 @@
+#
+# FILE            distsub_split_entities_wrong_members.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2027 Seamware
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# A notification from a Context Source for a subscription with split entities, whose entities have members that are
+# not what they are called: a datasetId that is a number, a createdAt that is an object, an entity that is a string.
+# What is wrong is left out; the rest of the entity is notified, and the broker goes on.
+#
+# REQUIRE_FEATURE: SUBSCRIPTIONS
+#
+--NAME--
+DistSub - split entities: a source's notification with members of the wrong type
+
+--TAGS--
+subscription distsub notification split
+
+--INIT--
+corDbDrop
+ftClientStart
+coraineStart
+
+--RUN--
+
+notify() {
+  corCurl --url /ngsi-ld/ex/v1/notifications/urn:S1 --payload '{"id":"urn:N1","type":"Notification","subscriptionId":"urn:S1:1","notifiedAt":"2027-01-01T01:00:00Z","data":'"$1"'}' | head -1
+}
+
+echo "01. urn:S1 for type Room, splitEntities true; urn:R1 with floor 3"
+echo "================================================================="
+corCurl --url /ngsi-ld/v1/subscriptions --payload '{"id":"urn:S1","type":"Subscription","entities":[{"type":"Room"}],"splitEntities":true,"notification":{"endpoint":{"uri":"http://localhost:'$FT_CLIENT_PORT'/s1"}}}' | head -1
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:R1","type":"Room","floor":{"type":"Property","value":3}}' | head -1
+sleep 0.5
+ftClientDump > /dev/null     # the notification of its creation
+echo
+echo
+
+
+echo "02. Notified: a datasetId that is a number, beside a good attribute"
+echo "==================================================================="
+notify '[{"id":"urn:R1","type":"Room","temperature":{"type":"Property","value":20},"humidity":{"type":"Property","value":40,"datasetId":1}}]'
+echo
+echo
+
+
+echo "03. Notified: a createdAt that is an object; an attribute that is an array of numbers; an entity that is a string"
+echo "================================================================================================================"
+notify '[{"id":"urn:R1","type":"Room","temperature":{"type":"Property","value":21,"createdAt":{}}}]'
+notify '[{"id":"urn:R1","type":"Room","temperature":[1,2]}]'
+notify '["urn:R1"]'
+echo
+echo
+
+
+echo "04. The broker goes on: urn:R1"
+echo "=============================="
+corCurl --url '/ngsi-ld/v1/entities/urn:R1?options=keyValues'
+echo
+echo
+
+
+echo "05. What the subscriber got"
+echo "==========================="
+sleep 1
+ftClientDump | python3 -c '
+import json, sys
+for r in json.load(sys.stdin):
+  for e in r["body"]["data"]:
+    print(json.dumps(e, sort_keys=True))'
+echo
+echo
+
+
+--EXPECT--
+01. urn:S1 for type Room, splitEntities true; urn:R1 with floor 3
+=================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+02. Notified: a datasetId that is a number, beside a good attribute
+===================================================================
+HTTP/1.1 204 No Content
+
+
+03. Notified: a createdAt that is an object; an attribute that is an array of numbers; an entity that is a string
+================================================================================================================
+HTTP/1.1 204 No Content
+HTTP/1.1 204 No Content
+HTTP/1.1 204 No Content
+
+
+04. The broker goes on: urn:R1
+==============================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 53
+
+{
+  "floor": 3,
+  "id": "urn:R1",
+  "type": "Room"
+}
+
+
+
+05. What the subscriber got
+===========================
+{"floor": {"type": "Property", "value": 3}, "id": "urn:R1", "temperature": {"type": "Property", "value": 20}, "type": "Room"}
+{"floor": {"type": "Property", "value": 3}, "id": "urn:R1", "temperature": {"type": "Property", "value": 21}, "type": "Room"}
+{"floor": {"type": "Property", "value": 3}, "id": "urn:R1", "type": "Room"}
+
+
+--TEARDOWN--
+coraineStop
+ftClientStop
+corDbDrop

@@ -1450,6 +1450,10 @@ a request was refused with 414 by the HTTP server: its URL exceeds the connectio
 --httpConnectionMemory
 ```
 
+- **The answer's headers** share that memory with the request's. A page of a query has a `Link` header with the
+  URL of the next page and of the one before it: with the default 12 kB, a URL of 3.7 kB is what a page in the middle
+  can have, 5.7 kB the first page. Above it the answer is 414 too, an NGSI-LD error this time, with the reason in its
+  `detail`.
 - **A long query** (`id=` with hundreds of ids, a long `q`): `POST /ngsi-ld/v1/entityOperations/query` takes
   the same query in its body, with no URL limit - the operation exists for gateways that take a URL of a
   kB or two.
