@@ -593,7 +593,7 @@ CorNode* distributedRetrieveOne(const char* entityId, char** typeV, LdTypeExpr* 
                                bool wholeForward, bool* matchedP, DistRetrieveErr* errP, RetrieveMap* rmP, const char* skipRegId)
 {
   if (matchedP != NULL) *matchedP = false;
-  if (errP != NULL) { errP->status = 0; errP->noEndpoint = false; errP->upstreamDetail = NULL; errP->regId = NULL; errP->upstreamCode = 0; }
+  if (errP != NULL) { errP->status = 0; errP->noEndpoint = false; errP->upstreamDetail = NULL; errP->regId = NULL; errP->upstreamCode = 0; errP->storeFailed = false; }
   if (entityId == NULL || tP == NULL)
     return NULL;
 
@@ -641,7 +641,24 @@ CorNode* distributedRetrieveOne(const char* entityId, char** typeV, LdTypeExpr* 
 
   // Local lookup (always — per § 10.4.2.4)
   CorNode* destP = NULL;
-  db.entityRetrieve(tP, entityId, &destP);
+  int      r     = db.entityRetrieve(tP, entityId, &destP);
+
+  // The store could not say: the sources' parts alone would pass for the whole entity, and nothing for a 404
+  if ((r != DB_OK) && (r != DB_NOT_FOUND))
+  {
+    ldRegCacheMatchRelease(exclV,  exclN);
+    ldRegCacheMatchRelease(redirV, redirN);
+    ldRegCacheMatchRelease(inclV,  inclN);
+    ldRegCacheMatchRelease(auxV,   auxN);
+
+    if (errP != NULL)
+    {
+      errP->status      = 500;
+      errP->storeFailed = true;
+    }
+
+    return NULL;
+  }
 
   // § 5.2.6.4.1: an expired local copy contributes nothing to the merge — the
   // registered sources may still hold the Entity, and expiresAt "only applies
@@ -983,6 +1000,11 @@ static bool entityRetrieve(const char* entityId, RetrieveMap* rmP)
 
     if (matched)
     {
+      if (err.storeFailed)
+      {
+        ldError(500, LD_ERROR_INTERNAL_ERROR, "Internal Error", "database error retrieving entity '%s'", entityId);
+        return true;
+      }
       if (err.noEndpoint)
       {
         ldError(502, LD_ERROR_INTERNAL_ERROR, "Registration has no endpoint",

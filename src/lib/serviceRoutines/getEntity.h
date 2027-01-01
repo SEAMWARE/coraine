@@ -50,6 +50,7 @@ typedef struct DistRetrieveErr
   const char*  upstreamDetail;  // upstream error detail, or NULL
   const char*  regId;           // failing registration id
   int          upstreamCode;    // upstream status that triggered the 502, or 0
+  bool         storeFailed;     // true (status 500): the local store could not say whether it has a part - nothing was forwarded
 } DistRetrieveErr;
 
 

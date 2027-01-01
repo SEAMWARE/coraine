@@ -111,17 +111,26 @@ static char* ownContextBody(const char* id)
 //
 // startupContextFromDb - rehydrate one persisted context into the cache and return it.
 //
-// Returns NULL if the row isn't in the DB or if reconstruction fails.
+// Returns NULL if the row isn't in the DB or if reconstruction fails. What the DB said is in *dbResultP (if not NULL):
+// DB_OK, DB_NOT_FOUND, or an error - with an error, nobody knows whether the context exists.
 //
-CorLdContext* startupContextFromDb(const char* contextId)
+CorLdContext* startupContextFromDb(const char* contextId, int* dbResultP)
 {
+  if (dbResultP != NULL)
+    *dbResultP = DB_NOT_FOUND;
+
   if (db.contextGet == NULL)
     return NULL;
 
   CorAlloc* storeP = corLdCacheGet()->kaP;
 
-  DbContextRow row;
-  if (db.contextGet(contextId, storeP, &row) != DB_OK)
+  DbContextRow row = { NULL, NULL, 0, NULL };
+  int          r   = db.contextGet(contextId, storeP, &row);
+
+  if (dbResultP != NULL)
+    *dbResultP = r;
+
+  if (r != DB_OK)
     return NULL;
 
   if (row.body == NULL)
@@ -196,7 +205,7 @@ CorLdContext* startupContextOwn(const char* url, bool* ownP)
   CorLdContext* contextP = corLdCacheLookup(id);
 
   if (contextP == NULL)
-    contextP = startupContextFromDb(id);
+    contextP = startupContextFromDb(id, NULL);
 
   //
   // Its URL is the one the broker serves it at - what a response compacted with it names in its Link header

@@ -145,8 +145,9 @@ static void exNotificationSplit(LdSubCache* subCacheP, LdSubCacheItem* itemP, Co
 
     if (err.status != 0)
     {
-      COR_W("subscription '%s' (split entities): entity '%s' left out of a notification - registration '%s' did not give its part (%d)",
-            itemP->subId, idP->value.s, (err.regId != NULL) ? err.regId : "?", err.status);
+      COR_W("subscription '%s' (split entities): entity '%s' left out of a notification - %s '%s' did not give its part (%d)",
+            itemP->subId, idP->value.s, (err.storeFailed == true) ? "the database of tenant" : "registration",
+            (err.storeFailed == true) ? tenantP->name : (err.regId != NULL) ? err.regId : "?", err.status);
       eP = nextP;
       continue;
     }
@@ -154,7 +155,16 @@ static void exNotificationSplit(LdSubCache* subCacheP, LdSubCacheItem* itemP, Co
     if (matched == false)                         // no registration but the notifier's: the local part only
     {
       wholeP = NULL;
-      db.entityRetrieve(tenantP, idP->value.s, &wholeP);
+
+      int r = db.entityRetrieve(tenantP, idP->value.s, &wholeP);
+
+      if ((r != DB_OK) && (r != DB_NOT_FOUND))
+      {
+        COR_W("subscription '%s' (split entities): entity '%s' left out of a notification - database error retrieving its local part",
+              itemP->subId, idP->value.s);
+        eP = nextP;
+        continue;
+      }
 
       if ((wholeP != NULL) && dbExpiredEntityIs(tenantP, wholeP, NULL))
         wholeP = NULL;

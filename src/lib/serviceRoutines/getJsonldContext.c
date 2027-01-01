@@ -196,7 +196,15 @@ bool getJsonldContext(void)
   {
     // Lazy-reload from persistent storage (Hosted/Cached only — Implicit
     // is never persisted).
-    contextP = startupContextFromDb(contextId);
+    int dbResult;
+
+    contextP = startupContextFromDb(contextId, &dbResult);
+
+    if ((contextP == NULL) && (dbResult != DB_OK) && (dbResult != DB_NOT_FOUND))
+    {
+      ldError(500, LD_ERROR_INTERNAL_ERROR, "Internal Error", "database error retrieving the @context '%s'", contextId);
+      return true;
+    }
   }
 
   if (contextP == NULL)

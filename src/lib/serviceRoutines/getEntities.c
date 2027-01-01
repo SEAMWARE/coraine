@@ -1942,6 +1942,8 @@ static void mapSourcesUnpin(MapSource* srcV, int srcN)
 // a Context Source that failed, or whose registration is gone. mergedV[i] is then what the others had (or
 // NULL), and does not say the entity is gone or no longer matches: a page leaves it out, it stays in the map.
 //
+// Returns NULL if the local store could not be asked: its entities would all look gone, and leave the map for good.
+//
 static CorNode** mapSliceAssemble(LdEntityMap* mapP, LdEntityMapEntry** sliceV, int sliceN, const char* ownAlias, bool* unsureV)
 {
   Tenant*   tP      = (Tenant*) corNgsild.tenantP;
@@ -1995,7 +1997,7 @@ static CorNode** mapSliceAssemble(LdEntityMap* mapP, LdEntityMapEntry** sliceV, 
           localV[fragIxV[f]] = targetsV[f];
       }
       else
-        localV = NULL;     // one retrieve per entity, below
+        return NULL;
     }
   }
 
@@ -2022,7 +2024,15 @@ static CorNode** mapSliceAssemble(LdEntityMap* mapP, LdEntityMapEntry** sliceV, 
         if (localV != NULL)
           partialP = localV[sliceIx];
         else
-          db.entityRetrieve(tP, entryP->entityId, &partialP);
+        {
+          int r = db.entityRetrieve(tP, entryP->entityId, &partialP);
+
+          if ((r != DB_OK) && (r != DB_NOT_FOUND))
+          {
+            mapSourcesUnpin(mapSrcV, mapSrcN);
+            return NULL;
+          }
+        }
 
         // § 5.2.4: an Entity whose expiresAt has passed is gone (and deleted after the response)
         if ((partialP != NULL) && dbExpiredEntityIs(tP, partialP, NULL))
@@ -2233,6 +2243,12 @@ static bool entityMapServe(LdEntityMap* mapP)
     memset(unsureV, 0, sizeof(bool) * sliceN);
 
     CorNode** mergedV = mapSliceAssemble(mapP, sliceV, sliceN, ownAlias, unsureV);
+
+    if (mergedV == NULL)
+    {
+      ldError(500, LD_ERROR_INTERNAL_ERROR, "Internal Error", "database error retrieving the entities of the EntityMap");
+      return true;
+    }
 
     for (int sliceIx = 0; sliceIx < sliceN; sliceIx++)
     {
@@ -2626,17 +2642,19 @@ static void entityMapSourceFallback(LdDistOpBatchItem* items, LdDistOpBatchResul
 // is what GET /entityMaps/{id} shows - a remote entity the broker does not hold has its registrations
 // alone.
 //
-static void srcMapAddLocalToRemote(CorNode* srcMap)
+// Returns false if the local store could not be asked.
+//
+static bool srcMapAddLocalToRemote(CorNode* srcMap)
 {
   if (srcMap == NULL)
-    return;
+    return true;
 
   int n = 0;
   for (CorNode* arrP = srcMap->value.head; arrP != NULL; arrP = arrP->next)
     n++;
 
   if (n == 0)
-    return;
+    return true;
 
   char** idV = (char**) corAlloc(&corRest.kalloc, sizeof(char*) * (1000 + 1));
 
@@ -2673,9 +2691,13 @@ static void srcMapAddLocalToRemote(CorNode* srcMap)
     filter.unpaged  = true;
     filter.idsOnly  = true;
 
-    timepointEntityQuery((Tenant*) corNgsild.tenantP, &filter, &heldP);
+    if (timepointEntityQuery((Tenant*) corNgsild.tenantP, &filter, &heldP) != DB_OK)
+      return false;
+
     srcMapStampLocalFrom(srcMap, heldP);
   }
+
+  return true;
 }
 
 
@@ -2695,10 +2717,10 @@ static void srcMapAddLocalToRemote(CorNode* srcMap)
 // Only under a filter a source was not given - q, scopeQ, a geo-query: the type alone is the candidates'
 // own selector, and a map of the type was not assembled entity by entity before a page asked for it.
 //
-static void mapCandidatesMatch(LdEntityMap* mapP, CorNode* arrayP, CorNode* srcMap)
+static bool mapCandidatesMatch(LdEntityMap* mapP, CorNode* arrayP, CorNode* srcMap)
 {
   if ((corNgsild.qExpr == NULL) && (corNgsild.scopeExpr == NULL) && (corNgsild.geoRel == NULL))
-    return;
+    return true;
 
   Tenant*      tP       = (Tenant*) corNgsild.tenantP;
   const char*  ownAlias = ldCsourceAliasForTenant(tP->name, &corRest.kalloc);
@@ -2757,7 +2779,11 @@ static void mapCandidatesMatch(LdEntityMap* mapP, CorNode* arrayP, CorNode* srcM
     //
     // Assembled and filtered; a candidate whose entity did not survive leaves the candidates
     //
-    CorNode** mergedV  = mapSliceAssemble(mapP, sliceV, n, ownAlias, NULL);
+    CorNode** mergedV = mapSliceAssemble(mapP, sliceV, n, ownAlias, NULL);
+
+    if (mergedV == NULL)
+      return false;
+
     CorNode*  matchesP = corTreeArray(corRest.kallocP, NULL);
 
     for (int i = 0; i < n; i++)
@@ -2777,6 +2803,8 @@ static void mapCandidatesMatch(LdEntityMap* mapP, CorNode* arrayP, CorNode* srcM
         corTreeChildRemove(arrayP, candV[i]);
     }
   }
+
+  return true;
 }
 
 
@@ -3355,7 +3383,13 @@ static bool queryEntities(PagePosition* posP)
       countFilter.count  = true;
       countFilter.limit  = 0;
       countFilter.offset = 0;
-      timepointEntityQuery((Tenant*) corNgsild.tenantP, &countFilter, &dummyP);
+
+      if (timepointEntityQuery((Tenant*) corNgsild.tenantP, &countFilter, &dummyP) != DB_OK)
+      {
+        ldError(500, LD_ERROR_INTERNAL_ERROR, "Internal Error", "database error counting entities");
+        return true;
+      }
+
       filter.totalCount = countFilter.totalCount;
     }
   }
@@ -3547,7 +3581,14 @@ static bool queryEntities(PagePosition* posP)
           splitFilter.maxBytes = responseBudgetBytes;
 #endif
         arrayP = NULL;
-        timepointEntityQuery((Tenant*) corNgsild.tenantP, &splitFilter, &arrayP);
+
+        if (timepointEntityQuery((Tenant*) corNgsild.tenantP, &splitFilter, &arrayP) != DB_OK)
+        {
+          for (int m = 0; m < 4; m++)
+            if (modeMatchV[m] != NULL) free(modeMatchV[m]);
+          ldError(500, LD_ERROR_INTERNAL_ERROR, "Internal Error", "database error querying entities");
+          return true;
+        }
 #if COR_FEATURE_RESPONSE_BUDGET
 #if COR_FEATURE_AUTO_ENTITY_MAP
         //
@@ -3563,7 +3604,11 @@ static bool queryEntities(PagePosition* posP)
 #endif
         // Every local entity with these ids, assembled with the sources' parts - a part of it is a wrong answer
         if (responseBudgetRefused(&splitFilter, arrayP, true))
+        {
+          for (int m = 0; m < 4; m++)
+            if (modeMatchV[m] != NULL) free(modeMatchV[m]);
           return true;
+        }
         filter.budgetHit = false;   // the page is cut from all of them now, by limit alone
 #endif
         if (idsOnly == false)
@@ -4143,8 +4188,11 @@ static bool queryEntities(PagePosition* posP)
     // A split entity's local part need not carry the queried type: every candidate a source holds
     // is looked for locally too, on each page (a local part that is not there is simply not found).
     //
-    if (splitMode && idsOnly)
-      srcMapAddLocalToRemote(srcMap);
+    if (splitMode && idsOnly && (srcMapAddLocalToRemote(srcMap) == false))
+    {
+      ldError(500, LD_ERROR_INTERNAL_ERROR, "Internal Error", "database error looking up the entities of the Context Sources");
+      return true;
+    }
   }
 
 #if COR_FEATURE_AUTO_ENTITY_MAP
@@ -4217,8 +4265,12 @@ static bool queryEntities(PagePosition* posP)
 
       ldEntityMapRequestPin(mapP);   // created pinned; held (and filled, rendered) till the request ends
 
-      if (splitQuery && idsOnly)
-        mapCandidatesMatch(mapP, arrayP, srcMap);   // split entities: only the candidates that match the query (§ 7.4.2.4)
+      if (splitQuery && idsOnly && (mapCandidatesMatch(mapP, arrayP, srcMap) == false))   // split entities: only the candidates that match the query (§ 7.4.2.4)
+      {
+        ldEntityMapRemove(storeP, mapP->mapId);
+        ldError(500, LD_ERROR_INTERNAL_ERROR, "Internal Error", "database error retrieving the entities of a new EntityMap");
+        return true;
+      }
 
       entityMapFill(mapP, arrayP, srcMap, linkedMapsTracker);
 
@@ -4305,7 +4357,13 @@ static bool queryEntities(PagePosition* posP)
       countFilter.count = true;
       countFilter.limit = 0;   // count-only, no entities materialized
       CorNode* dummyP   = NULL;
-      timepointEntityQuery((Tenant*) corNgsild.tenantP, &countFilter, &dummyP);
+
+      if (timepointEntityQuery((Tenant*) corNgsild.tenantP, &countFilter, &dummyP) != DB_OK)
+      {
+        ldError(500, LD_ERROR_INTERNAL_ERROR, "Internal Error", "database error counting entities");
+        return true;
+      }
+
       n = countFilter.totalCount;
     }
 
@@ -4316,7 +4374,12 @@ static bool queryEntities(PagePosition* posP)
       lastFilter.limit  = 1;   // exactly the last element
       lastFilter.count  = false;
       arrayP = NULL;
-      timepointEntityQuery((Tenant*) corNgsild.tenantP, &lastFilter, &arrayP);
+
+      if (timepointEntityQuery((Tenant*) corNgsild.tenantP, &lastFilter, &arrayP) != DB_OK)
+      {
+        ldError(500, LD_ERROR_INTERNAL_ERROR, "Internal Error", "database error querying entities");
+        return true;
+      }
 #if COR_FEATURE_RESPONSE_BUDGET
       // The last entity alone does not fit
       if (responseBudgetRefused(&lastFilter, arrayP, false))
