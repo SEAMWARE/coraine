@@ -953,7 +953,7 @@ bool postEntityBatchUpdate(void)
 
     CorNode* existingDb = retrievedV[gi];
     int      r          = retrieveRV[gi];
-    if (r == DB_NOT_FOUND || existingDb == NULL)
+    if ((r == DB_NOT_FOUND) || ((r == DB_OK) && (existingDb == NULL)))
     {
       // Not local — still forwardable when a registration matches
       // (§ 9.4); only "unknown locally AND no matching registrations"

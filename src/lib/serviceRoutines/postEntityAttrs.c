@@ -473,6 +473,13 @@ bool postEntityAttrs(void)
   if (localHasAttrs || !anyCsrSucceeded)
     rr = db.entityRetrieve(tenantP, entityId, &existing);
 
+  // The store did not answer: whether the entity is there is not known - and nothing of it was written here
+  if ((rr != DB_OK) && (rr != DB_NOT_FOUND))
+  {
+    ldError(500, LD_ERROR_INTERNAL_ERROR, "Internal Error", "database error retrieving entity '%s'", entityId);
+    return true;
+  }
+
   if ((rr == DB_OK) && (entityTypeSelected(existing) == false))
     rr = DB_NOT_FOUND;
 

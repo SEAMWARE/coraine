@@ -182,6 +182,28 @@ bool patchSnapshot(void)
   }
 
   //
+  // The database first: what it did not store is not answered as done. It applies JSON Merge Patch (null → unset;
+  // otherwise set/replace), to a copy of the fragment - a plugin may convert it in place. expiresAt = createdAt + the
+  // new lifetime is stored too, although clients can't set it directly.
+  //
+  char* expIso = (lifeNs > 0) ? nsToIso(itemP->createdAt + (uint64_t) lifeNs) : NULL;
+
+  if (db.snapshotUpdate != NULL)
+  {
+    CorNode* storeP = corTreeClone(corRest.kallocP, fragP);
+
+    if (expIso != NULL)
+      corTreeChildAdd(storeP, corTreeString(corRest.kallocP, "expiresAt", expIso));
+
+    if (db.snapshotUpdate(tenantP, id, storeP) != DB_OK)
+    {
+      ldError(500, LD_ERROR_INTERNAL_ERROR, "Internal Error", "database error updating Snapshot '%s'", id);
+      ldSnapshotCacheItemUnpin(itemP);
+      return true;
+    }
+  }
+
+  //
   // The item is pinned; its tree is shared with GET (clones, under the rdlock) and the capture
   // worker (grafts, under the wrlock), so the whole mutation is under the wrlock.
   //
@@ -215,16 +237,12 @@ bool patchSnapshot(void)
     itemP->priority = (int) pn;
   }
 
-  // Recompute expiresAt = createdAt + new lifetime, mirror to the cache
-  // tree, and add it to the persisted fragment (so the DB sees the new
-  // deadline even though clients can't set expiresAt directly).
+  // expiresAt = createdAt + new lifetime, mirrored to the cache tree.
   // The cache tree must hold long-lived strings (corTreeString with NULL
-  // allocator → a copy in the tree heap); the per-request fragment can use
-  // corRest.kallocP since the DB plugin renders & sends before request end.
+  // allocator → a copy in the tree heap).
   if (lifeNs > 0)
   {
     itemP->expiresAt = itemP->createdAt + (uint64_t) lifeNs;
-    char*   expIso = nsToIso(itemP->expiresAt);
     CorNode* dest  = corTreeLookup(itemP->tree, "expiresAt");
     if (dest != NULL)
     {
@@ -233,15 +251,9 @@ bool patchSnapshot(void)
       corTreeFree(dest);
     }
     corTreeChildAdd(itemP->tree, corTreeString(NULL, "expiresAt", expIso));
-    corTreeChildAdd(fragP, corTreeString(corRest.kallocP, "expiresAt", expIso));
   }
 
   ldSnapshotCacheUnlock(cacheP);
-
-  // Persist the patch so it survives a restart. The DB plugin applies
-  // JSON Merge Patch (null → unset; otherwise set/replace).
-  if (db.snapshotUpdate != NULL)
-    db.snapshotUpdate(tenantP, id, fragP);
 
   // § 16.8 — fire SnapshotNotification on any status update.
   ldSnapshotNotify(itemP, false);

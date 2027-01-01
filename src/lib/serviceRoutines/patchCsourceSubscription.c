@@ -167,14 +167,18 @@ bool patchCsourceSubscription(void)
   // do merge-patch anyway, but since we've already merged in-memory
   // we just push the full updated tree via the same entry point.
   //
-  if (db.subscriptionUpdate != NULL)
-    db.subscriptionUpdate(tenantP, subId, subTree);
+  int r = (db.subscriptionUpdate != NULL) ? db.subscriptionUpdate(tenantP, subId, subTree) : DB_OK;
+
+  if (r != DB_OK)
+  {
+    ldSubCacheUnlock(cacheP);
+    ldError(500, LD_ERROR_INTERNAL_ERROR, "Internal Error", "database error updating CSR subscription '%s'", subId);
+    return true;
+  }
 
   //
-  // Re-add cache item so parsed shortcuts are rebuilt.
-  // Preserve the subTree reference by cloning once more via the cache's own path.
+  // Re-add cache item so parsed shortcuts are rebuilt (ldSubCacheItemAdd clones subTree).
   //
-  CorNode*        newTree  = corTreeClone(NULL, subTree);
   LdSubCacheItem* oldItemP = ldSubCacheItemLookup(cacheP, subId);
   LdSubRunState   runState;      // the notifications since the last flush, the last times - not in subTree
 
@@ -182,11 +186,10 @@ bool patchCsourceSubscription(void)
     ldSubRunStateSave(oldItemP, &runState);
 
   ldSubCacheItemRemove(cacheP, subId);
-  LdSubCacheItem* newItemP = ldSubCacheItemAdd(cacheP, newTree, NULL, LdFormatUnset);
+  LdSubCacheItem* newItemP = ldSubCacheItemAdd(cacheP, subTree, NULL, LdFormatUnset);
 
   if ((newItemP != NULL) && (oldItemP != NULL))
     ldSubRunStateApply(newItemP, &runState);
-  corTreeFree(newTree); // ItemAdd deep-clones its input; the intermediate is ours to free
 
   // Pin the rebuilt item and drop the wrlock before the reg-touching notify.
   if (newItemP != NULL)

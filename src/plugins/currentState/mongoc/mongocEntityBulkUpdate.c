@@ -211,10 +211,24 @@ int mongocEntityBulkUpdate(Tenant* tenantP, CorNode* entitiesArr, int* resultsV)
         existsV[entryP->ix] = true;
     }
 
+    bson_error_t cursorError;
+    bool         failed = mongoc_cursor_error(cursor, &cursorError);
+
     mongoc_cursor_destroy(cursor);
     bson_destroy(&opts);
     bson_destroy(&projection);
     bson_destroy(&filter);
+
+    if (failed == true)                       // not "none of them is there"
+    {
+      COR_E("mongoc: entityBulkUpdate: %s", cursorError.message);
+      for (int i = 0; i < n; i++)
+        resultsV[i] = DB_ERR;
+      bson_free(existsV);
+      mongoc_collection_destroy(collP);
+      mongoc_client_pool_push(poolP, clientP);
+      return DB_ERR;
+    }
   }
 
   //

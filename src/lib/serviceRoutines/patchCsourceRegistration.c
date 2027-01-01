@@ -90,7 +90,7 @@ bool patchCsourceRegistration(void)
   CorNode* mergedRegP = NULL;
   int     rr         = (db.registrationRetrieve != NULL) ? db.registrationRetrieve(tenantP, regId, &mergedRegP) : DB_NOT_FOUND;
 
-  if (rr == DB_NOT_FOUND || mergedRegP == NULL)
+  if ((rr == DB_NOT_FOUND) || ((rr == DB_OK) && (mergedRegP == NULL)))
   {
     ldRegCacheUnlock(regCacheP);
     ldRegCacheSubordinatesUnlock(regCacheP);

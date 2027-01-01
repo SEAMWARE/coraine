@@ -164,13 +164,19 @@ bool postJsonldContexts(void)
       contextP->body = bodyBuf;
     }
 
-    corLdCacheInsert(contextP);
-
     //
     // Persist (only mongoc plugin implements this; corDB leaves it NULL).
     //
     if (db.contextSave != NULL && contextP->body != NULL)
-      db.contextSave(id, NULL, DB_CONTEXT_KIND_HOSTED, contextP->body);
+    {
+      if (db.contextSave(id, NULL, DB_CONTEXT_KIND_HOSTED, contextP->body) != DB_OK)
+      {
+        ldError(500, LD_ERROR_INTERNAL_ERROR, "Internal Error", "database error storing the @context");
+        return true;
+      }
+    }
+
+    corLdCacheInsert(contextP);
 
     location = id;
   }

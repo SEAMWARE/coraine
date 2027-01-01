@@ -120,7 +120,7 @@ bool putEntityAttrValue(void)
   if ((r == DB_OK) && (entityTypeSelected(entityP) == false))
     r = DB_NOT_FOUND;
 
-  if (r == DB_NOT_FOUND || entityP == NULL)
+  if ((r == DB_NOT_FOUND) || ((r == DB_OK) && (entityP == NULL)))
   {
     ldError(404, LD_ERROR_RESOURCE_NOT_FOUND, "Entity not found", "entity '%s' not found", entityId);
     return true;

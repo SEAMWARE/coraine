@@ -106,8 +106,21 @@ int mongocEntityBulkDelete(Tenant* tenantP, const char** idV, int N,
       }
     }
 
+    bson_error_t cursorError;
+    bool         failed = mongoc_cursor_error(cursor, &cursorError);
+
     mongoc_cursor_destroy(cursor);
     bson_destroy(&filter);
+
+    if (failed == true)                       // not "none of them is there"
+    {
+      COR_E("mongoc: entityBulkDelete: %s", cursorError.message);
+      for (int i = 0; i < N; i++)
+        resultsV[i] = DB_ERR;
+      mongoc_collection_destroy(collP);
+      mongoc_client_pool_push(poolP, clientP);
+      return DB_ERR;
+    }
   }
 
   //

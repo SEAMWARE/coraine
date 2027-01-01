@@ -123,7 +123,7 @@ bool snapshotGetEntity(LdSnapshotCacheItem* itemP, const char* entityId)
 
   CorNode* entityP = NULL;
   int rc = db.entityRetrieve(snapTenantP, entityId, &entityP);
-  if (rc == DB_NOT_FOUND || entityP == NULL)
+  if ((rc == DB_NOT_FOUND) || ((rc == DB_OK) && (entityP == NULL)))
   {
     ldError(404, LD_ERROR_RESOURCE_NOT_FOUND, "Entity not found",
             "entity '%s' not found", entityId);

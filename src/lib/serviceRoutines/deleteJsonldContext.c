@@ -138,7 +138,15 @@ bool deleteJsonldContext(void)
     // reload branch below can read url+kind off it.
     //
     DbContextRow row = { NULL, NULL, 0, NULL };
-    if (db.contextGet == NULL || db.contextGet(contextId, &corRest.kalloc, &row) != DB_OK)
+    int          r   = (db.contextGet != NULL) ? db.contextGet(contextId, &corRest.kalloc, &row) : DB_NOT_FOUND;
+
+    if ((r != DB_OK) && (r != DB_NOT_FOUND))
+    {
+      ldError(500, LD_ERROR_INTERNAL_ERROR, "Internal Error", "database error retrieving the @context '%s'", contextId);
+      return true;
+    }
+
+    if (r == DB_NOT_FOUND)
     {
       ldError(404, LD_ERROR_RESOURCE_NOT_FOUND, "@context not found",
               "JSON-LD context '%s' not found", contextId);
@@ -147,8 +155,11 @@ bool deleteJsonldContext(void)
 
     if (!reload)
     {
-      if (db.contextDelete != NULL)
-        db.contextDelete(contextId);
+      if ((db.contextDelete != NULL) && (db.contextDelete(contextId) == DB_ERR))
+      {
+        ldError(500, LD_ERROR_INTERNAL_ERROR, "Internal Error", "database error deleting the @context '%s'", contextId);
+        return true;
+      }
 
       corRest.out.httpStatusCode = 204;
       return true;
@@ -215,17 +226,22 @@ bool deleteJsonldContext(void)
   // Plain delete.
   //
   CorLdContextKind removedKind = existingP->kind;
-  corLdCacheRemove(contextId);
 
   //
-  // Persisted contexts (Hosted, Cached) need to be removed from the DB too.
-  // Implicit contexts were never persisted — skip the call.
+  // Persisted contexts (Hosted, Cached) need to be removed from the DB too - and first: still stored, it would be
+  // found again. Implicit contexts were never persisted — skip the call.
   //
   if (db.contextDelete != NULL &&
       (removedKind == CorLdKindHosted || removedKind == CorLdKindCached))
   {
-    db.contextDelete(contextId);
+    if (db.contextDelete(contextId) == DB_ERR)
+    {
+      ldError(500, LD_ERROR_INTERNAL_ERROR, "Internal Error", "database error deleting the @context '%s'", contextId);
+      return true;
+    }
   }
+
+  corLdCacheRemove(contextId);
 
   corRest.out.httpStatusCode = 204;
   return true;

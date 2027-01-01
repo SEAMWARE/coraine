@@ -644,6 +644,12 @@ bool purgeEntities(void)
     CorNode* arrayP = NULL;
     int     qr     = db.entityQuery(tenantP, &filter, &arrayP);
 
+    if ((qr != DB_OK) && (qr != DB_NOT_FOUND))
+    {
+      ldError(500, LD_ERROR_INTERNAL_ERROR, "Internal Error", "database error querying the entities to purge");
+      return true;
+    }
+
     if (qr == DB_OK && arrayP != NULL)
     {
       bool partial = (corNgsild.dropV != NULL) || (corNgsild.keepV != NULL);
