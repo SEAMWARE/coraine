@@ -595,7 +595,7 @@ the ones most deployments set.
 | `--healthStallTimeout` | 30 | seconds a request may be in flight, with no request finishing, before `GET /live` answers 503 |
 | `--maxRequestSize` / `-mrs` | 2 | max request body, MiB (0 = no cap, § 6.3.2) |
 | `--httpConnectionMemory` / `-hcm` | 12 | kB of memory per HTTP connection, where a request's line and headers must fit - see [Request size](#request-size) (libmicrohttpd only) |
-| `--maxResponseSize` | 1/16 of the memory budget; none without one | byte budget of an entity query, MiB (0 = no budget) - see [Response size](#response-size) |
+| `--maxResponseSize` | 1/16 of the memory budget | byte budget of an entity query, MiB (0 = no budget) - see [Response size](#response-size) |
 | `--entityMapMemory` | 64 | memory all EntityMaps may hold together, MiB (0 = no cap, and no automatic EntityMaps) - see [EntityMaps](#entitymaps) |
 | `--distributed` / `-dist` | off | forward operations to registered Context Sources |
 | `--noSplitEntities` | off | each entity lives wholly at one source |
@@ -1371,8 +1371,10 @@ A refused request gets **503**, a `Retry-After: 5` header and the error type
 `https://coraine.readthedocs.io/errors/MemoryBudgetExceeded`.
 
 The budget is `--memoryLimit` (MiB), or - without it - 85% of the smallest cgroup memory limit the
-process lives under (the container's, or a Kubernetes pod's above it). Outside a container, with no
-limit, there is no budget and nothing is checked.
+process lives under (the container's, or a Kubernetes pod's above it). Without such a limit, or with one
+above the machine's RAM, it is 85% of the machine's RAM: there it is the machine that runs out, and the
+kernel picks a process to kill. What other processes use is not counted: a broker that shares its machine
+with a database or with another broker needs a `--memoryLimit` of its share.
 
 The memory measured, every 100 ms, is the process's anonymous and shared memory (`RssAnon + RssShmem`
 in `/proc/self/status`), so it includes every library the broker links; a request pays one comparison
@@ -1489,8 +1491,8 @@ document, with `corDB` the bytes its copy takes in the request's memory. `pick`,
 do not change it.
 
 Without the option, the budget is **1/16 of the [memory budget](#memory-budget)** - so it follows a
-container's memory limit (or `--memoryLimit`): 27 MiB in a 512 MiB pod, 108 MiB in a 2 GiB one - and
-a broker with no memory budget (no limit, no `--memoryLimit`) has none. A response holds more than its
+container's memory limit (or `--memoryLimit`): 27 MiB in a 512 MiB pod, 108 MiB in a 2 GiB one, and
+870 MiB on a machine of 16 GiB with neither. A response holds more than its
 bytes (the entities fetched, the rendered body, its send buffer) and several run at once; a sixteenth
 leaves the memory budget room for them. `-v` at startup says which budget is in force and why.
 

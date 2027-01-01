@@ -302,7 +302,7 @@ bool           noInline        = false;     // hand every request to a worker (s
 #if COR_FEATURE_ENTITY_CACHE
 int            entityCacheMiB  = 0;         // 0: no entity cache
 #endif
-int            memoryLimit     = 0;         // MiB; 0: 85% of the cgroup limit, if there is one (see memoryBudget.h)
+int            memoryLimit     = 0;         // MiB; 0: 85% of the cgroup limit, or of the machine's RAM (see memoryBudget.h)
 #if COR_FEATURE_POLICY_API
 unsigned short policyApiPort   = 0;         // 0: no policy API (see policyApi.h)
 char*          policyApiHost   = NULL;      // where it listens - 127.0.0.1: this machine only
@@ -313,7 +313,7 @@ int            healthStallTimeout = 30;     // seconds a request may be in fligh
 #endif
 int            maxRequestSize  = 2;          // MiB; § 6.3.2 413 threshold (0 = no cap)
 #if COR_FEATURE_RESPONSE_BUDGET
-int            maxResponseSize = -1;         // MiB; the byte budget of an entity query (0 = none; -1 = 1/16 of the memory budget, none without one - see responseBudget.h)
+int            maxResponseSize = -1;         // MiB; the byte budget of an entity query (0 = none; -1 = 1/16 of the memory budget - see responseBudget.h)
 #endif
 #if COR_FEATURE_AUTO_ENTITY_MAP
 char*          autoEntityMapsArg = (char*) "distributed";   // --autoEntityMaps: none | distributed | all (getEntities.h)
@@ -378,7 +378,7 @@ static CorArg kargV[] =
   { "--asyncSnapshot",      "-asyncSnapshot",  CorArgBool, _vp &asyncSnapshot, CorArgOpt, _vp false, _vp false, _vp true, "run a Snapshot's queries on a thread of their own: the POST's 201 comes at once and the Snapshot reads snapshotStatus 'preparing' until they are done; default: the 201 comes once they are" },
   { "--maxRequestSize",     "-mrs",            CorArgInt,  _vp &maxRequestSize, CorArgOpt, _vp 2,    _vp 0,    _vp 4096,  "max request body size in MiB (0 = no cap; TS 104-176 § 6.3.2 413 threshold)" },
 #if COR_FEATURE_RESPONSE_BUDGET
-  { "--maxResponseSize",    "-maxResponseSize", CorArgInt, _vp &maxResponseSize, CorArgOpt, _vp -1, _vp -1,   _vp 4096,  "byte budget of an entity query in MiB - a page ends before the entity that would pass it, a query that needs more at once (orderBy) gets 403 TooManyResults (0 = no budget; -1 = 1/16 of the memory budget, none without one)" },
+  { "--maxResponseSize",    "-maxResponseSize", CorArgInt, _vp &maxResponseSize, CorArgOpt, _vp -1, _vp -1,   _vp 4096,  "byte budget of an entity query in MiB - a page ends before the entity that would pass it, a query that needs more at once (orderBy) gets 403 TooManyResults (0 = no budget; -1 = 1/16 of the memory budget)" },
 #endif
 #if COR_FEATURE_AUTO_ENTITY_MAP
   { "--autoEntityMaps",     "-autoEntityMaps", CorArgString, _vp &autoEntityMapsArg, CorArgOpt, _vp "distributed", NULL, NULL, "which queries of more than one page get an EntityMap the client did not ask for: none, distributed (the queries forwarded to Context Sources - the default) or all (local ones too)" },
@@ -405,7 +405,7 @@ static CorArg kargV[] =
   { "--logTo",              "-logTo",       CorArgString, _vp &logTo,        CorArgOpt, _vp "stdout", NULL, NULL,     "where the log goes: stdout (the default), file (<logDir>/coraine.log) or both (the file and stdout)" },
   { "--insecureNotif",      "-insecureNotif",CorArgBool,  _vp &insecureNotif, CorArgOpt, _vp false, _vp false, _vp true, "accept any TLS certificate (a self-signed one) on every outgoing HTTPS request - notifications, forwards, @context downloads, and mqtts:// with the MQTT bridge (endpoints inside a trusted network)" },
   { "--noInline",           "-noInline",    CorArgBool,  _vp &noInline,    CorArgOpt, _vp false, _vp false, _vp true, "hand every request to a worker thread - no request runs on the I/O thread that read it" },
-  { "--memoryLimit",        "-memoryLimit", CorArgInt,   _vp &memoryLimit, CorArgOpt, _vp 0,     _vp 0,     _vp 1048576, "memory budget in MiB - over 90% of it writes are refused (503), over all of it everything but deletes and monitoring (0: 85% of the container's memory limit, none outside a container)" },
+  { "--memoryLimit",        "-memoryLimit", CorArgInt,   _vp &memoryLimit, CorArgOpt, _vp 0,     _vp 0,     _vp 1048576, "memory budget in MiB - over 90% of it writes are refused (503), over all of it everything but deletes and monitoring (0: 85% of the container's memory limit, or of the machine's RAM without one)" },
 #if COR_FEATURE_ENTITY_CACHE
   { "--entityCache",        "-ec",          CorArgInt,   _vp &entityCacheMiB, CorArgOpt, _vp 0,   _vp 0,     _vp 1048576, "MiB of RAM for the entities read by id, in front of a database outside the broker (mongoc) - for ONE broker on the database: what another process writes is not seen (0: no cache)" },
 #endif
@@ -2487,7 +2487,7 @@ int main(int argC, char* argV[])
 #if COR_FEATURE_RESPONSE_BUDGET
   //
   // The byte budget of an entity query (responseBudget.h): --maxResponseSize when given (0: none),
-  // else 1/16 of the memory budget - a container's limit or --memoryLimit - and none without one. A
+  // else 1/16 of the memory budget (memoryBudget.h). A
   // response holds more than its bytes (the fetched entities, the rendered body, its send buffer)
   // and several run at once, so a sixteenth leaves the memory budget room for them.
   //
