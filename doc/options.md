@@ -646,9 +646,8 @@ so a query's memory is bounded while it is fetched. The page then ends early, wi
 `rel="next"`; 403 `TooManyResults` when the first entity alone is larger than the budget, or when the
 query needs every match at once (`orderBy`) and they are larger.
 
--1, the default, is 1/16 of the memory budget (`--memoryLimit`, or 85 % of the container's limit): a
-response holds more than its bytes, and several run at once. Outside a container and without
-`--memoryLimit` there is no budget. `-v` says which budget is in force.
+-1, the default, is 1/16 of the memory budget (`--memoryLimit`, or 85 % of the container's limit or of the
+machine's RAM): a response holds more than its bytes, and several run at once. `-v` says which budget is in force.
 [Response size](installation.md#response-size).
 
 In the build by default; `-DCOR_FEATURE_RESPONSE_BUDGET=OFF` leaves it out, and the option with it.
@@ -660,7 +659,7 @@ In the build by default; `-DCOR_FEATURE_RESPONSE_BUDGET=OFF` leaves it out, and 
 
 ### `--memoryLimit`
 
-`-memoryLimit` · `CORAINE_MEMORYLIMIT` · Int · default: `0` (85 % of the container's memory limit; none outside a container)
+`-memoryLimit` · `CORAINE_MEMORYLIMIT` · Int · default: `0` (85 % of the container's memory limit, or of the machine's RAM without one)
 · values: 0-1048576 (MiB) · plugin: core
 
 The memory budget, in MiB. Over 90 % of it the requests that grow memory (POST, PUT, PATCH) are
@@ -672,11 +671,15 @@ memory-mapped log are not counted.
 
 0, the default, takes 85 % of the smallest cgroup memory limit the process lives under (the
 container's, a Kubernetes pod's): the broker turns requests away before the kernel kills it at the
-limit. Outside a container, with no limit, there is no budget and nothing is checked. The budget is
-also the base of `--maxResponseSize`'s default. [Memory budget](installation.md#memory-budget).
+limit. Without such a limit, or with one above the machine's RAM, it takes 85 % of the machine's RAM.
+What the other processes on the machine use is not part of the figure: beside a database, or a second
+broker, give the broker its share. The budget is also the base of `--maxResponseSize`'s default. [Memory budget](installation.md#memory-budget).
 
     coraine -db corDB -v --memoryLimit 512
     # V: ... memoryBudgetInit: memory budget: 512 MiB (writes refused above 460 MiB)
+
+    coraine -db corDB -v      # no container, a machine of 64 GB
+    # V: ... memoryBudgetInit: memory budget: 53070 MiB (writes refused above 47763 MiB) - 85% of the machine's RAM
 
 ### `--entityCache`
 

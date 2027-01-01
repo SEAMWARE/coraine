@@ -1,0 +1,93 @@
+#
+# FILE            memory_budget_default.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2027 Seamware
+#
+# Without --memoryLimit the memory budget is 85 % of the smallest cgroup memory limit the broker lives under, or of the
+# machine's RAM when there is none, or none below the RAM. The same figure is worked out here from /sys/fs/cgroup and
+# getconf, and compared with the metric. --memoryLimit above the RAM is taken, with a warning.
+#
+--NAME--
+Memory budget - the default is 85 % of the container's limit or of the machine's RAM
+
+--TAGS--
+memory robustness metrics
+
+--INIT--
+corDbDrop
+coraineStart --apiPlugins admin -v
+
+--RUN--
+budget() { corCurl --url /metrics --out raw | awk '/^ngsild_memory_budget_bytes / { print $2 }'; }
+
+expected() {
+  python3 -c "
+import os
+ram   = os.sysconf('SC_PHYS_PAGES') * os.sysconf('SC_PAGESIZE')
+limit = ram
+def see(path):
+  global limit
+  try:    v = open(path).read().strip()
+  except OSError: return
+  if v.isdigit(): limit = min(limit, int(v))
+cg = open('/proc/self/cgroup').read().split('\n')[0]
+if cg.startswith('0::'):
+  d = cg[3:]
+  while True:
+    see('/sys/fs/cgroup' + d.rstrip('/') + '/memory.max')
+    if d in ('/', ''): break
+    d = os.path.dirname(d)
+else: see('/sys/fs/cgroup/memory/memory.limit_in_bytes')
+print(limit // 100 * 85)"
+}
+
+echo "01. No --memoryLimit: 85 % of the smaller of the container's limit and the machine's RAM"
+echo "========================================================================================="
+B=$(budget)
+E=$(expected)
+[ "$B" == "$E" ] && echo "as expected" || echo "budget: $B, expected: $E"
+grep -c "memory budget: [0-9]* MiB (writes refused above [0-9]* MiB) - 85% of the" /tmp/coraine.CB.log
+echo
+echo
+
+
+echo "02. An entity is created, the budget is far away"
+echo "================================================"
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:MB:E1","type":"T"}' | head -1
+echo
+echo
+
+
+echo "03. --memoryLimit 1048576 (1 TiB): more than the machine has - taken, with a warning"
+echo "===================================================================================="
+coraineStop
+coraineStart --apiPlugins admin --memoryLimit 1048576
+budget
+grep -c "memory budget of 1048576 MiB is above the machine's RAM" /tmp/coraine.CB.log
+echo
+echo
+
+
+--EXPECT--
+01. No --memoryLimit: 85 % of the smaller of the container's limit and the machine's RAM
+=========================================================================================
+as expected
+1
+
+
+02. An entity is created, the budget is far away
+================================================
+HTTP/1.1 201 Created
+
+
+03. --memoryLimit 1048576 (1 TiB): more than the machine has - taken, with a warning
+====================================================================================
+1099511627776
+1
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop

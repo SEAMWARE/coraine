@@ -155,20 +155,34 @@ void memoryBudgetInit(int limitMiB)
 {
   pageSize = sysconf(_SC_PAGESIZE);
 
-  uint64_t cgroup = corMemoryLimit();
+  uint64_t    cgroup  = corMemoryLimit();
+  long        pages   = sysconf(_SC_PHYS_PAGES);
+  uint64_t    machine = (pages > 0) ? (uint64_t) pages * (uint64_t) pageSize : 0;
+  const char* from    = "";
 
   if (limitMiB > 0)
     budget = (uint64_t) limitMiB * 1024 * 1024;
-  else if (cgroup > 0)
+  else if ((cgroup > 0) && ((machine == 0) || (cgroup <= machine)))
+  {
     budget = cgroup / 100 * 85;
+    from   = " - 85% of the container's memory limit";
+  }
+  else
+  {
+    budget = machine / 100 * 85;
+    from   = " - 85% of the machine's RAM";
+  }
 
   if (budget == 0)
   {
-    COR_V("memory budget: none (no --memoryLimit, no cgroup memory limit)");
+    COR_V("memory budget: none (no --memoryLimit, no cgroup memory limit, and the machine's RAM is not known)");
     return;
   }
 
-  if ((cgroup > 0) && (budget > cgroup))
+  if ((machine > 0) && (budget > machine))
+    COR_W("memory budget of %llu MiB is above the machine's RAM, %llu MiB - it runs out of memory first",
+          (unsigned long long) (budget >> 20), (unsigned long long) (machine >> 20));
+  else if ((cgroup > 0) && (budget > cgroup))
     COR_W("memory budget of %llu MiB is above the container's limit of %llu MiB - the kernel kills first",
           (unsigned long long) (budget >> 20), (unsigned long long) (cgroup >> 20));
 
@@ -182,7 +196,8 @@ void memoryBudgetInit(int limitMiB)
   char budgetText[32];
   char softText[32];
 
-  COR_V("memory budget: %s (writes refused above %s)", corSizeText(budget, budgetText, sizeof(budgetText)), corSizeText(soft, softText, sizeof(softText)));
+  COR_V("memory budget: %s (writes refused above %s)%s",
+        corSizeText(budget, budgetText, sizeof(budgetText)), corSizeText(soft, softText, sizeof(softText)), from);
 }
 
 

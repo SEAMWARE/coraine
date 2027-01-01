@@ -20,9 +20,10 @@
 //
 // In a container with a memory limit the kernel kills the process that goes over it - SIGKILL, exit
 // 137, no warning, and with corDB the whole store with it. So the broker keeps a budget below that
-// limit and turns requests away (503 + Retry-After) as it gets close:
+// limit and turns requests away (503 + Retry-After) as it gets close. Without such a limit it is the
+// machine that runs out, and the kernel picks a process to kill - likely the largest:
 //
-//   budget  --memoryLimit (MiB), else 85% of the cgroup's memory.max, else none (nothing is checked)
+//   budget  --memoryLimit (MiB), else 85% of the cgroup's memory.max or of the machine's RAM, whichever is smaller
 //   soft    90% of the budget - writes that grow memory (POST, PUT, PATCH) are refused
 //   hard    the budget        - everything is refused except what frees memory or reports on the
 //                               broker: DELETE, batch delete, /version, /metrics, /admin/*
