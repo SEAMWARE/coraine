@@ -30,6 +30,7 @@
 #include "corJson/corJsonRenderSize.h"               // corJsonFastRenderSize
 #include "corAlloc/corAlloc.h"                       // corAlloc
 
+#include "corNgsild/ldCheckAttribute.h"              // ldCheckAttribute, ldCheckEntityTemporalAttrs
 #include "corNgsild/ldAttrMember.h"                  // ldTemporalMembersStrip
 #include "corNgsild/corNgsild.h"                       // ldError, LD_ERROR_*, corNgsild
 #include "corNgsild/ldRegCache.h"                     // ldRegCacheMatchForRetrieve, ldRegOpSupported
@@ -150,6 +151,18 @@ bool patchEntityTemporalInstance(void)
   CorLdContext* ctxP    = (corNgsild.contextP != NULL) ? corNgsild.contextP : corLdCoreContext();
   const char*  attrIri = corLdExpand(ctxP, attrWild, &corRest.kalloc, NULL, NULL);
   if (attrIri == NULL) attrIri = attrWild;
+
+  if (bodyIsBareInstance(bodyP) == true)
+  {
+    ldNodeRename(bodyP, (char*) attrIri);
+    bool ok = ldCheckAttribute(bodyP, LdOpAppendAttrs, LdAttrNone, &corRest.kalloc);
+    ldNodeRename(bodyP, NULL);
+
+    if (ok == false)
+      return true;
+  }
+  else if (ldCheckEntityTemporalAttrs(bodyP, &corRest.kalloc) == false)
+    return true;
 
   //
   // The body is an EntityTemporal Fragment, and § 11.2.5.4 says to replace the

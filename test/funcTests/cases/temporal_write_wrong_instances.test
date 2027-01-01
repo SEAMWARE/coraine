@@ -1,0 +1,174 @@
+#
+# FILE            temporal_write_wrong_instances.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2027 Seamware
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# The Attribute instances of a temporal write are checked as the Attributes of an entity: what is not valid there is a
+# 400 here, and nothing of the request is recorded. Several instances with the same datasetId, or none, are right.
+#
+# REQUIRE_DB: corDB
+# REQUIRE_FEATURE: TROE_CORDB
+#
+--NAME--
+Temporal writes - instances with wrong members are refused
+
+--TAGS--
+troe temporal validation
+
+--INIT--
+corDbDrop
+coraineStart --troe corDB
+
+--RUN--
+
+#
+# 01. Create the temporal urn:E1, two instances of speed with the same datasetId
+# 02. Add instances with something wrong to urn:E1: 400, each
+# 03. Create a temporal entity with each of them: 400, each
+# 04. Update an instance of urn:E1 with each of them: 400, each
+# 05. Retrieve urn:E1: as created; query the type: urn:E1 only
+#
+
+U=http://localhost:$CB_PORT/ngsi-ld/v1/temporal/entities
+T='"observedAt":"2026-01-01T00:00:00Z"'
+
+post() { curl -s -m 20 -o /tmp/twwi.body -w '%{http_code} ' -X POST -H "Content-Type: application/json" -d "$2" $U$1; grep -o '"detail" *: *".*"' /tmp/twwi.body; }
+
+wrong()
+{
+  echo '{"type":"Property","value":7,'$T',"datasetId":1e+308}'
+  echo '{"type":"Property","value":7,'$T',"datasetId":{"a":1}}'
+  echo '{"type":"Property","value":7,'$T',"datasetId":"no uri"}'
+  echo '{"type":"Property","value":7,"observedAt":17}'
+  echo '{"type":"Property","value":7,"observedAt":"yesterday"}'
+  echo '{"type":"Property","value":7,'$T',"unitCode":5}'
+  echo '{"type":"Property",'$T'}'
+  echo '{"type":"Relationship","object":12,'$T'}'
+  echo '7'
+}
+
+echo "01. Create the temporal urn:E1, two instances of speed with the same datasetId"
+echo "=============================================================================="
+post "" '{"id":"urn:E1","type":"T","speed":[{"type":"Property","value":1,"datasetId":"urn:d:1",'$T'},{"type":"Property","value":2,"datasetId":"urn:d:1","observedAt":"2026-01-02T00:00:00Z"}]}'
+echo
+echo
+echo
+
+
+echo "02. Add instances with something wrong to urn:E1: 400, each"
+echo "==========================================================="
+wrong | while read -r I
+do
+  post /urn:E1/attrs/ '{"speed":['"$I"']}'
+done
+echo
+echo
+
+
+echo "03. Create a temporal entity with each of them: 400, each"
+echo "========================================================="
+wrong | while read -r I
+do
+  post "" '{"id":"urn:E2","type":"T","ok":[{"type":"Property","value":1,'$T'}],"speed":['"$I"']}'
+done
+echo
+echo
+
+
+echo "04. Update an instance of urn:E1 with each of them: 400, each"
+echo "============================================================="
+I1=$(curl -s -m 20 "$U/urn:E1" | grep -o 'urn:ngsi-ld:Instance:[^"]*' | head -1)
+wrong | while read -r I
+do
+  curl -s -m 20 -o /tmp/twwi.body -w '%{http_code} ' -X PATCH -H "Content-Type: application/json" -d '{"speed":['"$I"']}' $U/urn:E1/attrs/speed/$I1
+  grep -o '"detail" *: *".*"' /tmp/twwi.body
+done
+echo
+echo
+
+
+echo "05. Retrieve urn:E1: as created; query the type: urn:E1 only"
+echo "============================================================"
+curl -s -m 20 "$U/urn:E1?options=temporalValues"
+echo
+curl -s -m 20 "$U?type=T&timerel=after&timeAt=2020-01-01T00:00:00Z&options=temporalValues" | grep -o '"id" *: *"[^"]*"'
+echo
+echo
+
+--EXPECT--
+01. Create the temporal urn:E1, two instances of speed with the same datasetId
+==============================================================================
+201 
+
+
+02. Add instances with something wrong to urn:E1: 400, each
+===========================================================
+400 "detail": "Attribute 'https://uri.etsi.org/ngsi-ld/default-context/speed': 'datasetId' must be a URI string"
+400 "detail": "Attribute 'https://uri.etsi.org/ngsi-ld/default-context/speed': 'datasetId' must be a URI string"
+400 "detail": "Not a valid URI: 'no uri'"
+400 "detail": "Attribute 'https://uri.etsi.org/ngsi-ld/default-context/speed': 'observedAt' must be a string"
+400 "detail": "Attribute 'https://uri.etsi.org/ngsi-ld/default-context/speed': 'observedAt' is not a valid ISO 8601 DateTime: 'yesterday'"
+400 "detail": "Attribute 'https://uri.etsi.org/ngsi-ld/default-context/speed': 'unitCode' must be a string"
+400 "detail": "Attribute 'https://uri.etsi.org/ngsi-ld/default-context/speed' of type Property must have 'value'"
+400 "detail": "Relationship 'https://uri.etsi.org/ngsi-ld/default-context/speed': 'object' must be a URI string or an array of URI strings"
+400 "detail": "Attribute 'https://uri.etsi.org/ngsi-ld/default-context/speed': each instance must be a JSON object"
+
+
+03. Create a temporal entity with each of them: 400, each
+=========================================================
+400 "detail": "Attribute 'https://uri.etsi.org/ngsi-ld/default-context/speed': 'datasetId' must be a URI string"
+400 "detail": "Attribute 'https://uri.etsi.org/ngsi-ld/default-context/speed': 'datasetId' must be a URI string"
+400 "detail": "Not a valid URI: 'no uri'"
+400 "detail": "Attribute 'https://uri.etsi.org/ngsi-ld/default-context/speed': 'observedAt' must be a string"
+400 "detail": "Attribute 'https://uri.etsi.org/ngsi-ld/default-context/speed': 'observedAt' is not a valid ISO 8601 DateTime: 'yesterday'"
+400 "detail": "Attribute 'https://uri.etsi.org/ngsi-ld/default-context/speed': 'unitCode' must be a string"
+400 "detail": "Attribute 'https://uri.etsi.org/ngsi-ld/default-context/speed' of type Property must have 'value'"
+400 "detail": "Relationship 'https://uri.etsi.org/ngsi-ld/default-context/speed': 'object' must be a URI string or an array of URI strings"
+400 "detail": "Attribute 'https://uri.etsi.org/ngsi-ld/default-context/speed': each instance must be a JSON object"
+
+
+04. Update an instance of urn:E1 with each of them: 400, each
+=============================================================
+400 "detail": "Attribute 'https://uri.etsi.org/ngsi-ld/default-context/speed': 'datasetId' must be a URI string"
+400 "detail": "Attribute 'https://uri.etsi.org/ngsi-ld/default-context/speed': 'datasetId' must be a URI string"
+400 "detail": "Not a valid URI: 'no uri'"
+400 "detail": "Attribute 'https://uri.etsi.org/ngsi-ld/default-context/speed': 'observedAt' must be a string"
+400 "detail": "Attribute 'https://uri.etsi.org/ngsi-ld/default-context/speed': 'observedAt' is not a valid ISO 8601 DateTime: 'yesterday'"
+400 "detail": "Attribute 'https://uri.etsi.org/ngsi-ld/default-context/speed': 'unitCode' must be a string"
+400 "detail": "Attribute 'https://uri.etsi.org/ngsi-ld/default-context/speed' of type Property must have 'value'"
+400 "detail": "Relationship 'https://uri.etsi.org/ngsi-ld/default-context/speed': 'object' must be a URI string or an array of URI strings"
+400 "detail": "Attribute 'https://uri.etsi.org/ngsi-ld/default-context/speed': each instance must be a JSON object"
+
+
+05. Retrieve urn:E1: as created; query the type: urn:E1 only
+============================================================
+{
+  "id": "urn:E1",
+  "type": "T",
+  "speed": {
+    "type": "Property",
+    "datasetId": "urn:d:1",
+    "values": [
+      [
+        1,
+        "2026-01-01T00:00:00Z"
+      ],
+      [
+        2,
+        "2026-01-02T00:00:00Z"
+      ]
+    ]
+  }
+}
+
+"id": "urn:E1"
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop
+rm -f /tmp/twwi.body

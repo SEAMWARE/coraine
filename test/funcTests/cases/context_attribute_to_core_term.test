@@ -25,7 +25,7 @@ coraineStart
 # 02. Retrieve it, without that @context
 # 03. Merge: b = 2, the same @context
 # 04. Retrieve it again
-# 05. Create urn:E2 and urn:E3: the core @context first in the array, then last, with "b": "Property", "c": "ngsi-ld:speed"
+# 05. Create urn:E2 and urn:E3: the core @context first in the array, then last, with "b": "Property", "c": "ngsi-ld:speed", "d": "Polygon"
 # 06. Retrieve both, without that @context - the same Attributes
 #
 
@@ -64,9 +64,9 @@ echo
 echo "05. Create urn:E2 and urn:E3: the core @context first in the array, then last"
 echo "============================================================================="
 CORE='"https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld"'
-DEFS='{"b":"Property","c":"ngsi-ld:speed"}'
-send POST "" '{"id":"urn:E2","type":"T","b":{"type":"Property","value":1},"c":{"type":"Property","value":2},"@context":['"$CORE,$DEFS"']}'
-send POST "" '{"id":"urn:E3","type":"T","b":{"type":"Property","value":1},"c":{"type":"Property","value":2},"@context":['"$DEFS,$CORE"']}'
+DEFS='{"b":"Property","c":"ngsi-ld:speed","d":"Polygon"}'
+send POST "" '{"id":"urn:E2","type":"T","b":{"type":"Property","value":1},"c":{"type":"Property","value":2},"d":{"type":"Property","value":3},"@context":['"$CORE,$DEFS"']}'
+send POST "" '{"id":"urn:E3","type":"T","b":{"type":"Property","value":1},"c":{"type":"Property","value":2},"d":{"type":"Property","value":3},"@context":['"$DEFS,$CORE"']}'
 echo
 echo
 
@@ -109,8 +109,8 @@ echo
 
 06. Retrieve both, without that @context
 ========================================
-{"Property": 1, "https://uri.etsi.org/ngsi-ld/speed": 2, "id": "urn:E2", "type": "T"}
-{"Property": 1, "https://uri.etsi.org/ngsi-ld/speed": 2, "id": "urn:E3", "type": "T"}
+{"Polygon": 3, "Property": 1, "https://uri.etsi.org/ngsi-ld/speed": 2, "id": "urn:E2", "type": "T"}
+{"Polygon": 3, "Property": 1, "https://uri.etsi.org/ngsi-ld/speed": 2, "id": "urn:E3", "type": "T"}
 
 
 --TEARDOWN--

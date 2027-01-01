@@ -31,3 +31,5 @@
 - A Snapshot read by another request (`NGSILD-Snapshot`) while it is being created is not there yet: 404. A temporal GET ended the broker, with `--troe corDB`.
 - `--distributed`: the creation, update or deletion of a registration no longer makes the tenant's other distributed requests wait until its Context Source has answered the subscriptions forwarded to it.
 - The database not reachable: the creation, update or deletion of a Snapshot, of a registration subscription, of a hosted `@context`, and a purge of entities were answered as done; an update of an entity's attributes, of a subscription or of a registration, and batch update and delete, with 404. All are 500 now (in a batch, per entity), and nothing of them is done in memory only.
+- The Attribute instances of a temporal write (`POST /temporal/entities`, `POST` and `PATCH` of its `attrs`) are checked as those of an entity: 400 if not valid. They were stored as they came, and a `datasetId` that is no string ended the broker, with `--troe corDB`.
+- A number for a text parameter (`idPattern`) in the body of `POST /entityMaps`: the text was read after its memory had been used for something else.

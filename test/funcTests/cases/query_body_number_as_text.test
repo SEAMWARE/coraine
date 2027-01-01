@@ -1,0 +1,75 @@
+#
+# FILE            query_body_number_as_text.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2027 Seamware
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# The body of an EntityMap's creation, a number where the URL parameter it stands for is a text: taken as the number's text,
+# for as long as the request lasts. A query's body is checked: 400.
+#
+--NAME--
+Query body - a number for a parameter that is a text
+
+--TAGS--
+query batch
+
+--INIT--
+corDbDrop
+coraineStart
+
+--RUN--
+
+#
+# 01. Create urn:E:12 and urn:E:34
+# 02. Query with the idPattern 12: 400, it is a member of entities[]
+# 03. An EntityMap with the idPattern 34: urn:E:34
+#
+
+U=http://localhost:$CB_PORT/ngsi-ld/v1
+post() { curl -s -m 20 -X POST -H "Content-Type: application/json" -d "$2" "${@:3}" "$U/$1"; }
+
+echo "01. Create urn:E:12 and urn:E:34"
+echo "================================"
+post entities '{"id":"urn:E:12","type":"T"}' -w '%{http_code}\n'
+post entities '{"id":"urn:E:34","type":"T"}' -w '%{http_code}\n'
+echo
+echo
+
+
+echo "02. Query with the idPattern 12: 400, it is a member of entities[]"
+echo "=================================================================="
+post entityOperations/query '{"type":"Query","entities":[{"type":"T"}],"idPattern":12}' | grep -oE '"(status|detail)" *: *[^,}]*'
+echo
+echo
+
+
+echo "03. An EntityMap with the idPattern 34: urn:E:34"
+echo "================================================"
+post entityMaps '{"type":"Query","entities":[{"type":"T"}],"idPattern":34}' | grep -o 'urn:E:[0-9]*'
+echo
+echo
+
+--EXPECT--
+01. Create urn:E:12 and urn:E:34
+================================
+201
+201
+
+
+02. Query with the idPattern 12: 400, it is a member of entities[]
+==================================================================
+"status": 400
+"detail": "idPattern"
+
+
+03. An EntityMap with the idPattern 34: urn:E:34
+================================================
+urn:E:34
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop
