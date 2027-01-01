@@ -3184,7 +3184,7 @@ static bool queryEntities(PagePosition* posP)
     if (corNgsild.orderFrom == NULL)
     {
       ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid orderBy",
-              "orderBy dist-asc/dist-desc requires the orderFrom parameter");
+              "orderBy dist-asc/dist-desc requires the orderFrom parameter (in a Query: ordering.coordinates)");
       return true;
     }
 

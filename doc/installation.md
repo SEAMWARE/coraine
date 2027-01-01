@@ -1582,8 +1582,25 @@ to the local scope (§ 10.4.3.4 Query Entities, § 11.3.3.4 Query Temporal Evolu
 | present, on a Snapshot (`NGSILD-Snapshot`) | either | either | 200, ordered: a Snapshot read forwards nothing |
 
 It applies to `GET /ngsi-ld/v1/entities`, `POST /ngsi-ld/v1/entityOperations/query`,
-`GET /ngsi-ld/v1/temporal/entities` and `POST /ngsi-ld/v1/temporal/entityOperations/query`, where
-`orderBy` and `local` are URL parameters. An ordered distributed query needs every match at once before
+`GET /ngsi-ld/v1/temporal/entities` and `POST /ngsi-ld/v1/temporal/entityOperations/query`. On all four
+`orderBy` and `local` are URL parameters; the two `POST`s also take them in the body, as the Query's `ordering`
+(TS 104-175 § 5.2.6.7.5) and `local`:
+
+    {
+      "type": "Query",
+      "entities": [ { "type": "Room" } ],
+      "local": true,
+      "ordering": { "orderBy": [ "floor", "name;desc" ], "collation": "sv" }
+    }
+
+| Member of `ordering` | URL parameter | |
+|---|---|---|
+| `orderBy` (mandatory) | `orderBy` | an array, one Entity member per item, with an optional `;asc`, `;desc`, `;dist-asc` or `;dist-desc` |
+| `collation` | `collation` | |
+| `geometry` | `orderGeometry` | of an order by distance; `Point` when absent |
+| `coordinates` | `orderFrom` | of an order by distance: mandatory there, an array |
+
+An ordered distributed query needs every match at once before
 the first page is cut - see [Distributed queries](#distributed-queries) for the response budget.
 
     # shell
