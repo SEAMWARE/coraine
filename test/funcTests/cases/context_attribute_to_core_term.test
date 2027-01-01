@@ -25,6 +25,8 @@ coraineStart
 # 02. Retrieve it, without that @context
 # 03. Merge: b = 2, the same @context
 # 04. Retrieve it again
+# 05. Create urn:E2 and urn:E3: the core @context first in the array, then last, with "b": "Property", "c": "ngsi-ld:speed"
+# 06. Retrieve both, without that @context - the same Attributes
 #
 
 U=http://localhost:$CB_PORT/ngsi-ld/v1/entities
@@ -59,6 +61,25 @@ get
 echo
 echo
 
+echo "05. Create urn:E2 and urn:E3: the core @context first in the array, then last"
+echo "============================================================================="
+CORE='"https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld"'
+DEFS='{"b":"Property","c":"ngsi-ld:speed"}'
+send POST "" '{"id":"urn:E2","type":"T","b":{"type":"Property","value":1},"c":{"type":"Property","value":2},"@context":['"$CORE,$DEFS"']}'
+send POST "" '{"id":"urn:E3","type":"T","b":{"type":"Property","value":1},"c":{"type":"Property","value":2},"@context":['"$DEFS,$CORE"']}'
+echo
+echo
+
+
+echo "06. Retrieve both, without that @context"
+echo "========================================"
+for e in urn:E2 urn:E3
+do
+  curl -s -m 20 "$U/$e?options=keyValues" | python3 -c 'import json, sys; print(json.dumps(json.load(sys.stdin), sort_keys=True))'
+done
+echo
+echo
+
 --EXPECT--
 01. Create urn:E1 with the Attribute b, "b": "Property" in its @context
 =======================================================================
@@ -78,6 +99,18 @@ echo
 04. Retrieve it again
 =====================
 {"id":"urn:E1","type":"T","Property":2} - 200
+
+
+05. Create urn:E2 and urn:E3: the core @context first in the array, then last
+=============================================================================
+201
+201
+
+
+06. Retrieve both, without that @context
+========================================
+{"Property": 1, "https://uri.etsi.org/ngsi-ld/speed": 2, "id": "urn:E2", "type": "T"}
+{"Property": 1, "https://uri.etsi.org/ngsi-ld/speed": 2, "id": "urn:E3", "type": "T"}
 
 
 --TEARDOWN--
