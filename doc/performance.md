@@ -1168,9 +1168,23 @@ runs; in **bold** the default's number of threads:
 | Machine | AMD Ryzen 9 8940HX, idle states deep, no browser; the broker on the first CPUs, the receiver on the next four, `wrk` on the rest up to CPU 15 |
 | Load | `patchAttr.lua` (the batch: `batchUpdate.lua`), 50 connections, 100 on eight CPUs, 5 s after a warm-up (8 s with the slow receivers); 100 entities, 1000 with the slow receivers; one broker a run, the numbers of threads forwards, then backwards |
 
-- **One per two CPUs is the fastest, or within 14 % of it, but for one row**: eight CPUs, the built-in server and ten subscriptions an
-  entity, where six threads send 41 % more than four. Against one per CPU it is up to 26 % faster, and at most 8 % slower (four CPUs, the
-  built-in server, ten an entity).
+Every subscription above is on one entity. One on a type gets the notifications of every write to it, sent one at a time, and
+a few such subscriptions are most of the work. Measured 2027-01-01 with corRest's sender that shares the subscriptions evenly over its
+threads, four CPUs, libmicrohttpd, corDB, 1 receiver, `PATCH`/s, the mean of four runs of 6 s (the other rows: notifications/s, of
+two runs of 5 s):
+
+| situation | 2 threads | 3 | 4 |
+|---|---:|---:|---:|
+| `PATCH` that notifies ten: nine subscriptions on the type, one on the entity | **18 998** |  | 22 853 |
+| 1 subscription an entity | **122 912** | 106 720 | 96 423 |
+| the same, 100 receivers | **121 933** | 102 399 | 96 828 |
+| 10 subscriptions an entity | **194 419** | 206 734 | 188 909 |
+| batch update (20), 1 an entity | **184 579** | 189 040 | 183 872 |
+
+- **With a subscription or ten an entity, one per two CPUs is the fastest, or within 14 % of it, but for one row**: eight CPUs, the
+  built-in server and ten subscriptions an entity, where six threads send 41 % more than four. Against one per CPU it is up to 27 % faster,
+  and at most 8 % slower (four CPUs, the built-in server, ten an entity).
+- **With a few subscriptions that get every write, one per CPU sends 20 % more**: two threads are both full then.
 - **Too many threads cost wake-ups**: the notifications are spread over all of them, and each is woken for one or two.
 - **Too few are a limit** when a write notifies many: one thread sends 80 000 - 120 000 a second.
 - **Slow receivers** depend on how many notifications are on their way in all, not on the threads: the rate is that number divided by

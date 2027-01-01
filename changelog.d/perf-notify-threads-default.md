@@ -1,7 +1,8 @@
 ### Faster
 
 - The notification sender has one thread per two CPUs, not one per CPU, each with up to 128 notifications on their way, not 64: as many in
-  all. Writes that notify are up to 26 % faster on four CPUs; with ten subscriptions an entity between 8 % slower and 10 % faster.
+  all. Writes that notify are up to 26 % faster on four CPUs; with ten subscriptions an entity between 8 % slower and 10 % faster;
+  with nine subscriptions on a type, each notified of every write, 17 % slower - `--notifyThreads` sets it.
   ([How many sender threads](doc/performance.md#how-many-sender-threads))
 
 ### Changed behaviour

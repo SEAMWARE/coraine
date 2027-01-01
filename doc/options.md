@@ -987,8 +987,12 @@ in [performance](performance.md#the-notification-sender-on-the-http-loop-one-cor
 the thread waits for each receiver's answer (with libmicrohttpd that thread is one of its I/O threads,
 and every connection it serves waits with it - [`--connectionPoolSize`](#--connectionpoolsize)).
 
-One thread per two CPUs is the fastest, or within 14 % of it, in all but one of the situations measured on two,
-four and eight cores: [performance](performance.md#how-many-sender-threads).
+With subscriptions on single entities, one thread per two CPUs is the fastest, or within 14 % of it, in all but one of the
+situations measured on two, four and eight cores. With nine subscriptions on a type, each notified of every write, one per CPU sends
+20 % more on four cores: [performance](performance.md#how-many-sender-threads).
+
+A subscription's notifications go out on one of the threads, the one with the fewest subscriptions that have any; while more wait, the
+subscription moves to a thread with at least two fewer.
 
     coraine --database corDB                       # one sender thread per two CPUs
     coraine --database corDB --notifyThreads 2     # two, each with its own notifications on their way

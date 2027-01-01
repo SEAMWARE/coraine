@@ -4,6 +4,33 @@ What was tried for speed and dropped, regressions and how they were found, and t
 of the changes behind today's numbers. The numbers as they are now are in
 [Performance and footprint](../performance.md). Newest first.
 
+## 2027-01-01 - Ten subscribers a PATCH: one sender thread full, the other not
+
+A `PATCH` that notifies ten, nine of them subscriptions on the type and so shared by all entities. corDB, libmicrohttpd, the broker on
+four CPUs, `wrk` with 50 connections, a fresh broker a run, the versions in a rotated order; release images (PGO), 6 s a run.
+
+| | sender threads | `PATCH`/s | runs | against 0.12.0 |
+|---|---:|---:|---:|---:|
+| 0.12.0 | 4 | 23 686 ± 730 | 6 | |
+| 0.12.2 | 4 | 21 566 ± 710 | 6 | -8.1 % ± 5.9 |
+| main, `31880c8a` | 2 | 16 316 ± 430 | 6 | -30.7 % ± 3.4 |
+| the same, `--notifyThreads 4` | 4 | 21 014 ± 670 | 6 | -10.5 % ± 5.4 |
+
+The default had gone from one sender thread per CPU to one per two CPUs, measured with subscriptions on single entities only. Here one
+of the two threads was always full and the other busy 61-79 % of the time: a subscription's notifications went out on the thread its
+address hashed to, another split at every start - the runs of one version differed by up to 25 % for that reason.
+
+| `PATCH`/s, four runs each | 2 threads | 4 threads |
+|---|---:|---:|
+| main | 16 997 | 20 679 (18 768 - 23 475) |
+| a new subscription to the thread with the fewest, for as long as it has notifications waiting | 15 187, main 15 236 in the same sitting | 21 332, main 22 141 |
+| and one with more waiting moves to a thread that has two fewer | 18 998 (18 952 - 19 059) | 22 853 (22 524 - 23 118) |
+
+The first attempt gained nothing: a subscription notified faster than it is sent always has notifications waiting, so it never left the
+thread it was given in the first moments - six of the nine on one, whose queue held 20 000. The second is +11.8 % with two threads
+and +10.5 % with four. With one and with ten subscriptions an entity and with batch updates it is between -2.5 % and +2.9 %, two runs each.
+The default stays: four threads send 19-21 % less than two with one subscription an entity.
+
 ## 2026-12-31 - 0.12.0 against 0.12.1
 
 The image of 0.12.0 against 0.12.1 (`067074b7` and the libraries of its pre-release campaign), both from the release's Dockerfile.
