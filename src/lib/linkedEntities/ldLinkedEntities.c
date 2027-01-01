@@ -109,6 +109,9 @@ static bool visitedContains(VisitedNode* head, const char* id)
 static VisitedNode* visitedAppend(VisitedNode* head, const char* id)
 {
   VisitedNode* n = (VisitedNode*) calloc(1, sizeof(VisitedNode));
+  if (n == NULL)                                     // visited again, perhaps: the join level ends it
+    return head;
+
   n->id   = id;
   n->next = head;
   return n;

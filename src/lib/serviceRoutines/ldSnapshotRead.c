@@ -90,6 +90,17 @@ LdSnapshotCacheItem* ldSnapshotItemFromHeader(bool* seenP)
     return NULL;
   }
 
+  //
+  // In the cache already, its tenant not created yet: its POST has not been answered - it is not there yet
+  //
+  if (__atomic_load_n(&itemP->snapTenantP, __ATOMIC_ACQUIRE) == NULL)
+  {
+    ldSnapshotCacheItemUnpin(itemP);
+    ldError(404, LD_ERROR_RESOURCE_NOT_FOUND, "Snapshot not found",
+            "Snapshot '%s' not found", id);
+    return NULL;
+  }
+
   ldSnapshotRequestRelease();          // one routed snapshot per request
   corNgsild.snapshotPinned = itemP;
 

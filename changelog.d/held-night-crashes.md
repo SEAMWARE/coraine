@@ -28,3 +28,4 @@
 - `--corPort`, Stop (SIGTERM): the requests over `cor://` are finished first, and no more are taken. One still running used what the broker was freeing.
 - libmicrohttpd server: a page of a query whose URL is long (3.8 kB and up, by default) is answered: 414, and why - its `Link` header repeats the URL and does not fit in the connection's memory (`--httpConnectionMemory`). The connection was closed without an answer.
 - `@context` arrays with the core `@context` before the user's (`[ core, { "speed": "ngsi-ld:speed" } ]`): a definition that refers to a term or a prefix of the core gives the IRI it gives with the core last. The Attribute was stored as `ngsi-ldspeed`.
+- A Snapshot read by another request (`NGSILD-Snapshot`) while it is being created is not there yet: 404. A temporal GET ended the broker, with `--troe corDB`.
