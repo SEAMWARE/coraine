@@ -223,13 +223,16 @@ converter becomes "export, import". To be taken further at the Athens face-to-fa
 A standalone corDB, reached over the network by every broker, costs most of what makes corDB fast.
 Scaling out instead keeps corDB linked into each broker and splits the data between brokers:
 
+**By tenant works today, with any proxy: [Scaling out corDB](scaling-out.md).** So does a broker per entity type, behind an
+ordinary coraine. What follows is the whole design.
+
 - **By tenant.** Every request names its tenant (`NGSILD-Tenant`) and tenants share nothing - no
   query, subscription or join crosses them. APISIX routes on the header to the broker that owns the
   tenant; corDB already keeps a store per tenant. No router of our own.
 - **By entity type.** The type is often not in the request (by id alone, queries without `type`,
   batches mixing types, subscriptions over several types), so routing needs NGSI-LD itself:
   **routing coraines** - a reduced build without a store, behind APISIX, as many as the load needs -
-  with an exclusive registration per type pointing at the shard that owns it. Forwarding, merging,
+  with a redirect registration per type pointing at the shard that owns it. Forwarding, merging,
   paging across sources (EntityMaps), splitting batches and distributed subscriptions are the
   distributed operations coraine already has; router to shard over cor://. What is new: an
   id -> shard directory for requests by id alone (or the type enforced in the entity id), and
