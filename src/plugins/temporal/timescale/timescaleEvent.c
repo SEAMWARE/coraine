@@ -312,35 +312,90 @@ static void extractCols(CorNode* attrSnapshot, AttrCols* cP)
 
 // -----------------------------------------------------------------------------
 //
-// troeTypeNameQuoted - append "name" to a postgres array literal, quote- and
-// backslash-escaped.
+// typeNameQuoted - "name" at p, quote- and backslash-escaped: where it ends
 //
-int troeTypeNameQuoted(const char* name, char* buf, int pos, int bufSize)
+static char* typeNameQuoted(const char* name, char* p)
 {
-  if (pos + 3 >= bufSize)
-    return pos;
+  *p++ = '"';
 
-  buf[pos++] = '"';
-
-  for (const char* p = name; (*p != 0) && (pos + 3 < bufSize); p++)
+  for (; *name != 0; name++)
   {
-    if ((*p == '"') || (*p == '\\'))
-      buf[pos++] = '\\';
-    buf[pos++] = *p;
+    if ((*name == '"') || (*name == '\\'))
+      *p++ = '\\';
+    *p++ = *name;
   }
 
-  buf[pos++] = '"';
+  *p++ = '"';
 
-  return pos;
+  return p;
 }
-
 
 
 
 // -----------------------------------------------------------------------------
 //
-// entityTypeArrayLiteral - render the Entity's type(s) as a postgres text[]
-// literal, e.g. {"Vehicle","Car"}.
+// troeTypeArrayLiteral - see timescaleEvent.h
+//
+const char* troeTypeArrayLiteral(CorNode* typeP, const char* single)
+{
+  size_t size = 3;                                         // {} and the zero
+
+  if ((typeP != NULL) && (typeP->type == CorString))
+    single = typeP->value.s;
+  else if ((typeP != NULL) && (typeP->type == CorArray))
+    single = NULL;
+
+  //
+  // As long as the list is: every character escaped at worst, two quotes and a comma around each name
+  //
+  if (single != NULL)
+    size += 2 * strlen(single) + 3;
+  else if ((typeP != NULL) && (typeP->type == CorArray))
+  {
+    for (CorNode* tP = typeP->value.head; tP != NULL; tP = tP->next)
+    {
+      if ((tP->type == CorString) && (tP->value.s != NULL))
+        size += 2 * strlen(tP->value.s) + 3;
+    }
+  }
+
+  char* buf = (char*) corAlloc(&corRest.kalloc, size);
+
+  if (buf == NULL)
+    return NULL;
+
+  char* p = buf;
+
+  *p++ = '{';
+
+  if (single != NULL)
+  {
+    if (single[0] != 0)
+      p = typeNameQuoted(single, p);
+  }
+  else if ((typeP != NULL) && (typeP->type == CorArray))
+  {
+    for (CorNode* tP = typeP->value.head; tP != NULL; tP = tP->next)
+    {
+      if ((tP->type != CorString) || (tP->value.s == NULL) || (tP->value.s[0] == 0))
+        continue;
+      if (p != &buf[1])
+        *p++ = ',';
+      p = typeNameQuoted(tP->value.s, p);
+    }
+  }
+
+  *p++ = '}';
+  *p   = 0;
+
+  return buf;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// entityTypeArrayLiteral - the Entity's type(s) as a postgres text[] literal
 //
 // An Entity carries one type name or several (§ 5.2.6.4.2), and § 11.2.3.4 lets
 // the Temporal API grow that list, so troe_entities/troe_attrs.entity_type is a
@@ -351,47 +406,11 @@ int troeTypeNameQuoted(const char* name, char* buf, int pos, int bufSize)
 // for a multi-type Entity - which used to store an empty type in the temporal
 // history and lose it. Without a snapshot the single name is all there is.
 //
-// Type names are IRIs, so a quote or backslash is not expected; escaped anyway
-// rather than trusting the input to stay that way.
-//
-static const char* entityTypeArrayLiteral(const TroeEvent* evP, char* buf, int bufSize)
+static const char* entityTypeArrayLiteral(const TroeEvent* evP)
 {
   CorNode* typeP = (evP->entitySnapshot != NULL) ? corTreeLookup(evP->entitySnapshot, "type") : NULL;
-  int     pos   = 0;
 
-  buf[pos++] = '{';
-
-  if ((typeP != NULL) && (typeP->type == CorArray))
-  {
-    bool first = true;
-
-    for (CorNode* tP = typeP->value.head; tP != NULL; tP = tP->next)
-    {
-      if ((tP->type != CorString) || (tP->value.s == NULL))
-        continue;
-      if (!first)
-        buf[pos++] = ',';
-      first = false;
-      pos = troeTypeNameQuoted(tP->value.s, buf, pos, bufSize);
-    }
-  }
-  else
-  {
-    const char* single = NULL;
-
-    if ((typeP != NULL) && (typeP->type == CorString))
-      single = typeP->value.s;
-    else if (evP->entityType != NULL)
-      single = evP->entityType;
-
-    if ((single != NULL) && (single[0] != 0))
-      pos = troeTypeNameQuoted(single, buf, pos, bufSize);
-  }
-
-  buf[pos++] = '}';
-  buf[pos]   = 0;
-
-  return buf;
+  return troeTypeArrayLiteral(typeP, evP->entityType);
 }
 
 
@@ -449,13 +468,12 @@ static const char* nsToSecs(uint64_t ns, char* buf, int bufSize)
 static void entityRowAdd(TsUnit* uP, const TroeEvent* evP)
 {
   char   secs[64];
-  char   typeLit[1024];
   bool   first = (uP->entityRowN == 0);
   TsBuf* colV  = uP->entityCol;
   bool   ok;
 
   ok =       tsBufElement(&colV[0], first, (evP->entityId != NULL) ? evP->entityId : "");
-  ok = ok && tsBufElement(&colV[1], first, entityTypeArrayLiteral(evP, typeLit, sizeof(typeLit)));
+  ok = ok && tsBufElement(&colV[1], first, entityTypeArrayLiteral(evP));
   ok = ok && tsBufElement(&colV[2], first, nsToSecs(evP->modifiedAtNs, secs, sizeof(secs)));
   ok = ok && tsBufElement(&colV[3], first, opName(evP->op));
 
@@ -545,7 +563,6 @@ static void attrRowAdd(TsUnit* uP, const TroeEvent* evP, const char* typeLitP)
   char        createdSecs[64];
   char        modifiedSecs[64];
   char        kindBuf[16];
-  char        typeLit[1024];
   bool        first = (uP->attrRowN == 0);
   TsBuf*      colV  = uP->attrCol;
   bool        ok;
@@ -554,7 +571,7 @@ static void attrRowAdd(TsUnit* uP, const TroeEvent* evP, const char* typeLitP)
 
   ok =       tsBufElement(&colV[0],  first, ((evP->instanceId != NULL) && (evP->instanceId[0] != 0)) ? evP->instanceId : NULL);
   ok = ok && tsBufElement(&colV[1],  first, (evP->entityId != NULL) ? evP->entityId : "");
-  ok = ok && tsBufElement(&colV[2],  first, (typeLitP != NULL) ? typeLitP : entityTypeArrayLiteral(evP, typeLit, sizeof(typeLit)));
+  ok = ok && tsBufElement(&colV[2],  first, (typeLitP != NULL) ? typeLitP : entityTypeArrayLiteral(evP));
   ok = ok && tsBufElement(&colV[3],  first, (evP->attrName != NULL) ? evP->attrName : "");
   ok = ok && tsBufElement(&colV[4],  first, (evP->datasetId != NULL && evP->datasetId[0] != 0) ? evP->datasetId : cols.dsId);
   ok = ok && tsBufElement(&colV[5],  first, nsToSecs((evP->createdAtNs != 0) ? evP->createdAtNs : evP->modifiedAtNs, createdSecs, sizeof(createdSecs)));
@@ -651,9 +668,8 @@ static void fanOutAttrsFromEntity(TsUnit* uP, const TroeEvent* evP)
   if (evP->entitySnapshot == NULL) return;
 
   TroeOp attrOp = TroeOpAttrCreated;
-  char   typeLit[1024];
 
-  entityTypeArrayLiteral(evP, typeLit, sizeof(typeLit));   // the Entity's, the same for each of its Attributes
+  const char* typeLitP = entityTypeArrayLiteral(evP);      // the Entity's, the same for each of its Attributes
 
   for (CorNode* attrP = evP->entitySnapshot->value.head; attrP != NULL; attrP = attrP->next)
   {
@@ -693,7 +709,7 @@ static void fanOutAttrsFromEntity(TsUnit* uP, const TroeEvent* evP)
     attrEv.attrSnapshot   = snapshotP;
     attrEv.entitySnapshot = evP->entitySnapshot;
 
-    attrRowAdd(uP, &attrEv, typeLit);
+    attrRowAdd(uP, &attrEv, typeLitP);
   }
 }
 

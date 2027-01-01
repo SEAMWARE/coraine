@@ -406,6 +406,55 @@ static int insertInstanceRows(Tenant* tenantP, const char* entityId,
 
 // -----------------------------------------------------------------------------
 //
+// typesMerge - the types of an EntityTemporal Fragment not yet the entity's, added to its list: false on a DB error
+//
+// § 11.2.2.4 and § 11.2.3.4: "If type is included in the EntityTemporal Fragment and it
+// includes Entity Type names that are not yet in the target Temporal Evolution
+// of an Entity, add them to the list of Entity Type names of the target."
+//
+// Merged into the Entity's most recent troe_entities row: that is the row the
+// renderer and the type filter read, and there is no entity-level "updated" op
+// to append instead (created / replaced / deleted are the only ones, and
+// "replaced" would misdescribe an attribute append).
+//
+// The concatenation only appends names not already present, so the existing
+// order is kept and the output stays deterministic. The denormalised copy in
+// troe_attrs.entity_type is deliberately not rewritten - it is not what the
+// type filter reads, and rewriting every attribute row of an Entity to record
+// one new type name is not worth it.
+//
+static bool typesMerge(const char* entityId, CorNode* typeP)
+{
+  if (typeP == NULL)
+    return true;
+
+  const char* typeLit = troeTypeArrayLiteral(typeP, NULL);
+
+  if (typeLit == NULL)
+    return false;
+  if (typeLit[1] == '}')                                   // no name in it
+    return true;
+
+  const char* paramV[2] = { entityId, typeLit };
+  PGresult*   resP      = PQexecParams(timescaleConn,
+    "UPDATE troe_entities SET entity_type = entity_type || "
+    "  ARRAY(SELECT t FROM unnest($2::text[]) AS t WHERE NOT (t = ANY(entity_type))) "
+    "WHERE entity_id = $1 "
+    "  AND modified_at = (SELECT max(modified_at) FROM troe_entities WHERE entity_id = $1)",
+    2, NULL, paramV, NULL, NULL, 0);
+  bool        ok        = (PQresultStatus(resP) == PGRES_COMMAND_OK);
+
+  if (ok == false)
+    COR_E("timescale: entity_type merge failed: %s", PQerrorMessage(timescaleConn));
+  PQclear(resP);
+
+  return ok;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // timescaleEntityTemporalCreate - § 11.2.2 / TS 104-176 § 8.2.3.2 — Create or
 // Update Temporal Evolution of an Entity.
 //
@@ -482,8 +531,10 @@ int timescaleEntityTemporalCreate(Tenant* tenantP, CorNode* rootP)
     }
   }
 
-  // Attr rows.
-  int r = insertInstanceRows(tenantP, entityId, entityType, rootP, corRest.requestStartTime);
+  // Attr rows - and, in an update, the types it brings (§ 11.2.2.4)
+  int r = ((existed == true) && (typesMerge(entityId, typeP) == false)) ? TROE_ERR : TROE_OK;
+  if (r == TROE_OK)
+    r = insertInstanceRows(tenantP, entityId, entityType, rootP, corRest.requestStartTime);
   if (r != TROE_OK)
   {
     PQclear(PQexec(timescaleConn, "ROLLBACK"));
@@ -776,68 +827,12 @@ int timescaleEntityTemporalAttrsAdd(Tenant* tenantP, const char* entityId, CorNo
     return TROE_NOT_FOUND;
   }
 
-  //
-  // § 11.2.3.4: "If type is included in the EntityTemporal Fragment and it
-  // includes Entity Type names that are not yet in the target Temporal Evolution
-  // of an Entity, add them to the list of Entity Type names of the target."
-  //
-  // Merged into the Entity's most recent troe_entities row: that row is what the
-  // renderer and the type filter read, and there is no entity-level "updated" op
-  // to append instead (created / replaced / deleted are the only ones, and
-  // "replaced" would misdescribe an attribute append).
-  //
-  // The concatenation only appends names not already present, so the existing
-  // order is kept and the output stays deterministic. The denormalised copy in
-  // troe_attrs.entity_type is deliberately not rewritten - it is not what the
-  // type filter reads, and rewriting every attribute row of an Entity to record
-  // one new type name is not worth it.
-  //
+  // § 11.2.3.4: the fragment's types that the entity does not have are added to its list
+  if (typesMerge(entityId, corTreeLookup(rootP, "type")) == false)
   {
-    char        typeLit[1024];
-    CorNode*    typeP = corTreeLookup(rootP, "type");
-    int         pos   = 0;
-
-    typeLit[pos++] = '{';
-
-    if ((typeP != NULL) && (typeP->type == CorArray))
-    {
-      bool first = true;
-      for (CorNode* tP = typeP->value.head; tP != NULL; tP = tP->next)
-      {
-        if ((tP->type != CorString) || (tP->value.s == NULL) || (tP->value.s[0] == 0))
-          continue;
-        if (!first)
-          typeLit[pos++] = ',';
-        first = false;
-        pos = troeTypeNameQuoted(tP->value.s, typeLit, pos, sizeof(typeLit));
-      }
-    }
-    else if ((typeP != NULL) && (typeP->type == CorString) && (typeP->value.s != NULL) && (typeP->value.s[0] != 0))
-      pos = troeTypeNameQuoted(typeP->value.s, typeLit, pos, sizeof(typeLit));
-
-    typeLit[pos++] = '}';
-    typeLit[pos]   = 0;
-
-    if (pos > 2)   // anything other than "{}"
-    {
-      const char* tParamV[2] = { entityId, typeLit };
-      PGresult*   uRes = PQexecParams(timescaleConn,
-        "UPDATE troe_entities SET entity_type = entity_type || "
-        "  ARRAY(SELECT t FROM unnest($2::text[]) AS t WHERE NOT (t = ANY(entity_type))) "
-        "WHERE entity_id = $1 "
-        "  AND modified_at = (SELECT max(modified_at) FROM troe_entities WHERE entity_id = $1)",
-        2, NULL, tParamV, NULL, NULL, 0);
-
-      if (PQresultStatus(uRes) != PGRES_COMMAND_OK)
-      {
-        COR_E("timescale: entity_type merge failed: %s", PQerrorMessage(timescaleConn));
-        PQclear(uRes);
-        timescaleConn = NULL;
-        timescaleConnRelease(cP);
-        return TROE_ERR;
-      }
-      PQclear(uRes);
-    }
+    timescaleConn = NULL;
+    timescaleConnRelease(cP);
+    return TROE_ERR;
   }
 
   // entity_type is left to the INSERT: with the column a TEXT[] the stored list

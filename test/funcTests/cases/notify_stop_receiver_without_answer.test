@@ -1,0 +1,123 @@
+#
+# FILE            notify_stop_receiver_without_answer.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2027 Seamware
+#
+# A receiver that takes a notification and never answers: each waits for its whole timeout, and those of one subscription
+# go out one after the other. A broker that is stopped (SIGTERM) gives what is queued 5 seconds, then the rest has failed:
+# counted in the subscription, and the broker ends in order.
+#
+# REQUIRE_FEATURE: SUBSCRIPTIONS
+#
+--NAME--
+Notifications queued for a receiver that never answers - the broker stops all the same
+
+--TAGS--
+notification, shutdown, persistence
+
+--INIT--
+corDbDrop
+coraineStart
+
+--RUN--
+
+#
+# 01. A receiver that never answers, and a subscription for it
+# 02. 20 updates of urn:E1 - 20 notifications
+# 03. SIGTERM: the broker ends within 9 seconds
+# 04. Started again: the last update is there, and the 20 notifications are in the subscription's counters
+#
+
+U=http://localhost:$CB_PORT/ngsi-ld/v1
+
+python3 -c "
+import socket
+s = socket.socket()
+s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(('127.0.0.1', 7717))
+s.listen(64)
+open = []
+while True:
+    open.append(s.accept())
+" & receiverPid=$!
+for i in $(seq 50); do (exec 3<> /dev/tcp/127.0.0.1/7717) 2> /dev/null && break; sleep 0.1; done
+
+send() { curl -s -m 20 -o /dev/null -w '%{http_code}\n' -X $1 -H "Content-Type: application/json" -d "$3" $U/$2; }
+
+
+echo "01. A receiver that never answers, and a subscription for it"
+echo "============================================================"
+send POST entities '{"id":"urn:E1","type":"T","a":0}'
+send POST subscriptions '{"id":"urn:S1","type":"Subscription","entities":[{"type":"T"}],"notification":{"endpoint":{"uri":"http://127.0.0.1:7717/notify"}}}'
+echo
+echo
+
+
+echo "02. 20 updates of urn:E1 - 20 notifications"
+echo "==========================================="
+for i in $(seq 20)
+do
+  send PATCH entities/urn:E1/attrs '{"a":'$i'}'
+done | sort | uniq -c | sed 's/^ *//'
+echo
+echo
+
+
+echo "03. SIGTERM: the broker ends within 9 seconds"
+echo "============================================="
+corRoleLookup CB
+pid=$(cat "$COR_ROLE_PID_FILE")
+kill -TERM $pid
+for i in $(seq 90); do corPidAlive $pid || break; sleep 0.1; done
+corPidAlive $pid && echo "still there" || echo "ended"
+echo
+echo
+
+
+echo "04. Started again: the last update is there, and the 20 notifications are in the subscription's counters"
+echo "========================================================================================================"
+coraineStop
+coraineStart
+curl -s "$U/entities/urn:E1?options=keyValues"
+echo
+curl -s $U/subscriptions/urn:S1 | grep -o '"times[A-Za-z]*": *[0-9]*' | tr -d ' '
+echo
+echo
+
+kill $receiverPid
+wait $receiverPid 2> /dev/null || true
+
+--EXPECT--
+01. A receiver that never answers, and a subscription for it
+============================================================
+201
+201
+
+
+02. 20 updates of urn:E1 - 20 notifications
+===========================================
+20 204
+
+
+03. SIGTERM: the broker ends within 9 seconds
+=============================================
+ended
+
+
+04. Started again: the last update is there, and the 20 notifications are in the subscription's counters
+========================================================================================================
+{
+  "id": "urn:E1",
+  "type": "T",
+  "a": 20
+}
+
+"timesSent":20
+"timesFailed":20
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop

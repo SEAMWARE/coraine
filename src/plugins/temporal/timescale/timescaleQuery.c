@@ -439,7 +439,7 @@ static int buildEntityTemporalDocLocked(const char* entityId,
   char**      datasetIdV    = (fP != NULL) ? fP->datasetIdV    : NULL;
   int         lastN         = (fP != NULL) ? fP->lastN         : 0;
   int         firstN        = (fP != NULL) ? fP->firstN        : 0;
-  int         offsetN       = (fP != NULL) ? fP->offsetN       : 0;
+  int64_t     offsetN       = (fP != NULL) ? fP->offsetN       : 0;   // 64 bits: any int is a valid offsetN, and it is added to
   const char* qPred         = (fP != NULL) ? fP->qSqlPredicate : NULL;
   int         instanceCap   = (fP != NULL && fP->instanceCap > 0) ? fP->instanceCap
                               : (timescaleInstanceCap > 0 ? timescaleInstanceCap : TROE_DEFAULT_INSTANCE_CAP);
@@ -561,9 +561,7 @@ static int buildEntityTemporalDocLocked(const char* entityId,
   // window — used to detect whether instances remain beyond the current
   // page (hasMore → Link rel="intervalafter"/"intervalbefore" at the
   // API surface).
-  int   groupSize = 4096 + (int) strlen(rowPred);
-  char* groupSql  = (char*) corAlloc(&corRest.kalloc, groupSize);
-  snprintf(groupSql, groupSize,
+  char* groupSql = corAllocPrintf(&corRest.kalloc,
     "SELECT attr_name, dataset_id, COUNT(*)::int "
     "FROM troe_attrs WHERE entity_id = $1%s%s%s%s%s "
     "GROUP BY attr_name, dataset_id",
@@ -607,19 +605,16 @@ static int buildEntityTemporalDocLocked(const char* entityId,
       " + COALESCE(octet_length(v_text), 0) + COALESCE(octet_length(v_number::text), 0)"
       " + COALESCE(octet_length(v_compound::text), 0) + COALESCE(octet_length(sub_attrs::text), 0)";
 
-    int   bSize = 8192 + (int) strlen(rowPred);
-    char* bSql  = (char*) corAlloc(&corRest.kalloc, bSize);
-
-    snprintf(bSql, bSize,
-      "SELECT COALESCE(SUM(rb), 0)::bigint, COALESCE(MAX(rn) FILTER (WHERE cum <= %lld), %d)::int FROM ("
+    char* bSql = corAllocPrintf(&corRest.kalloc,
+      "SELECT COALESCE(SUM(rb), 0)::bigint, COALESCE(MAX(rn) FILTER (WHERE cum <= %lld), %lld)::int FROM ("
       "SELECT rn, rb, SUM(rb) OVER (ORDER BY rn) AS cum FROM ("
       "SELECT rn, SUM(b) AS rb FROM ("
       "SELECT ROW_NUMBER() OVER (PARTITION BY attr_name, dataset_id ORDER BY %s %s NULLS LAST, modified_at %s) AS rn, (%s) AS b "
       "FROM troe_attrs WHERE entity_id = $1%s%s%s%s%s) s "
-      "WHERE rn > %d AND rn <= %d GROUP BY rn) g) c",
-      (long long) budget, offsetN,
+      "WHERE rn > %lld AND rn <= %lld GROUP BY rn) g) c",
+      (long long) budget, (long long) offsetN,
       tCol, orderDir, orderDir, bytesExpr, timePred, opPred, attrPred, dsPred, rowPred,
-      offsetN, offsetN + pageLimit);
+      (long long) offsetN, (long long) offsetN + pageLimit);
 
     PGresult* bRes = PQexecParams(timescaleConn, bSql, nParams, NULL, paramV, NULL, NULL, 0);
 
@@ -631,7 +626,7 @@ static int buildEntityTemporalDocLocked(const char* entityId,
     }
 
     int64_t total = strtoll(PQgetvalue(bRes, 0, 0), NULL, 10) + (int64_t) strlen(entityId) + 64;   // + id, type, timestamps
-    int     k     = (int) strtol(PQgetvalue(bRes, 0, 1), NULL, 10) - offsetN;                     // ranks that fit
+    int     k     = (int) (strtoll(PQgetvalue(bRes, 0, 1), NULL, 10) - offsetN);                     // ranks that fit
 
     PQclear(bRes);
 
@@ -652,8 +647,6 @@ static int buildEntityTemporalDocLocked(const char* entityId,
   (void) cutAllowed;
 #endif
 
-  int   sqlSize = 8192 + (int) strlen(rowPred);
-  char* sql     = (char*) corAlloc(&corRest.kalloc, sqlSize);
 
   // Per-partition page clip. The window function ORDER BY follows the
   // pagination direction so rn=1 is the first instance of the page
@@ -670,9 +663,9 @@ static int buildEntityTemporalDocLocked(const char* entityId,
   // written (modified_at), the reverse for lastN: PostgreSQL leaves the order of ties undefined, and
   // an answer then came back in whatever order the plan happened to produce.
   char rnClip[96];
-  snprintf(rnClip, sizeof(rnClip), "rn > %d AND rn <= %d", offsetN, offsetN + pageLimit);
+  snprintf(rnClip, sizeof(rnClip), "rn > %lld AND rn <= %lld", (long long) offsetN, (long long) offsetN + pageLimit);
 
-  snprintf(sql, sqlSize,
+  char* sql = corAllocPrintf(&corRest.kalloc,
     "SELECT * FROM ("
     "SELECT %s, "
     "       ROW_NUMBER() OVER (PARTITION BY attr_name, dataset_id ORDER BY %s %s NULLS LAST, modified_at %s) AS rn "
@@ -1879,6 +1872,29 @@ static int aggregatedDocsLocked(PGresult*        pageRes,
 
 // -----------------------------------------------------------------------------
 //
+// existsMany - is q more than 16 subqueries (EXISTS)?
+//
+// PostgreSQL makes a join of every EXISTS that is ANDed at the top of a WHERE, and plans the joins against each other: the
+// plan of 128 took 2 seconds, of 256 26 seconds, of 512 more than 2 GB. "(...) IS TRUE" around them keeps them what they
+// are, subqueries tested entity by entity. Of a few the joins are the better plan.
+//
+static bool existsMany(const char* sql)
+{
+  int n = 0;
+
+  for (const char* p = strstr(sql, "EXISTS"); p != NULL; p = strstr(&p[6], "EXISTS"))
+  {
+    if (++n > 16)
+      return true;
+  }
+
+  return false;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // timescaleEntityTemporalQuery - § 11.3.3 multi-entity query.
 //
 // One set query selects exactly the matching entities — entity-level
@@ -1982,10 +1998,8 @@ int timescaleEntityTemporalQuery(Tenant* tenantP, TroeQueryFilter* fP,
 
     // Correlate first: the window's own $1 is timeAt, not the entity id
     const char* c  = qWindowed(correlateQPred(fP->qSqlPredicate, &corRest.kalloc), win, &corRest.kalloc);
-    int         sz = (int) strlen(c) + 8;
-    char*       b  = (char*) corAlloc(&corRest.kalloc, sz);
-    snprintf(b, sz, " AND %s", c);
-    qCorr = b;
+
+    qCorr = corAllocPrintf(&corRest.kalloc, (existsMany(c) == true) ? " AND (%s) IS TRUE" : " AND %s", c);
   }
 
   //
@@ -2006,11 +2020,8 @@ int timescaleEntityTemporalQuery(Tenant* tenantP, TroeQueryFilter* fP,
       snprintf(win, wsz, "%s%s", timePred, opPred);
 
       const char* c  = qWindowed(cand, win, &corRest.kalloc);
-      int         sz = (int) strlen(c) + 8;
-      char*       b  = (char*) corAlloc(&corRest.kalloc, sz);
 
-      snprintf(b, sz, " WHERE %s", c);
-      candidates = b;
+      candidates = corAllocPrintf(&corRest.kalloc, (existsMany(c) == true) ? " WHERE (%s) IS TRUE" : " WHERE %s", c);
     }
   }
 #endif
@@ -2047,9 +2058,7 @@ int timescaleEntityTemporalQuery(Tenant* tenantP, TroeQueryFilter* fP,
   }
 
   // WHERE body shared by the page query and the count query.
-  int   wSize = 16384 + (int) (strlen(qCorr) + strlen(geoPred) + strlen(candidates) + strlen(idClause) + strlen(typeClause) + strlen(patternClause) + strlen(lifePred));
-  char* where = (char*) corAlloc(&corRest.kalloc, wSize);
-  snprintf(where, wSize,
+  char* where = corAllocPrintf(&corRest.kalloc,
     "FROM (SELECT DISTINCT ON (entity_id) entity_id, entity_type, modified_at "
     "FROM troe_entities%s ORDER BY entity_id, modified_at DESC) latest "
     "WHERE TRUE%s%s%s "
@@ -2057,9 +2066,7 @@ int timescaleEntityTemporalQuery(Tenant* tenantP, TroeQueryFilter* fP,
     candidates, idClause, typeClause, patternClause, timePred, opPred, attrPred, dsPred, lifePred, qCorr, geoPred);
 
   // Page query — fetch limit+1 so we can tell whether more entities remain.
-  int   pSize = wSize + 256 + (int) strlen(lifeCol);
-  char* pageSql = (char*) corAlloc(&corRest.kalloc, pSize);
-  snprintf(pageSql, pSize,
+  char* pageSql = corAllocPrintf(&corRest.kalloc,
     "SELECT entity_id, array_to_json(entity_type)::text, %s %s ORDER BY entity_id LIMIT %d OFFSET %d",
     lifeCol, where, limit + 1, offset);
 
@@ -2243,9 +2250,7 @@ int timescaleEntityTemporalQuery(Tenant* tenantP, TroeQueryFilter* fP,
   // § 6.4.6 count — total matching entities over the same WHERE (no LIMIT).
   if (fP->count)
   {
-    int   cSize = wSize + 64;
-    char* countSql = (char*) corAlloc(&corRest.kalloc, cSize);
-    snprintf(countSql, cSize, "SELECT COUNT(*) %s", where);
+    char* countSql = corAllocPrintf(&corRest.kalloc, "SELECT COUNT(*) %s", where);
 
     PGresult* nRes = PQexecParams(timescaleConn, countSql, nParams, NULL,
                                   (nParams > 0) ? paramV : NULL, NULL, NULL, 0);

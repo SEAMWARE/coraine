@@ -18,3 +18,8 @@
 - `make -j di` and `make -j i` install the build they made, not the one before it.
 - Distributed operations: a Context Source's answer that is no Entity (`"x"`, `7`), or has a member that is not what it is called (`"createdAt": {}`, `"datasetId": 1`), is as if that part had not come. It ended the broker.
 - A user `@context` that gives an Attribute's name the IRI of a core term (`"b": "Property"`): the Attribute is seen as what its IRI says, at once.
+- `limit=2147483647` with an EntityMap (`?entityMap=true`, or the page of a map): the whole set. It ended the broker. Without a map corDB answered `[]`.
+- `--troe timescale`: an Entity whose type names together pass 1,000 bytes: the history has them all. It ended the broker.
+- `--troe timescale`: a `q` of many terms ANDed (`a;b;c...`): 256 terms take 0.04 seconds - were 26, and PostgreSQL ran out of memory at 512. A long `attrs` is no longer cut in the middle of the SQL (500).
+- `--troe timescale`, `--troe mongoc`: the types a `POST /temporal/entities` brings for an entity whose history is there already are added to it (TS 104-175 § 11.2.2.4) - they were with `--troe corDB` only.
+- Stop (SIGTERM) with notifications queued for a receiver that never answers: what is queued gets 5 seconds, then it has failed, and the broker ends in order. It took 10 seconds (the notification's timeout) for each of them.
