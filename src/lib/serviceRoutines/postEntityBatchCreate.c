@@ -40,6 +40,7 @@
 #include "corRest/CorRestVerb.h"                       // CorVerbPost
 
 #include "corAlloc/corAlloc.h"                       // corAlloc
+#include "corHash/corHash.h"                         // CorHashTable, corHashTableCreate, corHashItemAdd, corHashItemLookup
 #include "corTree/CorNode.h"                         // CorNode
 #include "corTree/corTreeBuilder.h"                  // corTreeObject, corTreeArray, corTreeString, corTreeChildAdd
 #include "corTree/corTreeLookup.h"                   // corTreeLookup
@@ -119,19 +120,21 @@ static void addBatchError(CorNode* errorsP, const char* entityId, int statusCode
 
 // -----------------------------------------------------------------------------
 //
-// entityAtIndex - O(i) walk of eligibleP to return its i-th child.
+// idHash, idCompare - for the hash table of the batch's entity ids (its items: the ids)
 //
-// Used by the distops dispatcher when it needs to re-locate an entity
-// after recording (group, idx) during the per-entity match pass. A
-// linear scan is fine for moderate batches; large ones can be pre-
-// indexed if the profiles show it.
-//
-static CorNode* entityAtIndex(CorNode* eligibleP, int idx)
+static unsigned int idHash(const char* name)
 {
-  int i = 0;
-  for (CorNode* e = eligibleP->value.head; e != NULL; e = e->next, i++)
-    if (i == idx) return e;
-  return NULL;
+  unsigned int h = 5381;
+
+  while (*name != 0)
+    h = (h * 33) ^ (unsigned char) *name++;
+
+  return h;
+}
+
+static int idCompare(const char* name, void* itemP)
+{
+  return strcmp(name, (const char*) itemP);
 }
 
 
@@ -410,6 +413,12 @@ static void dispatchOneMode(Tenant*       tenantP,
   int                  bItemCount = 0;
   memset(bResults, 0, itemMax * sizeof(LdDistOpBatchResult));
 
+  CorNode** entityV = (CorNode**) corAlloc(&corRest.kalloc, N * sizeof(CorNode*));   // eligibleP's Entities, by their index
+  int       entityN = 0;
+
+  for (CorNode* ent = eligibleP->value.head; ent != NULL; ent = ent->next)
+    entityV[entityN++] = ent;
+
   const char* batchPath = "/ngsi-ld/v1/entityOperations/create";
   int         batchPathLen = strlen(batchPath);
 
@@ -426,7 +435,7 @@ static void dispatchOneMode(Tenant*       tenantP,
       for (int e = 0; e < g->count; e++)
       {
         int      i   = g->idxV[e];
-        CorNode* ent = entityAtIndex(eligibleP, i);
+        CorNode* ent = entityV[i];
         if (ent == NULL) continue;
 
         CorNode* fragP = ldEntityFragmentForInfo(ent, g->riV[e], corRest.kallocP, detach);
@@ -462,7 +471,7 @@ static void dispatchOneMode(Tenant*       tenantP,
         for (int e = 0; e < g->count; e++)
         {
           int i = g->idxV[e];
-          CorNode* ent = entityAtIndex(eligibleP, i);
+          CorNode* ent = entityV[i];
           if (ent != NULL && detach)
             ldEntityFragmentForInfo(ent, g->riV[e], corRest.kallocP, true);
 
@@ -486,7 +495,7 @@ static void dispatchOneMode(Tenant*       tenantP,
     for (int e = 0; e < g->count; e++)
     {
       int i = g->idxV[e];
-      CorNode* ent = entityAtIndex(eligibleP, i);
+      CorNode* ent = entityV[i];
       if (ent == NULL) continue;
 
       CorNode* fragP = ldEntityFragmentForInfo(ent, g->riV[e], corRest.kallocP, detach);
@@ -629,7 +638,13 @@ bool postEntityBatchCreate(void)
   bool*        hadAttrsV = (bool*)        corAlloc(&corRest.kalloc, sizeof(bool) * total);
   int          eligN     = 0;
 
-  CorNode* seen = corTreeObject(corRest.kallocP, NULL);
+  CorHashTable* seenP    = corHashTableCreate(&corRest.kalloc, idHash, idCompare, total + 1);   // the ids so far: as many as the client sent
+
+  if (seenP == NULL)
+  {
+    ldError(500, LD_ERROR_INTERNAL_ERROR, "Out of memory", "for the entity ids of a batch of %d", total);
+    return true;
+  }
 
   CorNode* inP = bodyP->value.head;
   while (inP != NULL)
@@ -726,7 +741,7 @@ bool postEntityBatchCreate(void)
     }
 #endif
 
-    if (corTreeLookup(seen, eid) != NULL)
+    if (corHashItemLookup(seenP, eid) != NULL)
     {
       addBatchError(errorsP, eid, 409,
                     LD_ERROR_ALREADY_EXISTS, "Already Exists",
@@ -734,7 +749,7 @@ bool postEntityBatchCreate(void)
       inP = nextP;
       continue;
     }
-    corTreeChildAdd(seen, corTreeString(corRest.kallocP, eid, ""));
+    corHashItemAdd(seenP, eid, (void*) eid);
 
     eligIdV[eligN]   = eid;
     hadAttrsV[eligN] = hasNonKeywordAttr(inP);
