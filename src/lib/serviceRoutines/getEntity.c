@@ -47,6 +47,7 @@
 #include "corNgsild/ldDistOp.h"                       // ldDistOpLoopDetected, ldDistOpSendReceive, ldDistOpForwardContext
 #include "corNgsild/ldEntityMap.h"                    // ldEntityMapLinkedMapLookup
 #include "corNgsild/ldQRender.h"                      // ldCompactOrEncode
+#include "corNgsild/ldIsEntityKeyword.h"            // ldIsEntityMember
 #include "corNgsild/ldTermId.h"                       // ldTermId, CorTerm*
 
 #include "db/DbDriver.h"                             // db, DB_OK, DB_NOT_FOUND
@@ -144,6 +145,12 @@ static void mergeAuxiliaryInto(CorNode* destP, CorNode* srcP)
 
     CorNode* destAttrP = corTreeLookup(destP, srcAttrP->name);
 
+    if ((destAttrP != NULL) && (destAttrP->type != CorObject))    // not an Attribute there: nothing to add to
+    {
+      srcAttrP = nextSrcAttr;
+      continue;
+    }
+
     CorNode* srcInstP = srcAttrP->value.head;
     while (srcInstP != NULL)
     {
@@ -192,6 +199,10 @@ static void mergeAuxiliaryInto(CorNode* destP, CorNode* srcP)
 //
 // Sub-attributes are not handled in this slice.
 //
+// What the source sent is not checked as a client's Entity is, and whoever takes the tree counts on its form. So an Entity
+// member that is an object (createdAt, scope ...) goes: it is no Attribute and no such member either. And so does an
+// Attribute whose datasetId is no string: it has no instance to be.
+//
 void apiAttrToStorageWrap(CorNode* entityP, CorAlloc* allocP)
 {
   if (entityP == NULL || entityP->type != CorObject)
@@ -201,6 +212,13 @@ void apiAttrToStorageWrap(CorNode* entityP, CorAlloc* allocP)
   while (curP != NULL)
   {
     CorNode* nextP = curP->next;
+
+    if ((curP->name != NULL) && (curP->type == CorObject) && ldIsEntityMember(curP) && (strcmp(curP->name, "@context") != 0))
+    {
+      corTreeChildRemove(entityP, curP);
+      curP = nextP;
+      continue;
+    }
 
     if (curP->name == NULL || curP->name[0] == '@' ||
         ldTermId(curP) == CorTermId ||
@@ -213,6 +231,13 @@ void apiAttrToStorageWrap(CorNode* entityP, CorAlloc* allocP)
 
     CorNode*    dsP   = corTreeLookup(curP, LD_VOCAB_DATASET_ID);
     const char* dsKey = "@none";
+    if ((dsP != NULL) && (dsP->type != CorString))
+    {
+      corTreeChildRemove(entityP, curP);
+      curP = nextP;
+      continue;
+    }
+
     if (dsP != NULL)
     {
       dsKey = dsP->value.s;
@@ -797,6 +822,9 @@ CorNode* distributedRetrieveOne(const char* entityId, char** typeV, LdTypeExpr* 
         if (upP == NULL) continue;
         upP->next = NULL;
       }
+
+      if (upP->type != CorObject)                     // no Entity: the source brought nothing
+        continue;
 
       if (items[i].csr != NULL)
         retrieveMapSource(rmP, items[i].csr->regId, results[i].entityMap);

@@ -16,3 +16,5 @@
 - Distributed subscriptions: the broker no longer hangs when a request needs the registrations or the subscriptions while a subscription is being forwarded to a Context Source.
 - `GET /services` with a `serviceName` that is not a name: the 400 has a body that says why.
 - `make -j di` and `make -j i` install the build they made, not the one before it.
+- Distributed operations: a Context Source's answer that is no Entity (`"x"`, `7`), or has a member that is not what it is called (`"createdAt": {}`, `"datasetId": 1`), is as if that part had not come. It ended the broker.
+- A user `@context` that gives an Attribute's name the IRI of a core term (`"b": "Property"`): the Attribute is seen as what its IRI says, at once.

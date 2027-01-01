@@ -1,0 +1,85 @@
+#
+# FILE            context_attribute_to_core_term.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2027 Seamware
+#
+# A user @context that gives an Attribute's name the IRI of a core term ("b": "Property"): the Attribute is stored,
+# updated and retrieved as what its IRI says - "Property", in an answer with the core @context.
+#
+--NAME--
+User @context - an Attribute's name that expands to a core term's IRI
+
+--TAGS--
+context, entity
+
+--INIT--
+corDbDrop
+coraineStart
+
+--RUN--
+
+#
+# 01. Create urn:E1 with the Attribute b, "b": "Property" in its @context
+# 02. Retrieve it, without that @context
+# 03. Merge: b = 2, the same @context
+# 04. Retrieve it again
+#
+
+U=http://localhost:$CB_PORT/ngsi-ld/v1/entities
+send() { curl -s -m 20 -w '%{http_code}\n' -X $1 -H "Content-Type: application/ld+json" -d "$3" $U$2; }
+get()  { curl -s -m 20 -w ' - %{http_code}\n' "$U/urn:E1?options=keyValues" | tr -d '\n ' | sed 's/-\([0-9]*\)$/ - \1/'; echo; }
+
+
+echo "01. Create urn:E1 with the Attribute b, \"b\": \"Property\" in its @context"
+echo "======================================================================="
+send POST "" '{"id":"urn:E1","type":"T","b":{"type":"Property","value":1},"@context":{"b":"Property"}}'
+echo
+echo
+
+
+echo "02. Retrieve it, without that @context"
+echo "======================================"
+get
+echo
+echo
+
+
+echo "03. Merge: b = 2, the same @context"
+echo "==================================="
+send PATCH /urn:E1 '{"b":{"type":"Property","value":2},"@context":{"b":"Property"}}'
+echo
+echo
+
+
+echo "04. Retrieve it again"
+echo "====================="
+get
+echo
+echo
+
+--EXPECT--
+01. Create urn:E1 with the Attribute b, "b": "Property" in its @context
+=======================================================================
+201
+
+
+02. Retrieve it, without that @context
+======================================
+{"id":"urn:E1","type":"T","Property":1} - 200
+
+
+03. Merge: b = 2, the same @context
+===================================
+204
+
+
+04. Retrieve it again
+=====================
+{"id":"urn:E1","type":"T","Property":2} - 200
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop
