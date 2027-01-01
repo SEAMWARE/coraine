@@ -57,6 +57,7 @@
 #include "corNgsild/ldTenantHeader.h"                 // ldTenantHeaderAdd
 #include "corNgsild/ldStripAtContext.h"              // ldStripAtContext
 #include "corNgsild/ldExpiresAtPropagate.h"          // ldExpiresAtPropagate
+#include "corNgsild/ldDistSub.h"                     // ldDistSubNotifierRegId
 #include "corNgsild/ldDistMerge.h"                   // ldDistMergeSourceInto
 #include "corNgsild/ldSubscriptionNotify.h"          // ldSubscriptionNotifyAssembled
 
@@ -66,26 +67,6 @@
 #include "serviceRoutines/getEntity.h"               // distributedRetrieveOne, apiAttrToStorageWrap
 
 #include "serviceRoutines/postExNotification.h"      // Own interface
-
-
-
-// -----------------------------------------------------------------------------
-//
-// notifierRegId - the registration whose Context Source sent the notification: the one of the subordinate it names
-//
-static const char* notifierRegId(LdSubCacheItem* itemP, const char* remoteSubId)
-{
-  if (remoteSubId == NULL)
-    return NULL;
-
-  for (LdSubSubordinate* subP = itemP->subordinateP; subP != NULL; subP = subP->next)
-  {
-    if ((subP->remoteSubId != NULL) && (strcmp(subP->remoteSubId, remoteSubId) == 0))
-      return subP->regId;
-  }
-
-  return NULL;
-}
 
 
 
@@ -243,7 +224,7 @@ static bool exNotificationForward(LdSubCache* subCacheP, LdSubCacheItem* itemP, 
 
   if (itemP->splitEntities == true)
   {
-    exNotificationSplit(subCacheP, itemP, bodyTree, notifierRegId(itemP, remoteSubId));
+    exNotificationSplit(subCacheP, itemP, bodyTree, ldDistSubNotifierRegId(itemP, remoteSubId, &corRest.kalloc));
     corRest.out.httpStatusCode = 204;
     return true;
   }

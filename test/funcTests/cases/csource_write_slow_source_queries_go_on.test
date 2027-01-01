@@ -1,0 +1,139 @@
+#
+# FILE            csource_write_slow_source_queries_go_on.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2027 Seamware
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# A registration is created, updated, deleted, and its Context Source - a subscription is forwarded to it - takes two
+# seconds to answer. Other requests that look among the registrations do not wait for it.
+#
+# REQUIRE_FEATURE: REGISTRATIONS SUBSCRIPTIONS
+#
+--NAME--
+Registrations - a slow Context Source, and the queries meanwhile
+
+--TAGS--
+distributed, subscription, csource
+
+--INIT--
+corDbDrop
+coraineStart -dist
+ftClientStart --port 7716 --status 201 --delay 2000
+
+--RUN--
+
+#
+# 01. Create the subscription urn:S1, for type T
+# 02. Register urn:CSR:A, type T, its Context Source slow (urn:S1 is forwarded to it) - meanwhile: query type U
+# 03. Update urn:CSR:A - type T2 (the forwarded subscription is deleted) - meanwhile: query type U
+# 04. Update urn:CSR:A - type T again (forwarded again) - meanwhile: query type U
+# 05. Delete urn:CSR:A (the forwarded subscription is deleted) - meanwhile: query type U
+# 06. What the Context Source got
+#
+
+U=http://localhost:$CB_PORT/ngsi-ld/v1
+
+status() { curl -s -m 20 -o /dev/null -w '%{http_code}\n' "$@"; }
+send()   { status -X $1 -H "Content-Type: application/json" -d "$3" $U/$2; }
+
+#
+# meanwhile - the command in the background, the query half a second later: its status, and if it waited
+#
+meanwhile()
+{
+  "$@" > /tmp/cwssq.bg &
+  PID=$!
+  sleep 0.5
+  curl -s -m 20 -o /dev/null -w '%{http_code} %{time_total}\n' "$U/entities?type=U" | awk '{ print "query: " $1 ($2 < 1 ? ", at once" : ", waited " $2 " s") }'
+  wait $PID
+  echo "the write: $(cat /tmp/cwssq.bg)"
+}
+
+echo "01. Create the subscription urn:S1, for type T"
+echo "=============================================="
+send POST subscriptions '{"id":"urn:S1","type":"Subscription","entities":[{"type":"T"}],"notification":{"endpoint":{"uri":"http://localhost:9997/n"}}}'
+echo
+echo
+
+
+echo "02. Register urn:CSR:A, its Context Source slow - meanwhile: query type U"
+echo "========================================================================="
+meanwhile send POST csourceRegistrations '{"id":"urn:CSR:A","type":"ContextSourceRegistration","endpoint":"http://localhost:7716","information":[{"entities":[{"type":"T"}]}]}'
+echo
+echo
+
+
+echo "03. Update urn:CSR:A - type T2 - meanwhile: query type U"
+echo "========================================================"
+meanwhile send PATCH csourceRegistrations/urn:CSR:A '{"information":[{"entities":[{"type":"T2"}]}]}'
+echo
+echo
+
+
+echo "04. Update urn:CSR:A - type T again - meanwhile: query type U"
+echo "============================================================="
+meanwhile send PATCH csourceRegistrations/urn:CSR:A '{"information":[{"entities":[{"type":"T"}]}]}'
+echo
+echo
+
+
+echo "05. Delete urn:CSR:A - meanwhile: query type U"
+echo "=============================================="
+meanwhile status -X DELETE $U/csourceRegistrations/urn:CSR:A
+echo
+echo
+
+
+echo "06. What the Context Source got"
+echo "==============================="
+sleep 0.3
+ftClientDump --port 7716 | python3 -c 'import json, sys; [print(r["verb"], r["url"]) for r in json.load(sys.stdin)]'
+echo
+echo
+
+--EXPECT--
+01. Create the subscription urn:S1, for type T
+==============================================
+201
+
+
+02. Register urn:CSR:A, its Context Source slow - meanwhile: query type U
+=========================================================================
+query: 200, at once
+the write: 201
+
+
+03. Update urn:CSR:A - type T2 - meanwhile: query type U
+========================================================
+query: 200, at once
+the write: 204
+
+
+04. Update urn:CSR:A - type T again - meanwhile: query type U
+=============================================================
+query: 200, at once
+the write: 204
+
+
+05. Delete urn:CSR:A - meanwhile: query type U
+==============================================
+query: 200, at once
+the write: 204
+
+
+06. What the Context Source got
+===============================
+POST /ngsi-ld/v1/subscriptions
+DELETE /ngsi-ld/v1/subscriptions/urn:S1:1
+POST /ngsi-ld/v1/subscriptions
+DELETE /ngsi-ld/v1/subscriptions/urn:S1:2
+
+
+--TEARDOWN--
+coraineStop
+ftClientStop --port 7716
+corDbDrop
+rm -f /tmp/cwssq.bg
