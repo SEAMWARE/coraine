@@ -1,0 +1,180 @@
+#
+# FILE            batch_upsert_created_and_repeated.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2027 Seamware
+#
+# REQUIRE_FEATURE: REGISTRATIONS
+#
+# Batch upsert, what it answers and what it leaves:
+#
+#   * 201 with the ids of the Entities that did not exist (TS 104-176 § 7.8.3.1) - created by a Context Source too; not of one
+#     that CB had already
+#   * an Entity named twice, the fragments in chronological order (TS 104-175 § 10.3.3.3): the second without Attributes, and
+#     the first all a Context Source's
+#
+--NAME--
+Batch upsert - 201 for what a Context Source created, and an Entity named twice
+
+--TAGS--
+distop distops registration batch upsert redirect
+
+--INIT--
+corDbDrop
+corDbDrop -role CP1
+coraineStart -dist
+coraineStart -role CP1
+
+--RUN--
+# who has the Entity: its keyValues in each broker, asked with local=true
+where() {
+  for broker in CB:$CB_PORT CP1:$CP1_PORT
+  do
+    echo "${broker%%:*}: $(curl -s "localhost:${broker##*:}/ngsi-ld/v1/entities/$1?local=true&options=keyValues" | python3 -c "
+import sys,json
+e = json.load(sys.stdin)
+print('-' if 'title' in e else json.dumps(e, sort_keys=True))")"
+  done
+}
+
+# the answer: its status, and its body in one line
+send() {
+  curl -s -w '\n%{http_code}' -X $1 "localhost:$CB_PORT/ngsi-ld/v1$2" -H 'Content-Type: application/json' -d "$3" | python3 -c "
+import sys,json
+t = sys.stdin.read().rsplit('\n', 1)
+print(t[1], json.dumps(json.loads(t[0]), sort_keys=True) if t[0].strip() else '')" | sed 's/ $//'
+}
+
+register() {
+  send POST /csourceRegistrations '{"id":"urn:CSR:'$1'","type":"ContextSourceRegistration","mode":"'$2'","operations":['$3'],"endpoint":"http://localhost:'$CP1_PORT'","information":[{"entities":[{"type":"'$1'"}]'$4'}]}'
+}
+
+upsert() { send POST "/entityOperations/upsert$2" "$1"; }
+
+echo "01. Registrations of CP1: Hall (batch upsert), Room (one Entity at a time), Half (the Attribute a), Both (inclusive)"
+echo "===================================================================================================================="
+register Hall redirect  '"upsertBatch"'
+register Room redirect  '"createEntity","replaceEntity"'
+register Half redirect  '"upsertBatch"' ',"propertyNames":["a"]'
+register Both inclusive '"upsertBatch"'
+echo
+echo
+
+
+echo "02. Hall, by batch upsert: 201 and its id when CP1 created it, 204 when it had it, 201 and the new one's id of two"
+echo "=================================================================================================================="
+upsert '[{"id":"urn:Hall:1","type":"Hall","p":{"type":"Property","value":1}}]'
+upsert '[{"id":"urn:Hall:1","type":"Hall","p":{"type":"Property","value":2}}]'
+upsert '[{"id":"urn:Hall:1","type":"Hall","p":{"type":"Property","value":3}},{"id":"urn:Hall:2","type":"Hall","p":{"type":"Property","value":3}}]'
+where urn:Hall:1
+where urn:Hall:2
+echo
+echo
+
+
+echo "03. Room, by Create Entity: 201 and its id; then AlreadyExists and Replace Entity: 204"
+echo "======================================================================================"
+upsert '[{"id":"urn:Room:1","type":"Room","p":{"type":"Property","value":1}}]'
+upsert '[{"id":"urn:Room:1","type":"Room","p":{"type":"Property","value":2}}]'
+where urn:Room:1
+echo
+echo
+
+
+echo "04. Both, which CB has and CP1 has not: 204, it existed"
+echo "======================================================="
+send POST '/entities?local=true' '{"id":"urn:Both:1","type":"Both","p":{"type":"Property","value":1}}'
+upsert '[{"id":"urn:Both:1","type":"Both","p":{"type":"Property","value":2}}]'
+where urn:Both:1
+echo
+echo
+
+
+echo "05. Half twice, first a alone - all of it CP1's - then a and b: 201, b in CB. The same in update mode"
+echo "====================================================================================================="
+half() { echo '[{"id":"'$1'","type":"Half","a":{"type":"Property","value":1}},{"id":"'$1'","type":"Half","a":{"type":"Property","value":2},"b":{"type":"Property","value":2}}]'; }
+upsert "$(half urn:Half:1)"
+where urn:Half:1
+upsert "$(half urn:Half:2)" '?options=update'
+where urn:Half:2
+echo
+echo
+
+
+echo "06. An Entity of CB twice, then without Attributes: none left - in update mode they stay"
+echo "========================================================================================"
+twice() { echo '[{"id":"'$1'","type":"T","p":{"type":"Property","value":1}},{"id":"'$1'","type":"T"}]'; }
+upsert "$(twice urn:T:1)"
+where urn:T:1
+upsert "$(twice urn:T:1)"
+where urn:T:1
+upsert "$(twice urn:T:2)" '?options=update'
+where urn:T:2
+echo
+echo
+
+--EXPECT--
+01. Registrations of CP1: Hall (batch upsert), Room (one Entity at a time), Half (the Attribute a), Both (inclusive)
+====================================================================================================================
+201
+201
+201
+201
+
+
+02. Hall, by batch upsert: 201 and its id when CP1 created it, 204 when it had it, 201 and the new one's id of two
+==================================================================================================================
+201 ["urn:Hall:1"]
+204
+201 ["urn:Hall:2"]
+CB: -
+CP1: {"id": "urn:Hall:1", "p": 3, "type": "Hall"}
+CB: -
+CP1: {"id": "urn:Hall:2", "p": 3, "type": "Hall"}
+
+
+03. Room, by Create Entity: 201 and its id; then AlreadyExists and Replace Entity: 204
+======================================================================================
+201 ["urn:Room:1"]
+204
+CB: -
+CP1: {"id": "urn:Room:1", "p": 2, "type": "Room"}
+
+
+04. Both, which CB has and CP1 has not: 204, it existed
+=======================================================
+201
+204
+CB: {"id": "urn:Both:1", "p": 2, "type": "Both"}
+CP1: {"id": "urn:Both:1", "p": 2, "type": "Both"}
+
+
+05. Half twice, first a alone - all of it CP1's - then a and b: 201, b in CB. The same in update mode
+=====================================================================================================
+201 ["urn:Half:1"]
+CB: {"b": 2, "id": "urn:Half:1", "type": "Half"}
+CP1: {"a": 2, "id": "urn:Half:1", "type": "Half"}
+201 ["urn:Half:2"]
+CB: {"b": 2, "id": "urn:Half:2", "type": "Half"}
+CP1: {"a": 2, "id": "urn:Half:2", "type": "Half"}
+
+
+06. An Entity of CB twice, then without Attributes: none left - in update mode they stay
+========================================================================================
+201 ["urn:T:1"]
+CB: {"id": "urn:T:1", "type": "T"}
+CP1: -
+204
+CB: {"id": "urn:T:1", "type": "T"}
+CP1: -
+201 ["urn:T:2"]
+CB: {"id": "urn:T:2", "p": 1, "type": "T"}
+CP1: -
+
+
+--TEARDOWN--
+coraineStop -role CP1
+coraineStop
+corDbDrop -role CP1
+corDbDrop

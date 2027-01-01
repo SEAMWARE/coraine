@@ -161,10 +161,17 @@ static char* renderBatchBody(LdRegCacheItem* csr, CorNode* batchArr)
 
 
 
+//
+// applyRemoteBatchResult - a Context Source's answer to a forwarded batch
+//
+// anyOkV[i]: the source took idV[i]. createdV[i]: it did not have it before. A 201 names the created ones; a 207 does
+// not tell created from updated, and the batch is then no 201 either.
+//
 static void applyRemoteBatchResult(int status, CorNode* respTreeP,
                                     const char* csrRegId,
                                     CorNode* errorsP,
                                     bool* anyOkV,
+                                    bool* createdV,
                                     const char** idV, int N)
 {
   bool success2xx = (status >= 200 && status < 300);
@@ -173,6 +180,15 @@ static void applyRemoteBatchResult(int status, CorNode* respTreeP,
   if (success2xx && ((respTreeP == NULL) || (respTreeP->type == CorArray)))
   {
     for (int i = 0; i < N; i++) anyOkV[i] = true;
+
+    if ((status == 201) && (respTreeP != NULL))
+    {
+      for (CorNode* idP = respTreeP->value.head; idP != NULL; idP = idP->next)
+      {
+        for (int i = 0; (idP->type == CorString) && (i < N); i++)
+          if (strcmp(idV[i], idP->value.s) == 0) createdV[i] = true;
+      }
+    }
     return;
   }
 
@@ -697,10 +713,14 @@ bool postEntityBatchUpsert(void)
   int          updateN       = 0;
   bool*        anySuccessV   = (bool*)        corAlloc(&corRest.kalloc, sizeof(bool) * gN);
   bool*        wasCreatedV   = (bool*)        corAlloc(&corRest.kalloc, sizeof(bool) * gN);
+  bool*        srcCreatedV   = (bool*)        corAlloc(&corRest.kalloc, sizeof(bool) * gN);   // a Context Source created it
+  bool*        srcUpdatedV   = (bool*)        corAlloc(&corRest.kalloc, sizeof(bool) * gN);   // a Context Source had it already
   const char** allIdV        = (const char**) corAlloc(&corRest.kalloc, sizeof(char*) * gN);
   bool*        dbErrorV      = (bool*)        corAlloc(&corRest.kalloc, sizeof(bool) * gN);   // the store refused a write of it (dbErrorFirst)
 
-  memset(dbErrorV, 0, sizeof(bool) * gN);
+  memset(dbErrorV,    0, sizeof(bool) * gN);
+  memset(srcCreatedV, 0, sizeof(bool) * gN);
+  memset(srcUpdatedV, 0, sizeof(bool) * gN);
 
   //
   // ⭐ TWO LOOPS, split where the DDS step waits. Loop 1 chops each fragment and
@@ -837,18 +857,20 @@ bool postEntityBatchUpsert(void)
       // create/update decision still depends on whether THE GROUP sees
       // any local write by the end, so we only decide post-loop.
       //
-      // Exception: a first-fragment with no non-keyword attrs in the
+      // Exception: a fragment with no non-keyword attrs in the
       // ORIGINAL user input (preChopHadAttrs == false) is a legit
       // upsert payload (entity carrying only id / type / scope, e.g.
       // building-with-two-types.jsonld). Without this carve-out the
       // entity-level shape change (type singular → array, scope
       // changes) wouldn't reach the bulk-update path and the test
-      // 004_03_05 / 004_08_01 type-mutation assertion fails. But if
-      // the user DID supply attrs and the chop emptied the fragment,
-      // skip local — the entity has nothing to live by here.
+      // 004_03_05 / 004_08_01 type-mutation assertion fails. Any
+      // fragment, not only the Entity's first: in replace mode a later
+      // one leaves the Entity without Attributes (§ 10.3.3.3: in
+      // chronological order). But if the user DID supply attrs and the
+      // chop emptied the fragment, skip local — the entity has nothing
+      // to live by here.
       //
-      bool firstFragmentEmpty = (fi == 0) && !hasAnyNonKeywordAttr(fragP) && !preChopHadAttrs;
-      if (!hasAnyNonKeywordAttr(fragP) && !firstFragmentEmpty)
+      if (!hasAnyNonKeywordAttr(fragP) && preChopHadAttrs)
         continue;
 
       //
@@ -972,15 +994,15 @@ bool postEntityBatchUpsert(void)
       }
 
       //
-      // Branch: first fragment vs subsequent fragment.
+      // Branch: the fragment that creates the Entity vs the ones after it. Not by its place in the batch: the
+      // fragments before it may all be a Context Source's.
       //
       LdMergeReport report = { NULL };
-      bool firstFragment = (fi == 0);
       LdNotifyOp  notifyOp = LdNotifyEntityUpdate;
 
-      if (firstFragment && !exists)
+      if ((finalP == NULL) && !exists)
       {
-        // First fragment for a MISSING entity → create.
+        // First local fragment for a MISSING entity → create.
         finalP    = corTreeClone(corRest.kallocP, fragP);
         notifyOp  = LdNotifyEntityCreate;
         wasCreatedV[gi] = true;
@@ -1452,14 +1474,19 @@ bool postEntityBatchUpsert(void)
           ldStripAtContext(respTreeP);
 
         bool* groupOk = (bool*) corAlloc(&corRest.kalloc, sizeof(bool) * a->count);
+        bool* created = (bool*) corAlloc(&corRest.kalloc, sizeof(bool) * a->count);
         for (int k = 0; k < a->count; k++) groupOk[k] = false;
+        for (int k = 0; k < a->count; k++) created[k] = false;
 
         if (bEntity[bi] >= 0)
+        {
           distWriteBatchEntityResult(bResults[bi].statusCode, respTreeP, bResults[bi].errorDetail, bItems[bi].csr->regId, errorsP,
                                      a->idV[bEntity[bi]], "Attributes not updated", &groupOk[bEntity[bi]]);
+          created[bEntity[bi]] = (bResults[bi].statusCode == 201);
+        }
         else
           applyRemoteBatchResult(bResults[bi].statusCode, respTreeP, bItems[bi].csr->regId,
-                                 errorsP, groupOk, a->idV, a->count);
+                                 errorsP, groupOk, created, a->idV, a->count);
 
         for (int k = 0; k < a->count; k++)
         {
@@ -1469,6 +1496,10 @@ bool postEntityBatchUpsert(void)
             if (strcmp(allIdV[gi], a->idV[k]) == 0)
             {
               anySuccessV[gi] = true;
+              if (created[k] == true)
+                srcCreatedV[gi] = true;
+              else
+                srcUpdatedV[gi] = true;
               break;
             }
           }
@@ -1604,6 +1635,14 @@ bool postEntityBatchUpsert(void)
   {
     if (!anySuccessV[gi])
       continue;
+
+    //
+    // Created by a Context Source: an entity not existing prior to the request (TS 104-176 § 7.8.3.1) - unless it was here,
+    // or another source had it
+    //
+    if (srcCreatedV[gi] && (srcUpdatedV[gi] == false) && (existsV[gi] == false))
+      wasCreatedV[gi] = true;
+
     corTreeChildAdd(successP, corTreeString(corRest.kallocP, NULL, (char*) allIdV[gi]));
     successCount++;
     if (wasCreatedV[gi])
