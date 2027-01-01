@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 SET(SOURCES
   attrsNotWritten.c
+  distWriteFragment.c
   distWriteRespond.c
   attrPathEntityMember.c
   entityTypeSelected.c

@@ -53,7 +53,6 @@
 #include "corNgsild/ldRegCache.h"                      // ldRegCacheMatchForRetrieveScoped, ldRegOpSupported
 #include "corNgsild/ldCsourceAlias.h"                  // ldCsourceAliasForTenant
 #include "corNgsild/ldDistOp.h"                        // ldDistOpLoopDetected, ldDistOpSend, ldDistOpBatchErrorAdd
-#include "corNgsild/ldEntityFragment.h"                // ldEntityFragmentForInfo
 #include "corNgsild/ldTermId.h"                        // ldTermId, CorTerm*
 
 #include "db/DbDriver.h"                              // db, DB_OK, DB_NOT_FOUND
@@ -63,6 +62,7 @@
 #include "auth/auth.h"                               // authEntityStoredCheck
 #endif
 #include "serviceRoutines/entityTypeSelected.h"      // entityTypeSelected
+#include "serviceRoutines/distWriteFragment.h"        // distWriteFragment, distWriteHasAttribute, distWriteTypeV
 #include "serviceRoutines/replaceEntity.h"            // Own interface
 
 
@@ -268,7 +268,7 @@ bool replaceEntity(void)
   //     still run local replace).
   //
   // Per § 10.2.10.4: "Attributes from matching input data are forwarded"
-  // for each CSR. ldEntityFragmentForInfo extracts only the attrs from
+  // for each CSR. distWriteFragment extracts only the attrs from
   // entityP that the CSR's RegistrationInfo claims — id/type/@context
   // are cloned along so the forwarded body is a valid Replace Entity
   // input. Exclusive/redirect DETACH (chop); inclusive CLONE (keep
@@ -293,14 +293,7 @@ bool replaceEntity(void)
 
   if (dispatch)
   {
-    CorNode* typeP = corTreeLookup(entityP, "type");
-    char*   typeArr[2] = { NULL, NULL };
-    char**  typeArgP   = NULL;
-    if (typeP != NULL && typeP->type == CorString)
-    {
-      typeArr[0] = typeP->value.s;
-      typeArgP   = typeArr;
-    }
+    char** typeArgP = distWriteTypeV(entityP);
 
     LdRegCacheItem** exclV  = NULL;
     LdRegCacheItem** redirV = NULL;
@@ -338,17 +331,23 @@ bool replaceEntity(void)
     LdDistOpEntry* items;
     int n = ldDistOpEntriesBuild(groups, 3, ownAlias,
                                   corRest.serviceP->ldOp, "replaceEntity",
-                                  entityId, /*perRi=*/true, entityId, typeArgP, NULL,
+                                  entityId, /*perRi=*/false, NULL, NULL, NULL,
                                   errorsArrayP, &items);
+
+    bool             bare       = (distWriteHasAttribute(entityP) == false);
+    LdRegCacheItem** redirHasV  = (LdRegCacheItem**) corAlloc(&corRest.kalloc, (n + 1) * sizeof(LdRegCacheItem*));   // has a part of the Entity
+    int              redirHasN  = 0;
 
     int kept = 0;
     for (int i = 0; i < n; i++)
     {
       bool isExclusive = (items[i].modeIdx == 0);
 
-      CorNode* fragP = ldEntityFragmentForInfo(entityP, items[i].riP, corRest.kallocP,
-                                              /*detach=*/isExclusive);
+      CorNode* fragP = distWriteFragment(entityP, items[i].csr, entityId, typeArgP, bare, /*detach=*/isExclusive);
       if (fragP == NULL) continue;
+
+      if (items[i].modeIdx == 1)
+        redirHasV[redirHasN++] = items[i].csr;
 
       // Loop-blocked forward (TS 104-176 § 6.4.11): the claimed attrs are chopped from
       // entityP (exclusive in-loop, redirect post-loop) so they won't be
@@ -379,13 +378,8 @@ bool replaceEntity(void)
     // strip from the original entity every attribute the redirect legs picked
     // up so the local replace below won't re-store them (redirect data lives
     // on the CSR, not locally).
-    for (int i = 0; i < n; i++)
-    {
-      if (items[i].modeIdx != 1) continue;  // redirect only
-      CorNode* drop = ldEntityFragmentForInfo(entityP, items[i].riP, corRest.kallocP,
-                                              /*detach=*/true);
-      (void) drop;  // freed with the arena
-    }
+    for (int i = 0; i < redirHasN; i++)
+      (void) distWriteFragment(entityP, redirHasV[i], entityId, typeArgP, false, /*detach=*/true);
 
     ldDistOpEntriesPerform(items, kept, CorVerbPut, ownAlias);
 

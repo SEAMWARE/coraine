@@ -63,6 +63,7 @@
 #include "auth/auth.h"                               // authEntityStoredCheck
 #endif
 #include "serviceRoutines/entityTypeSelected.h"      // entityTypeSelected
+#include "serviceRoutines/distWriteFragment.h"        // distWriteTypeV
 #include "serviceRoutines/patchEntity.h"             // Own interface
 
 
@@ -262,14 +263,7 @@ bool patchEntity(void)
     // says the fragment is a partial entity). In that case we rely on
     // the entity-id filter in the CSR to decide match/no-match.
     //
-    CorNode* typeP = corTreeLookup(fragment, "type");
-    char*   typeArr[2] = { NULL, NULL };
-    char**  typeArgP   = NULL;
-    if (typeP != NULL && typeP->type == CorString)
-    {
-      typeArr[0] = typeP->value.s;
-      typeArgP   = typeArr;
-    }
+    char** typeArgP = distWriteTypeV(fragment);
 
     LdRegCacheItem** exclV  = NULL;
     LdRegCacheItem** redirV = NULL;
@@ -326,6 +320,9 @@ bool patchEntity(void)
     //     in-loop and the second CSR saw an empty fragment).
     //   * Inclusive: clone — the local merge below still applies
     //     these attrs.
+    LdRegInfo** redirHasV = (LdRegInfo**) corAlloc(&corRest.kalloc, (n + 1) * sizeof(LdRegInfo*));   // has a part of the fragment
+    int         redirHasN = 0;
+
     int kept = 0;
     for (int i = 0; i < n; i++)
     {
@@ -334,6 +331,9 @@ bool patchEntity(void)
       CorNode* fragP = ldEntityFragmentForInfo(fragment, items[i].riP, corRest.kallocP,
                                               /*detach=*/isExclusive);
       if (fragP == NULL) continue;
+
+      if (items[i].modeIdx == 1)
+        redirHasV[redirHasN++] = items[i].riP;
 
       // This riP claims at least one request attribute. If forwarding to it
       // would loop, the claimed attrs are already chopped from the fragment
@@ -367,13 +367,8 @@ bool patchEntity(void)
     // Post-loop redirect-detach: strip from the original fragment
     // every attribute the redirect legs picked up, now that all of
     // them have their clones.
-    for (int i = 0; i < n; i++)
-    {
-      if (items[i].modeIdx != 1) continue;  // redirect only
-      CorNode* drop = ldEntityFragmentForInfo(fragment, items[i].riP, corRest.kallocP,
-                                              /*detach=*/true);
-      (void) drop;  // freed with the arena
-    }
+    for (int i = 0; i < redirHasN; i++)
+      (void) ldEntityFragmentForInfo(fragment, redirHasV[i], corRest.kallocP, /*detach=*/true);
 
     ldDistOpEntriesPerform(items, kept, CorVerbPatch, ownAlias);
 

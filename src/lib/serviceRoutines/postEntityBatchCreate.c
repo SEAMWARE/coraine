@@ -78,11 +78,11 @@
 #include "corNgsild/ldRegCache.h"                     // ldRegCacheMatchForRetrieveScoped, ldRegOpSupported
 #include "corNgsild/ldCsourceAlias.h"                 // ldCsourceAliasForTenant
 #include "corNgsild/ldDistOp.h"                       // ldDistOp*
-#include "corNgsild/ldEntityFragment.h"               // ldEntityFragmentForInfo
 #include "corNgsild/ldTermId.h"                       // ldTermId, CorTerm*
 
 #include "db/DbDriver.h"                             // db, DB_OK, DB_ALREADY_EXISTS, DB_ERR
 #include "db/Tenant.h"                               // Tenant
+#include "serviceRoutines/distWriteFragment.h"        // distWriteFragment, distWriteHasAttribute, distWriteGeoCovers, distWriteTypeV, distWriteScopeV
 #include "serviceRoutines/distWriteRespond.h"         // distWriteEntityRender, distWriteBatchEntityResult
 
 #if COR_FEATURE_AUTH
@@ -135,22 +135,6 @@ static unsigned int idHash(const char* name)
 static int idCompare(const char* name, void* itemP)
 {
   return strcmp(name, (const char*) itemP);
-}
-
-
-
-// -----------------------------------------------------------------------------
-//
-// typeVecOf - build a temporary char*[] for an entity's "type" field.
-//
-static char** typeVecOf(CorNode* entityP, char* slot[2])
-{
-  slot[0] = NULL;
-  slot[1] = NULL;
-  CorNode* tP = corTreeLookup(entityP, "type");
-  if (tP == NULL || tP->type != CorString) return NULL;
-  slot[0] = tP->value.s;
-  return slot;
 }
 
 
@@ -235,8 +219,10 @@ static void applyRemoteBatchResult(int status, CorNode* respTreeP,
     return;
   }
 
-  CorNode* remoteSuccess = corTreeLookup(respTreeP, "success");
-  CorNode* remoteErrors = corTreeLookup(respTreeP, "errors");
+  // 201: the ids as a plain array (TS 104-176 § 7.7.3.1); 207: a BatchOperationResult
+  bool     plain         = (respTreeP->type == CorArray);
+  CorNode* remoteSuccess = (plain == true) ? respTreeP : corTreeLookup(respTreeP, "success");
+  CorNode* remoteErrors  = (plain == true) ? NULL      : corTreeLookup(respTreeP, "errors");
 
   if (remoteSuccess != NULL && remoteSuccess->type == CorArray)
   {
@@ -287,7 +273,7 @@ typedef struct Group
 {
   LdRegCacheItem* csr;
   int*            idxV;     // entity indices into eligibleP's child order
-  LdRegInfo**     riV;      // matching RegistrationInfo per entry
+  CorNode**       fragV;    // what of each the registration has
   int             count;
   int             capacity;
 } Group;
@@ -298,7 +284,8 @@ static void dispatchOneMode(Tenant*       tenantP,
                              bool         conflictOnNoOp,
                              CorNode*     eligibleP,
                              const char** idV,
-                             int          N,
+                             const bool*  hadAttrsV,
+                             bool*        bareClaimedV,
                              bool*        anySuccessV,
                              CorNode*     errorsP,
                              const char*  ownAlias)
@@ -313,17 +300,8 @@ static void dispatchOneMode(Tenant*       tenantP,
     CorNode* idP = corTreeLookup(ent, "id");
     if (idP == NULL || idP->type != CorString) continue;
 
-    char*   slot[2];
-    char**  typeArr = typeVecOf(ent, slot);
-
-    CorNode* scopeP      = corTreeLookup(ent, "scope");
-    char*   scopeBuf[2]  = { NULL, NULL };
-    char**  scopeV       = NULL;
-    if (scopeP != NULL && scopeP->type == CorString)
-    {
-      scopeBuf[0] = scopeP->value.s;
-      scopeV      = scopeBuf;
-    }
+    char**  typeArr = distWriteTypeV(ent);
+    char**  scopeV  = distWriteScopeV(ent);
 
     LdRegCacheItem** matchV = NULL;
     int matchN = ldRegCacheMatchForRetrieveScoped((LdRegCache*) tenantP->regCacheP,
@@ -335,16 +313,18 @@ static void dispatchOneMode(Tenant*       tenantP,
       if (csr->endpoint == NULL) continue;
       if (ldDistOpCsrWouldLoop(csr, ownAlias)) continue;
 
-      LdRegInfo* selectedRi = NULL;
-      for (LdRegInfo* riP = csr->infoV; riP != NULL; riP = riP->next)
-      {
-        if (ldRegInfoCoversEntity(riP, idP->value.s, typeArr))
-        {
-          selectedRi = riP;
-          break;
-        }
-      }
-      if (selectedRi == NULL) continue;
+      if (distWriteGeoCovers(csr, ent) == false) continue;
+      if ((mode == LdRegModeInclusive) && (bareClaimedV[idx] == true)) continue;
+
+      //
+      // What of the Entity this registration has - cloned here, in the order exclusive, redirect, inclusive: an
+      // exclusive one's Attributes are moved out, so that no other gets them
+      //
+      CorNode* fragP = distWriteFragment(ent, csr, idP->value.s, typeArr, hadAttrsV[idx] == false, detach);
+      if (fragP == NULL) continue;
+
+      if ((hadAttrsV[idx] == false) && (mode != LdRegModeInclusive))
+        bareClaimedV[idx] = true;
 
       Group* g = NULL;
       for (int k = 0; k < gN; k++)
@@ -362,7 +342,7 @@ static void dispatchOneMode(Tenant*       tenantP,
         }
         groups[gN].csr      = csr;
         groups[gN].idxV     = NULL;
-        groups[gN].riV      = NULL;
+        groups[gN].fragV    = NULL;
         groups[gN].count    = 0;
         groups[gN].capacity = 0;
         g = &groups[gN];
@@ -373,18 +353,18 @@ static void dispatchOneMode(Tenant*       tenantP,
       {
         int newCap = g->capacity == 0 ? 4 : g->capacity * 2;
         int*        newIdx = (int*)        corAlloc(&corRest.kalloc, sizeof(int)       * newCap);
-        LdRegInfo** newRi  = (LdRegInfo**) corAlloc(&corRest.kalloc, sizeof(LdRegInfo*) * newCap);
+        CorNode**   newFr  = (CorNode**)   corAlloc(&corRest.kalloc, sizeof(CorNode*)  * newCap);
         for (int c = 0; c < g->count; c++)
         {
           newIdx[c] = g->idxV[c];
-          newRi[c]  = g->riV[c];
+          newFr[c]  = g->fragV[c];
         }
         g->idxV     = newIdx;
-        g->riV      = newRi;
+        g->fragV    = newFr;
         g->capacity = newCap;
       }
       g->idxV[g->count] = idx;
-      g->riV[g->count]  = selectedRi;
+      g->fragV[g->count] = fragP;
       g->count++;
     }
 
@@ -413,12 +393,6 @@ static void dispatchOneMode(Tenant*       tenantP,
   int                  bItemCount = 0;
   memset(bResults, 0, itemMax * sizeof(LdDistOpBatchResult));
 
-  CorNode** entityV = (CorNode**) corAlloc(&corRest.kalloc, N * sizeof(CorNode*));   // eligibleP's Entities, by their index
-  int       entityN = 0;
-
-  for (CorNode* ent = eligibleP->value.head; ent != NULL; ent = ent->next)
-    entityV[entityN++] = ent;
-
   const char* batchPath = "/ngsi-ld/v1/entityOperations/create";
   int         batchPathLen = strlen(batchPath);
 
@@ -434,12 +408,8 @@ static void dispatchOneMode(Tenant*       tenantP,
 
       for (int e = 0; e < g->count; e++)
       {
-        int      i   = g->idxV[e];
-        CorNode* ent = entityV[i];
-        if (ent == NULL) continue;
-
-        CorNode* fragP = ldEntityFragmentForInfo(ent, g->riV[e], corRest.kallocP, detach);
-        if (fragP == NULL) continue;
+        int      i     = g->idxV[e];
+        CorNode* fragP = g->fragV[e];
 
         char*        url   = (char*)         corAlloc(&corRest.kalloc, baseLen + pathLen + 1);
         const char** fwdId = (const char**)  corAlloc(&corRest.kalloc, sizeof(char*));
@@ -471,10 +441,6 @@ static void dispatchOneMode(Tenant*       tenantP,
         for (int e = 0; e < g->count; e++)
         {
           int i = g->idxV[e];
-          CorNode* ent = entityV[i];
-          if (ent != NULL && detach)
-            ldEntityFragmentForInfo(ent, g->riV[e], corRest.kallocP, true);
-
           char detail[256];
           snprintf(detail, sizeof(detail),
                    "%s registration does not support createBatch nor createEntity",
@@ -495,13 +461,8 @@ static void dispatchOneMode(Tenant*       tenantP,
     for (int e = 0; e < g->count; e++)
     {
       int i = g->idxV[e];
-      CorNode* ent = entityV[i];
-      if (ent == NULL) continue;
 
-      CorNode* fragP = ldEntityFragmentForInfo(ent, g->riV[e], corRest.kallocP, detach);
-      if (fragP == NULL) continue;
-
-      corTreeChildAdd(batchArr, fragP);
+      corTreeChildAdd(batchArr, g->fragV[e]);
       forwardedIdV[forwardedN]     = idV[i];
       forwardedOrigIdx[forwardedN] = i;
       forwardedN++;
@@ -554,27 +515,6 @@ static void dispatchOneMode(Tenant*       tenantP,
           anySuccessV[bFwdOrig[i][k]] = true;
     }
   }
-}
-
-
-
-// -----------------------------------------------------------------------------
-//
-// hasNonKeywordAttr - true if the entity still has at least one attr
-// after distops chopping.
-//
-static bool hasNonKeywordAttr(CorNode* entityP)
-{
-  if (entityP == NULL || entityP->type != CorObject) return false;
-  for (CorNode* c = entityP->value.head; c != NULL; c = c->next)
-  {
-    if (c->name == NULL)                     continue;
-    if (c->name[0] == '@')                   continue;
-    if (ldTermId(c) == CorTermId)    continue;
-    if (ldTermId(c) == CorTermType)  continue;
-    return true;
-  }
-  return false;
 }
 
 
@@ -752,7 +692,7 @@ bool postEntityBatchCreate(void)
     corHashItemAdd(seenP, eid, (void*) eid);
 
     eligIdV[eligN]   = eid;
-    hadAttrsV[eligN] = hasNonKeywordAttr(inP);
+    hadAttrsV[eligN] = distWriteHasAttribute(inP);
     eligN++;
     corTreeChildAdd(eligibleP, inP);
 
@@ -786,6 +726,9 @@ bool postEntityBatchCreate(void)
   bool* anySuccessV = (bool*) corAlloc(&corRest.kalloc, sizeof(bool) * eligN);
   for (int i = 0; i < eligN; i++) anySuccessV[i] = false;
 
+  bool* bareClaimedV = (bool*) corAlloc(&corRest.kalloc, sizeof(bool) * eligN);   // came without Attributes, and an exclusive or redirect registration has it
+  for (int i = 0; i < eligN; i++) bareClaimedV[i] = false;
+
   Tenant*     tenantP  = (Tenant*) corNgsild.tenantP;
   const char* ownAlias = ldCsourceAliasForTenant(tenantP->name, &corRest.kalloc);
 
@@ -804,9 +747,9 @@ bool postEntityBatchCreate(void)
     // matched redirect CSRs once more with detach=true so the
     // local create below only sees what's left. Inclusive: clone.
     dispatchOneMode(tenantP, LdRegModeExclusive, /*detach=*/true,  /*conflictOnNoOp=*/true,
-                    eligibleP, eligIdV, eligN, anySuccessV, errorsP, ownAlias);
+                    eligibleP, eligIdV, hadAttrsV, bareClaimedV, anySuccessV, errorsP, ownAlias);
     dispatchOneMode(tenantP, LdRegModeRedirect,  /*detach=*/false, /*conflictOnNoOp=*/true,
-                    eligibleP, eligIdV, eligN, anySuccessV, errorsP, ownAlias);
+                    eligibleP, eligIdV, hadAttrsV, bareClaimedV, anySuccessV, errorsP, ownAlias);
 
     // Post-redirect detach sweep: strip redirect-claimed attrs
     // from every entity in eligibleP.
@@ -814,36 +757,31 @@ bool postEntityBatchCreate(void)
     {
       CorNode* idP = corTreeLookup(ent, "id");
       if (idP == NULL || idP->type != CorString) continue;
-      char*   slot[2];
-      char**  typeArr     = typeVecOf(ent, slot);
-      CorNode* scopeP     = corTreeLookup(ent, "scope");
-      char*   scopeBuf[2] = { NULL, NULL };
-      char**  scopeV      = NULL;
-      if (scopeP != NULL && scopeP->type == CorString)
-      {
-        scopeBuf[0] = scopeP->value.s;
-        scopeV      = scopeBuf;
-      }
+      char**  typeArr = distWriteTypeV(ent);
+      char**  scopeV  = distWriteScopeV(ent);
       LdRegCacheItem** matchV = NULL;
       int matchN = ldRegCacheMatchForRetrieveScoped((LdRegCache*) tenantP->regCacheP,
                                                      idP->value.s, typeArr, scopeV,
                                                      LdRegModeRedirect, &matchV);
+
+      // All of them asked for their area before the first takes the location with it
+      bool* coversV = (bool*) corAlloc(&corRest.kalloc, (matchN + 1) * sizeof(bool));
+      for (int m = 0; m < matchN; m++)
+        coversV[m] = distWriteGeoCovers(matchV[m], ent);
+
       for (int m = 0; m < matchN; m++)
       {
         LdRegCacheItem* csr = matchV[m];
         if (csr->endpoint == NULL)              continue;
         if (ldDistOpCsrWouldLoop(csr, ownAlias)) continue;
-        for (LdRegInfo* riP = csr->infoV; riP != NULL; riP = riP->next)
-        {
-          if (!ldRegInfoCoversEntity(riP, idP->value.s, typeArr)) continue;
-          (void) ldEntityFragmentForInfo(ent, riP, corRest.kallocP, /*detach=*/true);
-        }
+        if (coversV[m] == true)
+          (void) distWriteFragment(ent, csr, idP->value.s, typeArr, false, /*detach=*/true);
       }
       ldRegCacheMatchRelease(matchV, matchN);
     }
 
     dispatchOneMode(tenantP, LdRegModeInclusive, /*detach=*/false, /*conflictOnNoOp=*/false,
-                    eligibleP, eligIdV, eligN, anySuccessV, errorsP, ownAlias);
+                    eligibleP, eligIdV, hadAttrsV, bareClaimedV, anySuccessV, errorsP, ownAlias);
   }
 
   //
@@ -858,14 +796,15 @@ bool postEntityBatchCreate(void)
     //
     // An entity is eligible for local create unless distops consumed
     // every attribute — matching the single-POST path in
-    // postEntities.c line 682: `inputHadAttrs && !hasNonKeywordAttr`.
+    // postEntities.c line 682: `inputHadAttrs && !distWriteHasAttribute`.
     // An entity that arrived without attrs (pure {id,type} shell)
-    // stays local-eligible so its shell is stored.
+    // stays local-eligible so its shell is stored - unless an exclusive
+    // or redirect registration has the whole Entity (bareClaimedV).
     //
     int i = 0;
     for (CorNode* ent = eligibleP->value.head; ent != NULL; ent = ent->next, i++)
     {
-      bool distopsAteAll = hadAttrsV[i] && !hasNonKeywordAttr(ent);
+      bool distopsAteAll = bareClaimedV[i] || (hadAttrsV[i] && !distWriteHasAttribute(ent));
       if (!distopsAteAll)
         localIdxV[localN++] = i;
     }

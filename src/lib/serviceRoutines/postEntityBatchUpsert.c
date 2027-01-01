@@ -77,6 +77,7 @@
 #include "bridge/channelCache.h"                      // channelOutCount
 #include "bridge/bridgeServiceSync.h"             // bridgeRequestsBeforeWrite, bridgeRequestsWritten, BridgeSyncDone
 #include "serviceRoutines/AttrsNotWritten.h"          // AttrsNotWritten
+#include "serviceRoutines/distWriteFragment.h"        // distWriteFragment, distWriteTypeV, distWriteScopeV
 #include "serviceRoutines/distWriteRespond.h"         // distWriteBatchEntityJoin, distWriteTreeRender, distWriteBatchEntityResult
 #if COR_FEATURE_CHANNEL_CHECKS
 #include "bridge/channelCheck.h"                     // channelChecksBeforeWrite, channelChecksActive
@@ -91,7 +92,6 @@
 #include "corNgsild/ldRegCache.h"                     // ldRegCacheMatchForRetrieveScoped, ldRegOpSupported
 #include "corNgsild/ldCsourceAlias.h"                 // ldCsourceAliasForTenant
 #include "corNgsild/ldDistOp.h"                       // ldDistOp*
-#include "corNgsild/ldEntityFragment.h"               // ldEntityFragmentForInfo
 #include "corNgsild/ldTermId.h"                       // ldTermId, CorTerm*
 
 #include "db/DbDriver.h"                             // db, DB_OK, DB_NOT_FOUND, DB_ERR, DB_ALREADY_EXISTS
@@ -169,7 +169,8 @@ static void applyRemoteBatchResult(int status, CorNode* respTreeP,
 {
   bool success2xx = (status >= 200 && status < 300);
 
-  if (success2xx && respTreeP == NULL)
+  // 204: no body; 201: the ids of the created ones as a plain array (TS 104-176), the others updated - no errors in either
+  if (success2xx && ((respTreeP == NULL) || (respTreeP->type == CorArray)))
   {
     for (int i = 0; i < N; i++) anyOkV[i] = true;
     return;
@@ -344,11 +345,15 @@ static void csrAccumAppend(CsrAccum* a, CorNode* fragP, const char* id)
 
 
 
-static void chopForMode(Tenant*      tenantP,
+//
+// chopForMode - the fragment's parts to the registrations of one mode. true: one of them, at least, has a part of it
+//
+static bool chopForMode(Tenant*      tenantP,
                          const char*  entityId,
                          char**       typeArr,
                          char**       scopeV,
                          CorNode*     fragP,
+                         bool         bare,
                          LdRegMode    mode,
                          bool         detach,
                          CsrAccum**   aVp,
@@ -357,8 +362,9 @@ static void chopForMode(Tenant*      tenantP,
                          const char*  ownAlias)
 {
   if (tenantP->regCacheP == NULL)
-    return;
+    return false;
 
+  bool             any    = false;
   LdRegCacheItem** matchV = NULL;
   int matchN = ldRegCacheMatchForRetrieveScoped((LdRegCache*) tenantP->regCacheP,
                                                  entityId, typeArr, scopeV,
@@ -370,20 +376,18 @@ static void chopForMode(Tenant*      tenantP,
     if (csr->endpoint == NULL)                 continue;
     if (ldDistOpCsrWouldLoop(csr, ownAlias))   continue;
 
-    for (LdRegInfo* riP = csr->infoV; riP != NULL; riP = riP->next)
-    {
-      if (!ldRegInfoCoversEntity(riP, entityId, typeArr)) continue;   // the part covers this entity
+    CorNode* chopped = distWriteFragment(fragP, csr, entityId, typeArr, bare, detach);
+    if (chopped == NULL)
+      continue;
 
-      CorNode* chopped = ldEntityFragmentForInfo(fragP, riP, corRest.kallocP, detach);
-      if (chopped == NULL)
-        continue;
-
-      CsrAccum* a = csrAccumFindOrCreate(aVp, aNp, aCapP, csr, mode);
-      csrAccumAppend(a, chopped, entityId);
-    }
+    CsrAccum* a = csrAccumFindOrCreate(aVp, aNp, aCapP, csr, mode);
+    csrAccumAppend(a, chopped, entityId);
+    any = true;
   }
 
   ldRegCacheMatchRelease(matchV, matchN);
+
+  return any;
 }
 
 
@@ -416,9 +420,7 @@ static void purgeRedirAttrsFromFragment(Tenant*     tenantP,
     if (csr->endpoint == NULL)                 continue;
     if (ldDistOpCsrWouldLoop(csr, ownAlias))   continue;
 
-    for (LdRegInfo* riP = csr->infoV; riP != NULL; riP = riP->next)
-      if (ldRegInfoCoversEntity(riP, entityId, typeArr))
-        (void) ldEntityFragmentForInfo(fragP, riP, corRest.kallocP, /*detach=*/true);
+    (void) distWriteFragment(fragP, csr, entityId, typeArr, false, /*detach=*/true);
   }
 
   ldRegCacheMatchRelease(matchV, matchN);
@@ -806,31 +808,25 @@ bool postEntityBatchUpsert(void)
       //
       if (dispatch)
       {
-        CorNode* typeP = corTreeLookup(fragP, "type");
-        char*   typeArr[2] = { NULL, NULL };
-        if (typeP != NULL && typeP->type == CorString)
-          typeArr[0] = typeP->value.s;
+        char**  typeArr = distWriteTypeV(fragP);
+        char**  scopeV  = distWriteScopeV(fragP);
 
-        CorNode* scopeP      = corTreeLookup(fragP, "scope");
-        char*   scopeBuf[2]  = { NULL, NULL };
-        char**  scopeV       = NULL;
-        if (scopeP != NULL && scopeP->type == CorString)
-        {
-          scopeBuf[0] = scopeP->value.s;
-          scopeV      = scopeBuf;
-        }
-
-        chopForMode(tenantP, g->id, typeArr, scopeV, fragP,
-                    LdRegModeExclusive, true,
-                    &csrAccums, &csrAccumsN, &csrAccumsCap, ownAlias);
+        bool bare    = (preChopHadAttrs == false);
+        bool claimed = chopForMode(tenantP, g->id, typeArr, scopeV, fragP, bare,
+                                   LdRegModeExclusive, true,
+                                   &csrAccums, &csrAccumsN, &csrAccumsCap, ownAlias);
         // Redirect: clone (multiple redirect CSRs may cover the same
         // entity, all must receive a copy), then purge the redirect-
         // claimed attrs once, so the local apply only sees what's left.
-        chopForMode(tenantP, g->id, typeArr, scopeV, fragP,
-                    LdRegModeRedirect, false,
-                    &csrAccums, &csrAccumsN, &csrAccumsCap, ownAlias);
+        claimed = chopForMode(tenantP, g->id, typeArr, scopeV, fragP, bare,
+                              LdRegModeRedirect, false,
+                              &csrAccums, &csrAccumsN, &csrAccumsCap, ownAlias) || claimed;
+
+        if (bare && claimed)   // no Attributes, and the whole Entity is another broker's: nothing of it is local
+          continue;
+
         purgeRedirAttrsFromFragment(tenantP, g->id, typeArr, scopeV, fragP, ownAlias);
-        chopForMode(tenantP, g->id, typeArr, scopeV, fragP,
+        chopForMode(tenantP, g->id, typeArr, scopeV, fragP, bare,
                     LdRegModeInclusive, false,
                     &csrAccums, &csrAccumsN, &csrAccumsCap, ownAlias);
       }

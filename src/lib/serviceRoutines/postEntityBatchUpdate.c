@@ -79,6 +79,7 @@
 #include "bridge/channelCache.h"                      // channelOutCount
 #include "bridge/bridgeServiceSync.h"             // bridgeRequestsBeforeWrite, bridgeRequestsWritten, BridgeSyncDone
 #include "serviceRoutines/AttrsNotWritten.h"          // AttrsNotWritten
+#include "serviceRoutines/distWriteFragment.h"        // distWriteTypeV, distWriteScopeV
 #include "serviceRoutines/distWriteRespond.h"         // distWriteBatchNotFoundPrune, distWriteBatchEntityBody, distWriteBatchEntityResult
 #if COR_FEATURE_CHANNEL_CHECKS
 #include "bridge/channelCheck.h"                     // channelChecksBeforeWrite, channelChecksActive
@@ -551,14 +552,7 @@ static bool anyCsrMatchesEntity(Tenant* tenantP, const char* entityId, CorNode* 
   if (tenantP->regCacheP == NULL)
     return false;
 
-  CorNode* typeP     = (firstFragP != NULL) ? corTreeLookup(firstFragP, "type") : NULL;
-  char*   typeArr[2] = { NULL, NULL };
-  char**  typeArgP   = NULL;
-  if (typeP != NULL && typeP->type == CorString)
-  {
-    typeArr[0] = typeP->value.s;
-    typeArgP   = typeArr;
-  }
+  char** typeArgP = (firstFragP != NULL) ? distWriteTypeV(firstFragP) : NULL;
 
   static const LdRegMode modes[] = { LdRegModeExclusive, LdRegModeRedirect, LdRegModeInclusive };
   for (int i = 0; i < 3; i++)
@@ -566,7 +560,7 @@ static bool anyCsrMatchesEntity(Tenant* tenantP, const char* entityId, CorNode* 
     LdRegCacheItem** v = NULL;
     int n = ldRegCacheMatchForRetrieveScoped((LdRegCache*) tenantP->regCacheP,
                                               entityId, typeArgP, NULL, modes[i], &v);
-    if (v != NULL) free(v);
+    ldRegCacheMatchRelease(v, n);
     if (n > 0) return true;
   }
   return false;
@@ -1015,19 +1009,8 @@ bool postEntityBatchUpdate(void)
       //
       if (dispatch)
       {
-        CorNode* typeP = corTreeLookup(fragP, "type");
-        char*   typeArr[2] = { NULL, NULL };
-        if (typeP != NULL && typeP->type == CorString)
-          typeArr[0] = typeP->value.s;
-
-        CorNode* scopeP      = corTreeLookup(fragP, "scope");
-        char*   scopeBuf[2]  = { NULL, NULL };
-        char**  scopeV       = NULL;
-        if (scopeP != NULL && scopeP->type == CorString)
-        {
-          scopeBuf[0] = scopeP->value.s;
-          scopeV      = scopeBuf;
-        }
+        char**  typeArr = distWriteTypeV(fragP);
+        char**  scopeV  = distWriteScopeV(fragP);
 
         chopForMode(tenantP, g->id, typeArr, scopeV, fragP,
                     LdRegModeExclusive, true,

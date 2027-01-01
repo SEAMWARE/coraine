@@ -156,7 +156,6 @@ client knowing.
 
 - **Every request by id goes to every broker that may have the entity**, as its type is not known. That is the price
   against dividing by tenant, where a request always goes to one.
-- **An entity without any attribute stays in the front broker**, whatever its type: in 0.12.2 it is not forwarded.
 
 Brokers that do nothing but route, and one type divided over several brokers, are
 [ideas](ideas.md#scaling-out-sharding-by-tenant-and-by-entity-type), not built.
