@@ -26,6 +26,9 @@
 # stream that has not finished after 60 s - a deadlock never ends by itself - is
 # stopped and said so, rather than hanging the suite.
 #
+# Eight of them wait at a time, so eight wait slots, and workers to spare: the default is a quarter of the workers, and
+# with corDB a worker per CPU - one slot on a 4-CPU machine, where the other requests are sent without waiting (202).
+#
 # REQUIRE_DDS: yes
 #
 --NAME--
@@ -42,7 +45,7 @@ BRIDGE_CONFIG=$(bridgeConfig -b dds \
   --raw "\"ddsmodule\": { \"dds\": { \"domain\": $COR_DDS_DOMAIN }, \"specs\": { \"logging\": { \"verbosity\": \"warning\" } } }" \
   --service "add_two_ints,Calculator,urn:ngsi-ld:Calculator:1,sum,example_interfaces::srv::dds_::AddTwoInts_Request_,example_interfaces::srv::dds_::AddTwoInts_Response_")
 
-coraineStart --bridges dds --bridgeConfig $BRIDGE_CONFIG --ddsSyncTimeout 3000
+coraineStart --bridges dds --bridgeConfig $BRIDGE_CONFIG --ddsSyncTimeout 3000 --connectionPoolSize 32 --ddsSyncWaitMax 8
 
 --RUN--
 
