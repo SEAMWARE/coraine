@@ -326,10 +326,10 @@ Content-Length: 266
 HTTP/1.1 400 Bad Request
 Date: REGEX(.*)
 Content-Type: application/json
-Content-Length: 189
+Content-Length: 224
 
 {
-  "detail": "orderBy dist-asc/dist-desc requires the orderFrom parameter",
+  "detail": "orderBy dist-asc/dist-desc requires the orderFrom parameter (in a Query: ordering.coordinates)",
   "status": 400,
   "title": "Invalid orderBy",
   "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"

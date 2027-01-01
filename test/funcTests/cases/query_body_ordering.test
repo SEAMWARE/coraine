@@ -1,0 +1,273 @@
+#
+# FILE            query_body_ordering.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2027 Seamware
+#
+# The Query's ordering (TS 104-175 § 5.2.6.7.5 OrderingParams: orderBy, collation, geometry, coordinates) and aggrParams
+# (§ 5.2.6.7.6) in the body of a POST Query, on entities and on their temporal evolution: as the URL parameters
+# orderBy, collation, orderGeometry, orderFrom, aggrMethods and aggrPeriodDuration. Both were accepted and ignored.
+# The errors are those of § 10.4.3.4 and § 11.3.3.4.
+#
+# REQUIRE_FEATURE: GEOQ
+# REQUIRE_TROEDB: timescale
+#
+--NAME--
+POST Query - ordering and aggrParams in the body
+
+--TAGS--
+orderBy query temporal
+
+--INIT--
+corDbDrop
+corTroeInit
+coraineStart --troe timescale --troeSync
+
+--RUN--
+#
+# query - the status of a POST Query, and its entities in their order, or what was wrong
+#
+query() {
+  curl -s -w '\n%{http_code}' "localhost:$CB_PORT$1" -H 'Content-Type: application/json' -d "$2" | python3 -c 'import json, sys
+body, status = sys.stdin.read().rsplit("\n", 1)
+o = json.loads(body)
+if isinstance(o, list): print(status, *[e["id"] for e in o])
+else:                   print(status, o["type"].rsplit("/", 1)[1], o["title"] + ":", o["detail"])'
+}
+
+echo "01. Three Items: name item10, item2, äpple - price 2, 3, 1 - at 0, 10 and 5 degrees east"
+echo "========================================================================================"
+item() { curl -s -o /dev/null -w '%{http_code}\n' localhost:$CB_PORT/ngsi-ld/v1/entities -H 'Content-Type: application/json' -d '{"id":"urn:item'$1'","type":"Item",
+  "name":{"type":"Property","value":"'$2'"},"price":{"type":"Property","value":'$3'},"location":{"type":"GeoProperty","value":{"type":"Point","coordinates":['$4',0]}}}'; }
+item 10 item10 2 0
+item 2  item2  3 10
+item 3  äpple  1 5
+echo
+echo
+
+
+echo "02. orderBy name: the root order"
+echo "================================"
+query '/ngsi-ld/v1/entityOperations/query?local=true' '{"type":"Query","entities":[{"type":"Item"}],"ordering":{"orderBy":["name"]}}'
+echo
+echo
+
+
+echo "03. orderBy price;desc"
+echo "======================"
+query '/ngsi-ld/v1/entityOperations/query?local=true' '{"type":"Query","entities":[{"type":"Item"}],"ordering":{"orderBy":["price;desc"]}}'
+echo
+echo
+
+
+echo "04. orderBy name, collation sv: ä after z"
+echo "========================================="
+query '/ngsi-ld/v1/entityOperations/query?local=true' '{"type":"Query","entities":[{"type":"Item"}],"ordering":{"orderBy":["name"],"collation":"sv"}}'
+echo
+echo
+
+
+echo "05. orderBy name, collation und-u-kn: item2 before item10"
+echo "========================================================="
+query '/ngsi-ld/v1/entityOperations/query?local=true' '{"type":"Query","entities":[{"type":"Item"}],"ordering":{"orderBy":["name"],"collation":"und-u-kn"}}'
+echo
+echo
+
+
+echo "06. orderBy type, then price: the items in their order"
+echo "======================================================"
+query '/ngsi-ld/v1/entityOperations/query?local=true' '{"type":"Query","entities":[{"type":"Item"}],"ordering":{"orderBy":["type","price"]}}'
+echo
+echo
+
+
+echo "07. orderBy location;dist-asc from 9 degrees east"
+echo "================================================="
+query '/ngsi-ld/v1/entityOperations/query?local=true' '{"type":"Query","entities":[{"type":"Item"}],"ordering":{"orderBy":["location;dist-asc"],"geometry":"Point","coordinates":[9,0]}}'
+echo
+echo
+
+
+echo "08. The local scope in the body: local true"
+echo "==========================================="
+query '/ngsi-ld/v1/entityOperations/query?count=true' '{"type":"Query","entities":[{"type":"Item"}],"local":true,"ordering":{"orderBy":["price"]}}'
+echo
+echo
+
+
+echo "09. Not the local scope: 400"
+echo "============================"
+query '/ngsi-ld/v1/entityOperations/query?count=true' '{"type":"Query","entities":[{"type":"Item"}],"ordering":{"orderBy":["price"]}}'
+echo
+echo
+
+
+echo "10. An order by distance without coordinates: 400"
+echo "================================================="
+query '/ngsi-ld/v1/entityOperations/query?local=true' '{"type":"Query","entities":[{"type":"Item"}],"ordering":{"orderBy":["location;dist-asc"]}}'
+echo
+echo
+
+
+echo "11. coordinates that are not a Point's: 400"
+echo "==========================================="
+query '/ngsi-ld/v1/entityOperations/query?local=true' '{"type":"Query","entities":[{"type":"Item"}],"ordering":{"orderBy":["location;dist-asc"],"coordinates":[[9,0],[8,0]]}}' | cut -c1-18
+echo
+echo
+
+
+echo "12. collation !invalid!, and abcdefghij: 400"
+echo "============================================"
+query '/ngsi-ld/v1/entityOperations/query?local=true' '{"type":"Query","entities":[{"type":"Item"}],"ordering":{"orderBy":["name"],"collation":"!invalid!"}}'
+query '/ngsi-ld/v1/entityOperations/query?local=true' '{"type":"Query","entities":[{"type":"Item"}],"ordering":{"orderBy":["name"],"collation":"abcdefghij"}}'
+echo
+echo
+
+
+echo "13. No orderBy: 400"
+echo "==================="
+query '/ngsi-ld/v1/entityOperations/query?local=true' '{"type":"Query","entities":[{"type":"Item"}],"ordering":{"collation":"sv"}}'
+echo
+echo
+
+
+echo "14. Temporal evolution: orderBy id;desc"
+echo "======================================="
+query '/ngsi-ld/v1/temporal/entityOperations/query?local=true' '{"type":"Query","entities":[{"type":"Item"}],"temporalQ":{"timerel":"after","timeAt":"2020-01-01T00:00:00Z","timeproperty":"modifiedAt"},"ordering":{"orderBy":["id;desc"]}}'
+echo
+echo
+
+
+echo "15. Temporal evolution: orderBy id, collation und-u-kn"
+echo "======================================================"
+query '/ngsi-ld/v1/temporal/entityOperations/query?local=true' '{"type":"Query","entities":[{"type":"Item"}],"temporalQ":{"timerel":"after","timeAt":"2020-01-01T00:00:00Z","timeproperty":"modifiedAt"},"ordering":{"orderBy":["id"],"collation":"und-u-kn"}}'
+echo
+echo
+
+
+echo "16. Temporal evolution: the errors - not the local scope, another member than id, the collation"
+echo "==============================================================================================="
+query '/ngsi-ld/v1/temporal/entityOperations/query?count=true' '{"type":"Query","entities":[{"type":"Item"}],"temporalQ":{"timerel":"after","timeAt":"2020-01-01T00:00:00Z","timeproperty":"modifiedAt"},"ordering":{"orderBy":["id"]}}'
+query '/ngsi-ld/v1/temporal/entityOperations/query?local=true' '{"type":"Query","entities":[{"type":"Item"}],"temporalQ":{"timerel":"after","timeAt":"2020-01-01T00:00:00Z","timeproperty":"modifiedAt"},"ordering":{"orderBy":["price"]}}' | cut -c1-36
+query '/ngsi-ld/v1/temporal/entityOperations/query?local=true' '{"type":"Query","entities":[{"type":"Item"}],"temporalQ":{"timerel":"after","timeAt":"2020-01-01T00:00:00Z","timeproperty":"modifiedAt"},"ordering":{"orderBy":["id"],"collation":"!invalid!"}}'
+echo
+echo
+
+
+echo "17. Temporal evolution: aggrParams - the sum and the max of each price"
+echo "======================================================================"
+curl -s 'localhost:'$CB_PORT'/ngsi-ld/v1/temporal/entityOperations/query?local=true&format=aggregatedValues' -H 'Content-Type: application/json' -d '{"type":"Query","entities":[{"type":"Item"}],"pick":["id","price"],"ordering":{"orderBy":["id"]},"temporalQ":{"timerel":"after","timeAt":"2020-01-01T00:00:00Z","timeproperty":"modifiedAt"},"aggrParams":{"aggrMethods":["sum","max"]}}' | python3 -c 'import json, sys
+for e in json.load(sys.stdin): print(e["id"], *[k + " " + str(e["price"][k][0][0]) for k in sorted(e["price"]) if k != "type"])'
+echo
+echo
+
+
+echo "18. aggrParams without aggrMethods: 400"
+echo "======================================="
+query '/ngsi-ld/v1/temporal/entityOperations/query?local=true' '{"type":"Query","entities":[{"type":"Item"}],"temporalQ":{"timerel":"after","timeAt":"2020-01-01T00:00:00Z","timeproperty":"modifiedAt"},"aggrParams":{"aggrPeriodDuration":"PT1H"}}'
+echo
+echo
+
+
+--EXPECT--
+01. Three Items: name item10, item2, äpple - price 2, 3, 1 - at 0, 10 and 5 degrees east
+========================================================================================
+201
+201
+201
+
+
+02. orderBy name: the root order
+================================
+200 urn:item3 urn:item10 urn:item2
+
+
+03. orderBy price;desc
+======================
+200 urn:item2 urn:item10 urn:item3
+
+
+04. orderBy name, collation sv: ä after z
+=========================================
+200 urn:item10 urn:item2 urn:item3
+
+
+05. orderBy name, collation und-u-kn: item2 before item10
+=========================================================
+200 urn:item3 urn:item2 urn:item10
+
+
+06. orderBy type, then price: the items in their order
+======================================================
+200 urn:item3 urn:item10 urn:item2
+
+
+07. orderBy location;dist-asc from 9 degrees east
+=================================================
+200 urn:item2 urn:item3 urn:item10
+
+
+08. The local scope in the body: local true
+===========================================
+200 urn:item3 urn:item10 urn:item2
+
+
+09. Not the local scope: 400
+============================
+400 BadRequestData Ordering outside the local scope: 'orderBy' needs 'local=true' (§ 10.4.3.4, § 11.3.3.4) - or a broker started with --orderDistributed
+
+
+10. An order by distance without coordinates: 400
+=================================================
+400 BadRequestData Invalid orderBy: orderBy dist-asc/dist-desc requires the orderFrom parameter (in a Query: ordering.coordinates)
+
+
+11. coordinates that are not a Point's: 400
+===========================================
+400 BadRequestData
+
+
+12. collation !invalid!, and abcdefghij: 400
+============================================
+400 BadRequestData Invalid collation: 'collation' must be a BCP 47 language tag (RFC 6067), got '!invalid!'
+400 BadRequestData Invalid collation: 'collation' must be a BCP 47 language tag (RFC 6067), got 'abcdefghij'
+
+
+13. No orderBy: 400
+===================
+400 BadRequestData Mandatory field missing: orderBy
+
+
+14. Temporal evolution: orderBy id;desc
+=======================================
+200 urn:item3 urn:item2 urn:item10
+
+
+15. Temporal evolution: orderBy id, collation und-u-kn
+======================================================
+200 urn:item2 urn:item3 urn:item10
+
+
+16. Temporal evolution: the errors - not the local scope, another member than id, the collation
+===============================================================================================
+400 BadRequestData Ordering outside the local scope: 'orderBy' needs 'local=true' (§ 10.4.3.4, § 11.3.3.4) - or a broker started with --orderDistributed
+400 BadRequestData Invalid orderBy: 
+400 BadRequestData Invalid collation: 'collation' must be a BCP 47 language tag (RFC 6067), got '!invalid!'
+
+
+17. Temporal evolution: aggrParams - the sum and the max of each price
+======================================================================
+urn:item10 max 2 sum 2
+urn:item2 max 3 sum 3
+urn:item3 max 1 sum 1
+
+
+18. aggrParams without aggrMethods: 400
+=======================================
+400 BadRequestData Mandatory field missing: aggrMethods
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop
