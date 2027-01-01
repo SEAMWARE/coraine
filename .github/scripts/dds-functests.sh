@@ -38,7 +38,14 @@ LEFT_OUT="bridge_dds_service_ftclient_server"
 
 [ -n "$CI_IMAGE" ] || { echo "dds-functests.sh: no CI image found in ci.yml" >&2; exit 1; }
 
-stop() { docker rm -f coraine-dds coraine-dds-timescale > /dev/null 2>&1 || true; }
+#
+# What this run left in the machine's shared memory goes too: it is root's, and Fast DDS's ports have well-known names -
+# a later run of the tests on the host, as a user, could not open them (ros2RunArgs, corTestFunctions.sh).
+#
+stop() {
+  docker exec coraine-dds find /dev/shm -maxdepth 1 -type f -user root -name '*fastdds*' -newer /.dockerenv -delete > /dev/null 2>&1 || true
+  docker rm -f coraine-dds coraine-dds-timescale > /dev/null 2>&1 || true
+}
 trap stop EXIT
 stop
 
