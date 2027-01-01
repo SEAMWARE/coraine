@@ -2545,6 +2545,8 @@ int mongocEntityQuery(Tenant* tenantP, DbQueryFilter* filterP, CorNode** arrayPP
   //
   bool useGeoNearForCount = (filterP != NULL && filterP->geoRel != NULL && filterP->geoRel->rel == LdGeoNear && geoMulti == false && geoInBroker == false);
 
+  bool countFailed = false;                            // no count: the query fails - a count of 0 would be a false answer
+
   if (filterP != NULL && filterP->count && !countHere)
   {
     if (useGeoNearForCount)
@@ -2635,7 +2637,10 @@ int mongocEntityQuery(Tenant* tenantP, DbQueryFilter* filterP, CorNode** arrayPP
       }
       bson_error_t cerr;
       if (mongoc_cursor_error(countCursor, &cerr))
+      {
         COR_E("mongoc: $geoNear count aggregation failed: %s", cerr.message);
+        countFailed = true;
+      }
       mongoc_cursor_destroy(countCursor);
     }
     else
@@ -2647,6 +2652,7 @@ int mongocEntityQuery(Tenant* tenantP, DbQueryFilter* filterP, CorNode** arrayPP
       {
         COR_E("mongoc: count_documents failed: %s", countError.message);
         filterP->totalCount = 0;
+        countFailed         = true;
       }
       else
       {
@@ -2658,14 +2664,14 @@ int mongocEntityQuery(Tenant* tenantP, DbQueryFilter* filterP, CorNode** arrayPP
   //
   // For count-only mode, skip the query entirely and return an empty array
   //
-  if (countOnly)
+  if (countOnly || countFailed)
   {
-    *arrayPP = corTreeArray(corRest.kallocP, NULL);
+    *arrayPP = (countFailed == false)? corTreeArray(corRest.kallocP, NULL) : NULL;
     bson_destroy(&opts);
     bson_destroy(&filter);
     mongoc_collection_destroy(collP);
     mongoc_client_pool_push(poolP, clientP);
-    return DB_OK;
+    return (countFailed == false)? DB_OK : DB_ERR;
   }
 
   //

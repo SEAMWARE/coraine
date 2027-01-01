@@ -1,0 +1,204 @@
+#
+# FILE            database_gone_reads_refused.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2027 Seamware
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# The database is gone: a read that needs it is answered 500 - not as if what it asks for did not exist (404), and not as
+# if there were nothing (200 and an empty array).
+# The broker gets to its database over a proxy, and that is what is stopped.
+#
+# REQUIRE_DB: mongoc
+# REQUIRE_FEATURE: REGISTRATIONS SUBSCRIPTIONS
+#
+--NAME--
+Database gone - every read that needs it is answered 500, nothing is a false 404 or an empty 200
+
+--TAGS--
+mongoc
+
+--INIT--
+corDbDrop
+python3 -c '
+import os, socket, sys, threading
+
+target = (sys.argv[1], int(sys.argv[2]))
+server = socket.create_server(("127.0.0.1", 7731), backlog=64)
+
+open("/tmp/corDbProxy.pid", "w").write(str(os.getpid()))
+
+def pump(a, b):
+    try:
+        while True:
+            data = a.recv(65536)
+            if not data:
+                break
+            b.sendall(data)
+    except OSError:
+        pass
+    for s in (a, b):
+        try:
+            s.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+
+while True:
+    client, _ = server.accept()
+    try:
+        store = socket.create_connection(target)
+    except OSError:
+        client.close()
+        continue
+    threading.Thread(target=pump, args=(client, store), daemon=True).start()
+    threading.Thread(target=pump, args=(store, client), daemon=True).start()
+' "${COR_MONGO_HOST:-localhost}" "${COR_MONGO_PORT:-27017}" > /dev/null 2>&1 &
+corAwaitPort 7731
+COR_MONGO_HOST=127.0.0.1 COR_MONGO_PORT=7731 coraineStart --dbTimeout 1 --troe mongoc --troeHost 127.0.0.1 --troePort 7731
+
+--RUN--
+
+#
+# 01. Create an entity, a subscription, a registration, an @context
+# 02. Stop the proxy: no database. Every read
+#
+
+V1=http://localhost:$CB_PORT/ngsi-ld/v1
+
+send()
+{
+  local label="$1 $2"
+  local body=/tmp/dbgone.$BASHPID
+  printf '%-103s ' "$label"
+  curl -s -m 60 -X $1 ${3:+-H "Content-Type: application/json" -d "$3"} -o $body -w '%{http_code}' $V1/$2
+  grep -oE '"status" *: *[0-9]+' $body | sort -u | tr -d ' "' | sed 's/^/ /' | tr -d '\n'
+  echo
+  rm -f $body
+}
+
+#
+# ask - send, beside the others: each waits for the database until --dbTimeout. answers prints them in order
+#
+ASKED=0
+ask()
+{
+  ASKED=$((ASKED + 1))
+  send "$@" > /tmp/dbgone.ask.$ASKED &
+}
+
+answers()
+{
+  wait
+  for i in $(seq $ASKED)
+  do
+    cat /tmp/dbgone.ask.$i
+  done
+  rm -f /tmp/dbgone.ask.*
+}
+
+Q='{"type":"Query","entities":[{"type":"T"}]}'
+TQ='{"type":"Query","entities":[{"type":"T"}],"temporalQ":{"timerel":"after","timeAt":"2020-01-01T00:00:00Z"}}'
+
+echo "01. Create an entity, a subscription, a registration, an @context"
+echo "================================================================="
+send POST entities '{"id":"urn:E1","type":"T","a":{"type":"Property","value":1},"location":{"type":"GeoProperty","value":{"type":"Point","coordinates":[1,1]}}}'
+send POST subscriptions '{"id":"urn:S1","type":"Subscription","entities":[{"type":"T"}],"notification":{"endpoint":{"uri":"http://localhost:9997/n"}}}'
+send POST csourceRegistrations '{"id":"urn:R1","type":"ContextSourceRegistration","endpoint":"http://localhost:9997","information":[{"entities":[{"type":"X1"}]}]}'
+send POST jsonldContexts '{"@context":{"a":"http://a.org/a"}}'
+echo
+echo
+
+
+echo "02. Stop the proxy: no database. Every read"
+echo "==========================================="
+kill $(cat /tmp/corDbProxy.pid)
+ask GET entities/urn:E1
+ask GET entities/urn:E9
+ask GET entities?type=T
+ask GET 'entities?type=T&count=true&limit=0'
+ask GET 'entities?type=T&count=true&georel=near%3BmaxDistance==9&geometry=Point&coordinates=%5B1,1%5D&limit=0'
+ask GET 'entities?type=T&entityMap=true'
+ask GET 'entities/urn:E1/attrs/a'
+ask POST entityOperations/query "$Q"
+ask GET entityMaps?type=T
+ask POST entityMaps "$Q"
+ask GET entityMaps/urn:ngsi-ld:entitymap:none
+ask GET types
+ask GET types?details=true
+ask GET types/T
+ask GET attributes
+ask GET attributes?details=true
+ask GET attributes/a
+ask GET temporal/entities/urn:E1
+ask GET 'temporal/entities?type=T&timerel=after&timeAt=2020-01-01T00:00:00Z'
+ask POST temporal/entityOperations/query "$TQ"
+ask GET 'temporal/entityMaps?type=T&timerel=after&timeAt=2020-01-01T00:00:00Z'
+ask GET subscriptions
+ask GET subscriptions/urn:S1
+ask GET subscriptions/urn:S9
+ask GET csourceRegistrations
+ask GET csourceRegistrations/urn:R1
+ask GET csourceRegistrations/urn:R9
+ask GET csourceRegistrations?type=X1
+ask GET csourceSubscriptions/urn:C9
+ask GET snapshots/urn:N9
+ask GET jsonldContexts
+ask GET jsonldContexts/urn:ngsi-ld:Context:nobody
+ask GET jsonldContexts/urn:ngsi-ld:Context:nobody?details=true
+answers
+echo
+echo
+
+--EXPECT--
+01. Create an entity, a subscription, a registration, an @context
+=================================================================
+POST entities                                                                                           201
+POST subscriptions                                                                                      201
+POST csourceRegistrations                                                                               201
+POST jsonldContexts                                                                                     201
+
+
+02. Stop the proxy: no database. Every read
+===========================================
+GET entities/urn:E1                                                                                     500 status:500
+GET entities/urn:E9                                                                                     500 status:500
+GET entities?type=T                                                                                     500 status:500
+GET entities?type=T&count=true&limit=0                                                                  500 status:500
+GET entities?type=T&count=true&georel=near%3BmaxDistance==9&geometry=Point&coordinates=%5B1,1%5D&limit=0 500 status:500
+GET entities?type=T&entityMap=true                                                                      500 status:500
+GET entities/urn:E1/attrs/a                                                                             500 status:500
+POST entityOperations/query                                                                             500 status:500
+GET entityMaps?type=T                                                                                   500 status:500
+POST entityMaps                                                                                         500 status:500
+GET entityMaps/urn:ngsi-ld:entitymap:none                                                               404 status:404
+GET types                                                                                               500 status:500
+GET types?details=true                                                                                  500 status:500
+GET types/T                                                                                             500 status:500
+GET attributes                                                                                          500 status:500
+GET attributes?details=true                                                                             500 status:500
+GET attributes/a                                                                                        500 status:500
+GET temporal/entities/urn:E1                                                                            500 status:500
+GET temporal/entities?type=T&timerel=after&timeAt=2020-01-01T00:00:00Z                                  500 status:500
+POST temporal/entityOperations/query                                                                    500 status:500
+GET temporal/entityMaps?type=T&timerel=after&timeAt=2020-01-01T00:00:00Z                                500 status:500
+GET subscriptions                                                                                       200
+GET subscriptions/urn:S1                                                                                200
+GET subscriptions/urn:S9                                                                                404 status:404
+GET csourceRegistrations                                                                                400 status:400
+GET csourceRegistrations/urn:R1                                                                         200
+GET csourceRegistrations/urn:R9                                                                         404 status:404
+GET csourceRegistrations?type=X1                                                                        200
+GET csourceSubscriptions/urn:C9                                                                         404 status:404
+GET snapshots/urn:N9                                                                                    404 status:404
+GET jsonldContexts                                                                                      200
+GET jsonldContexts/urn:ngsi-ld:Context:nobody                                                           500 status:500
+GET jsonldContexts/urn:ngsi-ld:Context:nobody?details=true                                              500 status:500
+
+
+--TEARDOWN--
+coraineStop
+kill $(cat /tmp/corDbProxy.pid) 2> /dev/null
+corDbDrop
+rm -f /tmp/corDbProxy.pid

@@ -414,7 +414,7 @@ CorRestServiceSimplified ngsildCoreServices[] =
 
   // EntityMap CRUD (§ 14)
   { CorVerbGet,    "/ngsi-ld/v1/entityMaps",    REGS(createEntityMap), LD_PARAMS_GET_ENTITIES, LdOpNone },
-  { CorVerbPost,   "/ngsi-ld/v1/entityMaps",    REGS(postEntityMap),   0,                      LdOpNone },
+  { CorVerbPost,   "/ngsi-ld/v1/entityMaps",    REGS(postEntityMap),   0,                      LdOpNone, ldQueryBodyCheck },
   { CorVerbGet,    "/ngsi-ld/v1/entityMaps/*",  REGS(getEntityMap),    0,                      LdOpNone },
   { CorVerbDelete, "/ngsi-ld/v1/entityMaps/*",  REGS(deleteEntityMap), 0,                      LdOpNone },
   { CorVerbPatch,  "/ngsi-ld/v1/entityMaps/*",  REGS(patchEntityMap),  0,                      LdOpNone },

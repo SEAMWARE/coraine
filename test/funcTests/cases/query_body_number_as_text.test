@@ -7,8 +7,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 #
-# The body of an EntityMap's creation, a number where the URL parameter it stands for is a text: taken as the number's text,
-# for as long as the request lasts. A query's body is checked: 400.
+# A query's body with a number where a text belongs: 400 - for an EntityMap's creation as for a query, it is the same Query.
 #
 --NAME--
 Query body - a number for a parameter that is a text
@@ -25,7 +24,8 @@ coraineStart
 #
 # 01. Create urn:E:12 and urn:E:34
 # 02. Query with the idPattern 12: 400, it is a member of entities[]
-# 03. An EntityMap with the idPattern 34: urn:E:34
+# 03. An EntityMap with the idPattern 34: 400 too
+# 04. An EntityMap with the idPattern "34" in entities[]: urn:E:34
 #
 
 U=http://localhost:$CB_PORT/ngsi-ld/v1
@@ -46,9 +46,17 @@ echo
 echo
 
 
-echo "03. An EntityMap with the idPattern 34: urn:E:34"
-echo "================================================"
-post entityMaps '{"type":"Query","entities":[{"type":"T"}],"idPattern":34}' | grep -o 'urn:E:[0-9]*'
+echo "03. An EntityMap with the idPattern 34: 400 too"
+echo "=============================================="
+post entityMaps '{"type":"Query","entities":[{"type":"T"}],"idPattern":34}' | grep -oE '"(status|detail)" *: *[^,}]*'
+echo
+echo
+
+
+echo "04. An EntityMap with the idPattern \"34\" in entities[]: urn:E:34"
+echo "================================================================="
+post entityMaps '{"type":"Query","entities":[{"type":"T","idPattern":34}]}' | grep -oE '"(status|detail)" *: *[^,}]*'
+post entityMaps '{"type":"Query","entities":[{"type":"T","idPattern":"34"}]}' | grep -o 'urn:E:[0-9]*'
 echo
 echo
 
@@ -65,8 +73,16 @@ echo
 "detail": "idPattern"
 
 
-03. An EntityMap with the idPattern 34: urn:E:34
-================================================
+03. An EntityMap with the idPattern 34: 400 too
+==============================================
+"status": 400
+"detail": "idPattern"
+
+
+04. An EntityMap with the idPattern "34" in entities[]: urn:E:34
+=================================================================
+"status": 400
+"detail": "idPattern"
 urn:E:34
 
 

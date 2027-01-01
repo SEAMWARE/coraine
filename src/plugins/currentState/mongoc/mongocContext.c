@@ -284,6 +284,16 @@ int mongocContextList(CorAlloc* allocP, DbContextRow** rowsPP, int* countP)
     ix++;
   }
 
+  if (mongoc_cursor_error(cursorP, &cerr))
+  {
+    COR_E("mongoc: contextList cursor error: %s", cerr.message);
+    mongoc_cursor_destroy(cursorP);
+    bson_destroy(&emptyFilter);
+    mongoc_collection_destroy(collP);
+    mongoc_client_pool_push(poolP, clientP);
+    return DB_ERR;
+  }
+
   mongoc_cursor_destroy(cursorP);
   bson_destroy(&emptyFilter);
   mongoc_collection_destroy(collP);

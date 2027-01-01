@@ -178,12 +178,12 @@ Content-Length: REGEX(\d+)
 HTTP/1.1 400 Bad Request
 Date: REGEX(.*)
 Content-Type: application/json
-Content-Length: 179
+Content-Length: 142
 
 {
-  "detail": "Query body must carry \"type\": \"Query\"",
+  "detail": "type",
   "status": 400,
-  "title": "Mandatory Field Missing",
+  "title": "Mandatory field missing",
   "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
 }
 
@@ -194,12 +194,12 @@ Content-Length: 179
 HTTP/1.1 400 Bad Request
 Date: REGEX(.*)
 Content-Type: application/json
-Content-Length: 179
+Content-Length: 206
 
 {
-  "detail": "Query body must carry \"type\": \"Query\"",
+  "detail": "must be a JSON String with the value 'Query'",
   "status": 400,
-  "title": "Mandatory Field Missing",
+  "title": "Invalid value for 'type' member of a POST Query",
   "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
 }
 

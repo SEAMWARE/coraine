@@ -38,9 +38,9 @@ extern CorLdContext* startupContextOwn(const char* url, bool* ownP);
 // -----------------------------------------------------------------------------
 //
 // startupContextFromDb - a persisted @context (Hosted, Cached, ImplicitlyCreated) by its id, put back in
-// the cache; NULL: the store has none
+// the cache; NULL: the store has none, or could not say - *dbResultP (NULL: not wanted) tells which
 //
-extern CorLdContext* startupContextFromDb(const char* contextId);
+extern CorLdContext* startupContextFromDb(const char* contextId, int* dbResultP);
 
 
 

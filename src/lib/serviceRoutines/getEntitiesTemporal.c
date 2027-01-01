@@ -543,10 +543,12 @@ static void stripInfoAttrsFromArray(CorNode* arrayP, LdRegInfo* riP)
 // scopeFilter - the entities of arrayP whose Scope (their current one, from the store) does not match
 // scopeQ are taken out
 //
-static void scopeFilter(CorNode* arrayP, Tenant* tenantP)
+// Returns false, with the error set, if the store could not be asked: no entity would then seem to match.
+//
+static bool scopeFilter(CorNode* arrayP, Tenant* tenantP)
 {
   if ((corNgsild.scopeExpr == NULL) || (db.entityRetrieve == NULL))
-    return;
+    return true;
 
   CorNode* ep = arrayP->value.head;
   while (ep != NULL)
@@ -557,7 +559,15 @@ static void scopeFilter(CorNode* arrayP, Tenant* tenantP)
 
     CorNode* curEntity = NULL;
     if (idP != NULL && idP->type == CorString)
-      db.entityRetrieve(tenantP, idP->value.s, &curEntity);
+    {
+      int r = db.entityRetrieve(tenantP, idP->value.s, &curEntity);
+
+      if ((r != DB_OK) && (r != DB_NOT_FOUND))
+      {
+        ldError(500, LD_ERROR_INTERNAL_ERROR, "Internal Error", "database error retrieving the scope of entity '%s'", idP->value.s);
+        return false;
+      }
+    }
 
     if (curEntity != NULL)
     {
@@ -570,6 +580,8 @@ static void scopeFilter(CorNode* arrayP, Tenant* tenantP)
 
     ep = nextEp;
   }
+
+  return true;
 }
 
 
@@ -874,8 +886,12 @@ static bool temporalEntityMap(Tenant* tenantP, TroeQueryFilter* fP, LdEntityMap*
     fP->offset += fP->limit;
   }
 
-  if (split == false)
-    scopeFilter(idArrayP, tenantP);
+  if ((split == false) && (scopeFilter(idArrayP, tenantP) == false))
+  {
+    for (int m = 0; m < 4; m++)
+      ldRegCacheMatchRelease(matchV[m], matchN[m]);
+    return true;
+  }
 
   for (CorNode* eP = idArrayP->value.head; eP != NULL; eP = eP->next)
   {
@@ -1392,7 +1408,8 @@ static bool temporalMapPage(LdEntityMap* mapP, Tenant* tenantP, TroeQueryFilter*
     for (int i = 0; i < sliceN; i++)
       fetchedV[i] = (findEntityById(result, sliceV[i]->entityId) != NULL);
 
-    scopeFilter(result, tenantP);
+    if (scopeFilter(result, tenantP) == false)
+      return true;
 
     for (int i = 0; i < sliceN; i++)
     {
@@ -2048,7 +2065,8 @@ static bool temporalQuery(bool mapCreate)
   // state (looked up from the current-state DB). Temporal entities that no
   // longer exist in current state can't satisfy a current-state filter and
   // are dropped.
-  scopeFilter(result, tenantP);
+  if (scopeFilter(result, tenantP) == false)
+    return true;
 
   // § 7.6: orderBy. For temporal output the sorter picks the most-recent
   // instance value per entity (see ldOrderSort.c::temporalLatestValue).
