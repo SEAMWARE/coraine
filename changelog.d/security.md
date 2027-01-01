@@ -7,6 +7,9 @@
 
 - `DELETE /entities` with a `drop` or a `keep` that is not a name is refused (400) and purges nothing. A `keep` that was no name kept nothing: every attribute was deleted.
 - `q`: a path of more than 100 names is refused (400): no Entity is deeper than that.
+- Temporal writes (`POST /temporal/entities`, `POST` and `PATCH` of its `attrs`): an Attribute instance that is not valid is refused
+  (400). It was stored as it came.
+- Stop (SIGTERM): the notifications still queued get 5 seconds together, then they have failed.
 
 ### Fixed
 
@@ -27,7 +30,8 @@
 - Split entities: a notification with an Attribute whose `datasetId` is not a string (`1`): what is wrong is left out, the rest is notified. It ended the broker.
 - `--corPort`, Stop (SIGTERM): the requests over `cor://` are finished first, and no more are taken. One still running used what the broker was freeing.
 - libmicrohttpd server: a page of a query whose URL is long (3.8 kB and up, by default) is answered: 414, and why - its `Link` header repeats the URL and does not fit in the connection's memory (`--httpConnectionMemory`). The connection was closed without an answer.
-- `@context` arrays with the core `@context` before the user's (`[ core, { "speed": "ngsi-ld:speed" } ]`): a definition that refers to a term or a prefix of the core gives the IRI it gives with the core last. The Attribute was stored as `ngsi-ldspeed`.
+- `@context` arrays with the core `@context` before the user's (`[ core, { "speed": "ngsi-ld:speed" } ]`): a definition that refers to a term or a prefix of the core gives the IRI it gives with the core last. The Attribute was stored as `ngsi-ldspeed`. An Entity stored with
+  such a name keeps it: what is written from now on gets the right one.
 - A Snapshot read by another request (`NGSILD-Snapshot`) while it is being created is not there yet: 404. A temporal GET ended the broker, with `--troe corDB`.
 - `--distributed`: the creation, update or deletion of a registration no longer makes the tenant's other distributed requests wait until its Context Source has answered the subscriptions forwarded to it.
 - The database not reachable: the creation, update or deletion of a Snapshot, of a registration subscription, of a hosted `@context`, and a purge of entities were answered as done; an update of an entity's attributes, of a subscription or of a registration, and batch update and delete, with 404. All are 500 now (in a batch, per entity), and nothing of them is done in memory only.
