@@ -1,0 +1,125 @@
+#
+# FILE            batch_many_entities_with_registrations.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2027 Seamware
+#
+# Batch operations of 15,000 entities, with three inclusive registrations that match them all: what a batch keeps per
+# entity and registration has the size of the batch.
+#
+--NAME--
+Batch operations - 15,000 entities and three matching registrations
+
+--TAGS--
+batch, distributed, csource
+
+--INIT--
+corDbDrop
+coraineStart -dist
+ftClientStart --port 7716 --status 204
+
+--RUN--
+
+#
+# 01. Register three Context Sources for type T
+# 02. Batch create, update, merge, upsert of 15,000 entities of type T
+# 03. How many there are, and the last one
+# 04. Batch delete of all of them
+# 05. How many there are
+#
+
+U=http://localhost:$CB_PORT/ngsi-ld/v1
+D=$(mktemp -d)
+status() { curl -s -m 60 -o /dev/null -w '%{http_code}\n' "$@"; }
+batch()  { status -H "Content-Type: application/json" --data-binary @$D/$2 "$U/entityOperations/$1"; }
+count()  { curl -s -m 20 -o /dev/null -D - "$U/entities?type=T&local=true&limit=0&count=true" | grep -i '^NGSILD-Results-Count' | tr -d '\r'; }
+ents()   { awk -v v=$1 'BEGIN { printf "["; for (i = 1; i <= 15000; i++) printf "%s{\"id\":\"urn:E%d\",\"type\":\"T\",\"a\":%d}", (i > 1) ? "," : "", i, i + v; print "]" }'; }
+
+ents 0     > $D/create
+ents 10000 > $D/update
+ents 20000 > $D/merge
+ents 30000 > $D/upsert
+awk 'BEGIN { printf "["; for (i = 1; i <= 15000; i++) printf "%s\"urn:E%d\"", (i > 1) ? "," : "", i; print "]" }' > $D/delete
+
+
+echo "01. Register three Context Sources for type T"
+echo "============================================="
+for i in 1 2 3
+do
+  status -H "Content-Type: application/json" -d '{"id":"urn:CSR:'$i'","type":"ContextSourceRegistration","endpoint":"http://localhost:7716","information":[{"entities":[{"type":"T"}]}]}' $U/csourceRegistrations
+done
+echo
+echo
+
+
+echo "02. Batch create, update, merge, upsert of 15,000 entities of type T"
+echo "===================================================================="
+for op in create update merge upsert
+do
+  echo "$op: $(batch $op $op)"
+done
+echo
+echo
+
+
+echo "03. How many there are, and the last one"
+echo "========================================"
+count
+curl -s -m 20 "$U/entities/urn:E15000?local=true&options=keyValues" | tr -d ' \n'
+echo
+echo
+echo
+
+
+echo "04. Batch delete of all of them"
+echo "==============================="
+batch delete delete
+echo
+echo
+
+
+echo "05. How many there are"
+echo "======================"
+count
+echo
+echo
+
+rm -rf "${D:?}"
+
+--EXPECT--
+01. Register three Context Sources for type T
+=============================================
+201
+201
+201
+
+
+02. Batch create, update, merge, upsert of 15,000 entities of type T
+====================================================================
+create: 201
+update: 204
+merge: 204
+upsert: 204
+
+
+03. How many there are, and the last one
+========================================
+NGSILD-Results-Count: 15000
+{"id":"urn:E15000","type":"T","a":45000}
+
+
+04. Batch delete of all of them
+===============================
+204
+
+
+05. How many there are
+======================
+NGSILD-Results-Count: 0
+
+
+--TEARDOWN--
+coraineStop
+ftClientStop --port 7716
+corDbDrop
