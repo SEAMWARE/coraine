@@ -155,7 +155,7 @@ CP1: {"id": "urn:Room:2", "type": "Room"}
 201 ["urn:Hall:2"]
 CB: -
 CP1: {"id": "urn:Hall:2", "type": "Hall"}
-204
+201 ["urn:Hall:3"]
 CB: -
 CP1: {"id": "urn:Hall:3", "type": "Hall"}
 201
@@ -203,7 +203,7 @@ CP1: {"id": "urn:Two:create", "t": 1, "type": ["X", "Room"]}
 201 ["urn:None:create"]
 CB: {"id": "urn:None:create", "t": 1, "type": ["X", "Y"]}
 CP1: -
-204
+201 ["urn:Two:upsert"]
 CB: -
 CP1: {"id": "urn:Two:upsert", "t": 1, "type": ["X", "Room"]}
 201 ["urn:None:upsert"]
