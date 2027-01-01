@@ -637,6 +637,9 @@ neither does `kill -9`, a crash or an OOM kill: the log is memory-mapped, so a r
 the kernel's page cache before the response. A power cut loses at most the last unsynced
 interval.
 
+**Every entity is in RAM**, about 2 KiB for one of five attributes: 10 million are 19.5 GiB. Data that outgrows a
+machine is divided over several brokers, each with its own tenants: [Scaling out corDB](scaling-out.md).
+
 > [!WARNING]
 > **On a desktop, a `--dbDir` of your own under `$HOME` needs a marker above it for the file indexer.**
 > A desktop's file indexer (GNOME's `localsearch`, installed with its file manager) watches all of

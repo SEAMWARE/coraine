@@ -69,7 +69,7 @@ shard:
 
 - **The id names the type** - `urn:ngsi-ld:<Type>:<id>`, a convention NGSI-LD does not require. Where a deployment
   enforces it, a proxy routes by URL prefix, no hop added.
-- **Routing coraines** - a broker build with no store, exclusive registrations per type pointing at the shards; a
+- **Routing coraines** - a broker build with no store, redirect registrations per type pointing at the shards; a
   request by id needs an id -> shard directory. Any request, any client - at the cost of one hop, over cor://.
 - **The client routes** - it reads the registrations once, and sends each request to its shard itself. No hop, no
   proxy; the clients have to be written for it.

@@ -41,6 +41,7 @@ nav:
   - Migrating a database to coraine: migration.md
   - Kubernetes: kubernetes.md
   - High Availability: high-availability.md
+  - "Scaling out corDB: a broker per group of tenants": scaling-out.md
   - Performance and footprint: performance.md
   - Extreme performance: extreme-performance.md
   - API walkthrough: api-walkthrough.md
