@@ -9,10 +9,12 @@
 #include <stdbool.h>                                 // bool
 #include <stdint.h>                                  // int64_t, uint64_t
 
+#include "corAlloc/corAlloc.h"                       // corAlloc
 #include "corBase/corSizeText.h"                     // corSizeText
 
 #include "corTree/CorNode.h"                         // CorNode
 #include "corJson/corJsonRenderSize.h"               // corJsonFastRenderSize
+#include "corRest/CorRestState.h"                    // corRest
 #include "corNgsild/corNgsild.h"                     // corNgsild
 #include "corNgsild/ldError.h"                       // ldError
 #include "corNgsild/LdProblem.h"                     // LD_ERROR_TOO_MANY_RESULTS
@@ -120,11 +122,14 @@ void responseBudgetTooMany(const char* what)
 //
 int responseBudgetDepth(CorNode** partV, int parts, int64_t budget, int maxCount, int maxDepth)
 {
-  if (budget <= 0)
+  if ((budget <= 0) || (parts <= 0))
     return -1;
 
-  CorNode* cursorV[parts];                           // the element at the current depth, of each part
-  int      maxLen = 0;
+  CorNode** cursorV = (CorNode**) corAlloc(&corRest.kalloc, parts * sizeof(CorNode*));   // the element at the current depth, of each part
+  int       maxLen  = 0;
+
+  if (cursorV == NULL)
+    return -1;
 
   for (int p = 0; p < parts; p++)
   {
