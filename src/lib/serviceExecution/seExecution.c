@@ -14,6 +14,7 @@
 #include <time.h>                                     // clock_gettime
 
 #include "corRest/corRestWait.h"                       // corRestMutexLock
+#include "corBase/corMemory.h"                        // corCalloc, corStrdup
 #include "corBase/corUriPasswordMask.h"               // corUriPasswordMask
 #include "corBase/corStrAppendf.h"                       // corStrAppendf
 #include "corLog/corLog.h"                            // COR_T, COR_W
@@ -1294,7 +1295,7 @@ static void reportSendersStart(void)
 
 static void reportQueue(const char* url, const char* execId, const char* body)
 {
-  SeReport* rP = (SeReport*) calloc(1, sizeof(SeReport));
+  SeReport* rP = (SeReport*) corCalloc(1, sizeof(SeReport));
 
   pthread_once(&reportOnce, reportSendersStart);
 
@@ -1302,9 +1303,9 @@ static void reportQueue(const char* url, const char* execId, const char* body)
     return;
 
   rP->tenantP = (Tenant*) corNgsild.tenantP;
-  rP->url     = strdup(url);
-  rP->execId  = strdup(execId);
-  rP->body    = strdup(body);
+  rP->url     = corStrdup(url);
+  rP->execId  = corStrdup(execId);
+  rP->body    = corStrdup(body);
 
   unsigned int hash = 5381;
 

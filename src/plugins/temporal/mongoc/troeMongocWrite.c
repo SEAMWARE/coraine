@@ -19,6 +19,7 @@
 #include <string.h>                                       // strcmp, memset
 #include <mongoc/mongoc.h>                                // mongoc_*
 
+#include "corBase/corMemory.h"                            // corMalloc, corRealloc
 #include "corLog/corLog.h"                                // COR_E
 #include "corTree/CorNode.h"                              // CorNode
 #include "corTree/corTreeLookup.h"                        // corTreeLookup
@@ -70,7 +71,7 @@ static void docPush(bson_t*** vP, int* nP, int* maxP, bson_t* docP, bool* oomP)
   if (*nP == *maxP)
   {
     int      max  = (*maxP == 0) ? 16 : *maxP * 2;
-    bson_t** newV = (bson_t**) realloc(*vP, max * sizeof(bson_t*));
+    bson_t** newV = (bson_t**) corRealloc(*vP, max * sizeof(bson_t*));
 
     if (newV == NULL)
     {
@@ -95,7 +96,7 @@ static void docPush(bson_t*** vP, int* nP, int* maxP, bson_t* docP, bool* oomP)
 //
 void troeMongocDocsAttrAdd(TroeMongocDocs* dP, const TroeMongocInst* iP)
 {
-  bson_t* docP = (bson_t*) malloc(sizeof(bson_t));
+  bson_t* docP = (bson_t*) corMalloc(sizeof(bson_t));
 
   if (docP == NULL)
   {
@@ -118,7 +119,7 @@ void troeMongocDocsAttrAdd(TroeMongocDocs* dP, const TroeMongocInst* iP)
 //
 void troeMongocDocsEntityAdd(TroeMongocDocs* dP, const char* entityId, CorNode* typeP, const char* entityType, int64_t atNs, const char* op)
 {
-  bson_t* docP = (bson_t*) malloc(sizeof(bson_t));
+  bson_t* docP = (bson_t*) corMalloc(sizeof(bson_t));
   bson_t  types;
 
   if (docP == NULL)

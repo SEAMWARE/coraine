@@ -8,18 +8,20 @@
 //
 #include <stdbool.h>                                   // bool
 #include <stdint.h>                                    // uint64_t
+#include <signal.h>                                    // signal, sigset_t, pthread_sigmask, SIGALRM
 #include <stdio.h>                                     // snprintf, sscanf
 #include <string.h>                                    // strcmp, strncmp
-#include <unistd.h>                                    // sysconf
+#include <unistd.h>                                    // sysconf, alarm, _exit
 #include <time.h>                                      // nanosleep, clock_gettime
 #include <malloc.h>                                    // malloc_trim
 #include <pthread.h>                                   // pthread_create, pthread_detach
 #include <stdatomic.h>                                 // _Atomic, atomic_*
 
 #include "corBase/corFileReadInto.h"                   // corFileReadInto
+#include "corBase/corMemory.h"                         // corMemoryWaitSet, corMemoryShort
 #include "corBase/corMemoryLimit.h"                    // corMemoryLimit
 #include "corBase/corSizeText.h"                       // corSizeText
-#include "corLog/corLog.h"                             // COR_V, COR_W
+#include "corLog/corLog.h"                             // COR_V, COR_W, COR_E
 #include "corRest/CorRestState.h"                      // corRest
 #include "corRest/corRestOutHeader.h"                  // corRestOutHeaderAdd
 #include "corNgsild/ldError.h"                         // ldError
@@ -129,9 +131,10 @@ static void* sampler(void* arg)
     // lists - reused, but resident - and the requests that pushed the broker over the limit have long
     // freed their arenas by the time it is measured; without this the resident set would stay at its
     // high-water mark and the broker refuse requests with little actually in use. At most every 2 s,
-    // and never below the soft limit, where it would only cost time.
+    // and never below the soft limit, where it would only cost time - but while an allocation waits for
+    // memory (corMemoryShort), every 500 ms: what other threads have freed is of no use to it before.
     //
-    if ((inUse >= soft) && (monotonicMs() - lastTrimMs >= 2000))
+    if (((inUse >= soft) || (corMemoryShort() == true)) && (monotonicMs() - lastTrimMs >= ((corMemoryShort() == true) ? 500 : 2000)))
     {
       malloc_trim(0);
       lastTrimMs = monotonicMs();
@@ -149,11 +152,39 @@ static void* sampler(void* arg)
 
 // -----------------------------------------------------------------------------
 //
+// outOfMemory - an allocation has waited, and there is still no memory: the broker ends (corMemoryWaitSet)
+//
+// A broker that goes on without the memory it asked for answers wrongly, or crashes somewhere else. Not exit(): the other
+// threads are running. What is on disk is as after a kill. The alarm: should the log be held by a thread that waits for
+// memory, the line is lost and the broker ends all the same.
+//
+static void outOfMemory(size_t size, int waitedMs)
+{
+  sigset_t alarmSet;
+
+  sigemptyset(&alarmSet);
+  sigaddset(&alarmSet, SIGALRM);
+  signal(SIGALRM, SIG_DFL);
+  pthread_sigmask(SIG_UNBLOCK, &alarmSet, NULL);
+  alarm(2);
+
+  COR_E("out of memory: %zu bytes, and none was freed in %d ms - the broker stops (%llu MiB in use; --memoryLimit refuses requests before this)",
+        size, waitedMs, (unsigned long long) (atomic_load_explicit(&used, memory_order_relaxed) >> 20));
+  _exit(1);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // memoryBudgetInit -
 //
 void memoryBudgetInit(int limitMiB)
 {
   pageSize = sysconf(_SC_PAGESIZE);
+
+  // 5 s is the Retry-After of the 503s meanwhile. 16 MiB: what one request alone may ask for, and not get
+  corMemoryWaitSet(5000, 16 * 1024 * 1024, outOfMemory);
 
   uint64_t    cgroup  = corMemoryLimit();
   long        pages   = sysconf(_SC_PHYS_PAGES);

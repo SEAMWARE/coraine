@@ -10,6 +10,7 @@
 #include <stdlib.h>                                      // realloc
 #include <string.h>                                      // strchr, strlen
 
+#include "corBase/corMemory.h"                           // corRealloc
 #include "corAlloc/corAlloc.h"                           // corAlloc
 #include "corAlloc/corAllocStrdup.h"                     // corAllocStrdup
 #include "corRest/CorRestState.h"                        // corRest
@@ -50,7 +51,7 @@ const char* mongocEscapeDotsInKey(const char* key)
     {
       if (need > bigSize)
       {
-        char* newP = (char*) realloc(bigP, need);
+        char* newP = (char*) corRealloc(bigP, need);
 
         if (newP != NULL)
         {

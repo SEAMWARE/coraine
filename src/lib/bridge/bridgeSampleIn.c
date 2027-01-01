@@ -12,6 +12,7 @@
 #include <pthread.h>                                  // pthread_once, pthread_key_create, pthread_setspecific
 #include <time.h>                                     // clock_gettime
 
+#include "corBase/corMemory.h"                        // corMalloc
 #include "corAlloc/CorAlloc.h"                        // CorAlloc
 #include "corAlloc/corAllocBufferInit.h"              // corAllocBufferInit
 #include "corAlloc/corAllocBufferReset.h"             // corAllocBufferReset
@@ -131,7 +132,7 @@ void bridgeThreadBind(Tenant* tenantP)
 
   if (inited == false)
   {
-    sampleBuffer = malloc(BRIDGE_SAMPLE_BUFFER);      // NULL: the arena takes 16 KiB blocks from the start
+    sampleBuffer = corMalloc(BRIDGE_SAMPLE_BUFFER);      // NULL: the arena takes 16 KiB blocks from the start
 
     corAllocBufferInit(&corRest.kalloc, sampleBuffer, (sampleBuffer != NULL)? BRIDGE_SAMPLE_BUFFER : 0, 16 * 1024, NULL, "bridge");
     corRest.corJsonP = corJsonCreate(&corRest.corJson, &corRest.kalloc);

@@ -14,6 +14,7 @@
 #include <string.h>                                      // memset
 #include <time.h>                                        // clock_gettime
 
+#include "corBase/corMemory.h"                           // corCalloc
 #include "corLog/corLog.h"                               // COR_E
 #include "corAlloc/corAllocBufferInit.h"                 // corAllocBufferInit
 #include "corAlloc/corAllocBufferReset.h"                // corAllocBufferReset
@@ -134,7 +135,7 @@ void ldSnapshotCaptureAsync(LdSnapshotCache*     cacheP,
                              bool                 splitEntitiesSet,
                              bool                 splitEntitiesVal)
 {
-  SnapshotCaptureCtx* ctx = (SnapshotCaptureCtx*) calloc(1, sizeof(*ctx));
+  SnapshotCaptureCtx* ctx = (SnapshotCaptureCtx*) corCalloc(1, sizeof(*ctx));
   if (ctx == NULL)
   {
     COR_E("snapshotCaptureAsync: ctx alloc failed; falling back to inline exec");

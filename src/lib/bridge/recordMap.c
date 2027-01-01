@@ -12,6 +12,7 @@
 #include <stdlib.h>                                   // malloc, calloc, realloc, free
 #include <string.h>                                   // strcmp, strncmp, strdup, strchr, strlen, memcpy
 
+#include "corBase/corMemory.h"                        // corMalloc, corCalloc, corRealloc, corStrdup
 #include "corAlloc/CorAlloc.h"                        // CorAlloc
 #include "corAlloc/corAlloc.h"                        // corAlloc
 #include "corTree/CorNode.h"                          // CorNode
@@ -93,14 +94,14 @@ static bool columnAdd(RecordMap* mapP, const char* column, int len)
       return true;
   }
 
-  char** columnV = (char**) realloc(mapP->columnV, (mapP->columns + 1) * sizeof(char*));
+  char** columnV = (char**) corRealloc(mapP->columnV, (mapP->columns + 1) * sizeof(char*));
 
   if (columnV == NULL)
     return false;
 
   mapP->columnV = columnV;
 
-  char* name = (char*) malloc(len + 1);
+  char* name = (char*) corMalloc(len + 1);
 
   if (name == NULL)
     return false;
@@ -149,7 +150,7 @@ static char* nodeText(CorNode* nodeP)
   nodeP->next = NULL;
 
   int   size = corJsonFastRenderSize(nodeP);
-  char* text = (char*) malloc(size + 1);
+  char* text = (char*) corMalloc(size + 1);
 
   if (text != NULL)
     corJsonFastRender(nodeP, text);
@@ -171,7 +172,7 @@ static char* expandedName(const char* name, CorAlloc* kaP)
 {
   char* expanded = corLdExpand(ldDefaultContext(kaP), name, kaP, NULL, NULL);
 
-  return (expanded != NULL) ? strdup(expanded) : NULL;
+  return (expanded != NULL) ? corStrdup(expanded) : NULL;
 }
 
 
@@ -273,7 +274,7 @@ static RecordAttr* attrParse(CorNode* attrNodeP, RecordMap* mapP, CorAlloc* kaP,
     }
   }
 
-  RecordAttr* attrP = (RecordAttr*) calloc(1, sizeof(RecordAttr));
+  RecordAttr* attrP = (RecordAttr*) corCalloc(1, sizeof(RecordAttr));
 
   if (attrP == NULL)
   {
@@ -321,7 +322,7 @@ static RecordAttr* attrParse(CorNode* attrNodeP, RecordMap* mapP, CorAlloc* kaP,
       return NULL;
     }
 
-    attrP->unitCode = strdup(unitCodeP->value.s);
+    attrP->unitCode = corStrdup(unitCodeP->value.s);
   }
 
   //
@@ -341,7 +342,7 @@ static RecordAttr* attrParse(CorNode* attrNodeP, RecordMap* mapP, CorAlloc* kaP,
       return NULL;
     }
 
-    attrP->column = strdup(oneColumnP->value.s);
+    attrP->column = corStrdup(oneColumnP->value.s);
 
     if (columnAdd(mapP, attrP->column, strlen(attrP->column)) == false)
       *whyP = "out of memory";
@@ -368,7 +369,7 @@ static RecordAttr* attrParse(CorNode* attrNodeP, RecordMap* mapP, CorAlloc* kaP,
       *whyP = "a 'column' is the name of a column - a non-empty string";
     else
     {
-      attrP->column = strdup(columnP->value.s);
+      attrP->column = corStrdup(columnP->value.s);
 
       if (columnAdd(mapP, attrP->column, strlen(attrP->column)) == false)
         *whyP = "out of memory";
@@ -402,8 +403,8 @@ static RecordAttr* attrParse(CorNode* attrNodeP, RecordMap* mapP, CorAlloc* kaP,
     }
     else
     {
-      attrP->longitude = strdup(longitude);
-      attrP->latitude  = strdup(latitude);
+      attrP->longitude = corStrdup(longitude);
+      attrP->latitude  = corStrdup(latitude);
 
       if ((columnAdd(mapP, longitude, strlen(longitude)) == false) || (columnAdd(mapP, latitude, strlen(latitude)) == false))
         *whyP = "out of memory";
@@ -425,7 +426,7 @@ static RecordAttr* attrParse(CorNode* attrNodeP, RecordMap* mapP, CorAlloc* kaP,
     }
     else
     {
-      attrP->object = strdup(relationshipP->value.s);
+      attrP->object = corStrdup(relationshipP->value.s);
 
       if (templateColumnsAdd(mapP, attrP->object) == false)
         *whyP = "out of memory";
@@ -486,7 +487,7 @@ static RecordEntity* entityParse(CorNode* itemP, RecordMap* mapP, CorAlloc* kaP,
     }
   }
 
-  RecordEntity* entityP = (RecordEntity*) calloc(1, sizeof(RecordEntity));
+  RecordEntity* entityP = (RecordEntity*) corCalloc(1, sizeof(RecordEntity));
 
   if (entityP == NULL)
   {
@@ -494,7 +495,7 @@ static RecordEntity* entityParse(CorNode* itemP, RecordMap* mapP, CorAlloc* kaP,
     return NULL;
   }
 
-  entityP->id   = strdup(id);
+  entityP->id   = corStrdup(id);
   entityP->type = expandedName(type, kaP);
 
   if (templateColumnsAdd(mapP, id) == false)
@@ -522,7 +523,7 @@ static RecordEntity* entityParse(CorNode* itemP, RecordMap* mapP, CorAlloc* kaP,
       return NULL;
     }
 
-    entityP->scope = strdup(scopeP->value.s);
+    entityP->scope = corStrdup(scopeP->value.s);
 
     if (templateColumnsAdd(mapP, entityP->scope) == false)
     {
@@ -672,7 +673,7 @@ RecordMap* recordMapParse(CorNode* entryP, CorAlloc* kaP, const char** whyP)
     return NULL;
   }
 
-  RecordMap* mapP = (RecordMap*) calloc(1, sizeof(RecordMap));
+  RecordMap* mapP = (RecordMap*) corCalloc(1, sizeof(RecordMap));
 
   if (mapP == NULL)
   {

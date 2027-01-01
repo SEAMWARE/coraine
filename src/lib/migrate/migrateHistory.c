@@ -16,6 +16,7 @@
 #include <string.h>                                       // strcmp, strcpy, strlen, memset
 #include <stdint.h>                                       // int64_t
 
+#include "corBase/corMemory.h"                            // corMalloc
 #include "corAlloc/corAlloc.h"                            // corAlloc
 #include "corAlloc/corAllocBufferInit.h"                  // corAllocBufferInit
 #include "corAlloc/corAllocBufferReset.h"                 // corAllocBufferReset
@@ -524,7 +525,7 @@ static bool idsInit(MigrateState* msP)
 
   int size = 64 * 1024;
 
-  msP->idBuffer = (char*) malloc(size);
+  msP->idBuffer = (char*) corMalloc(size);
   if (msP->idBuffer == NULL)
     return false;
 

@@ -16,6 +16,7 @@
 #include <sys/eventfd.h>                              // eventfd
 #include <unistd.h>                                   // write, close
 
+#include "corBase/corMemory.h"                        // corCalloc, corStrdup
 #include "corBase/corUriPasswordMask.h"               // corUriPasswordMask
 #include "corLog/corLog.h"                            // COR_T, COR_W
 #include "corRest/corRestWait.h"                      // corRestWaitFd
@@ -183,7 +184,7 @@ static void deferredFree(Deferred* dP)
 
 static char* dupOrNull(const char* s)
 {
-  return (s != NULL) ? strdup(s) : NULL;
+  return (s != NULL) ? corStrdup(s) : NULL;
 }
 
 static void runningFree(Running* rP)
@@ -258,13 +259,13 @@ int bridgeServiceExecute(const char* url, const char* executionId, const char* t
   //
   // Known BEFORE it is handed over: the bridge may report before serviceExecute returns
   //
-  Running* rP = (Running*) calloc(1, sizeof(Running));
+  Running* rP = (Running*) corCalloc(1, sizeof(Running));
 
   if (rP == NULL)
     return BRIDGE_ERR;
 
-  rP->executionId = strdup(executionId);
-  rP->tenantName  = ((tenantName != NULL) && (tenantName[0] != 0)) ? strdup(tenantName) : NULL;
+  rP->executionId = corStrdup(executionId);
+  rP->tenantName  = ((tenantName != NULL) && (tenantName[0] != 0)) ? corStrdup(tenantName) : NULL;
   rP->waiting       = (waitMs > 0);
   rP->inExecute     = true;
   rP->executeThread = pthread_self();
@@ -316,7 +317,7 @@ int bridgeServiceExecute(const char* url, const char* executionId, const char* t
     //
     // What the bridge reported from inside serviceExecute, applied now - in the request, as its tenant
     //
-    char* id = strdup(executionId);
+    char* id = corStrdup(executionId);
 
     for (Deferred* dP = deferredP; (dP != NULL) && (id != NULL); dP = dP->next)
       updateApply(driverP->alias, id, dP->status, dP->progressJson, dP->outputJson, dP->errorJson, false);
@@ -441,7 +442,7 @@ static int updateApply(const char* bridgeName, const char* executionId, const ch
   //
   if ((rP->inExecute == true) && (rP->waiting == false) && (pthread_equal(rP->executeThread, pthread_self()) != 0))
   {
-    Deferred*  dP  = (Deferred*) calloc(1, sizeof(Deferred));
+    Deferred*  dP  = (Deferred*) corCalloc(1, sizeof(Deferred));
     Deferred** pP  = &rP->deferredP;
 
     if (dP == NULL)
@@ -471,8 +472,8 @@ static int updateApply(const char* bridgeName, const char* executionId, const ch
     if ((terminal == true) && (rP->done == false))
     {
       snprintf(rP->status, sizeof(rP->status), "%s", status);
-      rP->outputJson = (outputJson != NULL) ? strdup(outputJson) : NULL;
-      rP->errorJson  = (errorJson  != NULL) ? strdup(errorJson)  : NULL;
+      rP->outputJson = (outputJson != NULL) ? corStrdup(outputJson) : NULL;
+      rP->errorJson  = (errorJson  != NULL) ? corStrdup(errorJson)  : NULL;
       rP->done       = true;
 
       uint64_t one = 1;
@@ -487,7 +488,7 @@ static int updateApply(const char* bridgeName, const char* executionId, const ch
   //
   // An asynchronous one: applied here, on the plugin's thread, as the execution's tenant
   //
-  char* tenantName = (rP->tenantName != NULL) ? strdup(rP->tenantName) : NULL;
+  char* tenantName = (rP->tenantName != NULL) ? corStrdup(rP->tenantName) : NULL;
 
   if (terminal == true)
     rP = runningEnd(rP);

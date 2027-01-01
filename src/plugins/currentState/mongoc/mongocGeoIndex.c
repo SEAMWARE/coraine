@@ -22,6 +22,7 @@
 
 #include <mongoc/mongoc.h>                           // mongoc_collection_t, ...
 
+#include "corBase/corMemory.h"                           // corCalloc, corStrdup
 #include "corLog/corLog.h"                               // COR_I, COR_E, COR_V
 #include "corTree/CorNode.h"                         // CorNode
 #include "corTree/corTreeLookup.h"                   // corTreeLookup
@@ -67,7 +68,7 @@ static MongocGeoCache* geoCacheGet(Tenant* tenantP)
   if (cacheP != NULL)
     return cacheP;
 
-  cacheP = (MongocGeoCache*) calloc(1, sizeof(MongocGeoCache));
+  cacheP = (MongocGeoCache*) corCalloc(1, sizeof(MongocGeoCache));
   if (cacheP == NULL)
     return NULL;
 
@@ -118,7 +119,7 @@ static void geoIndexCacheAdd(Tenant* tenantP, const char* fieldPath)
   pthread_mutex_lock(&cacheP->mutex);
   if (cacheP->count < GEO_INDEX_CACHE_MAX)
   {
-    char* copyP = strdup(fieldPath);
+    char* copyP = corStrdup(fieldPath);
 
     if (copyP != NULL)
       cacheP->fieldPaths[cacheP->count++] = copyP;

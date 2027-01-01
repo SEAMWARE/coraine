@@ -11,6 +11,7 @@
 #include <stdlib.h>                                   // calloc, free, malloc
 #include <string.h>                                   // strcmp, strdup
 
+#include "corBase/corMemory.h"                        // corMalloc, corCalloc, corStrdup
 #include "corTree/CorNode.h"                          // CorNode
 #include "corTree/corTreeLookup.h"                    // corTreeLookup
 #include "corJson/corJsonRender.h"                    // corJsonFastRender
@@ -107,7 +108,7 @@ static AssetRule* ruleParse(CorNode* itemP, const char** whyP)
     return NULL;
   }
 
-  AssetRule* ruleP = (AssetRule*) calloc(1, sizeof(AssetRule));
+  AssetRule* ruleP = (AssetRule*) corCalloc(1, sizeof(AssetRule));
 
   if (ruleP == NULL)
   {
@@ -115,10 +116,10 @@ static AssetRule* ruleParse(CorNode* itemP, const char** whyP)
     return NULL;
   }
 
-  ruleP->from           = strdup(from);
-  ruleP->type           = strdup(type);
-  ruleP->typeDefinition = (typeDefinition != NULL) ? strdup(typeDefinition) : NULL;
-  ruleP->semanticId     = (semanticId     != NULL) ? strdup(semanticId)     : NULL;
+  ruleP->from           = corStrdup(from);
+  ruleP->type           = corStrdup(type);
+  ruleP->typeDefinition = (typeDefinition != NULL) ? corStrdup(typeDefinition) : NULL;
+  ruleP->semanticId     = (semanticId     != NULL) ? corStrdup(semanticId)     : NULL;
 
   return ruleP;
 }
@@ -202,7 +203,7 @@ AssetMap* assetMapParse(CorNode* entryP, const char** whyP)
     return NULL;
   }
 
-  AssetMap* mapP = (AssetMap*) calloc(1, sizeof(AssetMap));
+  AssetMap* mapP = (AssetMap*) corCalloc(1, sizeof(AssetMap));
 
   if (mapP == NULL)
   {
@@ -243,7 +244,7 @@ AssetMap* assetMapParse(CorNode* entryP, const char** whyP)
   entitiesP->name = NULL;
   entitiesP->next = NULL;
 
-  mapP->text = (char*) malloc(corJsonFastRenderSize(entitiesP) + 1);
+  mapP->text = (char*) corMalloc(corJsonFastRenderSize(entitiesP) + 1);
 
   if (mapP->text != NULL)
     corJsonFastRender(entitiesP, mapP->text);

@@ -11,6 +11,7 @@
 #include <stdlib.h>                                   // free
 #include <string.h>                                   // strcmp, strncmp, strdup
 
+#include "corBase/corMemory.h"                        // corStrdup
 #include "corLog/corLog.h"                            // COR_W, COR_I
 #include "corAlloc/corAlloc.h"                        // corAlloc
 #include "corTree/CorNode.h"                          // CorNode
@@ -423,8 +424,8 @@ bool channelSpecApply(Channel* channelP, ChannelSpec* specP, char* why, int whyS
     if (notificationParse(specP->notificationP, &uri, &accept, why, whySize) == false)
       return false;
 
-    channelP->notifyAccept = (accept != NULL) ? strdup(accept) : NULL;
-    __atomic_store_n(&channelP->notifyUri, strdup(uri), __ATOMIC_RELEASE);
+    channelP->notifyAccept = (accept != NULL) ? corStrdup(accept) : NULL;
+    __atomic_store_n(&channelP->notifyUri, corStrdup(uri), __ATOMIC_RELEASE);
   }
 
   return true;

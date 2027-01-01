@@ -48,6 +48,7 @@
 
 #include <zlib.h>                                      // gzopen, gzwrite, gzclose
 
+#include "corBase/corMemory.h"                         // corMalloc, corCalloc, corRealloc
 #include "corBase/corSizeText.h"                       // corSizeText
 #include "corBase/corStrAppendf.h"                       // corStrAppendf
 #include "corLog/corLog.h"                             // COR_I_ALWAYS, COR_W, COR_E, COR_V
@@ -385,7 +386,7 @@ static Repeat* repeatSlot(RepeatTable* tP, const char* base, uint64_t hash, char
 //
 static bool repeatGrow(RepeatTable* tP, const char* base)
 {
-  RepeatTable bigger = { calloc(tP->slots * 2, sizeof(Repeat)), tP->slots * 2, tP->used };
+  RepeatTable bigger = { corCalloc(tP->slots * 2, sizeof(Repeat)), tP->slots * 2, tP->used };
 
   if (bigger.slotV == NULL)
     return false;
@@ -512,7 +513,7 @@ static void fileAdd(const char* name, time_t t, const char* why, long long size,
   if (fileCount == fileSize)
   {
     int          newSize = (fileSize == 0)? 8 : fileSize * 2;
-    LogTrimFile* newV    = realloc(fileV, newSize * sizeof(LogTrimFile));
+    LogTrimFile* newV    = corRealloc(fileV, newSize * sizeof(LogTrimFile));
 
     if (newV == NULL)
       return;
@@ -644,7 +645,7 @@ static void trim(bool request, LogTrimLast* rP)
 
   rP->sizeBefore = size;
 
-  Out*         tmpP    = calloc(1, sizeof(Out));
+  Out*         tmpP    = corCalloc(1, sizeof(Out));
   gzFile       gz      = NULL;
   char         gzName[112] = "";
   char         gzPath[400];
@@ -687,10 +688,10 @@ static void trim(bool request, LogTrimLast* rP)
     // 3. First the merge, as it loses nothing: the W/E lines before the newest 'keep' met more than once - every
     //    one but the last of a text is merged away (mergedAway: a bit per entry)
     //
-    mergedAway  = calloc((size_t) (total / 8 + 1), 1);
-    repeated    = calloc((size_t) (total / 8 + 1), 1);
+    mergedAway  = corCalloc((size_t) (total / 8 + 1), 1);
+    repeated    = corCalloc((size_t) (total / 8 + 1), 1);
     table.slots = 1024;
-    table.slotV = calloc(table.slots, sizeof(Repeat));
+    table.slotV = corCalloc(table.slots, sizeof(Repeat));
 
     if ((mergedAway == NULL) || (repeated == NULL) || (table.slotV == NULL))
       snprintf(rP->error, sizeof(rP->error), "no memory for the trim");
@@ -796,7 +797,7 @@ static void trim(bool request, LogTrimLast* rP)
     //
     if (rP->error[0] == 0)
     {
-      repeatV = malloc((table.used + 1) * sizeof(Repeat));
+      repeatV = corMalloc((table.used + 1) * sizeof(Repeat));
 
       if (repeatV == NULL)
         snprintf(rP->error, sizeof(rP->error), "no memory for the trim");

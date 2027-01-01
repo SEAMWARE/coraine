@@ -12,6 +12,7 @@
 #include <stdio.h>                                   // snprintf
 #include <string.h>                                  // memset, strcasecmp, strcmp
 
+#include "corBase/corMemory.h"                       // corMalloc, corCalloc
 #include "corPlugin/corPlugin.h"                     // corPluginOpen, corPluginResolve, corPluginBaseDir
 #include "corLog/corLog.h"                           // COR_I, COR_W
 #include "corAlloc/corAlloc.h"                       // corAlloc
@@ -527,7 +528,7 @@ static char* ownerKey(Tenant* tenantP, const char* subId)
 {
   const char* tenant = ((tenantP != NULL) && (tenantP->name[0] != 0)) ? tenantP->name : "";
   size_t      len    = strlen(tenant) + 1 + strlen(subId) + 1;
-  char*       key    = (char*) malloc(len);
+  char*       key    = (char*) corMalloc(len);
 
   if (key != NULL)
     snprintf(key, len, "%s|%s", tenant, subId);
@@ -630,7 +631,7 @@ static Owner* ownerGet(Tenant* tenantP, const char* subId)
       identity = driver.identityRestore(textP->value.s);
   }
 
-  Owner* oP = (Owner*) calloc(1, sizeof(Owner));
+  Owner* oP = (Owner*) corCalloc(1, sizeof(Owner));
 
   if (oP == NULL)
   {

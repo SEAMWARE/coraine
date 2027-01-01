@@ -11,6 +11,7 @@
 #include <stdlib.h>                                   // malloc, free
 #include <string.h>                                   // strcmp, strncmp, strlen, strdup, memset
 
+#include "corBase/corMemory.h"                        // corMalloc, corStrdup
 #include "corLog/corLog.h"                            // COR_W
 #include "corTree/CorNode.h"                          // CorNode
 #include "corTree/corTreeBuilder.h"                   // corTreeObject, corTreeString, corTreeChildAdd
@@ -201,7 +202,7 @@ bool bridgeSpecFrom(CorNode* bodyP, CorLdContext* contextP, BridgeInstance* base
 char* bridgeOptionsText(CorNode* optionsP)
 {
   if (optionsP == NULL)
-    return strdup("{}");
+    return corStrdup("{}");
 
   //
   // Rendered detached - corJsonFastRender follows the sibling chain and renders a name
@@ -213,7 +214,7 @@ char* bridgeOptionsText(CorNode* optionsP)
   optionsP->next = NULL;
 
   int   size = corJsonFastRenderSize(optionsP);
-  char* text = (char*) malloc(size + 1);
+  char* text = (char*) corMalloc(size + 1);
 
   if (text != NULL)
     corJsonFastRender(optionsP, text);

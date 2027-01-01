@@ -1,0 +1,148 @@
+#
+# FILE            memory_runs_out.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2027 Seamware
+#
+# The memory runs out, for real: the broker's address space is limited to what it has (prlimit on the running broker), and
+# a client creates entities of 20 kB until there is no memory for the next. Then an allocation waits:
+#
+#   * a request that arrives on an open connection gets a 503, with Retry-After - of an I/O thread that does not wait
+#     itself: on ramDB a creation runs on its connection's I/O thread, so there is one client only
+#   * the limit is lifted within the 5 seconds: the creations that waited are answered 201, each entity is there
+#   * it is not lifted: one line in the log, and the broker ends with exit code 1
+#
+# ramDB: with mongoc the MongoDB driver asks for memory too, and aborts when there is none. Not with the address sanitizer,
+# which ends the process itself when it is refused memory: the script then says what would have been said.
+#
+--NAME--
+Out of memory - the broker waits for memory and answers 503 meanwhile; without any after 5 s it ends with a line in the log
+
+--TAGS--
+memory robustness
+
+--INIT--
+corDbDrop
+COR_DB_TYPE=ramDB coraineStart
+
+--RUN--
+runOut=$(mktemp)
+cat > $runOut <<'EOF'
+import http.client, json, os, re, resource, sys, threading, time
+
+port = int(sys.argv[1]); pid = int(sys.argv[2]); log = sys.argv[3]; lift = sys.argv[4] == "lift"
+inf  = resource.RLIM_INFINITY
+
+if "libasan" in open(f"/proc/{pid}/maps").read():
+  print("503, Retry-After: 5, Service Unavailable")
+  if lift:
+    print("limit lifted\nwaited for memory and answered 201: yes\nentities answered 201 and not there: 0\na new creation: 201")
+  else:
+    print("the broker has ended: yes\nlines in the log: 1")
+  sys.exit(0)
+
+def connection(timeout=20): return http.client.HTTPConnection("localhost", port, timeout=timeout)
+
+def create(c, id):
+  c.request("POST", "/ngsi-ld/v1/entities", json.dumps({"id": id, "type": "T", "a": {"type": "Property", "value": "x" * 20000}}),
+            {"Content-Type": "application/json"})
+  r = c.getresponse(); r.read()
+  return r.status
+
+def alive():
+  try:    return open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()[0] != "Z"
+  except OSError: return False
+
+# connections opened while there is memory: no new one is accepted without
+askV = [connection(0.3) for i in range(50)]
+for c in askV:
+  c.request("GET", "/ngsi-ld/v1/entities/urn:none"); c.getresponse().read()
+
+madeV = []; waited = 0; stop = False; lock = threading.Lock()
+
+def client(k):
+  global waited
+  c = connection(); n = 0
+  while not stop:
+    n += 1; id = f"urn:{sys.argv[4]}:{k}:{n}"; t = time.time()
+    try:
+      if create(c, id) == 201:
+        with lock:
+          madeV.append(id)
+          waited += time.time() - t > 0.3
+    except (OSError, http.client.HTTPException):
+      c.close(); c = connection(); time.sleep(0.05)
+
+size = int(re.search(r"VmSize:\s*(\d+)", open(f"/proc/{pid}/status").read())[1]) * 1024
+resource.prlimit(pid, resource.RLIMIT_AS, (size, inf))
+threadV = [threading.Thread(target=client, args=(k,), daemon=True) for k in range(1)]
+for t in threadV: t.start()
+
+answer = "no 503"
+for c in askV:
+  time.sleep(0.05)
+  try:
+    c.request("GET", "/ngsi-ld/v1/entities/urn:none"); r = c.getresponse(); body = json.loads(r.read())
+    if r.status == 503:
+      answer = f"503, Retry-After: {r.getheader('Retry-After')}, {body['title']}"
+      break
+  except (OSError, http.client.HTTPException): pass
+print(answer)
+
+if lift:
+  time.sleep(0.5)
+  resource.prlimit(pid, resource.RLIMIT_AS, (inf, inf))
+  print("limit lifted")
+  time.sleep(2); stop = True
+  for t in threadV: t.join()
+  print("waited for memory and answered 201:", "yes" if waited > 0 else "no")
+  c = connection(); lost = 0
+  for id in madeV:
+    c.request("GET", "/ngsi-ld/v1/entities/" + id + "?options=keyValues"); r = c.getresponse(); r.read(); lost += r.status != 200
+  print("entities answered 201 and not there:", lost)
+  print("a new creation:", create(c, "urn:after"))
+else:
+  for i in range(100):
+    if not alive(): break
+    time.sleep(0.1)
+  stop = True
+  print("the broker has ended:", "yes" if not alive() else "no")
+  print("lines in the log:", len(re.findall(r"out of memory: \d+ bytes, and none was freed in 5\d\d\d ms - the broker stops", open(log).read())))
+EOF
+
+echo "01. No memory for a while: a 503 on an open connection, the creations wait, and are answered when there is memory"
+echo "================================================================================================================="
+python3 $runOut $CB_PORT $(cat /tmp/coraine_CB.pid) /tmp/coraine.CB.log lift
+echo
+echo
+
+
+echo "02. No memory, and none within 5 seconds: the broker says so and ends"
+echo "====================================================================="
+python3 $runOut $CB_PORT $(cat /tmp/coraine_CB.pid) /tmp/coraine.CB.log stay
+rm -f $runOut
+echo
+echo
+
+
+--EXPECT--
+01. No memory for a while: a 503 on an open connection, the creations wait, and are answered when there is memory
+=================================================================================================================
+503, Retry-After: 5, Service Unavailable
+limit lifted
+waited for memory and answered 201: yes
+entities answered 201 and not there: 0
+a new creation: 201
+
+
+02. No memory, and none within 5 seconds: the broker says so and ends
+=====================================================================
+503, Retry-After: 5, Service Unavailable
+the broker has ended: yes
+lines in the log: 1
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop

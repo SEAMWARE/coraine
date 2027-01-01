@@ -18,6 +18,7 @@
 #include <sys/random.h>                                  // getrandom
 #include <time.h>                                        // clock_gettime
 
+#include "corBase/corMemory.h"                           // corRealloc, corStrdup
 #include "corAlloc/corAllocBufferInit.h"                 // corAllocBufferInit
 #include "corAlloc/corAllocBufferReset.h"                // corAllocBufferReset
 #include "corLog/corLog.h"                               // COR_I, COR_W, COR_E, COR_X, COR_T
@@ -217,7 +218,7 @@ static void backlogAdd(HaPeer* peerP, const HaChange* changeP)
   if (peerP->backlogN == peerP->backlogSize)
   {
     int       newSize = (peerP->backlogSize == 0)? 16 : peerP->backlogSize * 2;
-    HaChange* newV    = (HaChange*) realloc(peerP->backlogV, newSize * sizeof(HaChange));
+    HaChange* newV    = (HaChange*) corRealloc(peerP->backlogV, newSize * sizeof(HaChange));
 
     if (newV == NULL)
     {
@@ -233,7 +234,7 @@ static void backlogAdd(HaPeer* peerP, const HaChange* changeP)
   HaChange* cP = &peerP->backlogV[peerP->backlogN++];
 
   *cP    = *changeP;
-  cP->id = strdup(changeP->id);
+  cP->id = corStrdup(changeP->id);
 }
 
 

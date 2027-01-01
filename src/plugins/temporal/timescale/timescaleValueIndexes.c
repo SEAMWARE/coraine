@@ -44,6 +44,7 @@
 
 #include <libpq-fe.h>                                // PG*
 
+#include "corBase/corMemory.h"                       // corCalloc, corStrdup
 #include "corBase/corCrc32c.h"                       // corCrc32c
 #include "corBase/corStringSplit.h"                  // corStringSplit
 #include "corAlloc/CorAlloc.h"                       // CorAlloc
@@ -214,7 +215,7 @@ static void declFree(IndexDecl* dP)
 //
 static int declAdd(const char* attr, const char* type, const char* tenant, bool api, char* errorText, int errorTextLen)
 {
-  IndexDecl d = { "", strdup(attr), (type != NULL)? strdup(type) : NULL, (tenant != NULL)? strdup(tenant) : NULL, api };
+  IndexDecl d = { "", corStrdup(attr), (type != NULL)? corStrdup(type) : NULL, (tenant != NULL)? corStrdup(tenant) : NULL, api };
 
   declIdSet(&d);
 
@@ -703,8 +704,8 @@ static bool servedOf(const char* def, Served* sP)
     return false;
 
   if (typed == true)
-    sP->type = strdup(type);
-  sP->attr = strdup(attr);
+    sP->type = corStrdup(type);
+  sP->attr = corStrdup(attr);
   return true;
 }
 
@@ -745,7 +746,7 @@ void timescaleValueIndexesDiscover(PGconn* conn, TimescalePool* poolP)
   }
 
   int      rows    = PQntuples(res);
-  Served*  servedV = (Served*) calloc((rows > 0)? rows : 1, sizeof(Served));
+  Served*  servedV = (Served*) corCalloc((rows > 0)? rows : 1, sizeof(Served));
   int      servedN = 0;
 
   for (int row = 0; (servedV != NULL) && (row < rows); row++)
@@ -762,7 +763,7 @@ void timescaleValueIndexesDiscover(PGconn* conn, TimescalePool* poolP)
 
   if (tiP == NULL)
   {
-    tiP = (TenantIndexes*) calloc(1, sizeof(TenantIndexes));
+    tiP = (TenantIndexes*) corCalloc(1, sizeof(TenantIndexes));
     if (tiP == NULL)
     {
       servedFree(servedV, servedN);

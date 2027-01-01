@@ -14,6 +14,7 @@
 #include <stdlib.h>                                   // malloc, free
 #include <unistd.h>                                   // access, R_OK
 
+#include "corBase/corMemory.h"                        // corMalloc, corCalloc, corStrdup
 #include "corAlloc/CorAlloc.h"                        // CorAlloc
 #include "corAlloc/corAllocBufferInit.h"              // corAllocBufferInit
 #include "corAlloc/corAllocBufferReset.h"             // corAllocBufferReset
@@ -143,7 +144,7 @@ char* channelInfoText(CorNode* infoP, bool* okP, char* why, int whySize)
   infoP->next = NULL;
 
   int   size = corJsonFastRenderSize(infoP);
-  char* text = (char*) malloc(size + 1);
+  char* text = (char*) corMalloc(size + 1);
 
   if (text != NULL)
     corJsonFastRender(infoP, text);
@@ -365,8 +366,8 @@ static int channelsLoad(const char*        alias,
         COR_W("bridge '%s': endpoint '%s' - %s - ignored", alias, endpoint, why);
       else if (chP != NULL)
       {
-        chP->notifyUri    = strdup(uri);
-        chP->notifyAccept = (accept != NULL) ? strdup(accept) : NULL;
+        chP->notifyUri    = corStrdup(uri);
+        chP->notifyAccept = (accept != NULL) ? corStrdup(accept) : NULL;
       }
     }
 
@@ -801,7 +802,7 @@ int channelConfigLoad(const char* path, bool explicitly, Tenant* tenantP)
     COR_X(1, "the bridge configuration '%s' is empty or improbably large", path);
   }
 
-  char* buf = (char*) malloc(fileSize + 1);
+  char* buf = (char*) corMalloc(fileSize + 1);
 
   if (buf == NULL)
   {
@@ -944,9 +945,9 @@ int channelConfigLoad(const char* path, bool explicitly, Tenant* tenantP)
 
     if (otherColumns != RecordOtherUnset)
     {
-      OtherDefault* odP = (OtherDefault*) calloc(1, sizeof(OtherDefault));
+      OtherDefault* odP = (OtherDefault*) corCalloc(1, sizeof(OtherDefault));
 
-      if ((odP != NULL) && ((odP->alias = strdup(alias)) != NULL))
+      if ((odP != NULL) && ((odP->alias = corStrdup(alias)) != NULL))
       {
         odP->otherColumns = otherColumns;
         odP->next         = otherDefaultList;

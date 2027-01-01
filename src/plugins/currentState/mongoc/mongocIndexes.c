@@ -36,6 +36,7 @@
 #include <mongoc/mongoc.h>                           // mongoc_*, bson_*
 
 #include "corRest/corRestWait.h"                      // corRestMutexLock
+#include "corBase/corMemory.h"                       // corStrdup
 #include "corBase/corCrc32c.h"                       // corCrc32c
 #include "corBase/corStringSplit.h"                  // corStringSplit
 #include "corAlloc/CorAlloc.h"                       // CorAlloc
@@ -149,7 +150,7 @@ static void declFree(IndexDecl* dP)
 //
 static int declAdd(const char* attr, const char* type, const char* tenant, bool api, char* errorText, int errorTextLen)
 {
-  IndexDecl d = { "", strdup(attr), (type != NULL)? strdup(type) : NULL, (tenant != NULL)? strdup(tenant) : NULL, api };
+  IndexDecl d = { "", corStrdup(attr), (type != NULL)? corStrdup(type) : NULL, (tenant != NULL)? corStrdup(tenant) : NULL, api };
 
   declIdSet(&d);
 
@@ -554,7 +555,7 @@ void mongocIndexesApply(Tenant* tenantP, mongoc_collection_t* collP)
 
     int ix = declLookup(&name[6]);
     if ((ix < 0) || (declCovers(&declV[ix], tenantP) == false))
-      staleV[staleN++] = strdup(&name[6]);
+      staleV[staleN++] = corStrdup(&name[6]);
   }
 
   if (mongoc_cursor_error(cursorP, &error))

@@ -19,6 +19,7 @@
 #include <stdatomic.h>                                    // _Atomic, atomic_*
 #include <mongoc/mongoc.h>                                // mongoc_*
 
+#include "corBase/corMemory.h"                            // corMalloc, corCalloc
 #include "corLog/corLog.h"                                // COR_E, COR_W
 
 #include "troe/TroeDriver.h"                              // TROE_OK, TROE_ERR, TroeHistoryStatus
@@ -153,7 +154,7 @@ static int unitDocN(TroeMongocUnit* uP)
 //
 TroeMongocUnit* troeMongocUnitNew(TroeMongocDocs* docsP)
 {
-  TroeMongocUnit* uP = (docsP->oom == false) ? (TroeMongocUnit*) calloc(1, sizeof(TroeMongocUnit)) : NULL;
+  TroeMongocUnit* uP = (docsP->oom == false) ? (TroeMongocUnit*) corCalloc(1, sizeof(TroeMongocUnit)) : NULL;
 
   if (uP == NULL)
   {
@@ -326,8 +327,8 @@ static bool collectionWrite(mongoc_collection_t* collP, TroeMongocUnit** unitV, 
   if (docN == 0)
     return true;
 
-  const bson_t**   docV  = (const bson_t**) malloc(docN * sizeof(bson_t*));
-  bool*            badV  = (bool*) calloc(docN, sizeof(bool));
+  const bson_t**   docV  = (const bson_t**) corMalloc(docN * sizeof(bson_t*));
+  bool*            badV  = (bool*) corCalloc(docN, sizeof(bool));
 
   if ((docV == NULL) || (badV == NULL))
   {
@@ -662,8 +663,8 @@ int troeMongocWriterStart(TroeMongocTenant* mtP)
   if (troeMongocWriters <= 0)
     return TROE_OK;
 
-  TroeMongocWriter* wP = (TroeMongocWriter*) calloc(1, sizeof(TroeMongocWriter));
-  WriterThread*     tV = (wP != NULL) ? (WriterThread*) calloc(troeMongocWriters, sizeof(WriterThread)) : NULL;
+  TroeMongocWriter* wP = (TroeMongocWriter*) corCalloc(1, sizeof(TroeMongocWriter));
+  WriterThread*     tV = (wP != NULL) ? (WriterThread*) corCalloc(troeMongocWriters, sizeof(WriterThread)) : NULL;
 
   if (tV == NULL)
   {

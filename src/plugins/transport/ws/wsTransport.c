@@ -37,6 +37,8 @@
 #include <openssl/evp.h>                             // EVP_EncodeBlock
 #include <openssl/sha.h>                             // SHA1
 
+#include "corBase/corMemory.h"                       // corMalloc, corCalloc, corRealloc
+
 #include "plugin/TransportDriver.h"                  // TransportDriver, TransportHost
 
 
@@ -265,7 +267,7 @@ static void* connThread(void* arg)
     if (readFull(cP, mask, 4) == false)
       break;
 
-    char* payload = (char*) malloc(len + 1);
+    char* payload = (char*) corMalloc(len + 1);
 
     if ((payload == NULL) || (readFull(cP, (uint8_t*) payload, len) == false))
     {
@@ -318,7 +320,7 @@ static void* connThread(void* arg)
     //
     // A text frame, or a continuation of one: the message, once complete, to the broker
     //
-    char* grown = (char*) realloc(msg, msgLen + len + 1);
+    char* grown = (char*) corRealloc(msg, msgLen + len + 1);
 
     if (grown == NULL)
     {
@@ -454,7 +456,7 @@ static bool handshake(const char* (*header)(const char* key), void (*respHeader)
 //
 static bool take(int connId, int fd, const char* extra, int extraLen, void (*closeFn)(void*), void* closeArg)
 {
-  WsConn* cP = (WsConn*) calloc(1, sizeof(WsConn));
+  WsConn* cP = (WsConn*) corCalloc(1, sizeof(WsConn));
 
   if (cP == NULL)
   {
@@ -469,7 +471,7 @@ static bool take(int connId, int fd, const char* extra, int extraLen, void (*clo
 
   if (extraLen > 0)
   {
-    cP->extra = (char*) malloc(extraLen);
+    cP->extra = (char*) corMalloc(extraLen);
     if (cP->extra != NULL)
     {
       memcpy(cP->extra, extra, extraLen);

@@ -25,6 +25,7 @@
 #include <math.h>                                         // fabs
 #include <mongoc/mongoc.h>                                // mongoc_*
 
+#include "corBase/corMemory.h"                            // corRealloc
 #include "corLog/corLog.h"                                // COR_E
 #include "corAlloc/corAlloc.h"                            // corAlloc
 #include "corAlloc/corAllocStrdup.h"                      // corAllocStrdup
@@ -205,7 +206,7 @@ static bool instVecPush(InstVec* vP, TroeMongocInst* iP)
   if (vP->n == vP->max)
   {
     int              max  = (vP->max == 0) ? 64 : vP->max * 2;
-    TroeMongocInst*  newV = (TroeMongocInst*) realloc(vP->v, max * sizeof(TroeMongocInst));
+    TroeMongocInst*  newV = (TroeMongocInst*) corRealloc(vP->v, max * sizeof(TroeMongocInst));
 
     if (newV == NULL)
       return false;
@@ -2029,7 +2030,7 @@ static Candidate* candidatesRead(TroeMongocConn* cP, TroeQueryFilter* fP, int* n
     if (candN == candMax)
     {
       int        max  = (candMax == 0) ? 64 : candMax * 2;
-      Candidate* newV = (Candidate*) realloc(candV, max * sizeof(Candidate));
+      Candidate* newV = (Candidate*) corRealloc(candV, max * sizeof(Candidate));
 
       if (newV == NULL)
       {
@@ -2166,7 +2167,7 @@ static const char** withInstanceRead(TroeMongocConn* cP, TroeQueryFilter* fP, in
     if (idCount == idMax)
     {
       int          max  = (idMax == 0) ? 64 : idMax * 2;
-      const char** newV = (const char**) realloc(idV, max * sizeof(char*));
+      const char** newV = (const char**) corRealloc(idV, max * sizeof(char*));
 
       if (newV == NULL)
       {
@@ -2280,7 +2281,7 @@ static const char** lifeInWindowRead(TroeMongocConn* cP, TroeQueryFilter* fP, in
     if (idCount == idMax)
     {
       int          max  = (idMax == 0) ? 64 : idMax * 2;
-      const char** newV = (const char**) realloc(idV, max * sizeof(char*));
+      const char** newV = (const char**) corRealloc(idV, max * sizeof(char*));
 
       if (newV == NULL)
       {
@@ -3002,7 +3003,7 @@ static AggrRow* aggrRowsRead(TroeMongocConn* cP, const char** idV, int idN, Troe
     if (rowN == rowMax)
     {
       int      newMax = (rowMax == 0) ? 256 : rowMax * 2;
-      AggrRow* newV   = (AggrRow*) realloc(rowV, newMax * sizeof(AggrRow));
+      AggrRow* newV   = (AggrRow*) corRealloc(rowV, newMax * sizeof(AggrRow));
 
       if (newV == NULL)
       {

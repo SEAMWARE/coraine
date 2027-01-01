@@ -39,6 +39,7 @@
 
 #include <mongoc/mongoc.h>                                // mongoc_*
 
+#include "corBase/corMemory.h"                            // corRealloc
 #include "corLog/corLog.h"                                // COR_E
 #include "corAlloc/corAlloc.h"                            // corAlloc
 #include "corAlloc/corAllocStrdup.h"                      // corAllocStrdup
@@ -124,7 +125,7 @@ static bool lifeRead(TroeMongocConn* cP, const char* entityId, int64_t atNs, Lif
     if (evN == evMax)
     {
       int    max = (evMax == 0) ? 16 : evMax * 2;
-      Event* v   = (Event*) realloc(evV, max * sizeof(Event));
+      Event* v   = (Event*) corRealloc(evV, max * sizeof(Event));
 
       if (v == NULL)
       {
@@ -361,7 +362,7 @@ static bool entityAt(TroeMongocConn* cP, const char* entityId, int64_t atNs, int
     if (bestN == bestMax)
     {
       int               max = (bestMax == 0) ? 16 : bestMax * 2;
-      Best*             v   = (Best*) realloc(bestV, max * sizeof(Best));
+      Best*             v   = (Best*) corRealloc(bestV, max * sizeof(Best));
 
       if (v == NULL)
       {

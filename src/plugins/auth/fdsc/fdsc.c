@@ -33,6 +33,7 @@
 #include "corJson/CorJson.h"                         // CorJson
 #include "corJson/corJsonCreate.h"                   // corJsonCreate
 #include "corJson/corJsonParse.h"                    // corJsonParse
+#include "corBase/corMemory.h"                       // corMalloc, corStrdup
 #include "corBase/corUriPasswordMask.h"              // corUriPasswordMask
 #include "corLog/corLog.h"                           // COR_I, COR_W, COR_E
 #include "corTree/CorNode.h"                         // CorNode
@@ -141,12 +142,12 @@ static bool discoveryRead(char* errorBuf, int errorBufSize)
     {
       pthread_mutex_lock(&refreshMutex);
       free(jwksUrl);
-      jwksUrl = strdup(uriP->value.s);
+      jwksUrl = corStrdup(uriP->value.s);
 
       if ((issP != NULL) && (issP->type == CorString) && ((discoveredIss == NULL) || (strcmp(discoveredIss, issP->value.s) != 0)))
       {
         free(discoveredIss);
-        discoveredIss = strdup(issP->value.s);
+        discoveredIss = corStrdup(issP->value.s);
       }
       pthread_mutex_unlock(&refreshMutex);
 
@@ -608,7 +609,7 @@ static char* fdscIdentitySave(void* identity)
     corTreeChildAdd(rootP, corTreeInteger(&ka, "savedAt", (long long) time(NULL)));
     corTreeChildAdd(rootP, claimsP);
 
-    text = (char*) malloc(corJsonFastRenderSize(rootP) + 1);
+    text = (char*) corMalloc(corJsonFastRenderSize(rootP) + 1);
 
     if (text != NULL)
       corJsonFastRender(rootP, text);
@@ -737,11 +738,11 @@ static char* fdscResourceMetadata(void)
 {
   pthread_mutex_lock(&refreshMutex);
   const char* iss  = (issuer != NULL) ? issuer : discoveredIss;
-  char*       copy = (iss != NULL) ? strdup(iss) : NULL;
+  char*       copy = (iss != NULL) ? corStrdup(iss) : NULL;
   pthread_mutex_unlock(&refreshMutex);
 
   int   size = 256 + 6 * (((copy != NULL) ? strlen(copy) : 0) + ((discovery != NULL) ? strlen(discovery) : 0) + ((audience != NULL) ? strlen(audience) : 0));
-  char* text = (char*) malloc(size);
+  char* text = (char*) corMalloc(size);
   int   n    = 0;
 
   if (text == NULL)

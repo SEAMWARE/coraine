@@ -13,6 +13,7 @@
 #include <stdlib.h>                                      // malloc, free
 #include <string.h>                                      // strlen, strcpy, memset
 
+#include "corBase/corMemory.h"                           // corMalloc, corRealloc
 #include "corLog/corLog.h"                               // COR_I
 
 #include "corNgsild/LdSnapshotCache.h"                  // LdSnapshotCacheItem, ldSnapshotCacheRdLock, ldSnapshotCacheItemPin
@@ -52,7 +53,7 @@ Tenant* snapshotTenantCreate(Tenant* origP, LdSnapshotCacheItem* itemP)
   char suffix[32];
   nameSuffix(suffix, sizeof(suffix), snapSeq);
 
-  Tenant* tP = (Tenant*) malloc(sizeof(Tenant));
+  Tenant* tP = (Tenant*) corMalloc(sizeof(Tenant));
   if (tP == NULL)
     return NULL;
   memset(tP, 0, sizeof(*tP));
@@ -170,7 +171,7 @@ void snapshotTenantsVisit(Tenant* liveP, SnapshotTenantVisitFn visit, void* arg)
     if (pinnedN == cap)
     {
       int                   newCap = (cap == 0)? 8 : 2 * cap;
-      LdSnapshotCacheItem** newV   = (LdSnapshotCacheItem**) realloc(pinnedV, newCap * sizeof(LdSnapshotCacheItem*));
+      LdSnapshotCacheItem** newV   = (LdSnapshotCacheItem**) corRealloc(pinnedV, newCap * sizeof(LdSnapshotCacheItem*));
 
       if (newV == NULL)
         break;                     // the rest next time
