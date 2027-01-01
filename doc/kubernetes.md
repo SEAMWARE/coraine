@@ -180,7 +180,7 @@ spec:
         fsGroup: 1026
       containers:
         - name: coraine
-          image: quay.io/seamware/coraine:0.12.1
+          image: quay.io/seamware/coraine:0.12.2
           args:
             - --database
             - mongoc
@@ -256,7 +256,7 @@ spec:
         fsGroup: 1026
       containers:
         - name: coraine
-          image: quay.io/seamware/coraine:0.12.1
+          image: quay.io/seamware/coraine:0.12.2
           args:
             - --database
             - corDB
