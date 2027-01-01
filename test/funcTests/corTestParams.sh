@@ -135,6 +135,8 @@ corCliParamAdd "-buildTests" "COR_BUILD_TESTS" "no" "Compile-the-broker tests: y
 #                           from source in about eight minutes.
 #   a real publisher      - the ROS 2 demo nodes in eprosima/vulcanexus, a 6.5
 #                           GiB image. Present or not; never pulled by a test.
+#                           In CI: the nightly's job dds-functests
+#                           (.github/scripts/dds-functests.sh).
 #
 # And a real publisher is the point. Two instances of our own plugin cannot
 # bootstrap each other - a DDS participant's topics are compiled into it, so

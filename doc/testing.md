@@ -120,17 +120,25 @@ as skipped: nobody decided to pass on them.
 | Needs | Detected as | Where it is not |
 |---|---|---|
 | a mongo **replica set** (the HA cache sync rides a change stream) | `-ha yes` | a standalone mongod |
-| the **DDS bridge** and a **real ROS 2 publisher** | `-dds yes` | a GitHub runner |
+| the **DDS bridge** and a **real ROS 2 publisher** | `-dds yes` | every CI job but the nightly's `functests dds` |
 
 ### The DDS tests
 
-`bridge_dds_ros2_roundtrip` is the one test with a real DDS system on the other
-side of the bridge, and it stays local on purpose. It needs two things:
+The `bridge_dds_*` tests marked `REQUIRE_DDS` have a real DDS system on the other side
+of the bridge - ROS 2 nodes, and in one of them `ftClient`. They need two things:
 
 ```sh
 make -C ~/git/corDdsBridge COR_BRIDGE_DDS=ON install   # needs the eProsima stack
 docker pull eprosima/vulcanexus:jazzy-desktop          # 6.5 GiB, never pulled by a test
 ```
+
+The nightly runs them (`functests dds`), and `.github/scripts/dds-functests.sh <dir>` does the same on a workstation:
+`<dir>` holds fresh checkouts of coraine and corLibs, and the broker is built and run in a container of the CI image, on
+docker's network. It leaves out `bridge_dds_service_ftclient_server`, which needs eProsima/DDS-Pipe#204 and
+eProsima/DDS-Enabler#38, in no release yet.
+
+On the host itself, a VPN's firewall can refuse DDS's multicast: then the broker and the nodes do not find each other, and
+the broker's log says `a UDP send refused by this machine's firewall (EPERM)`. In a container it does not apply.
 
 The ROS 2 demo talker in that image publishes `std_msgs/String` on `/chatter`,
 which is DDS topic `rt/chatter`, and the demo listener is how a sample the

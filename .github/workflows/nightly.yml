@@ -985,6 +985,46 @@ jobs:
         run: docker images --format '{{.Repository}}:{{.Tag}}  {{.Size}}' | grep -E "^coraine"
 
   #
+  # The bridge at work: the functional tests marked REQUIRE_DDS, against real ROS 2 nodes. No other job runs them -
+  # the ROS 2 image is 6.5 GiB, and a job container is on a network where the nodes the tests start do not see it
+  # (.github/scripts/dds-functests.sh, which also says which test is left out, and why).
+  #
+  dds-functests:
+    needs: gate
+    if: needs.gate.outputs.run == 'true' && contains(fromJSON('["all", "dds"]'), needs.gate.outputs.only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    name: functests dds
+
+    steps:
+      - name: Check out coraine
+        uses: actions/checkout@v4
+        with:
+          path: stack/coraine
+          ref: ${{ inputs.ref }}
+
+      - name: Check out corLibs
+        uses: actions/checkout@v4
+        with:
+          repository: SEAMWARE-cor/corLibs
+          path: stack/corLibs
+
+      - name: Functional tests - the DDS bridge and ROS 2
+        run: stack/coraine/.github/scripts/dds-functests.sh stack
+
+      - name: Keep the output of anything that failed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: failed-dds
+          path: |
+            stack/coraine/test/funcTests/cases/bridge_dds_*.out
+            stack/coraine/test/funcTests/cases/bridge_dds_*.diff
+            stack/coraine/test/funcTests/cases/bridge_dds_*.stderr
+            stack/coraine/test/funcTests/cases/bridge_dds_*.log
+          retention-days: 7
+
+  #
   # fdsc.so against the Data Space Connector itself (doc/authorization.md § 4.3): the connector's chain -
   # APISIX + odrl-authorization's opa plugin, OPA, odrl-pap on PostgreSQL, at the versions FDSC 10.87.0
   # deploys - and coraine with --auth fdsc, from the image built here; every case of test/fdscDiff/cases.json
