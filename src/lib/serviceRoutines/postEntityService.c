@@ -41,6 +41,7 @@ bool postEntityService(void)
   ldContextResolve();
 
   const char* serviceName = corLdExpand(corNgsild.contextP, corRest.in.wildcard[1], &corRest.kalloc, NULL, NULL);
+  if (serviceName == NULL) serviceName = corRest.in.wildcard[1];   // not a name: no service has it
 
   return seExecute(SeInvoke, corRest.in.wildcard[0], serviceName, inputP, NULL);
 }

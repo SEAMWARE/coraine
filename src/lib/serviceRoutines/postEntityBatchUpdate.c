@@ -953,7 +953,7 @@ bool postEntityBatchUpdate(void)
 
     CorNode* existingDb = retrievedV[gi];
     int      r          = retrieveRV[gi];
-    if (r == DB_NOT_FOUND || existingDb == NULL)
+    if ((r == DB_NOT_FOUND) || ((r == DB_OK) && (existingDb == NULL)))
     {
       // Not local — still forwardable when a registration matches
       // (§ 9.4); only "unknown locally AND no matching registrations"
@@ -1347,8 +1347,8 @@ bool postEntityBatchUpdate(void)
     LdDistOpBatchItem*   bItems   = (LdDistOpBatchItem*)   corAlloc(&corRest.kalloc, itemMax * sizeof(LdDistOpBatchItem));
     memset(bItems, 0, itemMax * sizeof(LdDistOpBatchItem));
     LdDistOpBatchResult* bResults = (LdDistOpBatchResult*) corAlloc(&corRest.kalloc, itemMax * sizeof(LdDistOpBatchResult));
-    int                  bIdx[itemMax + 1];      // map batch index → csrAccums index (+1: a VLA of 0 elements is undefined - no CSR to forward to)
-    int                  bEntity[itemMax + 1];   // a single-Entity request's: the index of its Entity in the CSR's idV; a batch's: -1
+    int*                 bIdx     = (int*) corAlloc(&corRest.kalloc, (itemMax + 1) * sizeof(int));   // map batch index → csrAccums index - as big as the batch: not on the stack
+    int*                 bEntity  = (int*) corAlloc(&corRest.kalloc, (itemMax + 1) * sizeof(int));   // a single-Entity request's: the index of its Entity in the CSR's idV; a batch's: -1
     int                  bCount   = 0;
     memset(bResults, 0, itemMax * sizeof(LdDistOpBatchResult));
 

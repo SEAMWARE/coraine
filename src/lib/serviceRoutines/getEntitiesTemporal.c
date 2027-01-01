@@ -29,7 +29,6 @@
 #include <stdio.h>                                   // snprintf
 #include <stdlib.h>                                  // free
 #include <string.h>                                  // strcmp, memset, strlen, strcpy
-#include <pthread.h>                                 // pthread_rwlock_rdlock
 
 #include "corBase/corStrAppendf.h"                       // corStrAppendf
 
@@ -1351,10 +1350,16 @@ static bool temporalMapPage(LdEntityMap* mapP, Tenant* tenantP, TroeQueryFilter*
   for (int ix = 0; (entryP != NULL) && (ix < offset); ix++)
     entryP = mapEntryLive(__atomic_load_n(&entryP->next, __ATOMIC_ACQUIRE));
 
-  LdEntityMapEntry** sliceV  = (LdEntityMapEntry**) corAlloc(&corRest.kalloc, sizeof(LdEntityMapEntry*) * (limit + 1));
-  LdEntityMapEntry** dropV   = (LdEntityMapEntry**) corAlloc(&corRest.kalloc, sizeof(LdEntityMapEntry*) * (limit + 1));
-  bool*              unsureV = (bool*) corAlloc(&corRest.kalloc, sizeof(bool) * (limit + 1));
-  bool*              fetchedV = (bool*) corAlloc(&corRest.kalloc, sizeof(bool) * (limit + 1));
+  //
+  // Room for a page: never more than the map holds, whatever limit says
+  //
+  int entries = __atomic_load_n(&mapP->entryCount, __ATOMIC_SEQ_CST);
+  int pageMax = (limit < entries) ? limit : entries;
+
+  LdEntityMapEntry** sliceV  = (LdEntityMapEntry**) corAlloc(&corRest.kalloc, sizeof(LdEntityMapEntry*) * (pageMax + 1));
+  LdEntityMapEntry** dropV   = (LdEntityMapEntry**) corAlloc(&corRest.kalloc, sizeof(LdEntityMapEntry*) * (pageMax + 1));
+  bool*              unsureV = (bool*) corAlloc(&corRest.kalloc, sizeof(bool) * (pageMax + 1));
+  bool*              fetchedV = (bool*) corAlloc(&corRest.kalloc, sizeof(bool) * (pageMax + 1));
   CorNode*           pageP   = corTreeArray(corRest.kallocP, NULL);
   int                added   = 0;      // entities on the page
   int                passed  = 0;      // entries passed over that stay in the map - the next page starts after them too
@@ -1367,13 +1372,13 @@ static bool temporalMapPage(LdEntityMap* mapP, Tenant* tenantP, TroeQueryFilter*
   // A round: the entries the page still lacks, fetched at once (temporalSliceFetch); those that do not make
   // it are dropped from the map and the next round takes as many entries more
   //
-  while ((entryP != NULL) && (added < limit) && (pageEnd == false))
+  while ((entryP != NULL) && (added < pageMax) && (pageEnd == false))
   {
     int      sliceN = 0;
     int      dropN  = 0;
     CorNode* result = NULL;
 
-    for (; (entryP != NULL) && (sliceN < limit - added); entryP = mapEntryLive(__atomic_load_n(&entryP->next, __ATOMIC_ACQUIRE)))
+    for (; (entryP != NULL) && (sliceN < pageMax - added); entryP = mapEntryLive(__atomic_load_n(&entryP->next, __ATOMIC_ACQUIRE)))
       sliceV[sliceN++] = entryP;
 
     memset(unsureV, 0, sizeof(bool) * sliceN);
@@ -1481,9 +1486,9 @@ static bool distOpsPossible(void* snapItem, Tenant* tenantP)
 
   LdRegCache* cacheP = (LdRegCache*) tenantP->regCacheP;
 
-  pthread_rwlock_rdlock(&cacheP->lock);
+  ldRegCacheRdLock(cacheP);
   bool registrations = (cacheP->itemList != NULL);
-  pthread_rwlock_unlock(&cacheP->lock);
+  ldRegCacheUnlock(cacheP);
 
   return registrations;
 }

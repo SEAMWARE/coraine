@@ -1,0 +1,118 @@
+#
+# FILE            context_attribute_to_core_term.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2027 Seamware
+#
+# A user @context that gives an Attribute's name the IRI of a core term ("b": "Property"): the Attribute is stored,
+# updated and retrieved as what its IRI says - "Property", in an answer with the core @context.
+#
+--NAME--
+User @context - an Attribute's name that expands to a core term's IRI
+
+--TAGS--
+context, entity
+
+--INIT--
+corDbDrop
+coraineStart
+
+--RUN--
+
+#
+# 01. Create urn:E1 with the Attribute b, "b": "Property" in its @context
+# 02. Retrieve it, without that @context
+# 03. Merge: b = 2, the same @context
+# 04. Retrieve it again
+# 05. Create urn:E2 and urn:E3: the core @context first in the array, then last, with "b": "Property", "c": "ngsi-ld:speed", "d": "Polygon"
+# 06. Retrieve both, without that @context - the same Attributes
+#
+
+U=http://localhost:$CB_PORT/ngsi-ld/v1/entities
+send() { curl -s -m 20 -w '%{http_code}\n' -X $1 -H "Content-Type: application/ld+json" -d "$3" $U$2; }
+get()  { curl -s -m 20 -w ' - %{http_code}\n' "$U/urn:E1?options=keyValues" | tr -d '\n ' | sed 's/-\([0-9]*\)$/ - \1/'; echo; }
+
+
+echo "01. Create urn:E1 with the Attribute b, \"b\": \"Property\" in its @context"
+echo "======================================================================="
+send POST "" '{"id":"urn:E1","type":"T","b":{"type":"Property","value":1},"@context":{"b":"Property"}}'
+echo
+echo
+
+
+echo "02. Retrieve it, without that @context"
+echo "======================================"
+get
+echo
+echo
+
+
+echo "03. Merge: b = 2, the same @context"
+echo "==================================="
+send PATCH /urn:E1 '{"b":{"type":"Property","value":2},"@context":{"b":"Property"}}'
+echo
+echo
+
+
+echo "04. Retrieve it again"
+echo "====================="
+get
+echo
+echo
+
+echo "05. Create urn:E2 and urn:E3: the core @context first in the array, then last"
+echo "============================================================================="
+CORE='"https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld"'
+DEFS='{"b":"Property","c":"ngsi-ld:speed","d":"Polygon"}'
+send POST "" '{"id":"urn:E2","type":"T","b":{"type":"Property","value":1},"c":{"type":"Property","value":2},"d":{"type":"Property","value":3},"@context":['"$CORE,$DEFS"']}'
+send POST "" '{"id":"urn:E3","type":"T","b":{"type":"Property","value":1},"c":{"type":"Property","value":2},"d":{"type":"Property","value":3},"@context":['"$DEFS,$CORE"']}'
+echo
+echo
+
+
+echo "06. Retrieve both, without that @context"
+echo "========================================"
+for e in urn:E2 urn:E3
+do
+  curl -s -m 20 "$U/$e?options=keyValues" | python3 -c 'import json, sys; print(json.dumps(json.load(sys.stdin), sort_keys=True))'
+done
+echo
+echo
+
+--EXPECT--
+01. Create urn:E1 with the Attribute b, "b": "Property" in its @context
+=======================================================================
+201
+
+
+02. Retrieve it, without that @context
+======================================
+{"id":"urn:E1","type":"T","Property":1} - 200
+
+
+03. Merge: b = 2, the same @context
+===================================
+204
+
+
+04. Retrieve it again
+=====================
+{"id":"urn:E1","type":"T","Property":2} - 200
+
+
+05. Create urn:E2 and urn:E3: the core @context first in the array, then last
+=============================================================================
+201
+201
+
+
+06. Retrieve both, without that @context
+========================================
+{"Polygon": 3, "Property": 1, "https://uri.etsi.org/ngsi-ld/speed": 2, "id": "urn:E2", "type": "T"}
+{"Polygon": 3, "Property": 1, "https://uri.etsi.org/ngsi-ld/speed": 2, "id": "urn:E3", "type": "T"}
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop

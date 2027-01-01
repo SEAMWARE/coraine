@@ -1,0 +1,101 @@
+#
+# FILE            troe_types_and_long_lists.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2027 Seamware
+#
+# An Entity's types in the history: as many as it has, however long their names together; and the types that a temporal
+# create brings for an entity whose history is already there are added to it (TS 104-175 § 11.2.2.4). A q of hundreds of
+# terms, and attrs of hundreds of names, are a query like any other. The same answers from every TRoE store (-troeDb).
+#
+--NAME--
+TRoE - many types, types added by a temporal create, a long q and a long attrs
+
+--TAGS--
+troe temporal type
+
+--INIT--
+corDbDrop
+corTroeInit
+coraineStart --troe timescale --troeSync
+
+--RUN--
+
+#
+# 01. Create urn:E1 with 300 types and the Attributes a0 - a39: the history has them all
+# 02. Temporal create of urn:E2, type A; then again, types A, B, C: A, B, C
+# 03. q of 300 terms, all of them true of urn:E1; and the same with one that is not
+# 04. attrs of 600 names, a1 among them
+#
+
+U=http://localhost:$CB_PORT/ngsi-ld/v1
+T='timerel=before&timeAt=2099-01-01T00:00:00Z&timeproperty=modifiedAt'
+
+post() { curl -s -m 30 -o /dev/null -w '%{http_code}\n' -H "Content-Type: application/json" -d "$2" $U/$1; }
+
+
+echo "01. Create urn:E1 with 300 types and the Attributes a0 - a39: the history has them all"
+echo "======================================================================================"
+types=$(for i in $(seq 300); do echo -n "\"TypeNumber$i\","; done)
+attrs=$(for i in $(seq 0 39); do echo -n ",\"a$i\":$i"; done)
+post entities "{\"id\":\"urn:E1\",\"type\":[${types%,}]$attrs}"
+curl -s -m 30 "$U/temporal/entities/urn:E1?$T&attrs=a1" | grep -o '"TypeNumber[0-9]*"' | sort -u | wc -l
+echo
+echo
+
+
+echo "02. Temporal create of urn:E2, type A; then again, types A, B, C: A, B, C"
+echo "========================================================================="
+post temporal/entities '{"id":"urn:E2","type":"A","a":[{"type":"Property","value":1,"observedAt":"2027-01-01T00:00:00Z"}]}'
+post temporal/entities '{"id":"urn:E2","type":["A","B","C"],"a":[{"type":"Property","value":2,"observedAt":"2027-01-01T00:00:01Z"}]}'
+curl -s -m 30 "$U/temporal/entities/urn:E2?$T" | tr -d ' \n' | grep -o '"type":\[[^]{]*\]'
+echo
+echo
+
+
+echo "03. q of 300 terms, all of them true of urn:E1; and the same with one that is not"
+echo "================================================================================="
+q=$(for i in $(seq 300); do echo -n "a$((i % 40))>=0;"; done)
+curl -s -m 30 -w '\n' "$U/temporal/entities?type=TypeNumber1&$T&attrs=a1&q=${q%;}" | grep -o '"id": *"[^"]*"'
+curl -s -m 30 -w '\n' "$U/temporal/entities?type=TypeNumber1&$T&attrs=a1&q=${q}a1==7"
+echo
+echo
+
+
+echo "04. attrs of 600 names, a1 among them"
+echo "====================================="
+names=$(for i in $(seq 600); do echo -n "a$i,"; done)
+curl -s -m 30 -w '\n' "$U/temporal/entities?type=TypeNumber1&$T&attrs=${names%,}" | grep -o '"id": *"[^"]*"'
+echo
+echo
+
+--EXPECT--
+01. Create urn:E1 with 300 types and the Attributes a0 - a39: the history has them all
+======================================================================================
+201
+300
+
+
+02. Temporal create of urn:E2, type A; then again, types A, B, C: A, B, C
+=========================================================================
+201
+204
+"type":["A","B","C"]
+
+
+03. q of 300 terms, all of them true of urn:E1; and the same with one that is not
+=================================================================================
+"id": "urn:E1"
+[]
+
+
+
+04. attrs of 600 names, a1 among them
+=====================================
+"id": "urn:E1"
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop

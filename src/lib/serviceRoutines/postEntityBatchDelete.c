@@ -401,8 +401,8 @@ bool postEntityBatchDelete(void)
     LdDistOpBatchItem*   bItems   = (LdDistOpBatchItem*)   corAlloc(&corRest.kalloc, itemMax * sizeof(LdDistOpBatchItem));
     memset(bItems, 0, itemMax * sizeof(LdDistOpBatchItem));
     LdDistOpBatchResult* bResults = (LdDistOpBatchResult*) corAlloc(&corRest.kalloc, itemMax * sizeof(LdDistOpBatchResult));
-    int                  bIdx[itemMax + 1];      // +1: a VLA of 0 elements is undefined (no CSR to forward to)
-    int                  bEntity[itemMax + 1];   // a Delete Entity's: the index of its Entity in the CSR's idV; a batch's: -1
+    int*                 bIdx     = (int*) corAlloc(&corRest.kalloc, (itemMax + 1) * sizeof(int));   // a forward's: the index of its CSR in csrAccums. As big as the batch: not on the stack
+    int*                 bEntity  = (int*) corAlloc(&corRest.kalloc, (itemMax + 1) * sizeof(int));   // a Delete Entity's: the index of its Entity in the CSR's idV; a batch's: -1
     int                  bCount   = 0;
     memset(bResults, 0, itemMax * sizeof(LdDistOpBatchResult));
 

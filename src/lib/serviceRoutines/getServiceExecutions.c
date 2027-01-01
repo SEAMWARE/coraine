@@ -72,7 +72,12 @@ bool getServiceExecutions(void)
   const char* status      = seRequestParam("executionStatus");
 
   if (serviceName != NULL)
+  {
     serviceName = corLdExpand(corNgsild.contextP, serviceName, &corRest.kalloc, NULL, NULL);
+
+    if (serviceName == NULL)                          // not a name - the 400 is given already
+      return true;
+  }
 
   CorNode* outP  = corTreeArray(corRest.kallocP, NULL);
   CorNode* execP = execsP->value.head;

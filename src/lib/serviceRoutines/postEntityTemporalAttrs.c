@@ -33,6 +33,7 @@
 #include "corJson/corJsonRenderSize.h"               // corJsonFastRenderSize
 #include "corAlloc/corAlloc.h"                       // corAlloc
 
+#include "corNgsild/ldCheckAttribute.h"              // ldCheckEntityTemporalAttrs
 #include "corNgsild/ldAttrMember.h"                  // ldTemporalMembersStrip
 #include "corNgsild/corNgsild.h"                       // ldError, LD_ERROR_*, corNgsild
 #include "corNgsild/ldEntityFragment.h"               // ldEntityFragmentForInfo
@@ -111,6 +112,9 @@ bool postEntityTemporalAttrs(void)
     troeNotAvailable("temporal attribute add");
     return true;
   }
+
+  if (ldCheckEntityTemporalAttrs(bodyP, &corRest.kalloc) == false)
+    return true;
 
   Tenant* tenantP    = (Tenant*) corNgsild.tenantP;
   bool    inputHadAttrs = hasNonKeywordAttr(bodyP);

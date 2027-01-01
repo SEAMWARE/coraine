@@ -1244,9 +1244,9 @@ bool postEntityBatchUpsert(void)
     LdDistOpBatchItem*   bItems   = (LdDistOpBatchItem*)   corAlloc(&corRest.kalloc, itemMax * sizeof(LdDistOpBatchItem));
     memset(bItems, 0, itemMax * sizeof(LdDistOpBatchItem));
     LdDistOpBatchResult* bResults = (LdDistOpBatchResult*) corAlloc(&corRest.kalloc, itemMax * sizeof(LdDistOpBatchResult));
-    int                  bIdx[itemMax + 1];      // +1: a VLA of 0 elements is undefined (no CSR to forward to)
-    int                  bEntity[itemMax + 1];   // a single-Entity request's: the index of its Entity in the CSR's idV; a batch's: -1
-    bool                 bCreate[itemMax + 1];   // a Create Entity - an AlreadyExists answer goes to round 2
+    int*                 bIdx     = (int*)  corAlloc(&corRest.kalloc, (itemMax + 1) * sizeof(int));    // a forward's: the index of its CSR in csrAccums. As big as the batch: not on the stack
+    int*                 bEntity  = (int*)  corAlloc(&corRest.kalloc, (itemMax + 1) * sizeof(int));    // a single-Entity request's: the index of its Entity in the CSR's idV; a batch's: -1
+    bool*                bCreate  = (bool*) corAlloc(&corRest.kalloc, (itemMax + 1) * sizeof(bool));   // a Create Entity - an AlreadyExists answer goes to round 2
     LdDistOpBatchItem*   b2Items  = (LdDistOpBatchItem*)   corAlloc(&corRest.kalloc, itemMax * sizeof(LdDistOpBatchItem));   // round 2, per round-1 item
     int                  bCount   = 0;
     memset(bResults, 0, itemMax * sizeof(LdDistOpBatchResult));
@@ -1398,7 +1398,7 @@ bool postEntityBatchUpsert(void)
       //
       LdDistOpBatchItem*   r2Items   = (LdDistOpBatchItem*)   corAlloc(&corRest.kalloc, bCount * sizeof(LdDistOpBatchItem));
       LdDistOpBatchResult* r2Results = (LdDistOpBatchResult*) corAlloc(&corRest.kalloc, bCount * sizeof(LdDistOpBatchResult));
-      int                  r2Of[bCount];             // the round-1 item a round-2 item retries
+      int*                 r2Of      = (int*) corAlloc(&corRest.kalloc, (bCount + 1) * sizeof(int));   // the round-1 item a round-2 item retries
       int                  r2Count   = 0;
 
       memset(r2Results, 0, bCount * sizeof(LdDistOpBatchResult));

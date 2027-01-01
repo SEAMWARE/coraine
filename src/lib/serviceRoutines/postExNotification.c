@@ -42,6 +42,7 @@
 #include "corJson/corJsonRender.h"                   // corJsonFastRender
 #include "corJson/corJsonRenderSize.h"               // corJsonFastRenderSize
 #include "corAlloc/corAlloc.h"                       // corAlloc
+#include "corAlloc/corAllocPrintf.h"                 // corAllocPrintf
 
 #include "corJsonld/corLdInit.h"                     // corLdCoreContext
 #include "corJsonld/corLdCompactTree.h"                // corLdCompactTree, corLdCompactTreeWith
@@ -56,6 +57,7 @@
 #include "corNgsild/ldTenantHeader.h"                 // ldTenantHeaderAdd
 #include "corNgsild/ldStripAtContext.h"              // ldStripAtContext
 #include "corNgsild/ldExpiresAtPropagate.h"          // ldExpiresAtPropagate
+#include "corNgsild/ldDistSub.h"                     // ldDistSubNotifierRegId
 #include "corNgsild/ldDistMerge.h"                   // ldDistMergeSourceInto
 #include "corNgsild/ldSubscriptionNotify.h"          // ldSubscriptionNotifyAssembled
 
@@ -65,26 +67,6 @@
 #include "serviceRoutines/getEntity.h"               // distributedRetrieveOne, apiAttrToStorageWrap
 
 #include "serviceRoutines/postExNotification.h"      // Own interface
-
-
-
-// -----------------------------------------------------------------------------
-//
-// notifierRegId - the registration whose Context Source sent the notification: the one of the subordinate it names
-//
-static const char* notifierRegId(LdSubCacheItem* itemP, const char* remoteSubId)
-{
-  if (remoteSubId == NULL)
-    return NULL;
-
-  for (LdSubSubordinate* subP = itemP->subordinateP; subP != NULL; subP = subP->next)
-  {
-    if ((subP->remoteSubId != NULL) && (strcmp(subP->remoteSubId, remoteSubId) == 0))
-      return subP->regId;
-  }
-
-  return NULL;
-}
 
 
 
@@ -242,7 +224,7 @@ static bool exNotificationForward(LdSubCache* subCacheP, LdSubCacheItem* itemP, 
 
   if (itemP->splitEntities == true)
   {
-    exNotificationSplit(subCacheP, itemP, bodyTree, notifierRegId(itemP, remoteSubId));
+    exNotificationSplit(subCacheP, itemP, bodyTree, ldDistSubNotifierRegId(itemP, remoteSubId, &corRest.kalloc));
     corRest.out.httpStatusCode = 204;
     return true;
   }
@@ -268,9 +250,7 @@ static bool exNotificationForward(LdSubCache* subCacheP, LdSubCacheItem* itemP, 
   char* body    = (char*) corAlloc(&corRest.kalloc, bodyLen);
   corJsonFastRender(bodyTree, body);
 
-  char linkBuf[512];   // the Link header - req keeps a pointer to it until the send
-
-  linkBuf[0] = 0;
+  char* link = NULL;   // the Link header
 
   const char* ctxUrl = (itemP->contextUrl != NULL) ? itemP->contextUrl : NULL;
   if (ctxUrl == NULL)
@@ -280,7 +260,7 @@ static bool exNotificationForward(LdSubCache* subCacheP, LdSubCacheItem* itemP, 
       ctxUrl = coreP->url;
   }
   if (ctxUrl != NULL)
-    snprintf(linkBuf, sizeof(linkBuf),
+    link = corAllocPrintf(&corRest.kalloc,
              "<%s>; rel=\"http://www.w3.org/ns/json-ld#context\"; type=\"application/ld+json\"",
              ctxUrl);
 
@@ -293,7 +273,7 @@ static bool exNotificationForward(LdSubCache* subCacheP, LdSubCacheItem* itemP, 
     // as for a notification of the sub itself (ldSubscriptionNotify)
     //
     ok = ldNotifyTransportSend(itemP->endpointUri, body, "application/json",
-                               (linkBuf[0] != 0) ? linkBuf : NULL,
+                               link,
                                itemP->receiverInfo, itemP->notifierInfo);
   }
   else
@@ -305,8 +285,8 @@ static bool exNotificationForward(LdSubCache* subCacheP, LdSubCacheItem* itemP, 
     corRestClientRequestHeader(&req, "Content-Type", "application/json");
     ldTenantHeaderAdd(&req, corNgsild.tenantName);   // § 6.4.8 - the parent's tenant: the one it was found in
 
-    if (linkBuf[0] != 0)
-      corRestClientRequestHeader(&req, "Link", linkBuf);
+    if (link != NULL)
+      corRestClientRequestHeader(&req, "Link", link);
 
     //
     // § 5.2.6.6.1 endpoint.receiverInfo - the parent's, which the subordinate on the Context Source does not

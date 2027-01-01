@@ -56,22 +56,28 @@ bool deleteSnapshot(void)
     return true;
   }
 
+  // The database first: still stored, the Snapshot would be back with the next start
+  int r = (db.snapshotDelete != NULL) ? db.snapshotDelete(tenantP, id) : DB_OK;
+
+  if ((r != DB_OK) && (r != DB_NOT_FOUND))
+  {
+    ldSnapshotCacheItemUnpin(itemP);
+    ldError(500, LD_ERROR_INTERNAL_ERROR, "Internal Error", "database error deleting Snapshot '%s'", id);
+    return true;
+  }
+
   // § 16.8 — fire deletion notification (expiresAt forced to past)
   // BEFORE the cache item is unlinked (it is pinned).
   ldSnapshotNotify(itemP, true);
 
   //
-  // Unlink it (the cache's reference goes) and drop the persisted metadata. The snapshot's own
+  // Unlink it (the cache's reference goes). The snapshot's own
   // stores - entities, temporal - and its tenant struct go with the LAST reference, in the
   // cache's destroy hook (snapshotItemDestroy): now, at our unpin below, unless the capture
   // worker or a read routed to this snapshot still has it. They were destroyed right here,
   // under such a worker or read - and twice by two DELETEs of the same snapshot.
   //
   ldSnapshotCacheItemDelete(cacheP, id);
-
-  if (db.snapshotDelete != NULL)
-    db.snapshotDelete(tenantP, id);
-
   ldSnapshotCacheItemUnpin(itemP);
 
   corRest.out.httpStatusCode = 204;

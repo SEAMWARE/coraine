@@ -1,0 +1,106 @@
+#
+# FILE            notification_long_context_url.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2027 Seamware
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# A notification names its @context in the Link header, however long the @context's URL is - here 770 characters:
+#
+#   - a notification relayed from a Context Source (POST /ngsi-ld/ex/v1/notifications/{subscriptionId}, here sent by
+#     the test itself): the header was cut after 511 bytes
+#   - a service execution's: after 599
+#
+# REQUIRE_FEATURE: SUBSCRIPTIONS SERVICE_EXECUTION
+#
+--NAME--
+Notifications - the Link header of an @context whose URL is long
+
+--TAGS--
+subscription notification context service execution
+
+--INIT--
+corDbDrop
+contextServerStart
+ftClientStart
+ftExecStart
+coraineStart
+
+--RUN--
+
+LONG=/jsonldContexts/doors?building=$(printf 'building%.0s' $(seq 90))
+contextServerPush /jsonldContexts/doors '{ "@context": { "Door": "https://example.org/vocab/Door", "floor": "https://example.org/vocab/floor" } }' > /dev/null
+LINK='Link: <http://localhost:7080'$LONG'>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"'
+
+#
+# links <url> - the Link headers of the notifications to <url>: their length, and what comes after the URL
+#
+links() {
+  sleep 1
+  ftClientDump | python3 -c "
+import json, sys
+for r in json.load(sys.stdin):
+  if r['url'] == '$1':
+    link = r['headers'].get('Link', '>')
+    print(len(link), link[link.index('>'):] if '>' in link else '- cut')" | sort -u
+}
+
+
+echo "01. Subscription urn:S1 for type Door, with the long @context in the Link"
+echo "========================================================================="
+corCurl --url /ngsi-ld/v1/subscriptions --payload '{"id":"urn:S1","type":"Subscription","entities":[{"type":"Door"}],"notification":{"endpoint":{"uri":"http://localhost:'$FT_CLIENT_PORT'/s1"}}}' -H "$LINK"
+echo
+echo
+
+
+echo "02. A Context Source's notification for urn:S1: relayed, its Link whole"
+echo "======================================================================="
+corCurl --url /ngsi-ld/ex/v1/notifications/urn:S1 --payload '{"id":"urn:N1","type":"Notification","subscriptionId":"urn:S1:1","notifiedAt":"2027-01-01T01:00:00Z","data":[{"id":"urn:D1","type":"Door","floor":{"type":"Property","value":3}}]}' -H "$LINK" | head -1
+links /s1
+echo
+echo
+
+
+echo "03. A service execution with the long @context: the Link of its notifications, whole"
+echo "===================================================================================="
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:D1","type":"Door"}' -H "$LINK" | head -1
+corCurl --url /ngsi-ld/v1/serviceRegistrations --payload '{"type":"ServiceRegistration","endpoint":"http://localhost:'$FT_EXEC_PORT'/async","entities":[{"type":"Door"}],"notification":{"endpoint":{"uri":"http://localhost:'$FT_CLIENT_PORT'/se"}},"serviceInformation":{"serviceName":"open","mode":"asynchronous"}}' -H "$LINK" | head -1
+corCurl --url /ngsi-ld/v1/entities/urn:D1/services/open --payload '{}' -H "$LINK" | head -1
+links /se
+echo
+echo
+
+
+--EXPECT--
+01. Subscription urn:S1 for type Door, with the long @context in the Link
+=========================================================================
+HTTP/1.1 201 Created
+Date: REGEX(.*)
+Location: /ngsi-ld/v1/subscriptions/urn:S1
+Content-Length: 0
+
+
+
+
+02. A Context Source's notification for urn:S1: relayed, its Link whole
+=======================================================================
+HTTP/1.1 204 No Content
+846 >; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+
+
+03. A service execution with the long @context: the Link of its notifications, whole
+====================================================================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+HTTP/1.1 202 Accepted
+846 >; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+
+
+--TEARDOWN--
+coraineStop
+ftExecStop
+ftClientStop
+contextServerStop
+corDbDrop

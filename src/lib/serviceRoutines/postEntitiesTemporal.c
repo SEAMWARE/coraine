@@ -43,6 +43,7 @@
 
 #include "corJsonld/corLdInit.h"                     // CORLD_CORE_CONTEXT_URL
 
+#include "corNgsild/ldCheckAttribute.h"              // ldCheckEntityTemporalAttrs
 #include "corNgsild/ldAttrMember.h"                  // ldTemporalMembersStrip
 #include "corNgsild/corNgsild.h"                       // ldError, LD_ERROR_*, corNgsild
 #include "corNgsild/ldCheckUri.h"                     // ldCheckUri
@@ -185,6 +186,9 @@ bool postEntitiesTemporal(void)
     troeNotAvailable("temporal-entity create");
     return true;
   }
+
+  if (ldCheckEntityTemporalAttrs(bodyP, &corRest.kalloc) == false)
+    return true;
 
   Tenant*     tenantP    = (Tenant*) corNgsild.tenantP;
   const char* entityId   = idP->value.s;

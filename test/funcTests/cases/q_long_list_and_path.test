@@ -1,0 +1,161 @@
+#
+# FILE            q_long_list_and_path.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2027 Seamware
+#
+# A value list of 4,000 values in q: answered right, for numbers, strings and times, and in memory that follows the
+# length of the list. And a path: 100 names is as deep as an Entity can be - a longer one is refused.
+#
+--NAME--
+q - a list of 4,000 values, and a path of 100 names
+
+--TAGS--
+q, query
+
+--INIT--
+corDbDrop
+coraineStart
+
+--RUN--
+
+#
+# 01. Create three entities
+# 02. q with a list of 4,000 numbers - ==, then !=
+# 03. q with a list of 4,000 strings - ==, then !=
+# 04. q with a list of 4,000 times on observedAt
+# 05. The memory the broker has used: below 600 MB
+# 06. An attribute path of 100 names, then 101
+# 07. A value path of 100 names, then 101
+#
+
+U=http://localhost:$CB_PORT/ngsi-ld/v1
+D=$(mktemp -d)
+post()  { curl -s -m 60 -H "Content-Type: application/json" "$@"; }
+ids()   { post --data-binary @$D/q "$U/entityOperations/query?options=keyValues" | grep -o '"id" *: *"[^"]*"' | tr -d ' ' | sort; }
+query() { printf '{"type":"Query","entities":[{"type":"T"}],"q":"%s"}' "$1" > $D/q; }
+t()     { printf '2026-01-01T%02d:%02d:%02dZ' $(($1 / 3600)) $(($1 / 60 % 60)) $(($1 % 60)); }
+names() { awk -v n=$1 'BEGIN { for (i = 1; i <= n; i++) printf "%sa", (i > 1) ? "." : "" }'; }
+code()  { post -o $D/out -w '%{http_code}\n' --data-binary @$D/q $U/entityOperations/query; grep -o '"detail" *: *"[^"]*"' $D/out; }
+
+
+echo "01. Create three entities"
+echo "========================="
+for i in 7 4000 4001
+do
+  post -o /dev/null -w '%{http_code}\n' -d '{"id":"urn:E'$i'","type":"T","n":'$i',"s":"v'$i'","t":{"type":"Property","value":1,"observedAt":"'$(t $i)'"}}' $U/entities
+done
+echo
+echo
+
+
+echo "02. q with a list of 4,000 numbers - ==, then !="
+echo "================================================"
+L=$(seq -s, 1 4000)
+query "n==$L"
+ids
+query "n!=$L"
+ids
+echo
+echo
+
+
+echo "03. q with a list of 4,000 strings - ==, then !="
+echo "================================================"
+L=$(awk 'BEGIN { for (i = 1; i <= 4000; i++) printf "%s\\\"v%d\\\"", (i > 1) ? "," : "", i }')
+query "s==$L"
+ids
+query "s!=$L"
+ids
+echo
+echo
+
+
+echo "04. q with a list of 4,000 times on observedAt"
+echo "=============================================="
+L=$(awk 'BEGIN { for (i = 1; i <= 4000; i++) printf "%s2026-01-01T%02d:%02d:%02dZ", (i > 1) ? "," : "", i / 3600, (i / 60) % 60, i % 60 }')
+query "t.observedAt==$L"
+ids
+echo
+echo
+
+
+echo "05. The memory the broker has used: below 600 MB"
+echo "================================================"
+awk '/VmHWM/ { print ($2 < 600000) ? "yes" : "no: " $2 " kB" }' /proc/$(cat /tmp/coraine_CB.pid)/status
+echo
+echo
+
+
+echo "06. An attribute path of 100 names, then 101"
+echo "============================================"
+query "$(names 100)==1"
+code
+query "$(names 101)==1"
+code
+echo
+echo
+
+
+echo "07. A value path of 100 names, then 101"
+echo "======================================="
+query "a[$(names 100)]==1"
+code
+query "a[$(names 101)]==1"
+code
+echo
+echo
+
+rm -rf "${D:?}"
+
+--EXPECT--
+01. Create three entities
+=========================
+201
+201
+201
+
+
+02. q with a list of 4,000 numbers - ==, then !=
+================================================
+"id":"urn:E4000"
+"id":"urn:E7"
+"id":"urn:E4001"
+
+
+03. q with a list of 4,000 strings - ==, then !=
+================================================
+"id":"urn:E4000"
+"id":"urn:E7"
+"id":"urn:E4001"
+
+
+04. q with a list of 4,000 times on observedAt
+==============================================
+"id":"urn:E4000"
+"id":"urn:E7"
+
+
+05. The memory the broker has used: below 600 MB
+================================================
+yes
+
+
+06. An attribute path of 100 names, then 101
+============================================
+200
+400
+"detail": "a path of more than 100 names in a q expression"
+
+
+07. A value path of 100 names, then 101
+=======================================
+200
+400
+"detail": "a path of more than 100 names in a q expression"
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop

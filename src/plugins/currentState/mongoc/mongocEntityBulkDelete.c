@@ -27,6 +27,7 @@
 #include "db/DbDriver.h"                                 // DB_OK, DB_NOT_FOUND, DB_ERR, Tenant
 
 #include "currentState/mongoc/mongocArrayBegin.h"    // mongocArrayBegin
+#include "currentState/mongoc/mongocIdTable.h"           // mongocIdTable
 #include "currentState/mongoc/mongocBsonToTree.h"        // mongocEntityBsonToTree
 #include "currentState/mongoc/mongocEntityBulkDelete.h"  // Own interface
 #include "currentState/mongoc/mongocCoStream.h"      // mongocClientPop
@@ -51,6 +52,15 @@ int mongocEntityBulkDelete(Tenant* tenantP, const char** idV, int N,
   {
     resultsV[i]   = DB_NOT_FOUND;
     snapshotsV[i] = NULL;
+  }
+
+  CorHashTable* idTableP = mongocIdTable(idV, N, NULL);
+
+  if (idTableP == NULL)
+  {
+    for (int i = 0; i < N; i++)
+      resultsV[i] = DB_ERR;
+    return DB_ERR;
   }
 
   mongoc_client_t*     clientP = mongocClientPop(poolP);
@@ -87,21 +97,30 @@ int mongocEntityBulkDelete(Tenant* tenantP, const char** idV, int N,
       if (!bson_iter_init_find(&iter, docP, "_id") || !BSON_ITER_HOLDS_UTF8(&iter))
         continue;
 
-      const char* foundId = bson_iter_utf8(&iter, NULL);
+      MongocIdEntry* entryP = (MongocIdEntry*) corHashItemLookup(idTableP, bson_iter_utf8(&iter, NULL));
 
-      for (int i = 0; i < N; i++)
+      if (entryP != NULL)
       {
-        if (idV[i] != NULL && strcmp(idV[i], foundId) == 0)
-        {
-          snapshotsV[i] = mongocEntityBsonToTree(&corRest.kalloc, docP);
-          resultsV[i]   = DB_OK;  // optimistic; downgraded if bulk fails
-          break;
-        }
+        snapshotsV[entryP->ix] = mongocEntityBsonToTree(&corRest.kalloc, docP);
+        resultsV[entryP->ix]   = DB_OK;  // optimistic; downgraded if bulk fails
       }
     }
 
+    bson_error_t cursorError;
+    bool         failed = mongoc_cursor_error(cursor, &cursorError);
+
     mongoc_cursor_destroy(cursor);
     bson_destroy(&filter);
+
+    if (failed == true)                       // not "none of them is there"
+    {
+      COR_E("mongoc: entityBulkDelete: %s", cursorError.message);
+      for (int i = 0; i < N; i++)
+        resultsV[i] = DB_ERR;
+      mongoc_collection_destroy(collP);
+      mongoc_client_pool_push(poolP, clientP);
+      return DB_ERR;
+    }
   }
 
   //

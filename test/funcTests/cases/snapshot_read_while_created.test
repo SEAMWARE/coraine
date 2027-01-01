@@ -1,0 +1,119 @@
+#
+# FILE            snapshot_read_while_created.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2027 Seamware
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# Requests that read a Snapshot (NGSILD-Snapshot) while another request creates it: until then it is not there - 404 -
+# and the broker goes on. The temporal ones read the Snapshot's store before there was one.
+#
+# REQUIRE_DB: corDB
+# REQUIRE_FEATURE: TROE_CORDB
+#
+--NAME--
+Snapshot - read while it is being created
+
+--TAGS--
+snapshot temporal troe
+
+--INIT--
+corDbDrop
+coraineStart --troe corDB
+
+--RUN--
+
+#
+# 01. Create urn:E1
+# 02. Create 30 Snapshots, one after the other; meanwhile four clients read the one being created: every answer 200 or 404
+# 03. The last Snapshot, read: urn:E1
+#
+
+echo "01. Create urn:E1"
+echo "================="
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:E1","type":"T","a":1}' | head -1
+echo
+echo
+
+
+echo "02. Create 30 Snapshots while four clients read the one being created"
+echo "====================================================================="
+python3 -c '
+import collections, http.client, json, sys, threading
+
+port    = int(sys.argv[1])
+window  = "timerel=after&timeAt=1970-01-01T00:00:00Z"
+current = ["urn:S0"]
+done    = [False]
+answers = collections.Counter()
+
+def request(verb, path, headers, body=None):
+    try:
+        c = http.client.HTTPConnection("localhost", port, timeout=20)
+        c.request(verb, "/ngsi-ld/v1/" + path, body, headers)
+        r = c.getresponse()
+        r.read()
+        return r.status
+    except Exception as e:
+        return type(e).__name__
+
+def reader(path):
+    while done[0] == False:
+        answers[request("GET", path, { "NGSILD-Snapshot": current[0] })] += 1
+
+paths   = [ "temporal/entities/urn:E1?" + window, "temporal/entities?type=T&" + window, "entities/urn:E1", "entities?type=T" ]
+readers = [ threading.Thread(target=reader, args=(path,)) for path in paths ]
+
+for t in readers:
+    t.start()
+
+created = collections.Counter()
+for ix in range(30):
+    current[0] = "urn:S%d" % ix
+    body = { "id": current[0], "type": "Snapshot", "snapshotQueries": [ { "type": "Query", "entities": [ { "type": "T" } ] } ] }
+    created[request("POST", "snapshots", { "Content-Type": "application/json" }, json.dumps(body))] += 1
+
+done[0] = True
+for t in readers:
+    t.join()
+
+print("created:", dict(created))
+print("other answers than 200 and 404:", { a: n for a, n in answers.items() if a not in (200, 404) })' $CB_PORT
+echo
+echo
+
+
+echo "03. The last Snapshot, read: urn:E1"
+echo "==================================="
+for i in $(seq 50)
+do
+  S=$(curl -s -o /dev/null -w '%{http_code}' -H 'NGSILD-Snapshot: urn:S29' http://localhost:$CB_PORT/ngsi-ld/v1/entities/urn:E1)
+  [ "$S" == 200 ] && break
+  sleep 0.1
+done
+echo $S
+echo
+echo
+
+--EXPECT--
+01. Create urn:E1
+=================
+HTTP/1.1 201 Created
+
+
+02. Create 30 Snapshots while four clients read the one being created
+=====================================================================
+created: {202: 30}
+other answers than 200 and 404: {}
+
+
+03. The last Snapshot, read: urn:E1
+===================================
+200
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop

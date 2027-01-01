@@ -86,6 +86,7 @@ bool postServiceExecutor(void)
   ldContextResolve();
 
   const char* serviceName = corLdExpand(corNgsild.contextP, corRest.in.wildcard[0], &corRest.kalloc, NULL, NULL);
+  if (serviceName == NULL) serviceName = corRest.in.wildcard[0];   // not a name: no service has it
 
   return seExecuteFor(idP->value.s, serviceName, inputP, callerId, reportTo);
 }

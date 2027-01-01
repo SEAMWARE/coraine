@@ -687,10 +687,20 @@ coverage-etsi:
 install_from_coverage: etc/contextSourceExtras.json
 	$(call install_from,$(BUILD_COVERAGE))
 
-i:          release install
-di:         debug install_debug
-ci:         clean release install
-cdi:        clean debug install_debug
+#
+# The build, THEN the installation: as two prerequisites, 'make -j' ran both at once and installed the build before this one
+#
+i:          release
+	$(MAKE) install
+
+di:         debug
+	$(MAKE) install_debug
+
+ci:         clean
+	$(MAKE) i
+
+cdi:        clean
+	$(MAKE) di
 
 #
 # docker - build the image from the working tree, tagged coraine:local

@@ -138,7 +138,10 @@ int mongocSubscriptionUpdate(Tenant* tenantP, const char* subId, CorNode* fragme
     const bson_t* doc;
 
     if (!mongoc_cursor_next(cursorP, &doc))
-      result = DB_NOT_FOUND;
+    {
+      bson_error_t error;
+      result = (mongoc_cursor_error(cursorP, &error) == true) ? DB_ERR : DB_NOT_FOUND;
+    }
 
     mongoc_cursor_destroy(cursorP);
   }

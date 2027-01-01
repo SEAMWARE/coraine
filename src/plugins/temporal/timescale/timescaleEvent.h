@@ -41,9 +41,11 @@ extern void timescaleNsToSqlTimestamp(uint64_t ns, char* buf, int bufSize);
 
 // -----------------------------------------------------------------------------
 //
-// troeTypeNameQuoted - append "name" to a postgres text[] array literal being
-// built in buf, quote- and backslash-escaped. Returns the new write position.
+// troeTypeArrayLiteral - an Entity's type(s) as a postgres text[] literal, e.g. {"Vehicle","Car"}
 //
-extern int troeTypeNameQuoted(const char* name, char* buf, int pos, int bufSize);
+// typeP: the Entity's "type", a string or an array of strings - NULL: 'single' is its one type (NULL: none, "{}").
+// As long as the types are, in the request's memory. NULL: out of memory.
+//
+extern const char* troeTypeArrayLiteral(CorNode* typeP, const char* single);
 
 #endif  // TIMESCALE_TIMESCALEEVENT_H_

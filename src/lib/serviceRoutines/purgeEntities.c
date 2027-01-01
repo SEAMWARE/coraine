@@ -215,6 +215,25 @@ static bool inStringV(char** strV, const char* s)
 
 // -----------------------------------------------------------------------------
 //
+// namesValid - the names of 'drop' or 'keep' (NULL: not given) are names; false: the 400 is given
+//
+// Before anything is purged: with a 'keep' that is no name, nothing would be kept.
+//
+static bool namesValid(char** nameV)
+{
+  for (int i = 0; (nameV != NULL) && (nameV[i] != NULL); i++)
+  {
+    if (corLdExpand(corNgsild.contextP, nameV[i], &corRest.kalloc, NULL, NULL) == NULL)
+      return false;
+  }
+
+  return true;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // partialPurge - delete a subset of an entity's attrs by posting a
 // null-marker fragment to db.entityAttrsSet.
 //
@@ -449,6 +468,9 @@ bool purgeEntities(void)
     return true;
   }
 
+  if ((namesValid(corNgsild.dropV) == false) || (namesValid(corNgsild.keepV) == false))
+    return true;
+
   //
   // DistOps dispatch. Skipped when ?local=true or no regCache. Each matching CSR gets the request's URL,
   // narrowed to each part of its registration (forwardUrl): the receiver applies § 10.2.12 locally
@@ -621,6 +643,12 @@ bool purgeEntities(void)
 
     CorNode* arrayP = NULL;
     int     qr     = db.entityQuery(tenantP, &filter, &arrayP);
+
+    if ((qr != DB_OK) && (qr != DB_NOT_FOUND))
+    {
+      ldError(500, LD_ERROR_INTERNAL_ERROR, "Internal Error", "database error querying the entities to purge");
+      return true;
+    }
 
     if (qr == DB_OK && arrayP != NULL)
     {

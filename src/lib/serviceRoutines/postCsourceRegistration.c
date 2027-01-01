@@ -112,11 +112,13 @@ bool postCsourceRegistration(void)
   Tenant*     tenantP   = (Tenant*) corNgsild.tenantP;
   LdRegCache* regCacheP = (LdRegCache*) tenantP->regCacheP;
 
+  ldRegCacheSubordinatesWrLock(regCacheP);
   ldRegCacheWrLock(regCacheP);
 
   if (regConflictCheck(regP, regModeOf(regP), idP->value.s, &corRest.kalloc))
   {
     ldRegCacheUnlock(regCacheP);
+    ldRegCacheSubordinatesUnlock(regCacheP);
     return true;
   }
 
@@ -129,6 +131,7 @@ bool postCsourceRegistration(void)
   {
     ldError(422, LD_ERROR_OP_NOT_SUPPORTED, "Not supported by the database", "registration CRUD not supported by this DB plugin");
     ldRegCacheUnlock(regCacheP);
+    ldRegCacheSubordinatesUnlock(regCacheP);
     return true;
   }
 
@@ -138,6 +141,7 @@ bool postCsourceRegistration(void)
   {
     ldError(409, LD_ERROR_ALREADY_EXISTS, "Already Exists", "registration '%s' already exists", idP->value.s);
     ldRegCacheUnlock(regCacheP);
+    ldRegCacheSubordinatesUnlock(regCacheP);
     return true;
   }
 
@@ -145,6 +149,7 @@ bool postCsourceRegistration(void)
   {
     ldError(500, LD_ERROR_INTERNAL_ERROR, "Internal Error", "database error creating registration '%s'", idP->value.s);
     ldRegCacheUnlock(regCacheP);
+    ldRegCacheSubordinatesUnlock(regCacheP);
     return true;
   }
 
@@ -152,14 +157,17 @@ bool postCsourceRegistration(void)
   if (idP->name[0] == '_')
     ldNodeRename(idP, "id");
 
-  // Add to per-tenant registration cache. The wrlock (taken before the conflict
-  // check) serializes against concurrent CSR CRUD + match-path readers, and is
-  // held across the fanout so the just-added regItemP can't be freed by a
-  // concurrent CSR DELETE.
+  //
+  // Into the tenant's registration cache - and its lock is let go: what is left waits for others (the receivers of the
+  // notifications, the Context Source). The item is pinned for it: a DELETE of the registration meanwhile only retires it.
+  //
   LdRegCacheItem* regItemP = NULL;
 
   if (regCacheP != NULL)
     regItemP = ldRegCacheItemAdd(regCacheP, regP, &corRest.kalloc);
+
+  ldRegCacheItemPin(regItemP);
+  ldRegCacheUnlock(regCacheP);
 
   // § 12.4.7 — fan out "newlyMatching" CsourceNotifications to any CSR-
   // sub whose filter matches this new registration.
@@ -177,7 +185,8 @@ bool postCsourceRegistration(void)
                          distSubPersist, tenantP);
   }
 
-  ldRegCacheUnlock(regCacheP);
+  ldRegCacheSubordinatesUnlock(regCacheP);
+  ldRegCacheItemUnpin(regItemP);
 
   // 201 Created — set Location and Link headers, no body
   corRest.out.httpStatusCode = 201;

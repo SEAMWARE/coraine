@@ -287,67 +287,7 @@ static void bodyInstancesAdd(TroeMongocDocs* dP, const char* entityId, CorNode* 
 
 // -----------------------------------------------------------------------------
 //
-// troeMongocEntityTemporalCreate - § 11.2.2 Create or Update Temporal Evolution of an Entity
-//
-// An entity with a history already is updated: its instances appended, no new creation event
-// (TROE_UPDATED - 204 rather than 201, TS 104-176 § 8.2.3.2).
-//
-int troeMongocEntityTemporalCreate(Tenant* tenantP, CorNode* rootP)
-{
-  if ((rootP == NULL) || (rootP->type != CorObject))
-    return TROE_ERR;
-
-  CorNode* idP   = corTreeLookup(rootP, "id");
-  CorNode* typeP = corTreeLookup(rootP, "type");
-
-  if ((idP == NULL) || (idP->type != CorString) || (idP->value.s[0] == 0))
-    return TROE_ERR;
-  if (typeP == NULL)                                                            // § 5.2.6.4.2 - one type name or an array of them
-    return TROE_ERR;
-  if ((typeP->type == CorArray) && (typeP->value.head == NULL))
-    return TROE_ERR;
-  if ((typeP->type != CorArray) && ((typeP->type != CorString) || (typeP->value.s[0] == 0)))
-    return TROE_ERR;
-
-  const char*    entityId = idP->value.s;
-  TroeMongocConn conn;
-
-  if (troeMongocConnGet(tenantP, &conn) == false)
-    return TROE_ERR;
-
-  bool err     = false;
-  bool existed = entityHasEvents(&conn, entityId, &err);
-
-  if (err == true)
-  {
-    troeMongocConnRelease(&conn);
-    return TROE_ERR;
-  }
-
-  TroeMongocDocs docs;
-  memset(&docs, 0, sizeof(docs));
-  docs.tObserved = conn.tObserved;
-
-  if (existed == false)
-    troeMongocDocsEntityAdd(&docs, entityId, typeP, NULL, (int64_t) corRest.requestStartTime, "created");
-
-  bodyInstancesAdd(&docs, entityId, rootP);
-
-  int rc = troeMongocDocsWrite(&conn, &docs);
-
-  troeMongocConnRelease(&conn);
-
-  if (rc != TROE_OK)
-    return rc;
-
-  return (existed == true) ? TROE_UPDATED : TROE_OK;
-}
-
-
-
-// -----------------------------------------------------------------------------
-//
-// typesMerge - § 11.2.3.4: the types of an EntityTemporal Fragment not yet the entity's are added to its
+// typesMerge - § 11.2.2.4, § 11.2.3.4: the types of an EntityTemporal Fragment not yet the entity's are added to its
 // list - its last event's (what the reads take the types from), in order, none twice ($addToSet)
 //
 static bool typesMerge(TroeMongocConn* cP, const char* entityId, CorNode* typeP)
@@ -458,6 +398,72 @@ static bool typesMerge(TroeMongocConn* cP, const char* entityId, CorNode* typeP)
 
   bson_destroy(&each);
   return ok;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// troeMongocEntityTemporalCreate - § 11.2.2 Create or Update Temporal Evolution of an Entity
+//
+// An entity with a history already is updated: its instances appended, no new creation event
+// (TROE_UPDATED - 204 rather than 201, TS 104-176 § 8.2.3.2).
+//
+int troeMongocEntityTemporalCreate(Tenant* tenantP, CorNode* rootP)
+{
+  if ((rootP == NULL) || (rootP->type != CorObject))
+    return TROE_ERR;
+
+  CorNode* idP   = corTreeLookup(rootP, "id");
+  CorNode* typeP = corTreeLookup(rootP, "type");
+
+  if ((idP == NULL) || (idP->type != CorString) || (idP->value.s[0] == 0))
+    return TROE_ERR;
+  if (typeP == NULL)                                                            // § 5.2.6.4.2 - one type name or an array of them
+    return TROE_ERR;
+  if ((typeP->type == CorArray) && (typeP->value.head == NULL))
+    return TROE_ERR;
+  if ((typeP->type != CorArray) && ((typeP->type != CorString) || (typeP->value.s[0] == 0)))
+    return TROE_ERR;
+
+  const char*    entityId = idP->value.s;
+  TroeMongocConn conn;
+
+  if (troeMongocConnGet(tenantP, &conn) == false)
+    return TROE_ERR;
+
+  bool err     = false;
+  bool existed = entityHasEvents(&conn, entityId, &err);
+
+  if (err == true)
+  {
+    troeMongocConnRelease(&conn);
+    return TROE_ERR;
+  }
+
+  if ((existed == true) && (typesMerge(&conn, entityId, typeP) == false))
+  {
+    troeMongocConnRelease(&conn);
+    return TROE_ERR;
+  }
+
+  TroeMongocDocs docs;
+  memset(&docs, 0, sizeof(docs));
+  docs.tObserved = conn.tObserved;
+
+  if (existed == false)
+    troeMongocDocsEntityAdd(&docs, entityId, typeP, NULL, (int64_t) corRest.requestStartTime, "created");
+
+  bodyInstancesAdd(&docs, entityId, rootP);
+
+  int rc = troeMongocDocsWrite(&conn, &docs);
+
+  troeMongocConnRelease(&conn);
+
+  if (rc != TROE_OK)
+    return rc;
+
+  return (existed == true) ? TROE_UPDATED : TROE_OK;
 }
 
 

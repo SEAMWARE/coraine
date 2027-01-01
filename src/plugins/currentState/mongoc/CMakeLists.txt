@@ -13,6 +13,7 @@ SET(SOURCES
   mongocEntityBulkUpdate.c
   mongocEntityBulkMerge.c
   mongocEntityBulkDelete.c
+  mongocIdTable.c
   mongocEntityRetrieve.c
   mongocEntityTypes.c
   mongocEntityQuery.c

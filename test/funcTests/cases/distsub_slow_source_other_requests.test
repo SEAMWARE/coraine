@@ -1,0 +1,125 @@
+#
+# FILE            distsub_slow_source_other_requests.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2027 Seamware
+#
+# A Context Source that takes its time to accept a subscription: the requests that need the registrations and the
+# subscriptions meanwhile - a registration, a query, another subscription - are answered. On one HTTP loop, so that
+# all of them are requests of the same thread.
+#
+--NAME--
+Distributed subscriptions - a slow Context Source, and other requests meanwhile
+
+--TAGS--
+distributed, subscription, csource
+
+--INIT--
+corDbDrop
+coraineStart -dist --httpLoops 1
+ftClientStart --port 7716 --status 201 --delay 400
+
+--RUN--
+
+#
+# 01. Register urn:CSR:A, a slow Context Source for type T
+# 02. Create the subscription urn:S1 (forwarded to urn:CSR:A) - and, meanwhile: register urn:CSR:B, query type T
+# 03. Register urn:CSR:C (urn:S1 is forwarded to it) - and, meanwhile: query type T, create the subscription urn:S2
+# 04. Delete urn:S1 (deleted at the Context Sources) - and, meanwhile: delete urn:CSR:B
+# 05. The broker's registrations and subscriptions
+#
+
+U=http://localhost:$CB_PORT/ngsi-ld/v1
+status() { curl -s -m 20 -o /dev/null -w '%{http_code}\n' "$@"; }
+post()   { status -H "Content-Type: application/json" -d "$2" $U/$1; }
+reg()    { post csourceRegistrations '{"id":"'$1'","type":"ContextSourceRegistration","endpoint":"http://localhost:7716","information":[{"entities":[{"type":"T"}]}]}'; }
+sub()    { post subscriptions '{"id":"'$1'","type":"Subscription","entities":[{"type":"T"}],"notification":{"endpoint":{"uri":"http://localhost:9997/n"}}}'; }
+
+echo "01. Register urn:CSR:A, a slow Context Source for type T"
+echo "========================================================"
+reg urn:CSR:A
+echo
+echo
+
+
+echo "02. Create the subscription urn:S1 (forwarded to urn:CSR:A) - and, meanwhile: register urn:CSR:B, query type T"
+echo "=============================================================================================================="
+sub urn:S1 > /tmp/dssor.bg &
+sleep 0.15
+reg urn:CSR:B
+status "$U/entities?type=T&local=true"
+wait $!
+cat /tmp/dssor.bg
+echo
+echo
+
+
+echo "03. Register urn:CSR:C (urn:S1 is forwarded to it) - and, meanwhile: query type T, create the subscription urn:S2"
+echo "================================================================================================================="
+reg urn:CSR:C > /tmp/dssor.bg &
+sleep 0.15
+status "$U/entities?type=T&count=true&limit=0"
+sub urn:S2
+wait $!
+cat /tmp/dssor.bg
+echo
+echo
+
+
+echo "04. Delete urn:S1 (deleted at the Context Sources) - and, meanwhile: delete urn:CSR:B"
+echo "====================================================================================="
+status -X DELETE $U/subscriptions/urn:S1 > /tmp/dssor.bg &
+sleep 0.15
+status -X DELETE $U/csourceRegistrations/urn:CSR:B
+wait $!
+cat /tmp/dssor.bg
+echo
+echo
+
+
+echo "05. The broker's registrations and subscriptions"
+echo "================================================"
+curl -s -m 20 "$U/csourceRegistrations?type=T" | grep -o '"id" *: *"urn:CSR:.*"' | sed 's/ //g' | sort
+curl -s -m 20 $U/subscriptions | grep -o '"id" *: *"urn:S.*"' | sed 's/ //g' | sort
+echo
+echo
+
+--EXPECT--
+01. Register urn:CSR:A, a slow Context Source for type T
+========================================================
+201
+
+
+02. Create the subscription urn:S1 (forwarded to urn:CSR:A) - and, meanwhile: register urn:CSR:B, query type T
+==============================================================================================================
+201
+200
+201
+
+
+03. Register urn:CSR:C (urn:S1 is forwarded to it) - and, meanwhile: query type T, create the subscription urn:S2
+=================================================================================================================
+200
+201
+201
+
+
+04. Delete urn:S1 (deleted at the Context Sources) - and, meanwhile: delete urn:CSR:B
+=====================================================================================
+204
+204
+
+
+05. The broker's registrations and subscriptions
+================================================
+"id":"urn:CSR:A"
+"id":"urn:CSR:C"
+"id":"urn:S2"
+
+
+--TEARDOWN--
+coraineStop
+ftClientStop --port 7716
+corDbDrop
+rm -f /tmp/dssor.bg

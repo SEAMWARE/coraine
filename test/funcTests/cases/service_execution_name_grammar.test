@@ -1,0 +1,178 @@
+#
+# FILE            service_execution_name_grammar.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2027 Seamware
+#
+# The name of a service, in the URL, that the name grammar (TS 104 175 5.2.2.3) does not admit: no service has it.
+#
+# REQUIRE_FEATURE: SERVICE_EXECUTION
+#
+--NAME--
+Service Execution - a service name in the URL that is not a name
+
+--TAGS--
+service execution
+
+--INIT--
+corDbDrop
+coraineStart
+
+--RUN--
+
+#
+# 01. Lamp urn:L1, and its service setLight
+# 02. Invoke the service '1' on urn:L1 - 404
+# 03. Invoke the service '1' on urn:Nobody - 404
+# 04. GET and DELETE an execution of the service '1' on urn:L1 - 404, 404
+# 05. GET /services?serviceName=1 - 400
+# 06. GET urn:L1 - the broker answers
+#
+
+EXEC=urn:ngsi-ld:ServiceExecution:none
+
+echo "01. Lamp urn:L1, and its service setLight"
+echo "========================================="
+corCurl --url /ngsi-ld/v1/entities --payload '{"id":"urn:L1","type":"Lamp"}' | head -1
+corCurl --url /ngsi-ld/v1/serviceRegistrations --payload '{"type":"ServiceRegistration","endpoint":"http://localhost:9997/setLight","entities":[{"type":"Lamp"}],"serviceInformation":{"serviceName":"setLight"}}' | head -1
+echo
+echo
+
+
+echo "02. Invoke the service '1' on urn:L1 - 404"
+echo "=========================================="
+corCurl --url /ngsi-ld/v1/entities/urn:L1/services/1 --payload '{}'
+echo
+echo
+
+
+echo "03. Invoke the service '1' on urn:Nobody - 404"
+echo "=============================================="
+corCurl --url /ngsi-ld/v1/entities/urn:Nobody/services/1 --payload '{}'
+echo
+echo
+
+
+echo "04. GET and DELETE an execution of the service '1' on urn:L1 - 404, 404"
+echo "======================================================================="
+corCurl --url /ngsi-ld/v1/entities/urn:L1/services/1/$EXEC
+corCurl --url /ngsi-ld/v1/entities/urn:L1/services/1/$EXEC -X DELETE
+echo
+echo
+
+
+echo "05. GET /services?serviceName=1 - 400"
+echo "====================================="
+corCurl --url '/ngsi-ld/v1/services?serviceName=1'
+echo
+echo
+
+
+echo "06. GET urn:L1 - the broker answers"
+echo "==================================="
+corCurl --url /ngsi-ld/v1/entities/urn:L1
+echo
+echo
+
+--EXPECT--
+01. Lamp urn:L1, and its service setLight
+=========================================
+HTTP/1.1 201 Created
+HTTP/1.1 201 Created
+
+
+02. Invoke the service '1' on urn:L1 - 404
+==========================================
+HTTP/1.1 404 Not Found
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 178
+
+{
+  "detail": "entity 'urn:L1' has no service '1'",
+  "status": 404,
+  "title": "Service or entity not found",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/ResourceNotFound"
+}
+
+
+
+03. Invoke the service '1' on urn:Nobody - 404
+==============================================
+HTTP/1.1 404 Not Found
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 173
+
+{
+  "detail": "entity 'urn:Nobody' not found",
+  "status": 404,
+  "title": "Service or entity not found",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/ResourceNotFound"
+}
+
+
+
+04. GET and DELETE an execution of the service '1' on urn:L1 - 404, 404
+=======================================================================
+HTTP/1.1 404 Not Found
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 207
+
+{
+  "detail": "Service Execution 'urn:ngsi-ld:ServiceExecution:none' not found",
+  "status": 404,
+  "title": "Service Execution not found",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/ResourceNotFound"
+}
+
+HTTP/1.1 404 Not Found
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 207
+
+{
+  "detail": "Service Execution 'urn:ngsi-ld:ServiceExecution:none' not found",
+  "status": 404,
+  "title": "Service Execution not found",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/ResourceNotFound"
+}
+
+
+
+05. GET /services?serviceName=1 - 400
+=====================================
+HTTP/1.1 400 Bad Request
+Date: REGEX(.*)
+Content-Type: application/json
+Content-Length: 183
+
+{
+  "detail": "name '1' must start with a letter (§ 5.2.2.3)",
+  "status": 400,
+  "title": "Invalid Attribute Name",
+  "type": "https://uri.etsi.org/ngsi-ld/errors/BadRequestData"
+}
+
+
+
+06. GET urn:L1 - the broker answers
+===================================
+HTTP/1.1 200 OK
+Date: REGEX(.*)
+Content-Type: application/json
+Link: <https://uri.etsi.org/ngsi-ld/v1/ngsi-ld-core-context-v1.9.jsonld>; rel="http://www.w3.org/ns/json-ld#context"; type="application/ld+json"
+Content-Length: 39
+
+{
+  "id": "urn:L1",
+  "type": "Lamp"
+}
+
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop

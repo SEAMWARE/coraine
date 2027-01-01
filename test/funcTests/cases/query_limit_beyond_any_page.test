@@ -1,0 +1,125 @@
+#
+# FILE            query_limit_beyond_any_page.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2027 Seamware
+#
+# limit, offset, lastN and offsetN: any integer that fits one (2147483647) is a valid value. A page that large is every
+# entity there is; an offset past the end gives the last one, as any other offset past the end.
+#
+--NAME--
+Query - limit and offset as large as an integer gets
+
+--TAGS--
+pagination, entityMap
+
+--INIT--
+corDbDrop
+coraineStart
+
+--RUN--
+
+#
+# 01. Create urn:E1 - urn:E3
+# 02. limit 2147483647: all three - a plain query, with count, with an EntityMap
+# 03. The EntityMap's page, the same limit
+# 04. offset 2147483647, limit 2147483647: the last one
+# 05. Registrations and subscriptions, the same
+# 06. The broker is there
+#
+
+U=http://localhost:$CB_PORT/ngsi-ld/v1
+M=2147483647
+get() { curl -s -m 20 -w ' - %{http_code}\n' "$@" | tr -d '\n ' | sed 's/-\([0-9]*\)$/ - \1/'; echo; }
+
+
+echo "01. Create urn:E1 - urn:E3"
+echo "=========================="
+for i in 1 2 3
+do
+  curl -s -m 20 -o /dev/null -w '%{http_code}\n' -H "Content-Type: application/json" -d '{"id":"urn:E'$i'","type":"T","a":'$i'}' $U/entities
+done
+echo
+echo
+
+
+echo "02. limit 2147483647: all three - a plain query, with count, with an EntityMap"
+echo "=============================================================================="
+get "$U/entities?type=T&options=keyValues&limit=$M"
+get "$U/entities?type=T&options=keyValues&limit=$M&count=true"
+get "$U/entities?type=T&options=keyValues&limit=$M&entityMap=true"
+echo
+echo
+
+
+echo "03. The EntityMap's page, the same limit"
+echo "========================================"
+map=$(curl -s -m 20 -D - -o /dev/null "$U/entities?type=T&entityMap=true&limit=1" | grep -i '^NGSILD-EntityMap:' | tr -d '\r' | sed 's/^[^:]*: *//')
+get -H "NGSILD-EntityMap: $map" "$U/entities?options=keyValues&limit=$M"
+echo
+echo
+
+
+echo "04. offset 2147483647, limit 2147483647: the last one"
+echo "================================================"
+get "$U/entities?type=T&limit=$M&offset=$M"
+get -H "NGSILD-EntityMap: $map" "$U/entities?limit=$M&offset=$M"
+echo
+echo
+
+
+echo "05. Registrations and subscriptions, the same"
+echo "============================================="
+get "$U/csourceRegistrations?type=T&limit=$M&offset=$M"
+get "$U/subscriptions?limit=$M&offset=$M"
+echo
+echo
+
+
+echo "06. The broker is there"
+echo "======================="
+get "$U/entities/urn:E3?options=keyValues"
+echo
+echo
+
+--EXPECT--
+01. Create urn:E1 - urn:E3
+==========================
+201
+201
+201
+
+
+02. limit 2147483647: all three - a plain query, with count, with an EntityMap
+==============================================================================
+[{"id":"urn:E1","type":"T","a":1},{"id":"urn:E2","type":"T","a":2},{"id":"urn:E3","type":"T","a":3}] - 200
+[{"id":"urn:E1","type":"T","a":1},{"id":"urn:E2","type":"T","a":2},{"id":"urn:E3","type":"T","a":3}] - 200
+[{"id":"urn:E1","type":"T","a":1},{"id":"urn:E2","type":"T","a":2},{"id":"urn:E3","type":"T","a":3}] - 201
+
+
+03. The EntityMap's page, the same limit
+========================================
+[{"id":"urn:E1","type":"T","a":1},{"id":"urn:E2","type":"T","a":2},{"id":"urn:E3","type":"T","a":3}] - 200
+
+
+04. offset 2147483647, limit 2147483647: the last one
+================================================
+[{"id":"urn:E3","type":"T","a":{"type":"Property","value":3}}] - 200
+[{"id":"urn:E3","type":"T","a":{"type":"Property","value":3}}] - 200
+
+
+05. Registrations and subscriptions, the same
+=============================================
+[] - 200
+[] - 200
+
+
+06. The broker is there
+=======================
+{"id":"urn:E3","type":"T","a":3} - 200
+
+
+--TEARDOWN--
+coraineStop
+corDbDrop

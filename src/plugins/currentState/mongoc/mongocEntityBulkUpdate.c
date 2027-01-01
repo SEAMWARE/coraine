@@ -33,6 +33,7 @@
 #include "db/DbDriver.h"                                 // DB_OK, DB_NOT_FOUND, DB_ERR, Tenant
 
 #include "currentState/mongoc/mongocArrayBegin.h"    // mongocArrayBegin
+#include "currentState/mongoc/mongocIdTable.h"           // mongocIdTable, mongocBatchVectors
 #include "currentState/mongoc/mongocTreeToBson.h"        // mongocEntityToBson
 #include "corNgsild/CorNgsild.h"                         // corNgsild (geoConflictAttr)
 #include "currentState/mongoc/mongocGeoIndex.h"          // mongocGeoIndexEnsure
@@ -54,25 +55,6 @@ static int countEntries(CorNode* arrP)
   int n = 0;
   for (CorNode* c = arrP->value.head; c != NULL; c = c->next) n++;
   return n;
-}
-
-
-
-// -----------------------------------------------------------------------------
-//
-// entityIdAt - return the id string of the ix-th entity, or NULL
-//
-static const char* entityIdAt(CorNode* entitiesArr, int ix)
-{
-  int i = 0;
-  for (CorNode* e = entitiesArr->value.head; e != NULL; e = e->next, i++)
-  {
-    if (i != ix) continue;
-    CorNode* idP = corTreeLookup(e, "id");
-    if (idP == NULL || idP->type != CorString) return NULL;
-    return idP->value.s;
-  }
-  return NULL;
 }
 
 
@@ -177,6 +159,13 @@ int mongocEntityBulkUpdate(Tenant* tenantP, CorNode* entitiesArr, int* resultsV)
   // Pass 1 — pre-check existence with find({_id: {$in: [ids]}}). Build
   // the list of ids and a parallel "exists" bool array.
   //
+  CorNode**     entityV;
+  const char**  idV;
+  CorHashTable* idTableP = mongocBatchVectors(entitiesArr, n, &entityV, &idV) ? mongocIdTable(idV, n, NULL) : NULL;
+
+  if (idTableP == NULL)
+    return DB_ERR;
+
   bool* existsV = (bool*) bson_malloc0(sizeof(bool) * n);
 
   mongoc_client_t*     clientP = mongocClientPop(poolP);
@@ -192,11 +181,10 @@ int mongocEntityBulkUpdate(Tenant* tenantP, CorNode* entitiesArr, int* resultsV)
 
     for (int i = 0; i < n; i++)
     {
-      const char* id = entityIdAt(entitiesArr, i);
-      if (id == NULL) continue;
+      if (idV[i] == NULL) continue;
       char key[16];
       snprintf(key, sizeof(key), "%d", i);
-      BSON_APPEND_UTF8(&idArr, key, id);
+      BSON_APPEND_UTF8(&idArr, key, idV[i]);
     }
 
     bson_append_array_end(&inDoc, &idArr);
@@ -217,23 +205,30 @@ int mongocEntityBulkUpdate(Tenant* tenantP, CorNode* entitiesArr, int* resultsV)
       if (!bson_iter_init_find(&iter, docP, "_id") || !BSON_ITER_HOLDS_UTF8(&iter))
         continue;
 
-      const char* foundId = bson_iter_utf8(&iter, NULL);
+      MongocIdEntry* entryP = (MongocIdEntry*) corHashItemLookup(idTableP, bson_iter_utf8(&iter, NULL));
 
-      for (int i = 0; i < n; i++)
-      {
-        const char* id = entityIdAt(entitiesArr, i);
-        if (id != NULL && strcmp(id, foundId) == 0)
-        {
-          existsV[i] = true;
-          break;
-        }
-      }
+      if (entryP != NULL)
+        existsV[entryP->ix] = true;
     }
+
+    bson_error_t cursorError;
+    bool         failed = mongoc_cursor_error(cursor, &cursorError);
 
     mongoc_cursor_destroy(cursor);
     bson_destroy(&opts);
     bson_destroy(&projection);
     bson_destroy(&filter);
+
+    if (failed == true)                       // not "none of them is there"
+    {
+      COR_E("mongoc: entityBulkUpdate: %s", cursorError.message);
+      for (int i = 0; i < n; i++)
+        resultsV[i] = DB_ERR;
+      bson_free(existsV);
+      mongoc_collection_destroy(collP);
+      mongoc_client_pool_push(poolP, clientP);
+      return DB_ERR;
+    }
   }
 
   //
@@ -252,12 +247,7 @@ int mongocEntityBulkUpdate(Tenant* tenantP, CorNode* entitiesArr, int* resultsV)
       continue;
     }
 
-    int ix = 0;
-    CorNode* entityP = NULL;
-    for (CorNode* e = entitiesArr->value.head; e != NULL; e = e->next, ix++)
-    {
-      if (ix == i) { entityP = e; break; }
-    }
+    CorNode* entityP = entityV[i];
 
     //
     // Ensure this entity's 2dsphere indexes BEFORE staging it. A name it declares
@@ -282,9 +272,8 @@ int mongocEntityBulkUpdate(Tenant* tenantP, CorNode* entitiesArr, int* resultsV)
       bson_destroy(&bulkOpts);
     }
 
-    const char* id = entityIdAt(entitiesArr, i);
     bson_t selector = BSON_INITIALIZER;
-    BSON_APPEND_UTF8(&selector, "_id", id);
+    BSON_APPEND_UTF8(&selector, "_id", idV[i]);
 
     bson_t doc;
     mongocEntityToBson(entityP, &doc);

@@ -712,7 +712,7 @@ bool getEntityTemporal(void)
         if (code < 200 || code >= 300) continue;
 
         CorNode* upP = results[i].responseTree;
-        if (upP == NULL) continue;
+        if ((upP == NULL) || (upP->type != CorObject)) continue;   // no Entity: the source brought nothing
         corLdExpandTree(upP, corNgsild.contextP, &corRest.kalloc);
         ldStripAtContext(upP);
 

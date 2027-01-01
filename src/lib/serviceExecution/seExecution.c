@@ -18,6 +18,7 @@
 #include "corBase/corStrAppendf.h"                       // corStrAppendf
 #include "corLog/corLog.h"                            // COR_T, COR_W
 #include "corAlloc/corAlloc.h"                        // corAlloc, corAllocStrdup
+#include "corAlloc/corAllocPrintf.h"                  // corAllocPrintf
 #include "corTree/CorNode.h"                          // CorNode
 #include "corTree/corTreeLookup.h"                    // corTreeLookup
 #include "corTree/corTreeBuilder.h"                   // corTreeObject, corTreeString, corTreeInteger, ...
@@ -307,12 +308,12 @@ static void notify(CorNode* execP)
 
   int   size = corJsonFastRenderSize(bodyP) + 1;
   char* body = (char*) corAlloc(&corRest.kalloc, size);
-  char  link[600] = "";
+  char* link = NULL;                                  // as long as the @context's URL needs it
 
   corJsonFastRender(bodyP, body);
 
   if (contextUrl != NULL)
-    snprintf(link, sizeof(link), "<%s>; rel=\"http://www.w3.org/ns/json-ld#context\"; type=\"application/ld+json\"", contextUrl);
+    link = corAllocPrintf(&corRest.kalloc, "<%s>; rel=\"http://www.w3.org/ns/json-ld#context\"; type=\"application/ld+json\"", contextUrl);
 
   //
   // cor:// - a client (another broker, say) listening on cor://: the notification is a POST over the
@@ -327,7 +328,7 @@ static void notify(CorNode* execP)
     int                       headers = 0;
 
     headerV[headers].key = (char*) "Content-Type"; headerV[headers].value = (char*) "application/json"; headerV[headers++].bit = 0;
-    if (link[0] != 0)
+    if (link != NULL)
     {
       headerV[headers].key = (char*) "Link"; headerV[headers].value = link; headerV[headers++].bit = 0;
     }
@@ -359,7 +360,7 @@ static void notify(CorNode* execP)
 
   if (ldNotifyIsHttp(uri) == false)
   {
-    if (ldNotifyTransportSend(uri, body, "application/json", (link[0] != 0) ? link : NULL, NULL, NULL) == false)
+    if (ldNotifyTransportSend(uri, body, "application/json", link, NULL, NULL) == false)
     {
       char shown[1024];
       COR_W("Service Execution '%s': notification to %s FAILED", str(execP, "id"), corUriPasswordMask(uri, shown, sizeof(shown)));
@@ -372,7 +373,7 @@ static void notify(CorNode* execP)
 
   corRestClientRequestInit(&req, CorVerbPost, uri, NULL);
   corRestClientRequestHeader(&req, "Content-Type", "application/json");
-  if (link[0] != 0)
+  if (link != NULL)
     corRestClientRequestHeader(&req, "Link", link);
   ldTenantHeaderAdd(&req, corNgsild.tenantName);
   receiverInfoAdd(riP, &req, NULL, NULL);
@@ -1119,7 +1120,7 @@ static void forward(CorNode* execP, bool cancel, SeForward* resultP)
   const char* endpoint  = str(execP, "_endpoint");
   const char* execId    = str(execP, "id");
   int64_t     timeoutNs = num(execP, "_timeoutNs");
-  char        url[2048];
+  const char* url       = endpoint;
   char*       body      = NULL;
 
   memset(resultP, 0, sizeof(SeForward));
@@ -1136,13 +1137,11 @@ static void forward(CorNode* execP, bool cancel, SeForward* resultP)
     int         pathLen = (query != NULL) ? (int) (query - endpoint) : (int) strlen(endpoint);
     const char* slash   = ((pathLen > 0) && (endpoint[pathLen - 1] == '/')) ? "" : "/";
 
-    snprintf(url, sizeof(url), "%.*s%s%s%s", pathLen, endpoint, slash, execId, (query != NULL) ? query : "");
+    url = corAllocPrintf(&corRest.kalloc, "%.*s%s%s%s", pathLen, endpoint, slash, execId, (query != NULL) ? query : "");
   }
   else
   {
     char why[512];
-
-    snprintf(url, sizeof(url), "%s", endpoint);
 
     if ((body = invocationBody(execP, why, sizeof(why))) == NULL)
     {
@@ -1367,7 +1366,6 @@ static void report(CorNode* execP)
     return;                                           // nothing new: the other broker set it executing as it handed it over
 
   CorNode* bodyP = corTreeObject(corRest.kallocP, NULL);
-  char     url[2048];
   int      len   = (int) strlen(reportTo);
 
   corTreeChildAdd(bodyP, corTreeString(corRest.kallocP, "executionStatus", status));
@@ -1387,7 +1385,7 @@ static void report(CorNode* execP)
 
   corJsonFastRender(bodyP, body);
 
-  snprintf(url, sizeof(url), "%.*s/ngsi-ld/v1/services/%s", ((len > 0) && (reportTo[len - 1] == '/')) ? len - 1 : len, reportTo, execId);
+  char* url = corAllocPrintf(&corRest.kalloc, "%.*s/ngsi-ld/v1/services/%s", ((len > 0) && (reportTo[len - 1] == '/')) ? len - 1 : len, reportTo, execId);
 
   reportQueue(url, execId, body);
 }

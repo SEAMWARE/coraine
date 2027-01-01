@@ -44,11 +44,18 @@ bool deleteCsourceSubscription(void)
     return true;
   }
 
+  // The database first: still stored, it would be back with the next start
+  int r = (db.subscriptionDelete != NULL) ? db.subscriptionDelete(tenantP, subId) : DB_OK;
+
+  if ((r != DB_OK) && (r != DB_NOT_FOUND))
+  {
+    ldSubCacheUnlock(cacheP);
+    ldError(500, LD_ERROR_INTERNAL_ERROR, "Internal Error", "database error deleting CSR subscription '%s'", subId);
+    return true;
+  }
+
   ldSubCacheItemRemove(cacheP, subId);
   ldSubCacheUnlock(cacheP);
-
-  if (db.subscriptionDelete != NULL)
-    db.subscriptionDelete(tenantP, subId);
 
 #if COR_FEATURE_SSE
   sseForget(tenantP, subId, true);                   // a subscription on its event stream: the stream ends

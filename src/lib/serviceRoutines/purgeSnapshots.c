@@ -348,14 +348,20 @@ bool purgeSnapshots(void)
     if (victimP == NULL)
       continue;
 
+    // The database first, as DELETE /snapshots/{id}
+    int r = (db.snapshotDelete != NULL) ? db.snapshotDelete(tenantP, victims[i]) : DB_OK;
+
+    if ((r != DB_OK) && (r != DB_NOT_FOUND))
+    {
+      ldSnapshotCacheItemUnpin(victimP);
+      ldError(500, LD_ERROR_INTERNAL_ERROR, "Internal Error", "database error deleting Snapshot '%s' - %d of %d deleted", victims[i], i, n);
+      return true;
+    }
+
     // § 16.8 — deletion notification BEFORE the item is unlinked.
     ldSnapshotNotify(victimP, true);
 
     ldSnapshotCacheItemDelete(cacheP, victims[i]);
-
-    if (db.snapshotDelete != NULL)
-      db.snapshotDelete(tenantP, victims[i]);
-
     ldSnapshotCacheItemUnpin(victimP);
   }
 

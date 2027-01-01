@@ -1494,7 +1494,7 @@ static CorNode* entityDoc(HistEntity* heP, TroeQueryFilter* fP, TroeRangeInfo* r
 
   int      lastN    = (fP != NULL) ? fP->lastN   : 0;
   int      firstN   = (fP != NULL) ? fP->firstN  : 0;
-  int      offsetN  = (fP != NULL) ? fP->offsetN : 0;
+  int64_t  offsetN  = (fP != NULL) ? fP->offsetN : 0;      // 64 bits: any int is a valid offsetN, and it is added to
   int      cap      = ((fP != NULL) && (fP->instanceCap > 0)) ? fP->instanceCap : troeMongocInstanceCap;
   int      page     = (lastN > 0) ? lastN : ((firstN > 0) ? firstN : cap);
   bool     backward = (lastN > 0);
@@ -1566,11 +1566,11 @@ static CorNode* entityDoc(HistEntity* heP, TroeQueryFilter* fP, TroeRangeInfo* r
       if (p1 - p0 > offsetN + page)
         more = true;
 
-      int on = p1 - (p0 + offsetN);
+      int64_t on = p1 - (p0 + offsetN);
       if (on > page)
         on = page;
       if (on > deepest)
-        deepest = on;
+        deepest = (int) on;
 
       p0 = p1;
     }
@@ -1596,7 +1596,7 @@ static CorNode* entityDoc(HistEntity* heP, TroeQueryFilter* fP, TroeRangeInfo* r
         for (int p0 = 0; p0 < apV[a].picks; )
         {
           int p1   = groupEnd(apV[a].pickV, apV[a].picks, p0);
-          int from = p0 + offsetN;
+          int64_t from = p0 + offsetN;
 
           for (int r = 0; (r < deepest) && (from + r < p1); r++)
             rankV[r] += apV[a].pickV[from + r].iP->bytes;
@@ -1670,10 +1670,10 @@ static CorNode* entityDoc(HistEntity* heP, TroeQueryFilter* fP, TroeRangeInfo* r
     for (int p0 = 0; p0 < picks; )
     {
       int p1   = groupEnd(pickV, picks, p0);
-      int from = p0 + offsetN;
-      int to   = (from + page < p1) ? from + page : p1;
+      int64_t from = p0 + offsetN;
+      int64_t to   = (from + page < p1) ? from + page : p1;
 
-      for (int p = from; p < to; p++)
+      for (int64_t p = from; p < to; p++)
       {
         corTreeChildAdd(arrayP, instanceRender(pickV[p].iP));
 
@@ -1750,7 +1750,8 @@ static bool entityRead(TroeMongocConn* cP, const char* entityId, TroeQueryFilter
   if (ok == false)
     return false;
 
-  qsort(instVP->v, instVP->n, sizeof(TroeMongocInst), instAttrCompare);
+  if (instVP->n > 1)                                 // no instance: no array, and qsort(NULL, 0) is undefined
+    qsort(instVP->v, instVP->n, sizeof(TroeMongocInst), instAttrCompare);
   heP->instV = instVP->v;
   heP->instN = instVP->n;
 
@@ -3311,7 +3312,7 @@ static bool chunkRead(TroeMongocConn* cP, Candidate* candV, int from, int to, Tr
 
   bson_destroy(&filter);
 
-  if (ok)
+  if (ok && (vP->n > 1))
     qsort(vP->v, vP->n, sizeof(TroeMongocInst), instEntityCompare);
 
   return ok;
@@ -3572,9 +3573,9 @@ int troeMongocEntityTemporalQuery(Tenant* tenantP, TroeQueryFilter* fP, CorNode*
 
   int limit  = fP->limitGiven ? fP->limit : 1000;
   int offset = (fP->offset > 0) ? fP->offset : 0;
-  int end    = (offset + limit < matchN) ? offset + limit : matchN;
+  int end    = (limit < matchN - offset) ? offset + limit : matchN;
 
-  rangeOut->moreEntities = (matchN > offset + limit);
+  rangeOut->moreEntities = (limit < matchN - offset);
 
   CorNode* arrP      = corTreeArray(corRest.kallocP, NULL);
   int64_t  budget    = fP->maxBytes;

@@ -234,7 +234,10 @@ add_compile_definitions(CORAINE_BUILD_COMPILER="${CMAKE_C_COMPILER_ID} ${CMAKE_C
 #
 # Compiler flags
 #
-set(CMAKE_C_FLAGS         "-Wall -Werror -Wundef -fPIC -DLOG_ON")
+#
+# -Wvla: a request runs on a coroutine's stack (256 KiB) - an array as long as something a client sent does not go there
+#
+set(CMAKE_C_FLAGS         "-Wall -Werror -Wundef -Wvla -fPIC -DLOG_ON")
 #
 # A release build's flags - COR_C_FLAGS_RELEASE where the caller gives them (`make pgo` adds the
 # profile flags there). Not CMAKE_C_FLAGS_RELEASE: the set() below shadows whatever -D gives that

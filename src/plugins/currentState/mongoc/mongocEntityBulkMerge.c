@@ -40,6 +40,7 @@
 
 #include "db/DbDriver.h"                                 // DB_OK, DB_NOT_FOUND, DB_ERR, Tenant
 #include "currentState/mongoc/mongocArrayBegin.h"    // mongocArrayBegin
+#include "currentState/mongoc/mongocIdTable.h"           // mongocIdTable, mongocBatchVectors
 #include "currentState/mongoc/mongocBsonToTree.h"        // mongocEntityBsonToTree
 #include "currentState/mongoc/mongocEntityMerge.h"       // mongocBuildSurgicalUpdate
 #include "corNgsild/CorNgsild.h"                         // corNgsild (geoConflictAttr)
@@ -72,20 +73,6 @@ static int countEntries(CorNode* arrP)
 
 // -----------------------------------------------------------------------------
 //
-// fragmentAt - the ix-th child of a CorArray
-//
-static CorNode* fragmentAt(CorNode* arrP, int ix)
-{
-  int i = 0;
-  for (CorNode* c = arrP->value.head; c != NULL; c = c->next, i++)
-    if (i == ix) return c;
-  return NULL;
-}
-
-
-
-// -----------------------------------------------------------------------------
-//
 // mongocEntityBulkRetrieve - Phase 1: fetch every current doc in one $in query.
 //
 // targetsV is a caller-allocated, zero-initialised array parallel to the
@@ -99,6 +86,14 @@ int mongocEntityBulkRetrieve(Tenant* tenantP, CorNode* fragmentsArr, CorNode** t
   if (fragmentsArr == NULL || fragmentsArr->type != CorArray)
     return DB_ERR;
 
+  int           n = countEntries(fragmentsArr);
+  CorNode**     fragV;
+  const char**  idV;
+  CorHashTable* idTableP = mongocBatchVectors(fragmentsArr, n, &fragV, &idV) ? mongocIdTable(idV, n, NULL) : NULL;
+
+  if (idTableP == NULL)
+    return DB_ERR;
+
   mongoc_client_t*     clientP = mongocClientPop(poolP);
   mongoc_collection_t* collP   = mongoc_client_get_collection(clientP, tenantP->dbName, "entities");
 
@@ -109,14 +104,12 @@ int mongocEntityBulkRetrieve(Tenant* tenantP, CorNode* fragmentsArr, CorNode** t
   bson_t idArr;
   mongocArrayBegin(&inDoc, "$in", -1, &idArr);
 
-  int ix = 0;
-  for (CorNode* fragP = fragmentsArr->value.head; fragP != NULL; fragP = fragP->next, ix++)
+  for (int ix = 0; ix < n; ix++)
   {
-    CorNode* idP = corTreeLookup(fragP, "id");
-    if (idP == NULL || idP->type != CorString) continue;
+    if (idV[ix] == NULL) continue;
     char key[16];
     snprintf(key, sizeof(key), "%d", ix);
-    BSON_APPEND_UTF8(&idArr, key, idP->value.s);
+    BSON_APPEND_UTF8(&idArr, key, idV[ix]);
   }
 
   bson_append_array_end(&inDoc, &idArr);
@@ -131,23 +124,18 @@ int mongocEntityBulkRetrieve(Tenant* tenantP, CorNode* fragmentsArr, CorNode** t
     if (!bson_iter_init_find(&iter, doc, "_id") || !BSON_ITER_HOLDS_UTF8(&iter))
       continue;
 
-    const char* foundId = bson_iter_utf8(&iter, NULL);
-
     // One fetched doc may back several fragment slots (multiple fragments for
     // the same entity id in the batch). The shared target lets the broker's
     // sequential merges accumulate, and ordered=true on the bulk preserves that
     // order server-side.
     CorNode* shared = NULL;
-    int k = 0;
-    for (CorNode* fragP = fragmentsArr->value.head; fragP != NULL; fragP = fragP->next, k++)
+
+    for (MongocIdEntry* entryP = (MongocIdEntry*) corHashItemLookup(idTableP, bson_iter_utf8(&iter, NULL)); entryP != NULL; entryP = entryP->nextP)
     {
-      if (targetsV[k] != NULL) continue;
-      CorNode* idP = corTreeLookup(fragP, "id");
-      if (idP == NULL || idP->type != CorString) continue;
-      if (strcmp(idP->value.s, foundId) != 0) continue;
+      if (targetsV[entryP->ix] != NULL) continue;
       if (shared == NULL)
         shared = mongocEntityBsonToTree(&corRest.kalloc, doc);
-      targetsV[k] = shared;
+      targetsV[entryP->ix] = shared;
     }
   }
 
@@ -254,9 +242,9 @@ int mongocEntityBulkChangesApply(Tenant* tenantP, CorNode* fragmentsArr,
   if (n == 0)
     return DB_ERR;
 
-  bool* staged  = (bool*) bson_malloc0(sizeof(bool) * n);
-  int*  batchIx = (int*)  bson_malloc0(sizeof(int) * n);   // bulk slot -> entity index
-  int   batchN  = 0;
+  CorNode**    fragV;
+  const char** idV;
+  bool         ordered = false;
 
   //
   // Ordered only when an id comes more than once (a batch merge with the same entity twice): its
@@ -264,23 +252,12 @@ int mongocEntityBulkChangesApply(Tenant* tenantP, CorNode* fragmentsArr,
   // update or upsert, most merges - the bulk is unordered: one entity refused (a geo-type clash only
   // the write sees) leaves the others written, and the reply's writeErrors names it.
   //
-  bool ordered = false;
+  if ((mongocBatchVectors(fragmentsArr, n, &fragV, &idV) == false) || (mongocIdTable(idV, n, &ordered) == NULL))
+    return DB_ERR;
 
-  for (int i = 0; (i < n) && (ordered == false); i++)
-  {
-    CorNode* aP = corTreeLookup(fragmentAt(fragmentsArr, i), "id");
-
-    for (int j = i + 1; (aP != NULL) && (aP->type == CorString) && (j < n); j++)
-    {
-      CorNode* bP = corTreeLookup(fragmentAt(fragmentsArr, j), "id");
-
-      if ((bP != NULL) && (bP->type == CorString) && (strcmp(aP->value.s, bP->value.s) == 0))
-      {
-        ordered = true;
-        break;
-      }
-    }
-  }
+  bool* staged  = (bool*) bson_malloc0(sizeof(bool) * n);
+  int*  batchIx = (int*)  bson_malloc0(sizeof(int) * n);   // bulk slot -> entity index
+  int   batchN  = 0;
 
   mongoc_client_t*     clientP = mongocClientPop(poolP);
   mongoc_collection_t* collP   = mongoc_client_get_collection(clientP, tenantP->dbName, "entities");
@@ -292,9 +269,7 @@ int mongocEntityBulkChangesApply(Tenant* tenantP, CorNode* fragmentsArr,
     if (resultsV[i] != DB_OK)
       continue;
 
-    CorNode* fragP = fragmentAt(fragmentsArr, i);
-    CorNode* idP  = (fragP != NULL) ? corTreeLookup(fragP, "id") : NULL;
-    if (idP == NULL || idP->type != CorString || mergedTargetsV[i] == NULL)
+    if ((idV[i] == NULL) || (mergedTargetsV[i] == NULL))
       continue;
 
     bson_t update;
@@ -334,12 +309,12 @@ int mongocEntityBulkChangesApply(Tenant* tenantP, CorNode* fragmentsArr,
     }
 
     bson_t selector = BSON_INITIALIZER;
-    BSON_APPEND_UTF8(&selector, "_id", idP->value.s);
+    BSON_APPEND_UTF8(&selector, "_id", idV[i]);
 
     bson_error_t stageErr;
     if (!mongoc_bulk_operation_update_one_with_opts(bulk, &selector, &update, NULL, &stageErr))
     {
-      COR_E("mongoc: entityBulkChangesApply stage failed for %s: %s", idP->value.s, stageErr.message);
+      COR_E("mongoc: entityBulkChangesApply stage failed for %s: %s", idV[i], stageErr.message);
       resultsV[i] = DB_ERR;
     }
     else

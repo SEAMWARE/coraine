@@ -286,7 +286,7 @@ TroeMongocTenant* troeMongocTenantGet(Tenant* tenantP)
   if (tenantP == NULL)
     tenantP = &tenant0;
 
-  TroeMongocTenant* mtP = (TroeMongocTenant*) tenantP->troePoolP;
+  TroeMongocTenant* mtP = (TroeMongocTenant*) __atomic_load_n(&tenantP->troePoolP, __ATOMIC_ACQUIRE);
 
   if (mtP != NULL)
     return mtP;
@@ -314,7 +314,7 @@ TroeMongocTenant* troeMongocTenantGet(Tenant* tenantP)
         mtP->tObserved = tObserved;
 
         if (troeMongocWriterStart(mtP) == TROE_OK)
-          tenantP->troePoolP = mtP;
+          __atomic_store_n(&tenantP->troePoolP, mtP, __ATOMIC_RELEASE);   // the tenant is complete for whoever sees it
         else
         {
           free(mtP);

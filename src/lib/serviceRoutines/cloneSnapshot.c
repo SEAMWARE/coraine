@@ -351,8 +351,13 @@ static bool cloneFromSource(Tenant* tenantP, LdSnapshotCache* cacheP, LdSnapshot
   // Persist the clone's metadata so it survives restart. _snapSeq lets
   // the boot reload reconstruct the snap-tenant DB name. A clone of the tree, written unlocked
   // (and a plugin converting in place does not touch the cached one).
-  if (persistP != NULL)
-    db.snapshotCreate(tenantP, newItemP->id, persistP);
+  if ((persistP != NULL) && (db.snapshotCreate(tenantP, newItemP->id, persistP) != DB_OK))
+  {
+    ldSnapshotCacheItemDelete(cacheP, newId);
+    ldSnapshotCacheItemUnpin(newItemP);
+    ldError(500, LD_ERROR_INTERNAL_ERROR, "Internal Error", "database error creating Snapshot '%s'", newId);
+    return true;
+  }
 
   ldSnapshotNotify(newItemP, false);
 

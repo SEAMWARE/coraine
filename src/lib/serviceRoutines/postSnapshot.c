@@ -362,8 +362,13 @@ bool postSnapshot(void)
     CorNode* persistP = corTreeClone(corRest.kallocP, itemP->tree);
     ldSnapshotCacheUnlock(cacheP);
 
-    if (persistP != NULL)
-      db.snapshotCreate(tenantP, itemP->id, persistP);
+    if ((persistP == NULL) || (db.snapshotCreate(tenantP, itemP->id, persistP) != DB_OK))
+    {
+      ldSnapshotCacheItemDelete(cacheP, idP->value.s);
+      ldSnapshotCacheItemUnpin(itemP);
+      ldError(500, LD_ERROR_INTERNAL_ERROR, "Internal Error", "database error creating Snapshot '%s'", idP->value.s);
+      return true;
+    }
   }
 
   if (asyncSnapshot)

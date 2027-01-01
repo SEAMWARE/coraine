@@ -61,24 +61,27 @@ bool deleteCsourceRegistration(void)
 
   //
   // § 12.4.7 — fan out "noLongerMatching" CsourceNotifications to
-  // any CSR-sub that matched the CSR being deleted. Must happen
-  // BEFORE the cache remove because the matcher walks the reg item's
-  // pre-parsed fields, which ldRegCacheItemRemove frees.
+  // any CSR-sub that matched the CSR being deleted.
   //
-  // wrlock held across the lookup → fanout → remove so the item being deleted
-  // can't be freed/moved by a concurrent CSR write while the fanout reads its
-  // pre-parsed fields, and the list mutation is exclusive of match-path readers.
+  // Out of the cache first, under its lock, and pinned - retired, not freed: what follows waits for others (the
+  // receivers of the notifications, the Context Source), and no other request waits for that.
+  //
   LdRegCache* regCacheP = (LdRegCache*) tenantP->regCacheP;
-  ldRegCacheWrLock(regCacheP);
+  ldRegCacheSubordinatesWrLock(regCacheP);
   if (regCacheP != NULL)
   {
+    ldRegCacheWrLock(regCacheP);
     LdRegCacheItem* regItemP = ldRegCacheItemLookup(regCacheP, regId);
+    ldRegCacheItemPin(regItemP);
+    ldRegCacheItemRemove(regCacheP, regId);
+    ldRegCacheUnlock(regCacheP);
+
     if (regItemP != NULL && tenantP->regSubCacheP != NULL)
       ldCsrSubOnRegDelete((LdSubCache*) tenantP->regSubCacheP, regItemP);
 
     // § 10.5.2.4 — drop any subordinate (derived) subs that were forwarded
     // to this CSR. Best-effort remote DELETE is sent before unlinking the
-    // local mapping. Must run before ldRegCacheItemRemove.
+    // local mapping.
     if (regItemP != NULL && tenantP->subCacheP != NULL)
     {
       const char* ownAlias = ldCsourceAliasForTenant(tenantP->name, &corRest.kalloc);
@@ -86,9 +89,9 @@ bool deleteCsourceRegistration(void)
                            distSubPersist, tenantP);
     }
 
-    ldRegCacheItemRemove(regCacheP, regId);
+    ldRegCacheItemUnpin(regItemP);
   }
-  ldRegCacheUnlock(regCacheP);
+  ldRegCacheSubordinatesUnlock(regCacheP);
 
   corRest.out.httpStatusCode = 204;
   return true;

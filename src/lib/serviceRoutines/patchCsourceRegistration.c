@@ -69,6 +69,7 @@ bool patchCsourceRegistration(void)
   LdRegCache* regCacheP = (LdRegCache*) tenantP->regCacheP;
   char**      wasMatchingIds = NULL;
 
+  ldRegCacheSubordinatesWrLock(regCacheP);
   ldRegCacheWrLock(regCacheP);
 
   if (regCacheP != NULL && tenantP->regSubCacheP != NULL)
@@ -89,9 +90,10 @@ bool patchCsourceRegistration(void)
   CorNode* mergedRegP = NULL;
   int     rr         = (db.registrationRetrieve != NULL) ? db.registrationRetrieve(tenantP, regId, &mergedRegP) : DB_NOT_FOUND;
 
-  if (rr == DB_NOT_FOUND || mergedRegP == NULL)
+  if ((rr == DB_NOT_FOUND) || ((rr == DB_OK) && (mergedRegP == NULL)))
   {
     ldRegCacheUnlock(regCacheP);
+    ldRegCacheSubordinatesUnlock(regCacheP);
     ldError(404, LD_ERROR_RESOURCE_NOT_FOUND, "Registration not found", "registration '%s' not found", regId);
     return true;
   }
@@ -99,6 +101,7 @@ bool patchCsourceRegistration(void)
   if (rr != DB_OK)
   {
     ldRegCacheUnlock(regCacheP);
+    ldRegCacheSubordinatesUnlock(regCacheP);
     ldError(500, LD_ERROR_INTERNAL_ERROR, "Internal Error", "database error retrieving registration '%s'", regId);
     return true;
   }
@@ -118,6 +121,7 @@ bool patchCsourceRegistration(void)
   if (ldCheckRegistration(mergedRegP, LdOpCreateRegistration, /*merged*/true, &corRest.kalloc) == false)
   {
     ldRegCacheUnlock(regCacheP);
+    ldRegCacheSubordinatesUnlock(regCacheP);
     return true;  // ldCheckRegistration already raised the 400
   }
 
@@ -131,6 +135,7 @@ bool patchCsourceRegistration(void)
   if (regConflictCheck(mergedRegP, regModeOf(mergedRegP), regId, &corRest.kalloc))
   {
     ldRegCacheUnlock(regCacheP);
+    ldRegCacheSubordinatesUnlock(regCacheP);
     return true;  // regConflictCheck already raised the 409 ldError
   }
 
@@ -142,6 +147,7 @@ bool patchCsourceRegistration(void)
   if (r != DB_OK)
   {
     ldRegCacheUnlock(regCacheP);
+    ldRegCacheSubordinatesUnlock(regCacheP);
     ldError(500, LD_ERROR_INTERNAL_ERROR, "Internal Error", "database error updating registration '%s'", regId);
     return true;
   }
@@ -157,25 +163,32 @@ bool patchCsourceRegistration(void)
   // appends and ldRegCacheItemRemove takes the FIRST item with the id - the
   // old one.
   //
+  // Both pinned, and the cache's lock let go: what is left waits for others (the Context Sources, the receivers
+  // of the notifications).
+  //
+  LdRegCacheItem* oldItemP = NULL;
   LdRegCacheItem* newItemP = NULL;
   if (regCacheP != NULL)
   {
-    LdRegCacheItem* oldItemP = ldRegCacheItemLookup(regCacheP, regId);
-
+    oldItemP = ldRegCacheItemLookup(regCacheP, regId);
     newItemP = ldRegCacheItemAdd(regCacheP, mergedRegP, &corRest.kalloc);
 
     // The counters kept, with what of them is not written yet (ldRegStatsFlush). The cooldown ends - modifiedAt is now (ldDistOpCsrInCooldown)
     if ((oldItemP != NULL) && (newItemP != NULL))
       ldRegRunStateCarry(oldItemP, newItemP);
 
-    if (oldItemP != NULL && newItemP != NULL && tenantP->subCacheP != NULL)
-    {
-      const char* ownAlias = ldCsourceAliasForTenant(tenantP->name, &corRest.kalloc);
-      ldDistSubOnRegUpdate((LdSubCache*) tenantP->subCacheP, oldItemP, newItemP, ownAlias, distSubPersist, tenantP);
-    }
+    ldRegCacheItemPin(oldItemP);
+    ldRegCacheItemPin(newItemP);
 
     if (oldItemP != NULL)
       ldRegCacheItemRemove(regCacheP, regId);
+  }
+  ldRegCacheUnlock(regCacheP);
+
+  if (oldItemP != NULL && newItemP != NULL && tenantP->subCacheP != NULL)
+  {
+    const char* ownAlias = ldCsourceAliasForTenant(tenantP->name, &corRest.kalloc);
+    ldDistSubOnRegUpdate((LdSubCache*) tenantP->subCacheP, oldItemP, newItemP, ownAlias, distSubPersist, tenantP);
   }
 
   //
@@ -184,7 +197,9 @@ bool patchCsourceRegistration(void)
   if (newItemP != NULL && tenantP->regSubCacheP != NULL)
     ldCsrSubOnRegUpdate((LdSubCache*) tenantP->regSubCacheP, newItemP, wasMatchingIds);
 
-  ldRegCacheUnlock(regCacheP);
+  ldRegCacheSubordinatesUnlock(regCacheP);
+  ldRegCacheItemUnpin(oldItemP);
+  ldRegCacheItemUnpin(newItemP);
 
   corRest.out.httpStatusCode = 204;
   return true;

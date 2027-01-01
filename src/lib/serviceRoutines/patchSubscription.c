@@ -211,7 +211,7 @@ bool patchSubscription(void)
   CorNode* mergedSubP = NULL;
   int     rr         = db.subscriptionRetrieve(tenantP, subId, &mergedSubP);
 
-  if (rr == DB_NOT_FOUND || mergedSubP == NULL)
+  if ((rr == DB_NOT_FOUND) || ((rr == DB_OK) && (mergedSubP == NULL)))
   {
     ldSubCacheUnlock(subCacheP);
     ldError(404, LD_ERROR_RESOURCE_NOT_FOUND, "Subscription not found", "subscription '%s' not found", subId);
