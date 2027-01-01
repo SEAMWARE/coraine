@@ -19,6 +19,7 @@
 #include <string.h>                                    // strncpy, strchr
 #include <time.h>                                      // clock_gettime
 
+#include "corBase/corMemory.h"                         // corMalloc
 #include "corLog/corLog.h"                             // COR_E
 #include "corRest/corRestCor.h"                        // corRestCorSend, corRestCorStart, corRestCorWait, CorRestCorResponse
 #include "corNgsild/LdForwarding.h"                    // LdForwardRequest, LdForwardResponse, LdForwardingPlugin
@@ -115,7 +116,7 @@ static void* corStart(LdForwardRequest* req, CorAlloc* kaP, char* errorDetail, i
 {
   const char* authorityP = (strncmp(req->endpoint, "cor://", 6) == 0) ? &req->endpoint[6] : req->endpoint;
   const char* pathP      = strchr(authorityP, '/');
-  CorForward* fP         = (CorForward*) malloc(sizeof(CorForward));
+  CorForward* fP         = (CorForward*) corMalloc(sizeof(CorForward));
   const char* error      = NULL;
 
   if (fP == NULL)

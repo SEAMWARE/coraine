@@ -9,6 +9,7 @@
 #include <stdlib.h>                              // malloc
 #include <string.h>                              // memcpy
 
+#include "corBase/corMemory.h"                     // corMalloc
 #include "corRest/CorRestService.h"                // CorRestServiceSimplified, CorRestVerb
 #include "corRest/CorRestVerb.h"                   // CorVerbGet, CorVerbPost, CorVerbDelete, CorVerbPatch
 #include "corNgsild/ldParams.h"                   // LD_PARAMS_GET_ENTITIES, LD_PARAMS_GET_ENTITY, LD_PARAMS_POST_ENTITIES, LD_PARAMS_DELETE_ENTITY, LD_PARAMS_PATCH_ENTITY
@@ -507,7 +508,7 @@ CorRestServiceSimplified* serviceBuild(int* totalCountP)
   //
   // Allocate the combined array
   //
-  CorRestServiceSimplified* allServices = (CorRestServiceSimplified*) malloc(total * sizeof(CorRestServiceSimplified));
+  CorRestServiceSimplified* allServices = (CorRestServiceSimplified*) corMalloc(total * sizeof(CorRestServiceSimplified));
   if (allServices == NULL)
     return NULL;
 

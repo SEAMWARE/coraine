@@ -33,6 +33,7 @@
 #include <stdlib.h>                                   // free, malloc
 #include <string.h>                                   // strcmp, strlen, strchr, strrchr
 
+#include "corBase/corMemory.h"                        // corMalloc, corCalloc, corStrdup
 #include "corAlloc/corAlloc.h"                        // corAlloc
 #include "corAlloc/corAllocStrdup.h"                  // corAllocStrdup
 #include "corTree/CorNode.h"                          // CorNode
@@ -623,7 +624,7 @@ static void mappedAdd(AssetModel* modelP, const char* attrName, const char* node
 //
 static void mappedKeep(AssetChannel* acP, AssetModel* modelP)
 {
-  AssetMapped* keptV = (AssetMapped*) calloc(modelP->mapped + 1, sizeof(AssetMapped));
+  AssetMapped* keptV = (AssetMapped*) corCalloc(modelP->mapped + 1, sizeof(AssetMapped));
   int          kept  = 0;
 
   for (int ix = 0; (keptV != NULL) && (ix < modelP->mapped); ix++)
@@ -633,9 +634,9 @@ static void mappedKeep(AssetChannel* acP, AssetModel* modelP)
     if (expanded == NULL)
       continue;
 
-    keptV[kept].entityId = strdup(modelP->mappedV[ix].entityId);
-    keptV[kept].attrName = strdup(expanded);
-    keptV[kept].nodeId   = (modelP->mappedV[ix].nodeId != NULL) ? strdup(modelP->mappedV[ix].nodeId) : NULL;
+    keptV[kept].entityId = corStrdup(modelP->mappedV[ix].entityId);
+    keptV[kept].attrName = corStrdup(expanded);
+    keptV[kept].nodeId   = (modelP->mappedV[ix].nodeId != NULL) ? corStrdup(modelP->mappedV[ix].nodeId) : NULL;
     kept++;
   }
 
@@ -1147,7 +1148,7 @@ static void modelKeep(AssetChannel* acP, CorNode* modelP)
   modelP->name = NULL;                                // rendered detached: corJsonFastRender follows the sibling chain
   modelP->next = NULL;
 
-  char* text = (char*) malloc(corJsonFastRenderSize(modelP) + 1);
+  char* text = (char*) corMalloc(corJsonFastRenderSize(modelP) + 1);
 
   if (text != NULL)
   {

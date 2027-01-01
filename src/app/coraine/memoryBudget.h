@@ -37,6 +37,10 @@
 // resident on its free lists, so without it the resident set stays at its high-water mark after the
 // requests that pushed it there are long gone.
 //
+// And for when the memory runs out all the same: an allocation of the broker's own that fails waits for up to
+// 5 s (corBase's corMemory.h); meanwhile no connection is accepted and every request gets a 503. Then the
+// broker logs one line and ends, with exit code 1.
+//
 extern void memoryBudgetInit(int limitMiB);
 
 

@@ -16,6 +16,7 @@
 #include <errno.h>                                    // ETIMEDOUT
 #include <time.h>                                     // clock_gettime
 
+#include "corBase/corMemory.h"                        // corMalloc, corCalloc, corStrdup
 #include "corBase/corUriPasswordMask.h"               // corUriPasswordMask
 #include "corLog/corLog.h"                            // COR_T, COR_W
 #include "corBridge/BridgeDriver.h"                   // BridgeDriver, bridges, bridgeCount, BRIDGE_*
@@ -235,7 +236,7 @@ static void goalSubscribe(Goal* goalP)
   snprintf(subId, sizeof(subId), "urn:coraine:goal-subscription:%" PRIu64, goalP->token);
 
   int   watchedLen = strlen(goalP->attrName) + 1 + strlen(goalP->goalAlias) + 1;
-  char* watched    = (char*) malloc(watchedLen);
+  char* watched    = (char*) corMalloc(watchedLen);
 
   if (watched == NULL)
     return;
@@ -296,7 +297,7 @@ static void goalSubscribe(Goal* goalP)
     return;
   }
 
-  goalP->subId = strdup(subId);
+  goalP->subId = corStrdup(subId);
   char shown[1024];
   COR_T(CtBridge, "goal %" PRIu64 " (%s): events notified to %s", goalP->token, goalP->goalAlias, corUriPasswordMask(goalP->notifyEndpoint, shown, sizeof(shown)));
 }
@@ -442,8 +443,8 @@ void bridgeGoalNotifyDefaultSet(const char* bridgeName, const char* uri, const c
     {
       free(notifyDefaults[ix].uri);
       free(notifyDefaults[ix].accept);
-      notifyDefaults[ix].uri    = strdup(uri);
-      notifyDefaults[ix].accept = (accept != NULL) ? strdup(accept) : NULL;
+      notifyDefaults[ix].uri    = corStrdup(uri);
+      notifyDefaults[ix].accept = (accept != NULL) ? corStrdup(accept) : NULL;
       return;
     }
   }
@@ -454,9 +455,9 @@ void bridgeGoalNotifyDefaultSet(const char* bridgeName, const char* uri, const c
     return;
   }
 
-  notifyDefaults[notifyDefaultCount].bridgeName = strdup(bridgeName);
-  notifyDefaults[notifyDefaultCount].uri        = strdup(uri);
-  notifyDefaults[notifyDefaultCount].accept     = (accept != NULL) ? strdup(accept) : NULL;
+  notifyDefaults[notifyDefaultCount].bridgeName = corStrdup(bridgeName);
+  notifyDefaults[notifyDefaultCount].uri        = corStrdup(uri);
+  notifyDefaults[notifyDefaultCount].accept     = (accept != NULL) ? corStrdup(accept) : NULL;
   ++notifyDefaultCount;
 }
 
@@ -501,8 +502,8 @@ static void goalNotifyChoose(Goal* goalP, Channel* channelP, const char* endpoin
   if (uri == NULL)
     bridgeGoalNotifyDefault(channelP->bridgeName, &uri, &accept);
 
-  goalP->notifyEndpoint = (uri    != NULL) ? strdup(uri)    : NULL;
-  goalP->notifyAccept   = (accept != NULL) ? strdup(accept) : NULL;
+  goalP->notifyEndpoint = (uri    != NULL) ? corStrdup(uri)    : NULL;
+  goalP->notifyAccept   = (accept != NULL) ? corStrdup(accept) : NULL;
 }
 
 
@@ -520,19 +521,19 @@ int bridgeGoalSend(Channel* channelP, const char* json, const char* endpoint, ui
     return BRIDGE_UNSUPPORTED;
   }
 
-  Goal* goalP = (Goal*) calloc(1, sizeof(Goal));
+  Goal* goalP = (Goal*) corCalloc(1, sizeof(Goal));
 
   if (goalP == NULL)
     return BRIDGE_ERR;
 
-  goalP->bridgeName = strdup(channelP->bridgeName);
-  goalP->endpoint   = strdup(channelP->endpoint);
+  goalP->bridgeName = corStrdup(channelP->bridgeName);
+  goalP->endpoint   = corStrdup(channelP->endpoint);
   goalP->tenantP    = channelP->tenantP;
-  goalP->entityId   = strdup(channelP->entityId);
-  goalP->attrName   = strdup(channelP->attrName);
-  goalP->request    = strdup(json);
+  goalP->entityId   = corStrdup(channelP->entityId);
+  goalP->attrName   = corStrdup(channelP->attrName);
+  goalP->request    = corStrdup(json);
   goalNotifyChoose(goalP, channelP, endpoint);
-  goalP->entityType = (channelP->entityType != NULL) ? strdup(channelP->entityType) : NULL;
+  goalP->entityType = (channelP->entityType != NULL) ? corStrdup(channelP->entityType) : NULL;
   goalP->state      = BridgeGoalUnknown;
   goalP->held       = true;                         // its request has not written yet - see bridgeGoalRelease
   goalP->sentMs     = nowMs();
@@ -674,7 +675,7 @@ void bridgeGoalRelease(uint64_t token)
 static void goalIdentify(Goal* goalP, const char* goalId, const char* goalAlias)
 {
   if ((goalP->goalId == NULL) && (goalId != NULL))
-    goalP->goalId = strdup(goalId);
+    goalP->goalId = corStrdup(goalId);
 
   //
   // The instance needs a datasetId, and a plugin that gives none still gets one:
@@ -683,13 +684,13 @@ static void goalIdentify(Goal* goalP, const char* goalId, const char* goalAlias)
   if (goalP->goalAlias == NULL)
   {
     if (goalAlias != NULL)
-      goalP->goalAlias = strdup(goalAlias);
+      goalP->goalAlias = corStrdup(goalAlias);
     else
     {
       char alias[64];
 
       snprintf(alias, sizeof(alias), "urn:coraine:goal:%" PRIu64, goalP->token);
-      goalP->goalAlias = strdup(alias);
+      goalP->goalAlias = corStrdup(alias);
     }
   }
 }
@@ -714,12 +715,12 @@ static void goalStateKeep(Goal* goalP, int state, int part, const char* json)
   if (part == BridgeGoalPartFeedback)
   {
     free(goalP->feedback);
-    goalP->feedback = strdup(json);
+    goalP->feedback = corStrdup(json);
   }
   else if (part == BridgeGoalPartResult)
   {
     free(goalP->result);
-    goalP->result = strdup(json);
+    goalP->result = corStrdup(json);
   }
 }
 
@@ -749,9 +750,9 @@ static void firstEventKeep(Goal*       goalP,
 
   if ((subAttrName != NULL) && (json != NULL))
   {
-    goalP->firstSubAttr = strdup(subAttrName);
-    goalP->firstJson    = strdup(json);
-    goalP->firstMeta    = (meta != NULL) ? strdup(meta) : NULL;
+    goalP->firstSubAttr = corStrdup(subAttrName);
+    goalP->firstJson    = corStrdup(json);
+    goalP->firstMeta    = (meta != NULL) ? corStrdup(meta) : NULL;
   }
 }
 

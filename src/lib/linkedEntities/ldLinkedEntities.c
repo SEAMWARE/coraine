@@ -11,6 +11,7 @@
 #include <stdlib.h>                                   // calloc, free
 #include <string.h>                                   // strcmp, strdup, memcpy
 
+#include "corBase/corMemory.h"                        // corMalloc, corCalloc, corRealloc
 #include "corAlloc/corAlloc.h"                        // corAlloc
 
 #include "corTree/CorNode.h"                          // CorNode
@@ -108,7 +109,7 @@ static bool visitedContains(VisitedNode* head, const char* id)
 
 static VisitedNode* visitedAppend(VisitedNode* head, const char* id)
 {
-  VisitedNode* n = (VisitedNode*) calloc(1, sizeof(VisitedNode));
+  VisitedNode* n = (VisitedNode*) corCalloc(1, sizeof(VisitedNode));
   if (n == NULL)                                     // visited again, perhaps: the join level ends it
     return head;
 
@@ -371,7 +372,7 @@ static void flatAddTarget(const char*    tid,
   if (*nextCountP >= *nextCapP)
   {
     *nextCapP       = (*nextCapP == 0) ? 8 : (*nextCapP) * 2;
-    *nextFrontierPP = (FlatFrontier*) realloc(*nextFrontierPP, (*nextCapP) * sizeof(FlatFrontier));
+    *nextFrontierPP = (FlatFrontier*) corRealloc(*nextFrontierPP, (*nextCapP) * sizeof(FlatFrontier));
   }
   (*nextFrontierPP)[*nextCountP].entityP = targetEntityP;
   (*nextFrontierPP)[*nextCountP].pickSub = subPick;
@@ -488,7 +489,7 @@ CorNode* ldLinkedEntitiesFlat(CorNode* primaryP, int joinLevel, Tenant* tenantP)
 
   VisitedNode*   visited  = visitedAppend(NULL, primaryId);
   visited                 = visitedSeedFromContainedBy(visited);
-  FlatFrontier*  frontier = (FlatFrontier*) malloc(sizeof(FlatFrontier));
+  FlatFrontier*  frontier = (FlatFrontier*) corMalloc(sizeof(FlatFrontier));
   frontier[0].entityP     = primaryP;
   frontier[0].pickSub     = corNgsild.pickTree;
   frontier[0].omitSub     = corNgsild.omitTree;
@@ -526,7 +527,7 @@ void ldLinkedEntitiesExpandArrayFlat(CorNode* arrayP, int joinLevel, Tenant* ten
   // Build a frontier snapshot (corTreeChildAdd inside the BFS would otherwise
   // mutate the live ->next chain we're iterating). Each primary inherits
   // the request's top-level pick/omit sub-trees as its starting point.
-  FlatFrontier* frontier = (FlatFrontier*) malloc(primaryCount * sizeof(FlatFrontier));
+  FlatFrontier* frontier = (FlatFrontier*) corMalloc(primaryCount * sizeof(FlatFrontier));
   int           idx      = 0;
   for (CorNode* eP = arrayP->value.head; eP != NULL && idx < primaryCount; eP = eP->next)
   {
@@ -769,7 +770,7 @@ static void idsAppend(const char*** outIdsP, int* outCountP, int* outCapP, const
   if (*outCountP >= *outCapP)
   {
     int newCap = (*outCapP == 0) ? 8 : (*outCapP) * 2;
-    *outIdsP   = (const char**) realloc((void*) *outIdsP, newCap * sizeof(char*));
+    *outIdsP   = (const char**) corRealloc((void*) *outIdsP, newCap * sizeof(char*));
     *outCapP   = newCap;
   }
   (*outIdsP)[(*outCountP)++] = id;
@@ -892,7 +893,7 @@ static void notifFlatBfs(CorNode* outArr, CorNode** frontier, int frontierCount,
       if (nextFrontierCount >= nextFrontierCap)
       {
         nextFrontierCap = (nextFrontierCap == 0) ? 8 : nextFrontierCap * 2;
-        nextFrontier    = (CorNode**) realloc(nextFrontier, nextFrontierCap * sizeof(CorNode*));
+        nextFrontier    = (CorNode**) corRealloc(nextFrontier, nextFrontierCap * sizeof(CorNode*));
       }
       nextFrontier[nextFrontierCount++] = targetEntityP;
     }
@@ -1045,7 +1046,7 @@ void ldLinkedEntitiesNotifApiArray(CorNode* arrayP, const char* mode, int joinLe
       primaryCount++;
     }
 
-    CorNode** frontier = (CorNode**) malloc(primaryCount * sizeof(CorNode*));
+    CorNode** frontier = (CorNode**) corMalloc(primaryCount * sizeof(CorNode*));
     int      idx      = 0;
     for (CorNode* eP = arrayP->value.head; eP != NULL && idx < primaryCount; eP = eP->next)
       frontier[idx++] = eP;

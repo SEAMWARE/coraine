@@ -15,6 +15,7 @@
 #include <string.h>                                   // strcmp, strdup
 #include <time.h>                                     // clock_gettime
 
+#include "corBase/corMemory.h"                        // corCalloc, corStrdup
 #include "corAlloc/corAllocStrdup.h"                  // corAllocStrdup
 #include "corTree/CorNode.h"                          // CorNode
 #include "corTree/corTreeLookup.h"                    // corTreeLookup
@@ -249,7 +250,7 @@ static void waiterSweep(void)
 //
 static SyncWaiter* waiterCreate(void)
 {
-  SyncWaiter* wP = (SyncWaiter*) calloc(1, sizeof(SyncWaiter));
+  SyncWaiter* wP = (SyncWaiter*) corCalloc(1, sizeof(SyncWaiter));
 
   if (wP == NULL)
     return NULL;
@@ -1490,15 +1491,15 @@ static int replyIn(const char* bridgeName,
 
     if ((wP != NULL) && (wP->state == SyncWaiting))
     {
-      wP->subAttrName = (subAttrName != NULL) ? strdup(subAttrName) : NULL;
-      wP->json        = (json        != NULL) ? strdup(json)        : NULL;
-      wP->meta        = (meta        != NULL) ? strdup(meta)        : NULL;
+      wP->subAttrName = (subAttrName != NULL) ? corStrdup(subAttrName) : NULL;
+      wP->json        = (json        != NULL) ? corStrdup(json)        : NULL;
+      wP->meta        = (meta        != NULL) ? corStrdup(meta)        : NULL;
 
       if ((requestP != NULL) && (requestP->name != NULL) && (requestP->json != NULL))
       {
-        wP->reqSubAttrName = strdup(requestP->name);
-        wP->reqJson        = strdup(requestP->json);
-        wP->reqMeta        = (requestP->meta != NULL) ? strdup(requestP->meta) : NULL;
+        wP->reqSubAttrName = corStrdup(requestP->name);
+        wP->reqJson        = corStrdup(requestP->json);
+        wP->reqMeta        = (requestP->meta != NULL) ? corStrdup(requestP->meta) : NULL;
         wP->reqTime        = requestP->time;
       }
       wP->publishTime = publishTime;

@@ -36,6 +36,7 @@
 
 #include "corLog/corLog.h"                                // COR_E, COR_I, COR_W
 #include "corArgs/corArgsSecret.h"                        // corArgsSecret
+#include "corBase/corMemory.h"                            // corCalloc
 #include "corBase/corUriPasswordMask.h"                   // corUriPasswordMask
 
 #include "db/Tenant.h"                                    // Tenant, tenant0, tenantList, tenantHistoryName
@@ -307,7 +308,7 @@ TroeMongocTenant* troeMongocTenantGet(Tenant* tenantP)
 #if COR_FEATURE_DB_INDEXES
       troeMongocValueIndexesApply(tenantP, dbName);     // its declared indexes; an index that would refuse arrays reported
 #endif
-      mtP = (TroeMongocTenant*) calloc(1, sizeof(TroeMongocTenant));
+      mtP = (TroeMongocTenant*) corCalloc(1, sizeof(TroeMongocTenant));
       if (mtP != NULL)
       {
         snprintf(mtP->dbName, sizeof(mtP->dbName), "%s", dbName);

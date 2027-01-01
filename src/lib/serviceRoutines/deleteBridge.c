@@ -16,6 +16,7 @@
 #include <string.h>                                   // strcmp
 #include <pthread.h>                                  // pthread_mutex_lock, pthread_mutex_unlock
 
+#include "corBase/corMemory.h"                         // corMalloc
 #include "corRest/corRestWait.h"                       // corRestMutexLock
 #include "corLog/corLog.h"                            // COR_W, COR_I
 #include "corRest/CorRestState.h"                     // corRest
@@ -81,7 +82,7 @@ static void channelsDrop(const char* alias)
   for (Channel* channelP = channelCacheFirst(); channelP != NULL; channelP = channelP->next)
     n += (strcmp(channelP->bridgeName, alias) == 0) ? 1 : 0;
 
-  Channel** channelV = (n > 0) ? (Channel**) malloc(n * sizeof(Channel*)) : NULL;
+  Channel** channelV = (n > 0) ? (Channel**) corMalloc(n * sizeof(Channel*)) : NULL;
   int       ix       = 0;
 
   for (Channel* channelP = channelCacheFirst(); (channelP != NULL) && (ix < n) && (channelV != NULL); channelP = channelP->next)
@@ -111,7 +112,7 @@ static void channelsDrop(const char* alias)
   for (DataChannel* dcP = dataChannelFirst(); dcP != NULL; dcP = dcP->next)
     n += (strcmp(dcP->bridgeName, alias) == 0) ? 1 : 0;
 
-  DataChannel** dcV = (n > 0) ? (DataChannel**) malloc(n * sizeof(DataChannel*)) : NULL;
+  DataChannel** dcV = (n > 0) ? (DataChannel**) corMalloc(n * sizeof(DataChannel*)) : NULL;
 
   ix = 0;
   for (DataChannel* dcP = dataChannelFirst(); (dcP != NULL) && (ix < n) && (dcV != NULL); dcP = dcP->next)
@@ -142,7 +143,7 @@ static void channelsDrop(const char* alias)
   for (AssetChannel* acP = assetChannelFirst(); acP != NULL; acP = acP->next)
     n += (strcmp(acP->bridgeName, alias) == 0) ? 1 : 0;
 
-  AssetChannel** acV = (n > 0) ? (AssetChannel**) malloc(n * sizeof(AssetChannel*)) : NULL;
+  AssetChannel** acV = (n > 0) ? (AssetChannel**) corMalloc(n * sizeof(AssetChannel*)) : NULL;
 
   ix = 0;
   for (AssetChannel* acP = assetChannelFirst(); (acP != NULL) && (ix < n) && (acV != NULL); acP = acP->next)

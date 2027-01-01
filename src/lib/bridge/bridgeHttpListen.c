@@ -13,6 +13,7 @@
 #include <string.h>                                   // strcmp, strdup, memcpy, memset
 #include <time.h>                                     // clock_gettime
 
+#include "corBase/corMemory.h"                        // corStrdup
 #include "corLog/corLog.h"                            // COR_W, COR_V
 #include "corAlloc/corAlloc.h"                        // corAlloc
 #include "corHttp/CorHttp.h"                          // CorHttpServer, CorHttpConn, corHttp*
@@ -247,7 +248,7 @@ int bridgeHttpListen(const char* bridgeName, unsigned short port, BridgeHttpHand
   }
 
   lP->server.maxRequestSize = BODY_MAX + 16 * 1024;  // the body, and its request line and headers
-  lP->bridgeName            = strdup(bridgeName);
+  lP->bridgeName            = corStrdup(bridgeName);
   lP->port                  = port;
   lP->handler               = handler;
 

@@ -11,6 +11,7 @@
 #include <stdlib.h>                                       // malloc, strtol
 #include <string.h>                                       // memcpy, strncmp, strchr, strlen
 
+#include "corBase/corMemory.h"                            // corMalloc
 #include "corRest/corRestClient.h"                        // corRestClient*, CorRestClientRequest/Response
 
 #include "corNgsild/CorNgsild.h"                          // corNgsild, ldBrokerHttpEndpoint
@@ -96,7 +97,7 @@ static char* ownContextBody(const char* id)
     return NULL;
 
   int   len  = strlen(body);
-  char* copy = (char*) malloc(len + 1);
+  char* copy = (char*) corMalloc(len + 1);
 
   if (copy != NULL)
     memcpy(copy, body, len + 1);
@@ -261,7 +262,7 @@ char* startupContextDownload(const char* url, int* statusCodeP)
   char* copy = NULL;
   if (resp.body != NULL && resp.bodyLen > 0)
   {
-    copy = (char*) malloc(resp.bodyLen + 1);
+    copy = (char*) corMalloc(resp.bodyLen + 1);
     memcpy(copy, resp.body, resp.bodyLen);
     copy[resp.bodyLen] = 0;
   }

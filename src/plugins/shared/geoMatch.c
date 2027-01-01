@@ -17,6 +17,7 @@
 #include <geos_c.h>                                      // GEOS C API
 #endif
 
+#include "corBase/corMemory.h"                           // corMalloc, corCalloc, corStrdup
 #include "corTree/CorNode.h"                             // CorNode
 #include "corTree/corTreeLookup.h"                       // corTreeLookup
 
@@ -107,7 +108,7 @@ static GeosCtx* geosCtxTake(void)
   if (ctxP != NULL)
     return ctxP;
 
-  ctxP = (GeosCtx*) calloc(1, sizeof(GeosCtx));
+  ctxP = (GeosCtx*) corCalloc(1, sizeof(GeosCtx));
   if (ctxP == NULL)
     return NULL;
 
@@ -245,7 +246,7 @@ static GEOSGeometry* geojsonToGeos(GEOSContextHandle_t geosCtx, const char* geom
 
   if (n >= (int) sizeof(stackBuf))
   {
-    if ((heap = malloc(n + 1)) == NULL)
+    if ((heap = corMalloc(n + 1)) == NULL)
       return NULL;
     snprintf(heap, n + 1, "{\"type\":\"%s\",\"coordinates\":%s}", geometry, coordinates);
     json = heap;
@@ -384,8 +385,8 @@ static GEOSGeometry* refGet(GeosCtx* ctxP, const char* geometry, const char* coo
   if (geomP == NULL)
     return NULL;
 
-  char* geometryCopy    = strdup(geometry);
-  char* coordinatesCopy = strdup(coordinates);
+  char* geometryCopy    = corStrdup(geometry);
+  char* coordinatesCopy = corStrdup(coordinates);
 
   if ((geometryCopy == NULL) || (coordinatesCopy == NULL))
   {
@@ -452,7 +453,7 @@ static GEOSGeometry* entityGeoToGeos(GEOSContextHandle_t geosCtx, CorNode* geojs
 
   if (n >= (int) sizeof(stackBuf))
   {
-    if ((heap = malloc(n + 1)) == NULL)
+    if ((heap = corMalloc(n + 1)) == NULL)
       return NULL;
     coordsRender(coordsP, heap, n + 1, 0);
     coords = heap;
@@ -714,7 +715,7 @@ static bool lineInBuffer(GEOSContextHandle_t geosCtx, const GEOSGeometry* refGeo
   //
   // The vertices first: they settle nearly every geometry that is not within
   //
-  double* dV = (double*) malloc(points * sizeof(double));
+  double* dV = (double*) corMalloc(points * sizeof(double));
   bool    in = (dV != NULL);
   double  a[2];
   double  b[2];
@@ -1405,7 +1406,7 @@ static char* geoGrownWith(GeosCtx* ctxP, const char* geometry, const char* coord
     int    bufSize = 4 * 1024 * 1024;
     int    pos     = 0;
 
-    json = (char*) malloc(bufSize);
+    json = (char*) corMalloc(bufSize);
 
     for (int ix = 0; (json != NULL) && (ix < GEOSGetNumGeometries_r(geosCtx, geoP)); ix++)
     {

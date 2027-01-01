@@ -17,6 +17,7 @@
 #include <unistd.h>                                 // getpid
 #include <time.h>                                   // time
 
+#include "corBase/corMemory.h"                       // corMalloc, corCalloc, corRealloc, corStrdup
 #include "corPlugin/corPlugin.h"                     // corPluginOpen, corPluginResolve, corPluginBaseDir
 #include "corLog/corLog.h"                           // COR_I, COR_W, COR_E
 #include "corAlloc/CorAlloc.h"                       // CorAlloc
@@ -207,7 +208,7 @@ static void ownTrack(int connId, const char* path, const char* tenant)
     if (cP->ownN == cP->ownSize)
     {
       int    size = (cP->ownSize == 0) ? 8 : cP->ownSize * 2;
-      Owned* v    = (Owned*) realloc(cP->ownV, size * sizeof(Owned));
+      Owned* v    = (Owned*) corRealloc(cP->ownV, size * sizeof(Owned));
 
       if (v != NULL)
       {
@@ -218,8 +219,8 @@ static void ownTrack(int connId, const char* path, const char* tenant)
 
     if (cP->ownN < cP->ownSize)
     {
-      cP->ownV[cP->ownN].path   = strdup(path);
-      cP->ownV[cP->ownN].tenant = (tenant != NULL) ? strdup(tenant) : NULL;
+      cP->ownV[cP->ownN].path   = corStrdup(path);
+      cP->ownV[cP->ownN].tenant = (tenant != NULL) ? corStrdup(tenant) : NULL;
       cP->ownN += 1;
     }
   }
@@ -270,7 +271,7 @@ static void bufAdd(Buf* bP, const char* s, int n)
     while (bP->len + n + 1 > size)
       size *= 2;
 
-    v = (char*) realloc(bP->s, size);
+    v = (char*) corRealloc(bP->s, size);
     if (v == NULL)
       return;
 
@@ -365,7 +366,7 @@ static void reply(int connId, int status, const char* requestId, CorRestKeyValue
       bufAdd(&b, body, bodyLen);
     else
     {
-      char* text = (char*) malloc(bodyLen + 1);
+      char* text = (char*) corMalloc(bodyLen + 1);
 
       if (text != NULL)
       {
@@ -789,7 +790,7 @@ static void upgradeTake(int fd, const char* extra, int extraLen, CorRestUpgradeC
 {
   UpgradeCtx*      uP      = (UpgradeCtx*) ctx;
   TransportDriver* driverP = uP->driverP;
-  Conn*            cP      = (Conn*) calloc(1, sizeof(Conn));
+  Conn*            cP      = (Conn*) corCalloc(1, sizeof(Conn));
 
   if (cP == NULL)
   {
@@ -865,7 +866,7 @@ static CorRestUpgradeTake upgradeHook(const char* protocol, void** ctxP)
     }
   }
 
-  UpgradeCtx* uP = (UpgradeCtx*) calloc(1, sizeof(UpgradeCtx));
+  UpgradeCtx* uP = (UpgradeCtx*) corCalloc(1, sizeof(UpgradeCtx));
 
   if (uP == NULL)
   {
@@ -1065,15 +1066,15 @@ typedef struct Leftover
 
 static Leftover* leftoverAdd(Leftover* list, const char* base, const char* subId, const char* tenant)
 {
-  Leftover* lP = (Leftover*) calloc(1, sizeof(Leftover));
+  Leftover* lP = (Leftover*) corCalloc(1, sizeof(Leftover));
 
   if (lP == NULL)
     return list;
 
   int size = strlen(base) + 1 + strlen(subId) + 1;
 
-  lP->path   = (char*) malloc(size);
-  lP->tenant = ((tenant != NULL) && (tenant[0] != 0)) ? strdup(tenant) : NULL;
+  lP->path   = (char*) corMalloc(size);
+  lP->tenant = ((tenant != NULL) && (tenant[0] != 0)) ? corStrdup(tenant) : NULL;
   lP->next   = list;
 
   if (lP->path == NULL)

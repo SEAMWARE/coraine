@@ -13,6 +13,7 @@
 #include <stdio.h>                                    // snprintf
 #include <pthread.h>                                  // pthread_rwlock_*, pthread_mutex_*
 
+#include "corBase/corMemory.h"                        // corMalloc, corCalloc, corStrdup
 #include "corLog/corLog.h"                            // COR_W, COR_I
 
 #include "corBridge/BridgeDriver.h"                   // BridgeDriver, bridges, bridgeCount, BRIDGE_*
@@ -84,7 +85,7 @@ static void textRetire(char* text)
   if (text == NULL)
     return;
 
-  RetiredText* rtP = (RetiredText*) malloc(sizeof(RetiredText));
+  RetiredText* rtP = (RetiredText*) corMalloc(sizeof(RetiredText));
 
   if (rtP == NULL)
     return;                                           // leaked rather than freed under a reader
@@ -104,7 +105,7 @@ static void textRetire(char* text)
 //
 static void reasonSet(BridgeInstance* biP, const char* reason)
 {
-  char* newP = (reason != NULL) ? strdup(reason) : NULL;
+  char* newP = (reason != NULL) ? corStrdup(reason) : NULL;
   char* oldP = __atomic_exchange_n(&biP->statusReason, newP, __ATOMIC_ACQ_REL);
 
   textRetire(oldP);
@@ -146,13 +147,13 @@ BridgeInstance* bridgeInstanceLookup(const char* alias)
 //
 BridgeInstance* bridgeInstanceCreate(const char* alias, const char* plugin, char* options)
 {
-  BridgeInstance* biP = (BridgeInstance*) calloc(1, sizeof(BridgeInstance));
+  BridgeInstance* biP = (BridgeInstance*) corCalloc(1, sizeof(BridgeInstance));
 
   if (biP == NULL)
     return NULL;
 
-  biP->alias   = strdup(alias);
-  biP->plugin  = strdup(plugin);
+  biP->alias   = corStrdup(alias);
+  biP->plugin  = corStrdup(plugin);
   biP->options = options;
   biP->driverP = fileBridge(plugin);
 

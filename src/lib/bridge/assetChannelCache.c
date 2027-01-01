@@ -12,6 +12,7 @@
 #include <stdio.h>                                    // snprintf
 #include <pthread.h>                                  // pthread_mutex_*
 
+#include "corBase/corMemory.h"                        // corCalloc, corRealloc, corStrdup
 #include "corLog/corLog.h"                            // COR_T
 #include "corBridge/BridgeDriver.h"                   // BridgeDriver
 #include "corAlloc/corAlloc.h"                        // corAlloc
@@ -163,7 +164,7 @@ int assetChannelCreate(const char* bridgeName, const char* endpoint, Tenant* ten
     return CHANNEL_DUP_ENDPOINT;
   }
 
-  AssetChannel* acP = (AssetChannel*) calloc(1, sizeof(AssetChannel));
+  AssetChannel* acP = (AssetChannel*) corCalloc(1, sizeof(AssetChannel));
 
   if (acP == NULL)
   {
@@ -171,8 +172,8 @@ int assetChannelCreate(const char* bridgeName, const char* endpoint, Tenant* ten
     return CHANNEL_ERR;
   }
 
-  acP->bridgeName = strdup(bridgeName);
-  acP->endpoint   = strdup(endpoint);
+  acP->bridgeName = corStrdup(bridgeName);
+  acP->endpoint   = corStrdup(endpoint);
   acP->tenantP    = tenantP;
 
   if ((acP->bridgeName == NULL) || (acP->endpoint == NULL))
@@ -200,7 +201,7 @@ int assetChannelCreate(const char* bridgeName, const char* endpoint, Tenant* ten
     char reason[256];
     snprintf(reason, sizeof(reason), "no bridge plugin named '%s' is loaded", bridgeName);
     acP->status       = ChannelStatusDormant;
-    acP->statusReason = strdup(reason);
+    acP->statusReason = corStrdup(reason);
   }
   else
     acP->status = ChannelStatusAvailable;
@@ -252,12 +253,12 @@ int assetChannelStatusSet(const char* bridgeName, const char* endpoint, ChannelS
     return CHANNEL_OK;
   }
 
-  char* newReason = (reason != NULL) ? strdup(reason) : NULL;
+  char* newReason = (reason != NULL) ? corStrdup(reason) : NULL;
 
   pthread_mutex_lock(&statusMutex);
 
   char*  oldReason = acP->statusReason;
-  char** retiredV  = (oldReason != NULL) ? (char**) realloc(acP->retiredReasonV, (acP->retiredReasons + 1) * sizeof(char*)) : NULL;
+  char** retiredV  = (oldReason != NULL) ? (char**) corRealloc(acP->retiredReasonV, (acP->retiredReasons + 1) * sizeof(char*)) : NULL;
 
   if (retiredV != NULL)
   {
@@ -367,8 +368,8 @@ static void refsFree(AssetReference* refV, int refs)
 //
 void assetChannelNodesKeep(AssetChannel* acP, AssetNode* nodeV, int nodes, AssetReference* refV, int refs)
 {
-  AssetNode*      newNodeV = (nodes > 0) ? (AssetNode*)      calloc(nodes, sizeof(AssetNode))      : NULL;
-  AssetReference* newRefV  = (refs  > 0) ? (AssetReference*) calloc(refs,  sizeof(AssetReference)) : NULL;
+  AssetNode*      newNodeV = (nodes > 0) ? (AssetNode*)      corCalloc(nodes, sizeof(AssetNode))      : NULL;
+  AssetReference* newRefV  = (refs  > 0) ? (AssetReference*) corCalloc(refs,  sizeof(AssetReference)) : NULL;
 
   if (((nodes > 0) && (newNodeV == NULL)) || ((refs > 0) && (newRefV == NULL)))
   {
@@ -379,15 +380,15 @@ void assetChannelNodesKeep(AssetChannel* acP, AssetNode* nodeV, int nodes, Asset
 
   for (int ix = 0; ix < nodes; ix++)
   {
-    newNodeV[ix].nodeId   = strdup(nodeV[ix].nodeId);
-    newNodeV[ix].entityId = strdup(nodeV[ix].entityId);
+    newNodeV[ix].nodeId   = corStrdup(nodeV[ix].nodeId);
+    newNodeV[ix].entityId = corStrdup(nodeV[ix].entityId);
     newNodeV[ix].isEntity = nodeV[ix].isEntity;
   }
 
   for (int ix = 0; ix < refs; ix++)
   {
-    newRefV[ix].target   = strdup(refV[ix].target);
-    newRefV[ix].entityId = (refV[ix].entityId != NULL) ? strdup(refV[ix].entityId) : NULL;
+    newRefV[ix].target   = corStrdup(refV[ix].target);
+    newRefV[ix].entityId = (refV[ix].entityId != NULL) ? corStrdup(refV[ix].entityId) : NULL;
     newRefV[ix].isEntity = refV[ix].isEntity;
   }
 
@@ -562,7 +563,7 @@ void assetChannelInfoRetire(char* info)
 
   pthread_mutex_lock(&listMutex);
 
-  char** infoV = (char**) realloc(retiredInfoV, (retiredInfos + 1) * sizeof(char*));
+  char** infoV = (char**) corRealloc(retiredInfoV, (retiredInfos + 1) * sizeof(char*));
 
   if (infoV != NULL)
   {

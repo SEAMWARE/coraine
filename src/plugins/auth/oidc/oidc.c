@@ -37,6 +37,7 @@
 #include "corJson/CorJson.h"                         // CorJson
 #include "corJson/corJsonCreate.h"                   // corJsonCreate
 #include "corJson/corJsonParse.h"                    // corJsonParse
+#include "corBase/corMemory.h"                        // corMalloc, corCalloc, corStrdup
 #include "corBase/corUriPasswordMask.h"               // corUriPasswordMask
 #include "corBase/corStrAppendf.h"                       // corStrAppendf
 #include "corLog/corLog.h"                           // COR_I, COR_W
@@ -179,7 +180,7 @@ static bool discoveryRead(char* errorBuf, int errorBufSize)
     else
     {
       free(jwksUrl);
-      jwksUrl = strdup(uriP->value.s);
+      jwksUrl = corStrdup(uriP->value.s);
       ok      = (jwksUrl != NULL);
     }
   }
@@ -307,12 +308,12 @@ static bool oidcInit(char* errorBuf, int errorBufSize)
   }
 
   if (discovery != NULL)
-    discoveryUrl = strdup(discovery);
+    discoveryUrl = corStrdup(discovery);
   else
   {
     int   len   = strlen(issuer);
     int   size  = len + 64;
-    char* url   = (char*) malloc(size);
+    char* url   = (char*) corMalloc(size);
 
     if (url != NULL)
       snprintf(url, size, "%.*s/.well-known/openid-configuration", (len > 0) && (issuer[len - 1] == '/') ? len - 1 : len, issuer);
@@ -665,7 +666,7 @@ static AuthVerdict oidcAuthenticate(const AuthRequest* reqP, void** identityP, A
   bool     all       = false;
   int      tenantLen = tenantsCopy(tenantsP, NULL, &tenants, &all);
 
-  idP = (OidcIdentity*) calloc(1, sizeof(OidcIdentity) + tenantLen);
+  idP = (OidcIdentity*) corCalloc(1, sizeof(OidcIdentity) + tenantLen);
 
   if (idP == NULL)
   {
@@ -770,7 +771,7 @@ static char* oidcIdentitySave(void* identity)
     s    += strlen(s) + 1;
   }
 
-  char* text = (char*) malloc(size);
+  char* text = (char*) corMalloc(size);
 
   if (text == NULL)
     return NULL;
@@ -808,7 +809,7 @@ static void* oidcIdentityRestore(const char* saved)
 
   const char* tenantText = &saved[used];             // "\n<tenant>" ...
   int         len        = strlen(tenantText);
-  OidcIdentity* idP      = (OidcIdentity*) calloc(1, sizeof(OidcIdentity) + len + 1);
+  OidcIdentity* idP      = (OidcIdentity*) corCalloc(1, sizeof(OidcIdentity) + len + 1);
 
   if (idP == NULL)
     return NULL;
@@ -902,7 +903,7 @@ static void jsonAdd(char* out, int* nP, const char* s)
 static char* oidcResourceMetadata(void)
 {
   int   size = 256 + 6 * (strlen(issuer) + strlen(readRole) + strlen(writeRole) + strlen(rolesClaim) + strlen(tenantsClaim));
-  char* text = (char*) malloc(size);
+  char* text = (char*) corMalloc(size);
   int   n    = 0;
 
   if (text == NULL)

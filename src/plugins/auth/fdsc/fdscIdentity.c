@@ -8,6 +8,7 @@
 //
 #include <stdlib.h>                                  // malloc, free
 
+#include "corBase/corMemory.h"                       // corMalloc
 #include "corAlloc/corAllocBufferInit.h"             // corAllocBufferInit
 #include "corAlloc/corAllocBufferReset.h"            // corAllocBufferReset
 #include "corTree/corTreeLookup.h"                   // corTreeLookup
@@ -22,7 +23,7 @@
 //
 FdscIdentity* fdscIdentityNew(void)
 {
-  FdscIdentity* idP = (FdscIdentity*) malloc(sizeof(FdscIdentity));
+  FdscIdentity* idP = (FdscIdentity*) corMalloc(sizeof(FdscIdentity));
 
   if (idP == NULL)
     return NULL;
@@ -76,7 +77,7 @@ void fdscIdentityUnref(FdscIdentity* idP)
 //
 FdscHandle* fdscHandleNew(FdscIdentity* idP)
 {
-  FdscHandle* hP = (FdscHandle*) malloc(sizeof(FdscHandle));
+  FdscHandle* hP = (FdscHandle*) corMalloc(sizeof(FdscHandle));
 
   if (hP == NULL)
   {

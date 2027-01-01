@@ -15,6 +15,7 @@
 #include <pthread.h>                                     // pthread_mutex_t
 
 #include "corRest/corRestWait.h"                          // corRestMutexLock
+#include "corBase/corMemory.h"                           // corMalloc
 #include "corBase/corCrc32c.h"                           // corCrc32c
 #include "corLog/corLog.h"                               // COR_I
 #include "corAlloc/corAlloc.h"                           // corAlloc
@@ -460,7 +461,7 @@ Tenant* tenantGetOrCreate(const char* name)
   if (tenantNameValid(name, why, sizeof(why)) == false)
     COR_W("tenant: a database of the store holds the tenant '%s' (%s): no request can reach it - rename it in the store", name, why);
 
-  tP = (Tenant*) malloc(sizeof(Tenant));
+  tP = (Tenant*) corMalloc(sizeof(Tenant));
   if (tP == NULL)
   {
     pthread_mutex_unlock(&tenantMutex);

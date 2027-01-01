@@ -11,6 +11,7 @@
 #include <stdlib.h>                                  // malloc, calloc, free
 #include <string.h>                                  // strcmp, strlen, memcpy
 
+#include "corBase/corMemory.h"                       // corMalloc, corCalloc
 #include "corAlloc/corAllocBufferInit.h"             // corAllocBufferInit
 #include "corAlloc/corAllocBufferReset.h"            // corAllocBufferReset
 #include "corLog/corLog.h"                           // COR_I, COR_X
@@ -205,7 +206,7 @@ static CacheEntry* entryCreate(uint64_t hash, Tenant* tenantP, const char* entit
   if (head + room > stripeBytesMax / 4)
     return NULL;
 
-  CacheEntry* entryP = (CacheEntry*) malloc(head + room);
+  CacheEntry* entryP = (CacheEntry*) corMalloc(head + room);
 
   if (entryP == NULL)
     return NULL;
@@ -608,7 +609,7 @@ void entityCacheStart(int mib)
   for (int i = 0; i < 64; i++)
   {
     pthread_mutex_init(&stripeV[i].mutex, NULL);
-    stripeV[i].bucketV = (CacheEntry**) calloc(buckets, sizeof(CacheEntry*));
+    stripeV[i].bucketV = (CacheEntry**) corCalloc(buckets, sizeof(CacheEntry*));
 
     if (stripeV[i].bucketV == NULL)
       COR_X(1, "--entityCache: no memory for %d MiB", mib);

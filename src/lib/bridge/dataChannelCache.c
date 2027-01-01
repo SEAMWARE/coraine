@@ -12,6 +12,7 @@
 #include <stdio.h>                                    // snprintf
 #include <pthread.h>                                  // pthread_mutex_*
 
+#include "corBase/corMemory.h"                        // corCalloc, corRealloc, corStrdup
 #include "corLog/corLog.h"                            // COR_T
 #include "corBridge/BridgeDriver.h"                   // BridgeDriver
 
@@ -139,7 +140,7 @@ static void statusInit(DataChannel* dcP)
 
     snprintf(reason, sizeof(reason), "no bridge plugin named '%s' is loaded", dcP->bridgeName);
     dcP->status       = ChannelStatusDormant;
-    dcP->statusReason = strdup(reason);
+    dcP->statusReason = corStrdup(reason);
   }
   else
     dcP->status = ChannelStatusAvailable;
@@ -178,7 +179,7 @@ int dataChannelCreate(const char* bridgeName, const char* endpoint, Tenant* tena
   }
 #endif
 
-  DataChannel* dcP = (DataChannel*) calloc(1, sizeof(DataChannel));
+  DataChannel* dcP = (DataChannel*) corCalloc(1, sizeof(DataChannel));
 
   if (dcP == NULL)
   {
@@ -186,8 +187,8 @@ int dataChannelCreate(const char* bridgeName, const char* endpoint, Tenant* tena
     return CHANNEL_ERR;
   }
 
-  dcP->bridgeName = strdup(bridgeName);
-  dcP->endpoint   = strdup(endpoint);
+  dcP->bridgeName = corStrdup(bridgeName);
+  dcP->endpoint   = corStrdup(endpoint);
   dcP->tenantP    = tenantP;
 
   if ((dcP->bridgeName == NULL) || (dcP->endpoint == NULL))
@@ -242,12 +243,12 @@ int dataChannelStatusSet(const char* bridgeName, const char* endpoint, ChannelSt
   if (dcP == NULL)
     return CHANNEL_ERR;
 
-  char* newReason = (reason != NULL) ? strdup(reason) : NULL;
+  char* newReason = (reason != NULL) ? corStrdup(reason) : NULL;
 
   pthread_mutex_lock(&statusMutex);
 
   char*  oldReason = dcP->statusReason;
-  char** retiredV  = (oldReason != NULL) ? (char**) realloc(dcP->retiredReasonV, (dcP->retiredReasons + 1) * sizeof(char*)) : NULL;
+  char** retiredV  = (oldReason != NULL) ? (char**) corRealloc(dcP->retiredReasonV, (dcP->retiredReasons + 1) * sizeof(char*)) : NULL;
 
   if (retiredV != NULL)
   {
@@ -358,13 +359,13 @@ int dataChannelReplace(DataChannel* oldP, RecordMap* mapP, char* info, BridgeDir
 {
   *newPP = NULL;
 
-  DataChannel* newP = (DataChannel*) calloc(1, sizeof(DataChannel));
+  DataChannel* newP = (DataChannel*) corCalloc(1, sizeof(DataChannel));
 
   if (newP == NULL)
     return CHANNEL_ERR;
 
-  newP->bridgeName = strdup(oldP->bridgeName);
-  newP->endpoint   = strdup(oldP->endpoint);
+  newP->bridgeName = corStrdup(oldP->bridgeName);
+  newP->endpoint   = corStrdup(oldP->endpoint);
 
   if ((newP->bridgeName == NULL) || (newP->endpoint == NULL))
   {

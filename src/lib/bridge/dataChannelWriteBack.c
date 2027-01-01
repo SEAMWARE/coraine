@@ -12,6 +12,7 @@
 #include <string.h>                                   // strcmp, strlen, strchr, strncmp, memcpy
 #include <pthread.h>                                  // pthread_mutex_*
 
+#include "corBase/corMemory.h"                           // corMalloc
 #include "corBase/corStrAppendf.h"                       // corStrAppendf
 
 #include "corHash/corHash.h"                          // CorHashTable, corHashTableCreate, corHashItemAdd, corHashItemLookup
@@ -243,7 +244,7 @@ void dataChannelWriteBackMade(DataChannel* dcP, const char* entityId)
 
     if (makerP != NULL)
       makerP->dcP = dcP;
-    else if ((makerP = malloc(sizeof(Maker) + strlen(key) + 1)) != NULL)
+    else if ((makerP = corMalloc(sizeof(Maker) + strlen(key) + 1)) != NULL)
     {
       makerP->dcP = dcP;
       strcpy(makerP->key, key);
@@ -412,7 +413,7 @@ char* dataChannelWriteBackRecord(RecordEntity* entityP, RecordAttr* attrP, const
   }
 
   int   size = 1024 + (int) strlen(valueJson);
-  char* out  = malloc(size);
+  char* out  = corMalloc(size);
   int   at   = 0;
 
   if (out == NULL)

@@ -11,6 +11,7 @@
 #include <stdlib.h>                                   // calloc, free
 #include <string.h>                                   // strcmp, strdup
 
+#include "corBase/corMemory.h"                        // corStrdup
 #include "corLog/corLog.h"                            // COR_T
 
 #include "corBridge/BridgeDriver.h"                   // BRIDGES_MAX
@@ -87,9 +88,9 @@ bool bridgeDefaultEntitySet(const char* bridgeName, const char* entityId, const 
   if ((entityType == NULL) || (*entityType == 0))
     return false;
 
-  defaults[defaultCount].bridgeName = strdup(bridgeName);
-  defaults[defaultCount].entityId   = strdup(entityId);
-  defaults[defaultCount].entityType = strdup(entityType);
+  defaults[defaultCount].bridgeName = corStrdup(bridgeName);
+  defaults[defaultCount].entityId   = corStrdup(entityId);
+  defaults[defaultCount].entityType = corStrdup(entityType);
   defaults[defaultCount].tenantP    = tenantP;
   defaults[defaultCount].created    = false;
 

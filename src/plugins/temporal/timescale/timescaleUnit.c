@@ -17,6 +17,7 @@
 #include <string.h>                                       // memcpy, strlen, strcmp
 #include <libpq-fe.h>                                     // PG*
 
+#include "corBase/corMemory.h"                            // corCalloc, corRealloc
 #include "corLog/corLog.h"                                // COR_E
 
 #include "troe/TroeDriver.h"                              // TROE_OK, TROE_ERR
@@ -35,7 +36,7 @@ static bool tsBufRoom(TsBuf* bP, int n)
     return true;
 
   int   size = bP->size * 2 + n + 1024;
-  char* s    = (char*) realloc(bP->s, size);
+  char* s    = (char*) corRealloc(bP->s, size);
 
   if (s == NULL)
     return false;
@@ -152,7 +153,7 @@ bool tsBufElement(TsBuf* bP, bool first, const char* s)
 //
 TsUnit* tsUnitNew(void)
 {
-  return (TsUnit*) calloc(1, sizeof(TsUnit));
+  return (TsUnit*) corCalloc(1, sizeof(TsUnit));
 }
 
 

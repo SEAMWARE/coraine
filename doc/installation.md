@@ -1387,6 +1387,25 @@ Metrics: `ngsild_memory_budget_bytes`, `ngsild_memory_used_bytes` (what is compa
 `ngsild_memory_resident_bytes` (the whole resident set, file-backed pages included),
 `ngsild_requests_refused_memory_total`.
 
+### Without memory
+
+The budget is about the broker's own use. The memory can run out before it is reached: other processes take it, or
+`--memoryLimit` is above what there is. An allocation that fails then waits for up to 5 seconds, tried again every
+10 ms - most of what a broker holds is requests in service, and they end. Meanwhile
+
+- no connection is accepted: with the built-in server they wait in the backlog, with libmicrohttpd they are closed;
+- a request on an open connection gets **503** with `Retry-After: 5`, of type `about:blank`, from a text that is ready and
+  takes no memory. Nothing was done for it. If every I/O thread waits itself - with `corDB` and `ramDB` a request
+  runs on its connection's - the request is answered when one of them has its memory;
+- the requests in service that wait are answered as always once there is memory.
+
+The log has a line when it lasts 100 ms (`out of memory (an allocation of ...) - waiting`), and one when it is over. Without
+any memory after the 5 seconds the broker writes `out of memory: ... - the broker stops` and ends with **exit code 1**, for
+Docker (`--restart`), Kubernetes or systemd to start it again. What is on disk is as after a kill.
+
+One allocation of more than 16 MiB does not wait and does not end the broker: only the request that asked for it fails.
+The libraries the broker uses allocate for themselves: the MongoDB driver ends the process at once when it gets no memory.
+
 ## A store that cannot write its log
 
 `corDB` keeps every write in its log on the disk. When the log cannot be

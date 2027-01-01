@@ -24,6 +24,7 @@
 #include <strings.h>                                 // strncasecmp
 #include <time.h>                                    // clock_gettime
 
+#include "corBase/corMemory.h"                       // corMalloc, corCalloc, corRealloc, corStrdup
 #include "corLog/corLog.h"                           // COR_I, COR_W, COR_E
 #include "corTree/CorNode.h"                         // CorNode
 #include "corRest/corRest.h"                         // corRest
@@ -216,7 +217,7 @@ static char* eventMake(const char* json, int* lenP)
   static const char head[] = "event: notification\ndata: ";
   int               jlen   = strlen(json);
   int               len    = (int) sizeof(head) - 1 + jlen + 2;
-  char*             text   = (char*) malloc(len + 1);
+  char*             text   = (char*) corMalloc(len + 1);
 
   if (text == NULL)
     return NULL;
@@ -265,7 +266,7 @@ static bool streamPut(void* tenantP, const char* subId, bool csrSub, const char*
       entryEnd(eP);                                   // the 201 not taken by the client in all this time
     else
     {
-      char** v = (char**) realloc(eP->waitV, (eP->waits + 1) * sizeof(char*));
+      char** v = (char**) corRealloc(eP->waitV, (eP->waits + 1) * sizeof(char*));
 
       if (v != NULL)
       {
@@ -351,7 +352,7 @@ static void subscriptionDelete(const char* tenant, const char* subId, bool csrSu
 {
   const char*     base    = csrSub ? "/ngsi-ld/v1/csourceSubscriptions/" : "/ngsi-ld/v1/subscriptions/";
   int             size    = strlen(base) + strlen(subId) + 1;
-  char*           path    = (char*) malloc(size);
+  char*           path    = (char*) corMalloc(size);
   CorRestKeyValue tenantH = { (char*) "NGSILD-Tenant", (char*) tenant };
 
   if (path == NULL)
@@ -389,13 +390,13 @@ typedef struct Done
 
 static Done* doneAdd(Done* list, SseEntry* eP, bool remove)
 {
-  Done* dP = (Done*) calloc(1, sizeof(Done));
+  Done* dP = (Done*) corCalloc(1, sizeof(Done));
 
   if (dP == NULL)
     return list;
 
-  dP->tenant  = strdup(eP->tenant);
-  dP->subId   = strdup(eP->subId);
+  dP->tenant  = corStrdup(eP->tenant);
+  dP->subId   = corStrdup(eP->subId);
   dP->csrSub  = eP->csrSub;
   dP->written = eP->written;
   dP->remove  = remove;
@@ -734,13 +735,13 @@ void sseCreateAbort(void)
 //
 void sseCreateRegister(Tenant* tenantP, const char* subId, bool csrSub)
 {
-  SseEntry* eP = (SseEntry*) calloc(1, sizeof(SseEntry));
+  SseEntry* eP = (SseEntry*) corCalloc(1, sizeof(SseEntry));
 
   if (eP != NULL)
   {
     eP->tenantP = tenantP;
-    eP->tenant  = strdup(tenantApiName(tenantP));
-    eP->subId   = strdup(subId);
+    eP->tenant  = corStrdup(tenantApiName(tenantP));
+    eP->subId   = corStrdup(subId);
     eP->csrSub  = csrSub;
     eP->madeMs  = nowMs();
 
@@ -844,13 +845,13 @@ static Done* leftoversOf(Done* list, LdSubCache* cacheP, const char* tenant, boo
     if (ldNotifyIsEventStream(iP->endpointUri) == false)
       continue;
 
-    Done* dP = (Done*) calloc(1, sizeof(Done));
+    Done* dP = (Done*) corCalloc(1, sizeof(Done));
 
     if (dP == NULL)
       break;
 
-    dP->tenant = strdup(tenant);
-    dP->subId  = strdup(iP->subId);
+    dP->tenant = corStrdup(tenant);
+    dP->subId  = corStrdup(iP->subId);
     dP->csrSub = csrSub;
     dP->remove = true;
     dP->next   = list;
@@ -879,13 +880,13 @@ static Done* pernotLeftoversOf(Done* list, LdPernotCache* cacheP, const char* te
     if (ldNotifyIsEventStream(iP->endpointUri) == false)
       continue;
 
-    Done* dP = (Done*) calloc(1, sizeof(Done));
+    Done* dP = (Done*) corCalloc(1, sizeof(Done));
 
     if (dP == NULL)
       break;
 
-    dP->tenant = strdup(tenant);
-    dP->subId  = strdup(iP->subId);
+    dP->tenant = corStrdup(tenant);
+    dP->subId  = corStrdup(iP->subId);
     dP->remove = true;
     dP->next   = list;
     list       = dP;

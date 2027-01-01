@@ -12,6 +12,7 @@
 #include <stdio.h>                                    // snprintf
 #include <pthread.h>                                  // pthread_rwlock_*
 
+#include "corBase/corMemory.h"                        // corCalloc, corRealloc, corStrdup
 #include "corHash/corHash.h"                          // CorHashTable, corHashTableCreate, corHashItemAdd, corHashItemLookup, corHashItemRemove
 #include "corLog/corLog.h"                            // COR_I, COR_T
 
@@ -283,20 +284,20 @@ static int createLocked
     return CHANNEL_DUP_TARGET;
   }
 
-  Channel* channelP = (Channel*) calloc(1, sizeof(Channel));
+  Channel* channelP = (Channel*) corCalloc(1, sizeof(Channel));
   if (channelP == NULL)
     return CHANNEL_ERR;
 
-  channelP->id         = (id != NULL) ? strdup(id) : NULL;
-  channelP->bridgeName = strdup(bridgeName);
-  channelP->endpoint   = strdup(endpoint);
+  channelP->id         = (id != NULL) ? corStrdup(id) : NULL;
+  channelP->bridgeName = corStrdup(bridgeName);
+  channelP->endpoint   = corStrdup(endpoint);
   channelP->kind       = kind;
   channelP->direction  = direction;
   channelP->retention  = retention;
   channelP->tenantP    = tenantP;
-  channelP->entityId   = strdup(entityId);
-  channelP->entityType = strdup(entityType);
-  channelP->attrName   = strdup(attrName);
+  channelP->entityId   = corStrdup(entityId);
+  channelP->entityType = corStrdup(entityType);
+  channelP->attrName   = corStrdup(attrName);
 
   //
   // Check 3 - is the Bridge it names actually here?
@@ -312,7 +313,7 @@ static int createLocked
     static char reason[256];
     snprintf(reason, sizeof(reason), "no bridge plugin named '%s' is loaded", bridgeName);
     channelP->status       = ChannelStatusDormant;
-    channelP->statusReason = strdup(reason);
+    channelP->statusReason = corStrdup(reason);
   }
   else
     channelP->status = ChannelStatusAvailable;
@@ -441,7 +442,7 @@ int channelStatusSet(const char* bridgeName, const char* endpoint, ChannelStatus
   if ((endpointHash == NULL) || (bridgeName == NULL) || (endpoint == NULL))
     return CHANNEL_ERR;
 
-  char* newReason = (reason != NULL) ? strdup(reason) : NULL;
+  char* newReason = (reason != NULL) ? corStrdup(reason) : NULL;
 
   //
   // Looked up under the write lock: a DELETE between a lookup and the lock would free the Channel
@@ -458,7 +459,7 @@ int channelStatusSet(const char* bridgeName, const char* endpoint, ChannelStatus
   }
 
   char*  oldReason = channelP->statusReason;
-  char** retiredV  = (oldReason != NULL) ? (char**) realloc(channelP->retiredReasonV, (channelP->retiredReasons + 1) * sizeof(char*)) : NULL;
+  char** retiredV  = (oldReason != NULL) ? (char**) corRealloc(channelP->retiredReasonV, (channelP->retiredReasons + 1) * sizeof(char*)) : NULL;
 
   if (retiredV != NULL)
   {

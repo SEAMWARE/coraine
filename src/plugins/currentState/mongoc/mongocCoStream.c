@@ -31,6 +31,7 @@
 
 #include <mongoc/mongoc.h>                           // mongoc_stream_t, mongoc_client_pool_t, ...
 
+#include "corBase/corMemory.h"                       // corCalloc
 #include "corLog/corLog.h"                           // COR_I, COR_W
 #include "corRest/corRestResolve.h"                  // corRestResolve
 #include "corRest/corRestWait.h"                     // corRestWaitFd, corRestPark
@@ -126,7 +127,7 @@ static void iovAdvance(struct iovec** iovPP, int* iovcntP, size_t n)
 static ssize_t coWrite(MongocCoStream* sP, mongoc_iovec_t* iov, size_t iovcnt, int32_t timeoutMs)
 {
   struct iovec  local[16];
-  struct iovec* copyP = (iovcnt <= 16)? local : calloc(iovcnt, sizeof(struct iovec));
+  struct iovec* copyP = (iovcnt <= 16)? local : corCalloc(iovcnt, sizeof(struct iovec));
 
   if (copyP == NULL)
   {
@@ -203,7 +204,7 @@ static ssize_t coReadv(mongoc_stream_t* streamP, mongoc_iovec_t* iov, size_t iov
 {
   MongocCoStream* sP     = (MongocCoStream*) streamP;
   struct iovec    local[17];
-  struct iovec*   copyP  = (iovcnt <= 16)? local : calloc(iovcnt + 1, sizeof(struct iovec));
+  struct iovec*   copyP  = (iovcnt <= 16)? local : corCalloc(iovcnt + 1, sizeof(struct iovec));
   size_t          copied = 0;
   size_t          capLeft = 0;
 
@@ -393,7 +394,7 @@ static bool coCheckClosed(mongoc_stream_t* streamP)
 static ssize_t coPoll(mongoc_stream_poll_t* streams, size_t nstreams, int32_t timeoutMs)
 {
   struct pollfd  local[16];
-  struct pollfd* pfdP = (nstreams <= 16)? local : calloc(nstreams, sizeof(struct pollfd));
+  struct pollfd* pfdP = (nstreams <= 16)? local : corCalloc(nstreams, sizeof(struct pollfd));
 
   if (pfdP == NULL)
     return -1;
@@ -532,7 +533,7 @@ static mongoc_stream_t* coInitiator(const mongoc_uri_t* uriP, const mongoc_host_
   if (fd == -1)
     return NULL;
 
-  MongocCoStream* sP = calloc(1, sizeof(MongocCoStream));
+  MongocCoStream* sP = corCalloc(1, sizeof(MongocCoStream));
 
   if (sP == NULL)
   {

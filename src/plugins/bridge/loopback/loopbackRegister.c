@@ -28,6 +28,7 @@
 #include <stdint.h>                                   // uint64_t, int64_t
 #include <time.h>                                     // clock_gettime
 
+#include "corBase/corMemory.h"                           // corMalloc, corCalloc, corStrdup
 #include "corBase/corStrAppendf.h"                       // corStrAppendf
 
 #include "corLog/corLog.h"                            // COR_E
@@ -677,8 +678,8 @@ static bool loopbackQueue(const char* endpoint, const char* json, const char* su
   pthread_mutex_lock(&queueMutex);
   if (queueCount < LOOPBACK_CHANNELS_MAX)
   {
-    queue[queueCount].endpoint    = strdup(endpoint);
-    queue[queueCount].json        = strdup(json);
+    queue[queueCount].endpoint    = corStrdup(endpoint);
+    queue[queueCount].json        = corStrdup(json);
     queue[queueCount].subAttrName = subAttrName;      // a literal, or NULL - never freed
     queue[queueCount].token       = token;
     queue[queueCount].dueMs       = loopbackNowMs() + delayMs;
@@ -711,8 +712,8 @@ static bool loopbackDiscoverQueue(const char* endpoint, int kind)
   pthread_mutex_lock(&queueMutex);
   if (queueCount < LOOPBACK_CHANNELS_MAX)
   {
-    queue[queueCount].endpoint     = strdup(endpoint);
-    queue[queueCount].json         = strdup("");
+    queue[queueCount].endpoint     = corStrdup(endpoint);
+    queue[queueCount].json         = corStrdup("");
     queue[queueCount].subAttrName  = NULL;
     queue[queueCount].token        = 0;
     queue[queueCount].dueMs        = loopbackNowMs();
@@ -743,8 +744,8 @@ static bool loopbackStatusQueue(const char* endpoint, int status, const char* re
   pthread_mutex_lock(&queueMutex);
   if (queueCount < LOOPBACK_CHANNELS_MAX)
   {
-    queue[queueCount].endpoint     = strdup(endpoint);
-    queue[queueCount].json         = strdup((reason != NULL) ? reason : "");
+    queue[queueCount].endpoint     = corStrdup(endpoint);
+    queue[queueCount].json         = corStrdup((reason != NULL) ? reason : "");
     queue[queueCount].subAttrName  = NULL;
     queue[queueCount].token        = 0;
     queue[queueCount].dueMs        = loopbackNowMs() + delayMs;
@@ -776,8 +777,8 @@ static bool loopbackGoalEvent(const char* endpoint, uint64_t token, int state, b
   pthread_mutex_lock(&queueMutex);
   if (queueCount < LOOPBACK_CHANNELS_MAX)
   {
-    queue[queueCount].endpoint    = strdup(endpoint);
-    queue[queueCount].json        = strdup(json);
+    queue[queueCount].endpoint    = corStrdup(endpoint);
+    queue[queueCount].json        = corStrdup(json);
     queue[queueCount].subAttrName = subAttrName;      // a literal - never freed
     queue[queueCount].token       = token;
     queue[queueCount].dueMs       = loopbackNowMs() + delayMs;
@@ -973,7 +974,7 @@ static void loopbackDelayPair(const char* endpoint, const char* value)
   if (replyDelayCount >= LOOPBACK_CHANNELS_MAX)
     return;
 
-  replyDelays[replyDelayCount].endpoint = strdup(endpoint);
+  replyDelays[replyDelayCount].endpoint = corStrdup(endpoint);
   replyDelays[replyDelayCount].ms       = atoi(value);
   ++replyDelayCount;
 }
@@ -994,8 +995,8 @@ static void loopbackMetaPair(const char* endpoint, const char* value)
   if (metaCount >= LOOPBACK_CHANNELS_MAX)
     return;
 
-  metas[metaCount].endpoint = strdup(endpoint);
-  metas[metaCount].meta     = strdup(value);
+  metas[metaCount].endpoint = corStrdup(endpoint);
+  metas[metaCount].meta     = corStrdup(value);
   ++metaCount;
 }
 
@@ -1015,8 +1016,8 @@ static void loopbackEchoPair(const char* endpoint, const char* value)
   if (echoCount >= LOOPBACK_CHANNELS_MAX)
     return;
 
-  echoes[echoCount].endpoint = strdup(endpoint);
-  echoes[echoCount].meta     = strdup(value);
+  echoes[echoCount].endpoint = corStrdup(endpoint);
+  echoes[echoCount].meta     = corStrdup(value);
   ++echoCount;
 }
 
@@ -1042,8 +1043,8 @@ static void loopbackSampleFromPair(const char* endpoint, const char* value)
   if (sampleFromCount >= LOOPBACK_CHANNELS_MAX)
     return;
 
-  sampleFroms[sampleFromCount].endpoint = strdup(endpoint);
-  sampleFroms[sampleFromCount].meta     = strdup(value);
+  sampleFroms[sampleFromCount].endpoint = corStrdup(endpoint);
+  sampleFroms[sampleFromCount].meta     = corStrdup(value);
   ++sampleFromCount;
 }
 
@@ -1063,8 +1064,8 @@ static void loopbackGoalModePair(const char* endpoint, const char* value)
   if (goalModeCount >= LOOPBACK_CHANNELS_MAX)
     return;
 
-  goalModes[goalModeCount].endpoint = strdup(endpoint);
-  goalModes[goalModeCount].mode     = strdup(value);
+  goalModes[goalModeCount].endpoint = corStrdup(endpoint);
+  goalModes[goalModeCount].mode     = corStrdup(value);
   ++goalModeCount;
 }
 
@@ -1095,8 +1096,8 @@ static void loopbackTopicModePair(const char* endpoint, const char* value)
   if (topicModeCount >= LOOPBACK_CHANNELS_MAX)
     return;
 
-  topicModes[topicModeCount].endpoint = strdup(endpoint);
-  topicModes[topicModeCount].mode     = strdup(value);
+  topicModes[topicModeCount].endpoint = corStrdup(endpoint);
+  topicModes[topicModeCount].mode     = corStrdup(value);
   ++topicModeCount;
 }
 
@@ -1133,8 +1134,8 @@ static void loopbackAssetNodePair(const char* nodeId, const char* root)
   if (assetNodeCount >= LOOPBACK_CHANNELS_MAX)
     return;
 
-  assetNodes[assetNodeCount].endpoint = strdup(nodeId);
-  assetNodes[assetNodeCount].mode     = strdup(root);
+  assetNodes[assetNodeCount].endpoint = corStrdup(nodeId);
+  assetNodes[assetNodeCount].mode     = corStrdup(root);
   ++assetNodeCount;
 }
 
@@ -1172,8 +1173,8 @@ static void loopbackStatusInPair(const char* endpoint, const char* value)
   if (statusInCount >= LOOPBACK_CHANNELS_MAX)
     return;
 
-  statusIns[statusInCount].endpoint = strdup(endpoint);
-  statusIns[statusInCount].meta     = strdup(value);
+  statusIns[statusInCount].endpoint = corStrdup(endpoint);
+  statusIns[statusInCount].meta     = corStrdup(value);
   ++statusInCount;
 }
 
@@ -1222,7 +1223,7 @@ static int loopbackInventory(const char* from, int depth, int timeoutMs, char** 
 
   if ((from != NULL) && (strcmp(from, "nested") == 0))
   {
-    *jsonP = strdup("{\"bridge\":\"loopback\",\"from\":\"nested\","
+    *jsonP = corStrdup("{\"bridge\":\"loopback\",\"from\":\"nested\","
                     "\"node\":{\"id\":\"ns=2;s=Press17\",\"browseName\":\"Press17\",\"modifiedAt\":\"2026-10-21T08:00:00.000Z\"},"
                     "\"children\":{\"Temperature\":{\"id\":\"ns=2;s=Press17.Temperature\"}}}");
     return (*jsonP != NULL) ? BRIDGE_OK : BRIDGE_ERR;
@@ -1235,7 +1236,7 @@ static int loopbackInventory(const char* from, int depth, int timeoutMs, char** 
   }
 
   int   len  = 64 + ((from != NULL) ? strlen(from) : 0);
-  char* json = (char*) malloc(len);
+  char* json = (char*) corMalloc(len);
 
   if (json == NULL)
     return BRIDGE_ERR;
@@ -1268,8 +1269,8 @@ static void loopbackPayloadCheckPair(const char* endpoint, const char* value)
   if (payloadCheckCount >= LOOPBACK_CHANNELS_MAX)
     return;
 
-  payloadChecks[payloadCheckCount].endpoint = strdup(endpoint);
-  payloadChecks[payloadCheckCount].meta     = strdup(value);
+  payloadChecks[payloadCheckCount].endpoint = corStrdup(endpoint);
+  payloadChecks[payloadCheckCount].meta     = corStrdup(value);
   ++payloadCheckCount;
 }
 
@@ -1489,8 +1490,8 @@ static void loopbackRefuseTypePair(const char* type, const char* reason)
   if (refuseTypeCount >= (int) (sizeof(refuseTypes) / sizeof(refuseTypes[0])))
     return;
 
-  refuseTypes[refuseTypeCount].endpoint = strdup(type);   // the type's name, in the endpoint slot
-  refuseTypes[refuseTypeCount].meta     = strdup(reason);
+  refuseTypes[refuseTypeCount].endpoint = corStrdup(type);   // the type's name, in the endpoint slot
+  refuseTypes[refuseTypeCount].meta     = corStrdup(reason);
   ++refuseTypeCount;
 }
 
@@ -1568,13 +1569,13 @@ static int loopbackBridgeAdd(const char* alias, const char* configJson, void** i
   if (loopbackRefusal(configJson, errBuf, errBufLen) == true)
     return BRIDGE_BAD_INPUT;
 
-  LoopbackInstance* liP = (LoopbackInstance*) calloc(1, sizeof(LoopbackInstance));
+  LoopbackInstance* liP = (LoopbackInstance*) corCalloc(1, sizeof(LoopbackInstance));
 
   if (liP == NULL)
     return BRIDGE_ERR;
 
-  liP->alias   = strdup(alias);
-  liP->options = strdup(configJson);
+  liP->alias   = corStrdup(alias);
+  liP->options = corStrdup(configJson);
 
   pthread_mutex_lock(&instanceMutex);
   liP->next = instances;
@@ -1594,7 +1595,7 @@ static int loopbackBridgeUpdate(void* instanceP, const char* configJson, char* e
   if (loopbackRefusal(configJson, errBuf, errBufLen) == true)
     return BRIDGE_BAD_INPUT;                          // as it was, its channels too
 
-  char* options = strdup(configJson);
+  char* options = corStrdup(configJson);
 
   if (options == NULL)
     return BRIDGE_ERR;
@@ -1654,7 +1655,7 @@ static int loopbackInstChannelAdd(void* instanceP, const char* endpoint, BridgeC
   {
     if (liP->endpointV[ix] == NULL)
     {
-      liP->endpointV[ix] = strdup(endpoint);
+      liP->endpointV[ix] = corStrdup(endpoint);
       rc = BRIDGE_OK;
     }
   }
@@ -1734,7 +1735,7 @@ static char* loopbackInstanceShow(const char* alias)
     for (int ix = 0; ix < LOOPBACK_INSTANCE_CHANNELS; ix++)
       size += (liP->endpointV[ix] != NULL) ? strlen(liP->endpointV[ix]) + 4 : 0;
 
-    if ((out = (char*) malloc(size)) == NULL)
+    if ((out = (char*) corMalloc(size)) == NULL)
       break;
 
     int len = snprintf(out, size, "{\"options\":%s,\"endpoints\":[", liP->options);
@@ -1841,7 +1842,7 @@ static int loopbackHttpHandle(const BridgeHttpRequest* reqP, char** bodyP, const
   loopbackHttpText(q,      sizeof(q),      reqP->param(reqP, "q"));
   loopbackHttpText(header, sizeof(header), reqP->header(reqP, "X-Loopback"));
 
-  if ((*bodyP = malloc(1024)) == NULL)
+  if ((*bodyP = corMalloc(1024)) == NULL)
     return 500;
 
   int len = snprintf(*bodyP, 1024, "{\"method\":\"%s\",\"path\":\"%s\",\"q\":\"%s\",\"x-loopback\":\"%s\",\"bodyLen\":%d,\"bodyTooBig\":%s",
@@ -1956,7 +1957,7 @@ static int loopbackChannelAdd(const char* endpoint, BridgeChannelKind kind, Brid
     {
       if (channels[i].inUse == false)
       {
-        channels[i].endpoint  = strdup(endpoint);
+        channels[i].endpoint  = corStrdup(endpoint);
         channels[i].direction = direction;
         channels[i].inUse     = true;
         rc = BRIDGE_OK;
@@ -2036,7 +2037,7 @@ static int loopbackPublish(const char* endpoint, const char* json)
   if (root != NULL)
   {
     size_t size   = strlen(endpoint) + strlen(json) + 64;
-    char*  values = (char*) malloc(size);
+    char*  values = (char*) corMalloc(size);
 
     if (values == NULL)
       return BRIDGE_ERR;
@@ -2129,8 +2130,8 @@ static int loopbackGoalHold(const char* endpoint, const char* json, uint64_t tok
   pthread_mutex_lock(&heldGoalMutex);
   if (heldGoalCount < LOOPBACK_CHANNELS_MAX)
   {
-    heldGoals[heldGoalCount].endpoint = strdup(endpoint);
-    heldGoals[heldGoalCount].json     = strdup(json);
+    heldGoals[heldGoalCount].endpoint = corStrdup(endpoint);
+    heldGoals[heldGoalCount].json     = corStrdup(json);
     heldGoals[heldGoalCount].token    = token;
     ++heldGoalCount;
     rc = BRIDGE_OK;
@@ -2385,15 +2386,15 @@ static int loopbackServiceExecute(const char* url, const char* executionId, cons
     return BRIDGE_OK;
   }
 
-  LoopbackRun* runP = (LoopbackRun*) calloc(1, sizeof(LoopbackRun));
+  LoopbackRun* runP = (LoopbackRun*) corCalloc(1, sizeof(LoopbackRun));
   pthread_t    tid;
 
   if (runP == NULL)
     return BRIDGE_ERR;
 
   runP->behaviour   = (char*) behaviour;
-  runP->executionId = strdup(executionId);
-  runP->input       = strdup((inputJson != NULL) ? inputJson : "{}");
+  runP->executionId = corStrdup(executionId);
+  runP->input       = corStrdup((inputJson != NULL) ? inputJson : "{}");
 
   if (pthread_create(&tid, NULL, loopbackServiceRun, runP) != 0)
   {

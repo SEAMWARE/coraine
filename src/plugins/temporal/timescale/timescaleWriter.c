@@ -19,6 +19,7 @@
 #include <stdatomic.h>                                    // _Atomic, atomic_*
 #include <libpq-fe.h>                                     // PG*
 
+#include "corBase/corMemory.h"                            // corCalloc
 #include "corLog/corLog.h"                                // COR_E, COR_W, COR_I
 
 #include "db/Tenant.h"                                    // Tenant, tenant0
@@ -579,8 +580,8 @@ int timescaleWriterStart(TimescalePool* poolP)
   if (timescaleWriters <= 0)
     return TROE_OK;
 
-  TsWriter*       wP = (TsWriter*) calloc(1, sizeof(TsWriter));
-  TsWriterThread* tV = (wP != NULL) ? (TsWriterThread*) calloc(timescaleWriters, sizeof(TsWriterThread)) : NULL;
+  TsWriter*       wP = (TsWriter*) corCalloc(1, sizeof(TsWriter));
+  TsWriterThread* tV = (wP != NULL) ? (TsWriterThread*) corCalloc(timescaleWriters, sizeof(TsWriterThread)) : NULL;
 
   if (tV == NULL)
   {

@@ -39,6 +39,7 @@
 
 #include <mongoc/mongoc.h>                           // mongoc_*, bson_*
 
+#include "corBase/corMemory.h"                       // corStrdup
 #include "corBase/corCrc32c.h"                       // corCrc32c
 #include "corBase/corStringSplit.h"                  // corStringSplit
 #include "corAlloc/CorAlloc.h"                       // CorAlloc
@@ -149,7 +150,7 @@ static int declAdd(const char* attr, const char* type, const char* tenant, bool 
     return DB_BAD_INPUT;
   }
 
-  IndexDecl d = { "", strdup(attr), (tenant != NULL)? strdup(tenant) : NULL, api };
+  IndexDecl d = { "", corStrdup(attr), (tenant != NULL)? corStrdup(tenant) : NULL, api };
 
   declIdSet(&d);
 
@@ -591,7 +592,7 @@ void troeMongocValueIndexesApply(Tenant* tenantP, const char* dbName)
 
     int ix = declLookup(&name[6]);
     if (((ix < 0) || (declCovers(&declV[ix], tenantP) == false)) && (staleN < (int) (sizeof(staleV) / sizeof(staleV[0]))))
-      staleV[staleN++] = strdup(&name[6]);
+      staleV[staleN++] = corStrdup(&name[6]);
   }
 
   if (mongoc_cursor_error(cursorP, &error))

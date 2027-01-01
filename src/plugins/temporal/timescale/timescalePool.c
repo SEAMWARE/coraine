@@ -22,6 +22,7 @@
 #include <errno.h>                                        // errno, EINTR
 #endif
 
+#include "corBase/corMemory.h"                            // corCalloc
 #include "corLog/corLog.h"                                // COR_E, COR_I
 
 #include "db/Tenant.h"                                    // Tenant, tenant0, tenantList, tenantHistoryName
@@ -386,8 +387,8 @@ int timescalePoolEnsureReach(Tenant* tenantP, bool* unreachableP)
   // 3. Build the pool. The migration connection is kept as the first slot.
   int items = (timescalePoolSize > 0) ? timescalePoolSize : 10;
 
-  TimescalePool* poolP = (TimescalePool*) calloc(1, sizeof(TimescalePool));
-  TimescaleConn* connV = (poolP != NULL) ? (TimescaleConn*) calloc(items, sizeof(TimescaleConn)) : NULL;
+  TimescalePool* poolP = (TimescalePool*) corCalloc(1, sizeof(TimescalePool));
+  TimescaleConn* connV = (poolP != NULL) ? (TimescaleConn*) corCalloc(items, sizeof(TimescaleConn)) : NULL;
   if (poolP == NULL || connV == NULL)
   {
     if (connV != NULL) free(connV);

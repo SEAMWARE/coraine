@@ -14,6 +14,7 @@
 #include <string.h>                                   // strdup
 #include <pthread.h>                                  // pthread_mutex_lock, pthread_mutex_unlock
 
+#include "corBase/corMemory.h"                         // corStrdup
 #include "corRest/corRestWait.h"                       // corRestMutexLock
 #include "corLog/corLog.h"                            // COR_E
 #include "corRest/CorRestState.h"                     // corRest
@@ -71,7 +72,7 @@ static bool patchBridgeLocked(void)
   }
 
   char* options    = bridgeOptionsText(spec.optionsP);
-  char* oldOptions = strdup(__atomic_load_n(&biP->options, __ATOMIC_ACQUIRE));
+  char* oldOptions = corStrdup(__atomic_load_n(&biP->options, __ATOMIC_ACQUIRE));
 
   if ((options == NULL) || (oldOptions == NULL))
   {

@@ -9,6 +9,7 @@
 #include <string.h>                                       // strstr, strncmp, strlen
 #include <time.h>                                         // time
 
+#include "corBase/corMemory.h"                            // corMalloc
 #include "corAlloc/CorAlloc.h"                            // CorAlloc
 #include "corAlloc/corAlloc.h"                            // corAlloc
 #include "corAlloc/corAllocStrdup.h"                      // corAllocStrdup
@@ -42,7 +43,7 @@ static char* fileRead(const char* path)
   char* text = NULL;
   long  size = (fseek(fP, 0, SEEK_END) == 0) ? ftell(fP) : -1;
 
-  if ((size >= 0) && (fseek(fP, 0, SEEK_SET) == 0) && ((text = (char*) malloc(size + 1)) != NULL))
+  if ((size >= 0) && (fseek(fP, 0, SEEK_SET) == 0) && ((text = (char*) corMalloc(size + 1)) != NULL))
   {
     if (fread(text, 1, size, fP) == (size_t) size)
       text[size] = 0;

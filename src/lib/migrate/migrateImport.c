@@ -23,6 +23,7 @@
 #include <string.h>                                       // strcmp, memcpy, strlen
 #include <time.h>                                         // clock_gettime
 
+#include "corBase/corMemory.h"                            // corMalloc
 #include "corAlloc/corAlloc.h"                            // corAlloc
 #include "corAlloc/corAllocBufferInit.h"                  // corAllocBufferInit
 #include "corAlloc/corAllocBufferReset.h"                 // corAllocBufferReset
@@ -225,7 +226,7 @@ int migrateImport(const char* path)
   // broker that never imports does not carry a megabyte for it.
   //
   int   arenaSize   = 1024 * 1024;
-  char* arenaBuffer = (char*) malloc(arenaSize);
+  char* arenaBuffer = (char*) corMalloc(arenaSize);
 
   if (arenaBuffer == NULL)
   {

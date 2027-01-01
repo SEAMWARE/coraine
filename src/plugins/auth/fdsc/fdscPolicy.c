@@ -23,6 +23,7 @@
 #include <string.h>                                  // strcmp, strncmp, strlen, strchr, memcpy
 #include <time.h>                                    // time, gmtime_r, timegm, clock_gettime
 
+#include "corBase/corMemory.h"                       // corCalloc, corRealloc
 #include "corAlloc/CorAlloc.h"                       // CorAlloc
 #include "corAlloc/corAlloc.h"                       // corAlloc, corAllocStrdup
 #include "corAlloc/corAllocBufferInit.h"             // corAllocBufferInit
@@ -698,7 +699,7 @@ static bool constraintParse(PolicySet* psP, CorNode* cP, Rule* rP, char* errorBu
 
   if ((main.op == OpRegex) && (main.right == RightValue) && (main.rightP->type == CorString))
   {
-    main.regexP = (regex_t*) calloc(1, sizeof(regex_t));
+    main.regexP = (regex_t*) corCalloc(1, sizeof(regex_t));
 
     if ((main.regexP == NULL) || (regcomp(main.regexP, main.rightP->value.s, REG_EXTENDED | REG_NOSUB) != 0))
     {
@@ -710,7 +711,7 @@ static bool constraintParse(PolicySet* psP, CorNode* cP, Rule* rP, char* errorBu
     if (psP->regexes == psP->regexSize)
     {
       int        size = (psP->regexSize == 0) ? 4 : psP->regexSize * 2;
-      regex_t**  v    = (regex_t**) realloc(psP->regexV, size * sizeof(regex_t*));
+      regex_t**  v    = (regex_t**) corRealloc(psP->regexV, size * sizeof(regex_t*));
 
       if (v == NULL)
       {
@@ -1154,7 +1155,7 @@ void fdscPolicySetBegin(void)
 {
   setFree(buildP);
 
-  buildP = (PolicySet*) calloc(1, sizeof(PolicySet));
+  buildP = (PolicySet*) corCalloc(1, sizeof(PolicySet));
 
   if (buildP != NULL)
     corAllocBufferInit(&buildP->ka, buildP->buf, sizeof(buildP->buf), 64 * 1024, NULL, "fdsc policies");

@@ -29,6 +29,7 @@
 #include "corLog/corLog.h"                        // COR_I, COR_V, COR_X
 #include "corLog/corLogGlobals.h"                  // corLogInfo, corLogVerbose
 #include "corLog/corLogRing.h"                     // corLogRingInit
+#include "corBase/corMemory.h"                     // corMalloc, corStrdup
 #include "corBase/corCpuCount.h"                   // corCpuCount
 #include "corBase/corBaseInit.h"                   // corBaseInit, corBaseTraceLevelsSet
 #include "corBase/corDaemonize.h"                  // corDaemonize
@@ -1795,7 +1796,7 @@ static char* pemFileRead(const char* option, const char* path)
     COR_X(1, "%s: '%s' is empty or too large (max 1 MiB)", option, path);
   }
 
-  char* pem = (char*) malloc(fsz + 1);
+  char* pem = (char*) corMalloc(fsz + 1);
   if (pem == NULL)
     COR_X(1, "%s: out of memory reading '%s'", option, path);
 
@@ -2527,7 +2528,7 @@ int main(int argC, char* argV[])
   //
   if (reservedTenants != NULL)
   {
-    char* list = strdup(reservedTenants);
+    char* list = corStrdup(reservedTenants);
     char* save = NULL;
 
     for (char* name = strtok_r(list, ",", &save); name != NULL; name = strtok_r(NULL, ",", &save))

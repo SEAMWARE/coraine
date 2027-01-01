@@ -11,6 +11,8 @@
 #include <string.h>                                   // strcmp, strdup
 #include <pthread.h>                                  // pthread_mutex_*
 
+#include "corBase/corMemory.h"                        // corCalloc, corStrdup
+
 #include "db/Tenant.h"                                // Tenant
 #include "serviceExecution/seRetention.h"             // Own interface
 
@@ -49,12 +51,12 @@ static Ring* ringOf(Tenant* tenantP)                  // under ringMutex
       return rP;
   }
 
-  Ring* rP = (Ring*) calloc(1, sizeof(Ring));
+  Ring* rP = (Ring*) corCalloc(1, sizeof(Ring));
 
   if (rP == NULL)
     return NULL;
 
-  rP->ids = (char**) calloc(seRetentionMaxEnded, sizeof(char*));
+  rP->ids = (char**) corCalloc(seRetentionMaxEnded, sizeof(char*));
 
   if (rP->ids == NULL)
   {
@@ -80,7 +82,7 @@ char* seRetentionPush(Tenant* tenantP, const char* execId)
   if ((seRetentionMaxEnded <= 0) || (execId == NULL))
     return NULL;
 
-  char* idCopy = strdup(execId);
+  char* idCopy = corStrdup(execId);
 
   if (idCopy == NULL)
     return NULL;
