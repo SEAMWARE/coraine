@@ -33,8 +33,17 @@ ros2NodeStop
 
 DOCKER_GATEWAY=$(docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}')
 
+#
+# The broker's own address on docker's network: the gateway's when it runs on the host, another one when it runs in a
+# container itself (.github/scripts/dds-functests.sh). The system says which address it would use to get there.
+#
+DOCKER_ADDRESS=$(python3 -c 'import socket, sys
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+s.connect((sys.argv[1], 9))
+print(s.getsockname()[0])' "$DOCKER_GATEWAY")
+
 BRIDGE_CONFIG=$(bridgeConfig -b dds \
-  --raw "\"ddsmodule\": { \"dds\": { \"domain\": $COR_DDS_DOMAIN, \"transport\": \"udp\", \"whitelist-interfaces\": [ \"$DOCKER_GATEWAY\" ] }, \"specs\": { \"logging\": { \"verbosity\": \"warning\" } } }" \
+  --raw "\"ddsmodule\": { \"dds\": { \"domain\": $COR_DDS_DOMAIN, \"transport\": \"udp\", \"whitelist-interfaces\": [ \"$DOCKER_ADDRESS\" ] }, \"specs\": { \"logging\": { \"verbosity\": \"warning\" } } }" \
   --topic "rt/chatter,Talker,urn:ngsi-ld:Talker:1,message")
 
 coraineStart --bridges dds --bridgeConfig $BRIDGE_CONFIG
