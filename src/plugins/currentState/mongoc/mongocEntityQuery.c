@@ -966,7 +966,7 @@ static bool nearOrder(CorNode* arrayP, int offset, int limit, int64_t maxBytes, 
   arrayP->value.head = NULL;
   arrayP->value.tail = NULL;
 
-  int end = ((limit > 0) && (offset + limit < n)) ? offset + limit : n;
+  int end = ((limit > 0) && (limit < n - offset)) ? offset + limit : n;
   for (ix = offset; ix < end; ix++)
   {
     if (maxBytes > 0)

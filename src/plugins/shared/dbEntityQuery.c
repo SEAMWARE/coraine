@@ -11,6 +11,7 @@
 //
 #include <stdbool.h>                                       // bool
 #include <stdint.h>                                        // int64_t
+#include <limits.h>                                        // INT_MAX
 #include <stdlib.h>                                        // qsort
 #include <string.h>                                        // strcmp
 #include <regex.h>                                         // regcomp, regexec, regfree
@@ -233,6 +234,9 @@ int dbEntityQueryNeeded(DbQueryFilter* filterP)
     return 0;
 
   if ((filterP->distGeoproperty != NULL) || ((filterP->geoRel != NULL) && (filterP->geoRel->rel == LdGeoNear)))
+    return 0;
+
+  if (filterP->offset > INT_MAX - filterP->limit)      // their sum is no int: no bound
     return 0;
 
   return filterP->offset + filterP->limit;
