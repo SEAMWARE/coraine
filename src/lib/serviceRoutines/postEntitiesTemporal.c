@@ -47,7 +47,6 @@
 #include "corNgsild/ldAttrMember.h"                  // ldTemporalMembersStrip
 #include "corNgsild/corNgsild.h"                       // ldError, LD_ERROR_*, corNgsild
 #include "corNgsild/ldCheckUri.h"                     // ldCheckUri
-#include "corNgsild/ldEntityFragment.h"               // ldEntityFragmentForInfo
 #include "corNgsild/ldRegCache.h"                     // ldRegCacheMatchForRetrieveScoped, ldRegOpSupported
 #include "corNgsild/ldDistOp.h"                       // ldDistOpSend, ldDistOpLoopDetected, ldDistOpCsrWouldLoop, ldDistOpBatchErrorAdd, ldDistOpForwardFailureReason
 #include "corNgsild/ldCsourceAlias.h"                 // ldCsourceAliasForTenant
@@ -61,29 +60,8 @@
 #if COR_FEATURE_AUTH
 #include "auth/auth.h"                               // authEntityBatchAllowed, authEntityDeny
 #endif
+#include "serviceRoutines/distWriteFragment.h"        // distWriteFragment, distWriteHasAttribute, distWriteTypeV
 #include "serviceRoutines/postEntitiesTemporal.h"    // Own interface
-
-
-
-// -----------------------------------------------------------------------------
-//
-// hasNonKeywordAttr - true if entityP has any non-keyword child.
-//
-static bool hasNonKeywordAttr(CorNode* entityP)
-{
-  if (entityP == NULL || entityP->type != CorObject)
-    return false;
-
-  for (CorNode* c = entityP->value.head; c != NULL; c = c->next)
-  {
-    if (c->name == NULL)             continue;
-    if (c->name[0] == '@')           continue;
-    if (ldTermId(c) == CorTermId)    continue;
-    if (ldTermId(c) == CorTermType)  continue;
-    return true;
-  }
-  return false;
-}
 
 
 
@@ -192,7 +170,8 @@ bool postEntitiesTemporal(void)
 
   Tenant*     tenantP    = (Tenant*) corNgsild.tenantP;
   const char* entityId   = idP->value.s;
-  bool        inputHadAttrs = hasNonKeywordAttr(bodyP);
+  bool        inputHadAttrs = distWriteHasAttribute(bodyP);
+  bool        bareClaimed   = false;   // it came without, and an exclusive or redirect registration has the whole Entity
 
   CorNode* errorsArrayP = corTreeArray(corRest.kallocP, "errors");
   bool    anySucceeded = false;
@@ -207,26 +186,7 @@ bool postEntitiesTemporal(void)
     // Registration matching considers EVERY type the Entity carries, not just
     // the first - a CSR registered for the second of two types has to match.
     //
-    int typeCount = 1;
-    if (typeP->type == CorArray)
-    {
-      typeCount = 0;
-      for (CorNode* tP = typeP->value.head; tP != NULL; tP = tP->next)
-        typeCount++;
-    }
-
-    char**  typeArr = (char**) corAlloc(&corRest.kalloc, sizeof(char*) * (typeCount + 1));
-    int     tIx     = 0;
-
-    if (typeP->type == CorArray)
-    {
-      for (CorNode* tP = typeP->value.head; tP != NULL; tP = tP->next)
-        typeArr[tIx++] = tP->value.s;
-    }
-    else
-      typeArr[tIx++] = typeP->value.s;
-
-    typeArr[tIx] = NULL;
+    char** typeArr = distWriteTypeV(bodyP);
 
     LdRegCacheItem** exclV  = NULL;
     LdRegCacheItem** redirV = NULL;
@@ -255,7 +215,7 @@ bool postEntitiesTemporal(void)
     int total = 0;
     for (int g = 0; g < 3; g++)
       for (int i = 0; i < counts[g]; i++)
-        for (LdRegInfo* riP = groups[g][i]->infoV; riP != NULL; riP = riP->next) total++;
+        total++;
 
     LdDistOpBatchItem*   items   = (LdDistOpBatchItem*)   corAlloc(&corRest.kalloc, total * sizeof(LdDistOpBatchItem));
     memset(items, 0, total * sizeof(LdDistOpBatchItem));
@@ -275,50 +235,50 @@ bool postEntitiesTemporal(void)
 
         bool opSupported = ldRegOpSupported(csr, LdOpUpsertTemporal);
 
-        for (LdRegInfo* riP = csr->infoV; riP != NULL; riP = riP->next)
+        // Exclusive: detach in-loop. Redirect: clone, sweep after
+        // the loop. Inclusive: clone for local-too semantics.
+        if (bareClaimed && (g == 2)) continue;   // no Attributes, and an exclusive or redirect registration has the whole Entity
+
+        CorNode* fragP = distWriteFragment(bodyP, csr, entityId, typeArr, inputHadAttrs == false, /*detach=*/(g == 0));
+        if (fragP == NULL) continue;
+
+        if ((inputHadAttrs == false) && (g < 2))
+          bareClaimed = true;
+
+        if (!opSupported)
         {
-          if (!ldRegInfoCoversEntity(riP, entityId, typeArr)) continue;
-
-          // Exclusive: detach in-loop. Redirect: clone, sweep after
-          // the loop. Inclusive: clone for local-too semantics.
-          CorNode* fragP = ldEntityFragmentForInfo(bodyP, riP, corRest.kallocP, /*detach=*/(g == 0));
-          if (fragP == NULL) continue;
-
-          if (!opSupported)
-          {
-            if (!opConf[g]) continue;
-            char detail[256];
-            snprintf(detail, sizeof(detail),
-                     "%s registration does not support upsertTemporal", modeTag[g]);
-            ldDistOpBatchErrorAdd(errorsArrayP, entityId, 409,
-                                  LD_ERROR_CONFLICT, "Operation not supported by the registration", detail, csr->regId);
-            continue;
-          }
-
-          // Loop-blocked forward (TS 104-176 § 6.4.11): claimed attrs are chopped, so for
-          // excl/redirect → 508; inclusive keeps its clone for the local create.
-          if (loop)
-          {
-            if (opConf[g])
-              ldDistOpBatchErrorAdd(errorsArrayP, entityId, 508, LD_ERROR_LOOP_DETECTED, "Loop Detected",
-                                    "loop detected: registration resolves back to this broker, so upsertTemporal cannot be forwarded",
-                                    csr->regId);
-            continue;
-          }
-
-          int baseLen = strlen(csr->endpoint);
-          int pathLen = strlen(tpath);
-          char* url   = (char*) corAlloc(&corRest.kalloc, baseLen + pathLen + 1);
-          strcpy(url, csr->endpoint);
-          strcpy(url + baseLen, tpath);
-          char* body = renderTemporalFragment(fragP);
-
-          items[itemCount].csr     = csr;
-          items[itemCount].url     = url;
-          items[itemCount].body    = body;
-          items[itemCount].bodyLen = strlen(body);
-          itemCount++;
+          if (!opConf[g]) continue;
+          char detail[256];
+          snprintf(detail, sizeof(detail),
+                   "%s registration does not support upsertTemporal", modeTag[g]);
+          ldDistOpBatchErrorAdd(errorsArrayP, entityId, 409,
+                                LD_ERROR_CONFLICT, "Operation not supported by the registration", detail, csr->regId);
+          continue;
         }
+
+        // Loop-blocked forward (TS 104-176 § 6.4.11): claimed attrs are chopped, so for
+        // excl/redirect → 508; inclusive keeps its clone for the local create.
+        if (loop)
+        {
+          if (opConf[g])
+            ldDistOpBatchErrorAdd(errorsArrayP, entityId, 508, LD_ERROR_LOOP_DETECTED, "Loop Detected",
+                                  "loop detected: registration resolves back to this broker, so upsertTemporal cannot be forwarded",
+                                  csr->regId);
+          continue;
+        }
+
+        int baseLen = strlen(csr->endpoint);
+        int pathLen = strlen(tpath);
+        char* url   = (char*) corAlloc(&corRest.kalloc, baseLen + pathLen + 1);
+        strcpy(url, csr->endpoint);
+        strcpy(url + baseLen, tpath);
+        char* body = renderTemporalFragment(fragP);
+
+        items[itemCount].csr     = csr;
+        items[itemCount].url     = url;
+        items[itemCount].body    = body;
+        items[itemCount].bodyLen = strlen(body);
+        itemCount++;
       }
     }
 
@@ -329,12 +289,7 @@ bool postEntitiesTemporal(void)
       if (csr == NULL || csr->endpoint == NULL)  continue;
       // Detach redirect attrs whether forwarded or loop-blocked (508) — a
       // redirect-owned attr must not be created locally either way.
-      for (LdRegInfo* riP = csr->infoV; riP != NULL; riP = riP->next)
-      {
-        if (!ldRegInfoCoversEntity(riP, entityId, typeArr)) continue;
-        CorNode* drop = ldEntityFragmentForInfo(bodyP, riP, corRest.kallocP, /*detach=*/true);
-        (void) drop;
-      }
+      (void) distWriteFragment(bodyP, csr, entityId, typeArr, false, /*detach=*/true);
     }
 
     if (itemCount > 0)
@@ -362,7 +317,7 @@ bool postEntitiesTemporal(void)
   // Local TRoE create — skip when excl/redir consumed every input attr,
   // matching § 10.2.2.4 "any remaining input data" semantics. A pure
   // {id, type} body still creates the local temporal evolution.
-  bool distopsConsumedAll = (inputHadAttrs && !hasNonKeywordAttr(bodyP));
+  bool distopsConsumedAll = bareClaimed || (inputHadAttrs && !distWriteHasAttribute(bodyP));
   bool localCreatedOk     = false;
   bool localWasUpdate     = false;
 

@@ -54,11 +54,9 @@
 #include "corNgsild/ldCsourceAlias.h"                 // ldCsourceAliasForTenant, ldViaHasAlias
 #include "corNgsild/ldDistOp.h"                       // ldDistOpLoopDetected
 #include "corNgsild/LdBatchErrors.h"                  // LdBatchErrorList, ldBatchErrorListAdd
-#include "corNgsild/ldEntityFragment.h"               // ldEntityFragmentForInfo
 
 #include "db/DbDriver.h"                             // db, DB_OK, DB_ALREADY_EXISTS
 #include "db/Tenant.h"                               // Tenant
-#include "corNgsild/LdGeoRel.h"                       // LdGeoRel, LdGeoWithin
 #include "corNgsild/ldTermId.h"                       // ldTermId, CorTerm*
 
 #include "corLog/corLog.h"                           // COR_T
@@ -67,134 +65,8 @@
 #if COR_FEATURE_AUTH
 #include "auth/auth.h"                               // authEntityBatchAllowed, authEntityDeny
 #endif
+#include "serviceRoutines/distWriteFragment.h"        // distWriteFragment, distWriteHasAttribute, distWriteGeoCovers, distWriteTypeV, distWriteScopeV
 #include "serviceRoutines/postEntities.h"            // Own interface
-
-
-
-// -----------------------------------------------------------------------------
-//
-// hasNonKeywordAttr - true if entityP has any top-level attribute that is
-// not a reserved keyword (id / type / @-prefixed). Used to detect "has
-// distops consumed every attribute?"
-//
-static bool hasNonKeywordAttr(CorNode* entityP)
-{
-  if (entityP == NULL || entityP->type != CorObject)
-    return false;
-
-  for (CorNode* curP = entityP->value.head; curP != NULL; curP = curP->next)
-  {
-    if (curP->name == NULL)                       continue;
-    if (curP->name[0] == '@')                     continue;
-    if (ldTermId(curP) == CorTermId)    continue;
-    if (ldTermId(curP) == CorTermType)  continue;
-    return true;
-  }
-  return false;
-}
-
-
-
-// -----------------------------------------------------------------------------
-//
-// wrapApiGeoPropAsStorage - synthesize a minimal storage-format entity that
-// holds just one GeoProperty, for passing to db.geoMatchFunc.
-//
-// Dispatch runs on the API-form entity (pre-ldApiEntityToDbModel), so the
-// entity's `location` is `{type: "GeoProperty", value: {...}}` at top level.
-// db.geoMatchFunc's entityGeoPropGet expects storage-format — wrap as
-// `{ <propIri>: { @none: {type: "GeoProperty", value: {...}} } }`.
-//
-// Returns NULL if the entity has no attribute at apiPropName (or it's
-// malformed) — caller treats that as "no geo property on entity".
-//
-static CorNode* wrapApiGeoPropAsStorage(CorNode* entityP, const char* apiPropName,
-                                       const char* storagePropIri)
-{
-  CorNode* attrP = corTreeLookup(entityP, apiPropName);
-  if (attrP == NULL || attrP->type != CorObject)
-    return NULL;
-
-  CorNode* synthetic = corTreeObject(corRest.kallocP, NULL);
-  CorNode* prop     = corTreeObject(corRest.kallocP, (char*) storagePropIri);
-  CorNode* wrapInst = corTreeObject(corRest.kallocP, "@none");
-
-  // Borrow children of the API attr (type / value) into @none wrapper
-  for (CorNode* c = attrP->value.head; c != NULL; c = c->next)
-  {
-    CorNode* linked = corTreeClone(corRest.kallocP, c);
-    corTreeChildAdd(wrapInst, linked);
-  }
-
-  corTreeChildAdd(prop, wrapInst);
-  corTreeChildAdd(synthetic, prop);
-  return synthetic;
-}
-
-
-
-// -----------------------------------------------------------------------------
-//
-// csrGeoCoverEntity - does this CSR's geo coverage admit the entity?
-//
-// For each of the three geo fields the CSR may declare
-// (location / observationSpace / operationSpace), check that the
-// entity's matching GeoProperty lies within the CSR's declared
-// boundary. Uses the DB plugin's registered GEOS callback so
-// corNgsild/coraine main need no direct GEOS dependency.
-//
-// Behaviour:
-//   - CSR has no geo fields → match (not restricted).
-//   - db.geoMatchFunc unavailable → match (cannot enforce; conservative).
-//   - CSR has a geo field but entity lacks the corresponding GeoProperty
-//     → NO match (geo-scoped CSR cannot apply to a location-less entity).
-//
-static bool csrGeoCoverEntity(LdRegCacheItem* csr, CorNode* entityP)
-{
-  if (csr->locationP == NULL && csr->observationSpaceP == NULL && csr->operationSpaceP == NULL)
-    return true;
-
-  if (db.geoMatchFunc == NULL)
-    return true;
-
-  // Pair each CSR geo field with the entity's API-form attr name and its
-  // expanded IRI (as used by db.geoMatchFunc internally on stored entities).
-  struct {
-    CorNode*     csrGeom;
-    const char*  apiName;
-    const char*  storageIri;
-  } pairs[] = {
-    { csr->locationP,         "location",         "https://uri.etsi.org/ngsi-ld/location"         },
-    { csr->observationSpaceP, "observationSpace", "https://uri.etsi.org/ngsi-ld/observationSpace" },
-    { csr->operationSpaceP,   "operationSpace",   "https://uri.etsi.org/ngsi-ld/operationSpace"   },
-  };
-
-  LdGeoRel georel = { LdGeoWithin, -1, -1 };
-
-  for (int i = 0; i < 3; i++)
-  {
-    if (pairs[i].csrGeom == NULL)
-      continue;
-
-    CorNode* typeP  = corTreeLookup(pairs[i].csrGeom, "type");
-    CorNode* coordsP = corTreeLookup(pairs[i].csrGeom, "coordinates");
-    if (typeP == NULL || typeP->type != CorString || coordsP == NULL)
-      continue;
-
-    CorNode* synthetic = wrapApiGeoPropAsStorage(entityP, pairs[i].apiName, pairs[i].storageIri);
-    if (synthetic == NULL)
-      return false;   // entity has no matching geo property → fail this CSR
-
-    int   cbSize = corJsonFastRenderSize(coordsP) + 1;
-    char* cbuf   = (char*) corAlloc(&corRest.kalloc, cbSize);
-    corJsonFastRender(coordsP, cbuf);
-
-    if (!db.geoMatchFunc(synthetic, &georel, typeP->value.s, cbuf, pairs[i].storageIri))
-      return false;
-  }
-
-  return true;
-}
 
 
 
@@ -274,7 +146,8 @@ static const char* fragmentAttrList(CorNode* fragP)
   }
 
   buf[pos] = 0;
-  return buf;
+
+  return (pos > 0) ? buf : "none - the Entity has no Attributes";
 }
 
 
@@ -358,7 +231,8 @@ bool postEntities(void)
   // An entity that arrived as a pure {id, type} shell stays on the local
   // path (it's a valid create even with no attributes).
   //
-  bool inputHadAttrs = hasNonKeywordAttr(entityP);
+  bool inputHadAttrs = distWriteHasAttribute(entityP);
+  bool bareClaimed   = false;   // it came without, and an exclusive or redirect registration has the whole Entity
 
   //
   // DistOps dispatch (§ 10.2.2 + § 9.3.3). Processed ONLY when not
@@ -402,64 +276,8 @@ bool postEntities(void)
 
   if (corNgsild.local == false && tenantP->regCacheP != NULL)
   {
-    // Type vector built from the entity's "type" — string or array per § 5.2.6.4.1.
-    CorNode* typeP       = corTreeLookup(entityP, "type");
-    char*   typeBuf1[2]  = { NULL, NULL };  // CorString case
-    char**  typeArr      = typeBuf1;
-    if (typeP != NULL)
-    {
-      if (typeP->type == CorString)
-      {
-        typeBuf1[0] = typeP->value.s;
-      }
-      else if (typeP->type == CorArray)
-      {
-        int n = 0;
-        for (CorNode* t = typeP->value.head; t != NULL; t = t->next)
-          if (t->type == CorString) n++;
-        if (n > 0)
-        {
-          typeArr = (char**) corAlloc(&corRest.kalloc, (n + 1) * sizeof(char*));
-          int ix = 0;
-          for (CorNode* t = typeP->value.head; t != NULL; t = t->next)
-            if (t->type == CorString)
-              typeArr[ix++] = t->value.s;
-          typeArr[ix] = NULL;
-        }
-      }
-    }
-
-    //
-    // Scope vector from the entity's top-level "scope" field (§ 5.2.7).
-    // Value may be string or string[]; normalise to NULL-term char* array
-    // on the stack for the match call. NULL means "entity has no scope".
-    //
-    CorNode* scopeP       = corTreeLookup(entityP, "scope");
-    char**  entityScopeV  = NULL;
-    char*   scopeBuf1[2]  = { NULL, NULL };   // for CorString case
-    if (scopeP != NULL)
-    {
-      if (scopeP->type == CorString)
-      {
-        scopeBuf1[0] = scopeP->value.s;
-        entityScopeV = scopeBuf1;
-      }
-      else if (scopeP->type == CorArray)
-      {
-        int n = 0;
-        for (CorNode* s = scopeP->value.head; s != NULL; s = s->next)
-          if (s->type == CorString) n++;
-        if (n > 0)
-        {
-          entityScopeV = (char**) corAlloc(&corRest.kalloc, (n + 1) * sizeof(char*));
-          int ix = 0;
-          for (CorNode* s = scopeP->value.head; s != NULL; s = s->next)
-            if (s->type == CorString)
-              entityScopeV[ix++] = s->value.s;
-          entityScopeV[ix] = NULL;
-        }
-      }
-    }
+    char**  typeArr      = distWriteTypeV(entityP);
+    char**  entityScopeV = distWriteScopeV(entityP);
 
     LdRegCacheItem** exclV  = NULL;
     LdRegCacheItem** redirV = NULL;
@@ -501,10 +319,7 @@ bool postEntities(void)
       const char*      modeTag[] = { "exclusive", "redirect", "inclusive" };
       bool             opConf[]  = { true,   true,    false  };
 
-      int  total = 0;
-      for (int g = 0; g < 3; g++)
-        for (int i = 0; i < counts[g]; i++)
-          for (LdRegInfo* riP = groups[g][i]->infoV; riP != NULL; riP = riP->next) total++;
+      int  total = exclN + redirN + inclN;           // one request per registration
 
       LdDistOpBatchItem*   items   = (LdDistOpBatchItem*)   corAlloc(&corRest.kalloc, total * sizeof(LdDistOpBatchItem));
       memset(items, 0, total * sizeof(LdDistOpBatchItem));
@@ -512,6 +327,12 @@ bool postEntities(void)
       CorNode**            itemFrag = (CorNode**) corAlloc(&corRest.kalloc, total * sizeof(CorNode*));
       int                  itemCount = 0;
       memset(results, 0, total * sizeof(LdDistOpBatchResult));
+
+      //
+      // Which redirect registrations the Entity is inside the area of - asked before its location has gone to one of them
+      //
+      bool* redirCoversV = (bool*) corAlloc(&corRest.kalloc, (redirN + 1) * sizeof(bool));
+      memset(redirCoversV, 0, (redirN + 1) * sizeof(bool));
 
       const char* path    = "/ngsi-ld/v1/entities";
       int         pathLen = strlen(path);
@@ -521,7 +342,8 @@ bool postEntities(void)
         for (int i = 0; i < counts[g]; i++)
         {
           LdRegCacheItem* csr = groups[g][i];
-          if (!csrGeoCoverEntity(csr, entityP)) continue;
+          if (!distWriteGeoCovers(csr, entityP)) continue;
+          if (g == 1) redirCoversV[i] = true;
           if (csr->endpoint == NULL)
           {
             // Exclusive fail-fast (§ 9.3.3 invariant). Redirect/inclusive
@@ -542,64 +364,65 @@ bool postEntities(void)
 
           bool opSupported = ldRegOpSupported(csr, corRest.serviceP->ldOp);
 
-          for (LdRegInfo* riP = csr->infoV; riP != NULL; riP = riP->next)
+          // Exclusive: detach in-loop (unique owner per attr).
+          // Redirect: clone here, one detach sweep after the loop —
+          // multiple redirect CSRs covering the same entity all need
+          // a copy. Inclusive: clone — local create keeps them.
+          // An Entity without Attributes that an exclusive or redirect registration has is no inclusive one's, nor local.
+          if (bareClaimed && (g == 2)) continue;
+
+          CorNode* fragP = distWriteFragment(entityP, csr, entityId, typeArr, inputHadAttrs == false, /*detach=*/(g == 0));
+          if (fragP == NULL) continue;
+
+          if ((inputHadAttrs == false) && (g < 2))
+            bareClaimed = true;
+
+          if (!opSupported)
           {
-            if (!ldRegInfoCoversEntity(riP, entityId, typeArr)) continue;
-
-            // Exclusive: detach in-loop (unique owner per attr).
-            // Redirect: clone here, one detach sweep after the loop —
-            // multiple redirect CSRs covering the same entity all need
-            // a copy. Inclusive: clone — local create keeps them.
-            CorNode* fragP = ldEntityFragmentForInfo(entityP, riP, corRest.kallocP, /*detach=*/(g == 0));
-            if (fragP == NULL) continue;
-
-            if (!opSupported)
-            {
-              if (!opConf[g]) continue;   // inclusive silent-skip
-              char detail[384];
-              snprintf(detail, sizeof(detail),
-                       "%s registration does not support createEntity; affected attributes: %s",
-                       modeTag[g], fragmentAttrList(fragP));
-              ldBatchErrorListAdd(&errors, entityId, 409,
-                                  LD_ERROR_CONFLICT, "Operation not supported by the registration", detail, csr->regId);
-              continue;
-            }
-
-            // Loop-blocked forward (TS 104-176 § 6.4.11). The claimed attrs are chopped
-            // from entityP (exclusive in-loop, redirect post-loop) so they
-            // won't be created locally — exclusive/redirect → 508, inclusive
-            // keeps its clone and is created locally, so just skip the forward.
-            if (loop)
-            {
-              if (opConf[g])
-                ldBatchErrorListAdd(&errors, entityId, 508, LD_ERROR_LOOP_DETECTED, "Loop Detected",
-                                    "loop detected: registration resolves back to this broker, so createEntity cannot be forwarded",
-                                    csr->regId);
-              continue;
-            }
-
-            int   baseLen = strlen(csr->endpoint);
-            char* url     = (char*) corAlloc(&corRest.kalloc, baseLen + pathLen + 1);
-            strcpy(url, csr->endpoint);
-            strcpy(url + baseLen, path);
-
-            // Compact a clone for the wire — fragP stays expanded for the
-            // error bookkeeping (fragmentShortAttrList) below, and CSRs may
-            // compact with different contexts (csi.jsonldContext).
-            CorNode* wireP = corTreeClone(corRest.kallocP, fragP);
-            corLdCompactTreeWith(wireP, ldDistOpForwardContext(csr), &corRest.kalloc);
-
-            char* body = renderFragmentWithContext(wireP);
-
-            char shown[1024];
-            COR_T(CtDistOpRequest, "forward: POST %s", corUriPasswordMask(url, shown, sizeof(shown)));
-            items[itemCount].csr     = csr;
-            items[itemCount].url     = url;
-            items[itemCount].body    = body;
-            items[itemCount].bodyLen = strlen(body);
-            itemFrag[itemCount]      = fragP;
-            itemCount++;
+            if (!opConf[g]) continue;   // inclusive silent-skip
+            char detail[384];
+            snprintf(detail, sizeof(detail),
+                     "%s registration does not support createEntity; affected attributes: %s",
+                     modeTag[g], fragmentAttrList(fragP));
+            ldBatchErrorListAdd(&errors, entityId, 409,
+                                LD_ERROR_CONFLICT, "Operation not supported by the registration", detail, csr->regId);
+            continue;
           }
+
+          // Loop-blocked forward (TS 104-176 § 6.4.11). The claimed attrs are chopped
+          // from entityP (exclusive in-loop, redirect post-loop) so they
+          // won't be created locally — exclusive/redirect → 508, inclusive
+          // keeps its clone and is created locally, so just skip the forward.
+          if (loop)
+          {
+            if (opConf[g])
+              ldBatchErrorListAdd(&errors, entityId, 508, LD_ERROR_LOOP_DETECTED, "Loop Detected",
+                                  "loop detected: registration resolves back to this broker, so createEntity cannot be forwarded",
+                                  csr->regId);
+            continue;
+          }
+
+          int   baseLen = strlen(csr->endpoint);
+          char* url     = (char*) corAlloc(&corRest.kalloc, baseLen + pathLen + 1);
+          strcpy(url, csr->endpoint);
+          strcpy(url + baseLen, path);
+
+          // Compact a clone for the wire — fragP stays expanded for the
+          // error bookkeeping (fragmentShortAttrList) below, and CSRs may
+          // compact with different contexts (csi.jsonldContext).
+          CorNode* wireP = corTreeClone(corRest.kallocP, fragP);
+          corLdCompactTreeWith(wireP, ldDistOpForwardContext(csr), &corRest.kalloc);
+
+          char* body = renderFragmentWithContext(wireP);
+
+          char shown[1024];
+          COR_T(CtDistOpRequest, "forward: POST %s", corUriPasswordMask(url, shown, sizeof(shown)));
+          items[itemCount].csr     = csr;
+          items[itemCount].url     = url;
+          items[itemCount].body    = body;
+          items[itemCount].bodyLen = strlen(body);
+          itemFrag[itemCount]      = fragP;
+          itemCount++;
         }
       }
 
@@ -613,12 +436,8 @@ bool postEntities(void)
         // Detach redirect attrs from entityP whether the forward happened or
         // was loop-blocked (508) — either way a redirect-owned attr must not be
         // created locally.
-        for (LdRegInfo* riP = csr->infoV; riP != NULL; riP = riP->next)
-        {
-          if (!ldRegInfoCoversEntity(riP, entityId, typeArr)) continue;
-          CorNode* drop = ldEntityFragmentForInfo(entityP, riP, corRest.kallocP, /*detach=*/true);
-          (void) drop;
-        }
+        if (redirCoversV[i] == true)
+          (void) distWriteFragment(entityP, csr, entityId, typeArr, false, /*detach=*/true);
       }
 
       if (itemCount > 0)
@@ -655,7 +474,7 @@ bool postEntities(void)
   // create the Entity locally". Skip the store (but not the AlreadyExists
   // check) when exclusive/redirect dispatch chopped every input attr.
   //
-  bool distopsConsumedAll = (inputHadAttrs && !hasNonKeywordAttr(entityP));
+  bool distopsConsumedAll = bareClaimed || (inputHadAttrs && !distWriteHasAttribute(entityP));
   bool localAlreadyExists = false;
 
   if (distopsConsumedAll)

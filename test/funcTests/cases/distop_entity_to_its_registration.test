@@ -1,0 +1,235 @@
+#
+# FILE            distop_entity_to_its_registration.test
+#
+# AUTHOR          Ken Zangelin
+#
+# Copyright 2027 Seamware
+#
+# REQUIRE_FEATURE: REGISTRATIONS
+#
+# What of an Entity goes to a Context Source, with redirect registrations: CB has nothing of a type that CP1 has
+# (TS 104-175 § 9.3.3, § 10.2.2.4). In each of these a part of the Entity stayed in CB, or was nowhere, with a 201 or a 204:
+#
+#   * an Entity without Attributes is forwarded too
+#   * two parts of information[] for one Entity: one request with the Attributes of both
+#   * a registration for an area: an Entity outside of it is created in CB
+#   * an Entity of several types is matched by every one of them, in a batch too - and by no other
+#   * a batch update or merge of an Entity that does not say its type
+#
+--NAME--
+Distributed writes - the whole Entity to the broker that is registered for it, and nothing of it lost
+
+--TAGS--
+distop distops registration batch redirect
+
+--INIT--
+corDbDrop
+corDbDrop -role CP1
+coraineStart -dist
+coraineStart -role CP1
+
+--RUN--
+# who has the Entity: its keyValues in each broker, asked with local=true
+where() {
+  for broker in CB:$CB_PORT CP1:$CP1_PORT
+  do
+    echo "${broker%%:*}: $(curl -s "localhost:${broker##*:}/ngsi-ld/v1/entities/$1?local=true&options=keyValues" | python3 -c "
+import sys,json
+e = json.load(sys.stdin)
+print('-' if 'title' in e else json.dumps(e, sort_keys=True))")"
+  done
+}
+
+# the answer: its status, and its body in one line
+send() {
+  curl -s -w '\n%{http_code}' -X $1 "localhost:$CB_PORT/ngsi-ld/v1$2" -H 'Content-Type: application/json' -d "$3" | python3 -c "
+import sys,json
+t = sys.stdin.read().rsplit('\n', 1)
+print(t[1], json.dumps(json.loads(t[0]), sort_keys=True) if t[0].strip() else '')" | sed 's/ $//'
+}
+
+register() {
+  send POST /csourceRegistrations '{"id":"urn:CSR:'$1'","type":"ContextSourceRegistration","mode":"redirect","operations":["redirectionOps","updateOps","retrieveOps"'$4'],"endpoint":"http://localhost:'$CP1_PORT'","information":'"$2$3"'}'
+}
+
+echo "01. Redirect registrations of CP1: Room, Hall (with the batch operations), Split (a and b, two parts), Area (an area)"
+echo "====================================================================================================================="
+register Room  '[{"entities":[{"type":"Room"}]}]'
+register Hall  '[{"entities":[{"type":"Hall"}]}]' '' ',"createBatch","upsertBatch"'
+register Split '[{"entities":[{"type":"Split"}],"propertyNames":["a"]},{"entities":[{"type":"Split"}],"propertyNames":["b"]}]'
+register Area  '[{"entities":[{"type":"Area"}]}]' ',"location":{"type":"Polygon","coordinates":[[[0,0],[1,0],[1,1],[0,1],[0,0]]]}'
+echo
+echo
+
+
+echo "02. Entities without Attributes: created, in a batch, upserted, replaced - all in CP1, none in CB"
+echo "================================================================================================="
+send POST /entities '{"id":"urn:Room:1","type":"Room"}'
+where urn:Room:1
+send POST /entityOperations/create '[{"id":"urn:Room:2","type":"Room"}]'
+where urn:Room:2
+send POST /entityOperations/create '[{"id":"urn:Hall:2","type":"Hall"}]'
+where urn:Hall:2
+send POST /entityOperations/upsert '[{"id":"urn:Hall:3","type":"Hall"}]'
+where urn:Hall:3
+send POST /entities '{"id":"urn:Room:4","type":"Room","t":{"type":"Property","value":4}}'
+send PUT /entities/urn:Room:4 '{"id":"urn:Room:4","type":"Room"}'
+where urn:Room:4
+echo
+echo
+
+
+echo "03. Two parts of one registration: a and b in CP1, c in CB - created, in a batch, upserted, replaced"
+echo "===================================================================================================="
+split='"type":"Split","a":{"type":"Property","value":1},"b":{"type":"Property","value":2},"c":{"type":"Property","value":3}}'
+send POST /entities '{"id":"urn:Split:1",'"$split"
+where urn:Split:1
+send POST /entityOperations/create '[{"id":"urn:Split:2",'"$split"']'
+where urn:Split:2
+send POST /entityOperations/upsert '[{"id":"urn:Split:3",'"$split"']'
+where urn:Split:3
+send PUT /entities/urn:Split:1 '{"id":"urn:Split:1","type":"Split","a":{"type":"Property","value":11},"b":{"type":"Property","value":12},"c":{"type":"Property","value":13}}'
+where urn:Split:1
+echo
+echo
+
+
+echo "04. A registration for an area: inside it to CP1, outside of it to CB - created, and in a batch"
+echo "==============================================================================================="
+point() { echo '"type":"Area","location":{"type":"GeoProperty","value":{"type":"Point","coordinates":['$1']}}}'; }
+send POST /entities '{"id":"urn:Area:1",'"$(point 0.5,0.5)"
+where urn:Area:1
+send POST /entities '{"id":"urn:Area:2",'"$(point 50,50)"
+where urn:Area:2
+send POST /entityOperations/create '[{"id":"urn:Area:3",'"$(point 0.5,0.5)"',{"id":"urn:Area:4",'"$(point 50,50)"']'
+where urn:Area:3
+where urn:Area:4
+echo
+echo
+
+
+echo "05. Several types, in batches: with Room among them to CP1, with types nobody is registered for to CB"
+echo "====================================================================================================="
+for op in create upsert
+do
+  send POST /entityOperations/$op '[{"id":"urn:Two:'$op'","type":["X","Room"],"t":{"type":"Property","value":1}}]'
+  where urn:Two:$op
+  send POST /entityOperations/$op '[{"id":"urn:None:'$op'","type":["X","Y"],"t":{"type":"Property","value":1}}]'
+  where urn:None:$op
+done
+echo
+echo
+
+
+echo "06. Batch update and merge of CP1's urn:Room:5 - without its type, and with two: 204, CP1 has the new value"
+echo "==========================================================================================================="
+send POST /entities '{"id":"urn:Room:5","type":"Room","t":{"type":"Property","value":1}}'
+for op in update merge
+do
+  send POST /entityOperations/$op '[{"id":"urn:Room:5","t":{"type":"Property","value":"'$op'"}}]'
+  where urn:Room:5
+  send POST /entityOperations/$op '[{"id":"urn:Room:5","type":["Room","X"],"t":{"type":"Property","value":"'$op' 2"}}]'
+  where urn:Room:5
+done
+echo
+echo
+
+
+--EXPECT--
+01. Redirect registrations of CP1: Room, Hall (with the batch operations), Split (a and b, two parts), Area (an area)
+=====================================================================================================================
+201
+201
+201
+201
+
+
+02. Entities without Attributes: created, in a batch, upserted, replaced - all in CP1, none in CB
+=================================================================================================
+201
+CB: -
+CP1: {"id": "urn:Room:1", "type": "Room"}
+201 ["urn:Room:2"]
+CB: -
+CP1: {"id": "urn:Room:2", "type": "Room"}
+201 ["urn:Hall:2"]
+CB: -
+CP1: {"id": "urn:Hall:2", "type": "Hall"}
+204
+CB: -
+CP1: {"id": "urn:Hall:3", "type": "Hall"}
+201
+204
+CB: -
+CP1: {"id": "urn:Room:4", "type": "Room"}
+
+
+03. Two parts of one registration: a and b in CP1, c in CB - created, in a batch, upserted, replaced
+====================================================================================================
+201
+CB: {"c": 3, "id": "urn:Split:1", "type": "Split"}
+CP1: {"a": 1, "b": 2, "id": "urn:Split:1", "type": "Split"}
+201 ["urn:Split:2"]
+CB: {"c": 3, "id": "urn:Split:2", "type": "Split"}
+CP1: {"a": 1, "b": 2, "id": "urn:Split:2", "type": "Split"}
+201 ["urn:Split:3"]
+CB: {"c": 3, "id": "urn:Split:3", "type": "Split"}
+CP1: {"a": 1, "b": 2, "id": "urn:Split:3", "type": "Split"}
+204
+CB: {"c": 13, "id": "urn:Split:1", "type": "Split"}
+CP1: {"a": 11, "b": 12, "id": "urn:Split:1", "type": "Split"}
+
+
+04. A registration for an area: inside it to CP1, outside of it to CB - created, and in a batch
+===============================================================================================
+201
+CB: -
+CP1: {"id": "urn:Area:1", "location": {"coordinates": [0.5, 0.5], "type": "Point"}, "type": "Area"}
+201
+CB: {"id": "urn:Area:2", "location": {"coordinates": [50, 50], "type": "Point"}, "type": "Area"}
+CP1: -
+201 ["urn:Area:3", "urn:Area:4"]
+CB: -
+CP1: {"id": "urn:Area:3", "location": {"coordinates": [0.5, 0.5], "type": "Point"}, "type": "Area"}
+CB: {"id": "urn:Area:4", "location": {"coordinates": [50, 50], "type": "Point"}, "type": "Area"}
+CP1: -
+
+
+05. Several types, in batches: with Room among them to CP1, with types nobody is registered for to CB
+=====================================================================================================
+201 ["urn:Two:create"]
+CB: -
+CP1: {"id": "urn:Two:create", "t": 1, "type": ["X", "Room"]}
+201 ["urn:None:create"]
+CB: {"id": "urn:None:create", "t": 1, "type": ["X", "Y"]}
+CP1: -
+204
+CB: -
+CP1: {"id": "urn:Two:upsert", "t": 1, "type": ["X", "Room"]}
+201 ["urn:None:upsert"]
+CB: {"id": "urn:None:upsert", "t": 1, "type": ["X", "Y"]}
+CP1: -
+
+
+06. Batch update and merge of CP1's urn:Room:5 - without its type, and with two: 204, CP1 has the new value
+===========================================================================================================
+201
+204
+CB: -
+CP1: {"id": "urn:Room:5", "t": "update", "type": "Room"}
+204
+CB: -
+CP1: {"id": "urn:Room:5", "t": "update 2", "type": ["Room", "X"]}
+204
+CB: -
+CP1: {"id": "urn:Room:5", "t": "merge", "type": ["Room", "X"]}
+204
+CB: -
+CP1: {"id": "urn:Room:5", "t": "merge 2", "type": ["Room", "X"]}
+
+
+--TEARDOWN--
+coraineStop
+coraineStop -role CP1
+corDbDrop
+corDbDrop -role CP1

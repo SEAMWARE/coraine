@@ -73,6 +73,7 @@
 #include "auth/auth.h"                               // authEntityStoredCheck
 #endif
 #include "serviceRoutines/entityTypeSelected.h"      // entityTypeSelected
+#include "serviceRoutines/distWriteFragment.h"        // distWriteTypeV
 #include "serviceRoutines/patchEntityAttrs.h"         // Own interface
 
 
@@ -246,14 +247,7 @@ bool patchEntityAttrsOn(const char* entityId, CorNode* fragment, char** goalIdP)
 
   if (dispatch)
   {
-    CorNode* typeP = corTreeLookup(fragment, "type");
-    char*   typeArr[2] = { NULL, NULL };
-    char**  typeArgP   = NULL;
-    if (typeP != NULL && typeP->type == CorString)
-    {
-      typeArr[0] = typeP->value.s;
-      typeArgP   = typeArr;
-    }
+    char** typeArgP = distWriteTypeV(fragment);
 
     LdRegCacheItem** exclV  = NULL;
     LdRegCacheItem** redirV = NULL;

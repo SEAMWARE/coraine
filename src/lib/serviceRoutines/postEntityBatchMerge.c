@@ -68,6 +68,7 @@
 #include "bridge/channelCache.h"                      // channelOutCount
 #include "bridge/bridgeServiceSync.h"             // bridgeRequestsBeforeWrite, bridgeRequestsWritten, BridgeSyncDone
 #include "serviceRoutines/AttrsNotWritten.h"          // AttrsNotWritten
+#include "serviceRoutines/distWriteFragment.h"        // distWriteTypeV, distWriteScopeV
 #include "serviceRoutines/distWriteRespond.h"         // distWriteBatchNotFoundPrune, distWriteBatchEntityBody, distWriteBatchEntityResult
 #if COR_FEATURE_CHANNEL_CHECKS
 #include "bridge/channelCheck.h"                     // channelChecksBeforeWrite, channelChecksActive
@@ -637,19 +638,8 @@ bool postEntityBatchMerge(void)
 
     if (dispatch)
     {
-      CorNode* typeP = corTreeLookup(fragP, "type");
-      char*   typeArr[2] = { NULL, NULL };
-      if (typeP != NULL && typeP->type == CorString)
-        typeArr[0] = typeP->value.s;
-
-      CorNode* scopeP      = corTreeLookup(fragP, "scope");
-      char*   scopeBuf[2]  = { NULL, NULL };
-      char**  scopeV       = NULL;
-      if (scopeP != NULL && scopeP->type == CorString)
-      {
-        scopeBuf[0] = scopeP->value.s;
-        scopeV      = scopeBuf;
-      }
+      char**  typeArr = distWriteTypeV(fragP);
+      char**  scopeV  = distWriteScopeV(fragP);
 
       // Exclusive: detach as we accumulate — each excl CSR owns its
       // attrs uniquely. Redirect: clone (multiple redirect CSRs may
