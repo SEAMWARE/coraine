@@ -154,6 +154,7 @@ bool patchEntityTemporalInstance(void)
 
   if (bodyIsBareInstance(bodyP) == true)
   {
+    ldAttrMembersStrip(bodyP, LdSourceTemporalRequest, LdAttrNone);
     ldNodeRename(bodyP, (char*) attrIri);
     bool ok = ldCheckAttribute(bodyP, LdOpAppendAttrs, LdAttrNone, &corRest.kalloc);
     ldNodeRename(bodyP, NULL);
