@@ -251,12 +251,12 @@ char*          transportNames = NULL;
 int            sseStreams     = 1000;
 #endif
 #if COR_FEATURE_NOTIFY_ASYNC
-int            notifyThreads  = -1;     // --notifyThreads: the notification sender's threads (-1: one per CPU; 0: none - sent by the request's thread)
+int            notifyThreads  = -1;     // --notifyThreads: the notification sender's threads (-1: one per two CPUs; 0: none - sent by the request's thread)
 #if COR_FEATURE_NOTIFY_ASYNC
 static bool    notifySenderLocal = false;   // the default (-1) on one CPU, the built-in server on one loop: the sender on that loop
 #endif
-int            notifyInFlight = 64;     // --notifyInFlight: a sender thread's notifications on their way at once
-int            notifyQueue    = 10000;  // --notifyQueue: a sender thread's notifications held, waiting and on their way
+int            notifyInFlight = 128;    // --notifyInFlight: a sender thread's notifications on their way at once
+int            notifyQueue    = 20000;  // --notifyQueue: a sender thread's notifications held, waiting and on their way
 #endif
 #if COR_FEATURE_AUTH
 char*          authName     = NULL;
@@ -341,9 +341,9 @@ static CorArg kargV[] =
   { "--auth",               "-auth",        CorArgString, _vp &authName,     CorArgOpt, _vp NULL,  NULL,  NULL,      "auth plugin - who sent a request and whether it may: oidc (an OpenID provider's tokens), fdsc (the FIWARE Data Space Connector's tokens and policies); left out, every request is let in" },
 #endif
 #if COR_FEATURE_NOTIFY_ASYNC
-  { "--notifyThreads",      "-notifyThreads", CorArgInt,  _vp &notifyThreads,  CorArgOpt, _vp -1,    _vp -1, _vp 64,     "the notification sender's threads - HTTP notifications sent by them, many on their way at once, the thread that served the write not waiting for receivers (-1: one per CPU the process may run on, at most 64 - on one CPU with the built-in server on one loop, on that loop; 0: no sender - each notification sent, and waited for, by the thread that served the write)" },
-  { "--notifyInFlight",     "-notifyInFlight", CorArgInt, _vp &notifyInFlight, CorArgOpt, _vp 64,    _vp 1, _vp 10000,   "notifications on their way at once, per sender thread - connections to receivers" },
-  { "--notifyQueue",        "-notifyQueue", CorArgInt,    _vp &notifyQueue,    CorArgOpt, _vp 10000, _vp 1, _vp 10000000, "notifications a sender thread holds, waiting and on their way; a write whose notification finds it full waits for room (none is dropped)" },
+  { "--notifyThreads",      "-notifyThreads", CorArgInt,  _vp &notifyThreads,  CorArgOpt, _vp -1,    _vp -1, _vp 64,     "the notification sender's threads - HTTP notifications sent by them, many on their way at once, the thread that served the write not waiting for receivers (-1: one per two CPUs the process may run on, at most 64 - on one CPU with the built-in server on one loop, on that loop; 0: no sender - each notification sent, and waited for, by the thread that served the write)" },
+  { "--notifyInFlight",     "-notifyInFlight", CorArgInt, _vp &notifyInFlight, CorArgOpt, _vp 128,   _vp 1, _vp 10000,   "notifications on their way at once, per sender thread - connections to receivers" },
+  { "--notifyQueue",        "-notifyQueue", CorArgInt,    _vp &notifyQueue,    CorArgOpt, _vp 20000, _vp 1, _vp 10000000, "notifications a sender thread holds, waiting and on their way; a write whose notification finds it full waits for room (none is dropped)" },
 #endif
 #if COR_FEATURE_SSE
   { "--sseStreams",         "-sseStreams",  CorArgInt,    _vp &sseStreams,   CorArgOpt, _vp 1000, _vp 0, _vp 1000000, "event streams open at a time, at most - a subscription made on its stream (Server-Sent Events) over it is 503" },
@@ -2289,8 +2289,12 @@ int main(int argC, char* argV[])
   if ((notifyThreads == -1) && (corCpuCount() == 1) && (strcmp(coraineHttpServer, "builtin") == 0) && (loops == 1) && (corListens == false))
     notifySenderLocal = true;
 
-  if (notifyThreads == -1)                       // one per CPU the process may run on (its affinity, its cgroup)
-    notifyThreads = (corCpuCount() < 64) ? corCpuCount() : 64;
+  //
+  // One per two CPUs the process may run on (its affinity, its cgroup). With one per CPU the notifications are spread
+  // over so many threads that each is woken for one or two of them: on four CPUs, a fifth fewer PATCHes
+  //
+  if (notifyThreads == -1)
+    notifyThreads = (corCpuCount() < 128) ? (corCpuCount() + 1) / 2 : 64;
 
   //
   // At most half of the descriptors for notifications on their way, a connection each: the rest is for clients, other
